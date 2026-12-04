@@ -1,21 +1,8 @@
 /**
- * Sidebar of draggable node entries — drag one onto the canvas to add it.
- * Three tabs, each with its own search bar:
- *  - "Nodes": the built-in PALETTE_KINDS, grouped by category. Dragging one
- *    behaves exactly like before (Canvas.tsx's onDrop adds an empty node of
- *    that kind).
- *  - "Plugins": the background folder sweep's already-scanned catalogue
- *    (store.availablePlugins, same data PluginDeviceNode.tsx's PluginPicker
- *    lists from) — dragging one drops a Plugin node pre-loaded with that
- *    exact plugin instead of an empty slot the user has to pick into
- *    afterward.
- *  - "Files": a tree over the folders set in Settings, see FileBrowser.tsx.
+ * Sidebar of draggable entries: Nodes, Plugins and Files tabs.
  *
- * Both catalogue tabs reuse the same HTML5 drag-and-drop recipe as the
- * plain node entries: dataTransfer carries the node kind under
- * DRAG_MIME_TYPE, plus (for Plugins/Files) a second MIME entry carrying
- * the extra identifier Canvas.tsx's handleDrop needs to fill the node in
- * after creating it — see DRAG_PLUGIN_ID_MIME_TYPE/DRAG_SAMPLE_PATH_MIME_TYPE.
+ * Drags carry the kind under DRAG_MIME_TYPE.
+ * A second MIME entry carries the plugin or path.
  */
 import { useEffect, useRef, useState } from "react";
 import { useGraphStore } from "@/store";
@@ -24,18 +11,10 @@ import { KIND_FAMILY, type KindFamily } from "@/lib/kindFamily";
 import { FilesTab } from "@/FileBrowser";
 import { confirmDialog } from "@/ConfirmDialog";
 
-// Node grouping: the drag payload DRAG_MIME_TYPE carries — every ordinary
-// palette row's own PaletteNodeKind, plus "group" for the new bespoke Group
-// entry below. "group" is deliberately NOT part of PaletteNodeKind/
-// PALETTE_KINDS (see types.ts's own comment — a Group has never been
-// addable via the generic addNode() path), so this is a separate, wider
-// type used only where a drag payload/preview needs to name either case —
-// PresetList/PresetRow's own `kindForDrag` prop, and the module-level
-// `draggingKind` binding below.
+// Drag payload kinds. "group" is not a PaletteNodeKind.
 export type DragKind = PaletteNodeKind | "group";
 
-// Exported for ui/src/ContextMenu.tsx's pane menu "Add Node ▸" submenu -
-// same labels, one source of truth instead of a second copy drifting.
+// Exported so ContextMenu.tsx shares these labels.
 export const LABELS: Record<PaletteNodeKind, string> = {
   gain: "Gain",
   pan: "Pan",
@@ -84,10 +63,7 @@ export const LABELS: Record<PaletteNodeKind, string> = {
   midiSplitter: "MIDI Splitter",
   midiClock: "MIDI Clock",
   delay: "Delay",
-  // Renamed from "Macro" (display label only - no change to
-  // NodeKind::Macro, the "macro" bridge string, MacroProcessor, or any
-  // renameMacroKnob-style identifier) once Button Macro joined it as a
-  // sibling - "Knob Macro" now distinguishes it from "Button Macro" below.
+  // Display label only. The kind stays "macro".
   macro: "Knob Macro",
   buttonMacro: "Button Macro",
   bandsplitter: "3-Band Splitter",
@@ -168,9 +144,7 @@ const DESCRIPTIONS: Record<PaletteNodeKind, string> = {
   tunnelOut: "Receives whatever the Tunnel Ins on its channel send, with no added latency",
 };
 
-// Purely a display grouping for the "Nodes" tab — every PALETTE_KINDS entry
-// appears in exactly one category. No backend concept mirrors this; it's
-// just how the sidebar organizes an otherwise-flat list.
+// Display grouping only. Each kind appears once.
 const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
   { name: "I/O", kinds: ["output", "hardwareInput", "recorder", "resampler", "looper"] },
   { name: "Mixing", kinds: ["gain", "pan", "fade", "mixer", "stereoutility", "audioSwitch", "stereosplitter", "stereomerger"] },
@@ -181,12 +155,8 @@ const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
   { name: "Utility", kinds: ["meter", "tunnelIn", "tunnelOut", "note"] },
 ];
 
-// One small vector glyph per node kind, drawn in its cable color to the left
-// of each palette entry. Purely cosmetic (no backend concept), just a
-// quick visual anchor so the list isn't a wall of identical rows. Each
-// glyph gestures at what the node actually does (a mixer gets fader caps,
-// a filter gets a roll-off curve, an LFO gets a sine) rather than a bare
-// initial letter. Which color a kind gets: lib/kindFamily.ts.
+// One glyph per kind, in its cable colour.
+// Colours come from lib/kindFamily.ts.
 function GainIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
@@ -195,10 +165,7 @@ function GainIcon() {
   );
 }
 
-// A puck sitting off-center on an L..R track — position between the two
-// speakers, which is what this node actually does. Replaced a pair of
-// outward-pointing chevrons that read as "spread wider", i.e. stereo width,
-// which is StereoUtilityIcon's job just below, not Pan's.
+// A puck off-centre on an L..R track.
 function PanIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -243,11 +210,7 @@ export function PianoRollIcon() {
   );
 }
 
-// A 5-pin DIN socket — the standard MIDI-hardware mark. This node is the
-// only one in the palette that speaks to a physical controller, so it gets
-// the connector rather than a second copy of PianoRollIcon's keyboard,
-// which it used to share and which said "a pattern editor", not "the box
-// on your desk".
+// DIN socket: the one physical controller node.
 function PianoInputIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -261,8 +224,7 @@ function PianoInputIcon() {
   );
 }
 
-// PianoInputIcon's DIN socket with an arrow leaving it: MIDI to the
-// hardware rather than from it.
+// DIN socket with an outgoing arrow.
 function MidiOutputIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -275,8 +237,7 @@ function MidiOutputIcon() {
   );
 }
 
-// A 3-pin XLR socket, the audio sibling of PianoInputIcon's 5-pin DIN:
-// the one node that reads the physical audio input.
+// XLR socket: the physical audio input.
 function HardwareInputIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -312,10 +273,7 @@ function MidiSwitchIcon() {
   );
 }
 
-// MidiSwitchIcon's own branching-into-one topology, family resemblance
-// deliberate — but the circle/dot motif (MIDI note-on) is swapped for the
-// same rounded-bar motif Gain/Chorus already use for "audio" elsewhere in
-// this file, so it reads as an audio node at a glance rather than a MIDI one.
+// MidiSwitch's shape with audio bars instead of dots.
 function AudioSwitchIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -329,8 +287,7 @@ function AudioSwitchIcon() {
   );
 }
 
-// The Clips family's branching-into-one topology again, with a small wave
-// on each input for a modulation signal.
+// Switch shape with waves, for modulation.
 function ModSwitchIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -368,7 +325,7 @@ export function SamplerIcon() {
   );
 }
 
-// A 2 by 2 pad grid, the shape of a pad controller.
+// A 2x2 pad grid.
 function DrumKitIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
@@ -380,7 +337,7 @@ function DrumKitIcon() {
   );
 }
 
-// Three lanes of steps, some lit, like the node's own grid.
+// Three lanes of steps.
 function DrumPatternIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="currentColor">
@@ -396,9 +353,7 @@ function DrumPatternIcon() {
   );
 }
 
-// A scatter of grains, dots of mixed size, densest in the middle the way a
-// Spray cloud gathers around its Position. Dots, not SamplerIcon's bars, so
-// the two sample instruments read apart.
+// Grain dots. Unlike SamplerIcon's bars.
 function GranularIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="currentColor">
@@ -415,10 +370,7 @@ function GranularIcon() {
   );
 }
 
-// Two whole sawtooth cycles, each a ramp up plus its vertical reset — the
-// classic synth-oscillator mark. Previously three cycles with the last one
-// cut off mid-ramp, which read as a drawing error rather than a waveform,
-// and crowded into a zigzag at this size.
+// Two whole saw cycles.
 function OscillatorIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -446,7 +398,7 @@ function FilterIcon() {
   );
 }
 
-// A response curve with a cut, a bell and a shelf, plus two band handles.
+// Cut, bell and shelf curve with handles.
 function ParametricEqIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -471,7 +423,7 @@ function CompressorIcon() {
   );
 }
 
-// A ceiling line with a wave pressed flat under it: nothing gets past.
+// A wave pressed flat under a ceiling.
 function LimiterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -487,7 +439,7 @@ function LimiterIcon() {
   );
 }
 
-// A burst passing through an open gate, then flat while it is shut.
+// A burst through a gate, then flat.
 function GateIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -503,7 +455,7 @@ function GateIcon() {
   );
 }
 
-// A row of band bars under a voice-like contour: the vocoder's filter bank.
+// Band bars under a voice contour.
 function VocoderIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -527,10 +479,7 @@ function VocoderIcon() {
   );
 }
 
-// A wave whose peaks AND troughs are both squashed flat: soft clipping,
-// the node's default Mode A. The previous path flattened only
-// the tops and never crossed below the centre line, so it read as a lumpy
-// square wave rather than a signal being driven into a ceiling and a floor.
+// Peaks and troughs squashed: soft clipping.
 function SaturationIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -565,8 +514,7 @@ function ChorusIcon() {
   );
 }
 
-// A flat response line with two notches dipping out of it, the second
-// fainter: the moving notches a phaser carves.
+// A response line with moving notches.
 function PhaserIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -589,8 +537,7 @@ function PhaserIcon() {
   );
 }
 
-// A comb: evenly spaced sharp teeth under a sweep arrow, the flanger's
-// comb filter sliding along.
+// Comb teeth under a sweep arrow.
 function FlangerIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -606,7 +553,7 @@ function FlangerIcon() {
   );
 }
 
-// Two notes a step apart joined by an up arrow: the same line, moved up.
+// Two notes joined by an up arrow.
 function PitchShifterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -649,8 +596,7 @@ function ReverbIcon() {
 function DelayIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
-      {/* A decaying echo train - three bars falling in height/opacity,
-          distinct from ReverbIcon's expanding open arcs just below. */}
+      {/* Decaying echo bars. */}
       <rect x="1.5" y="6" width="2.4" height="8" fill="currentColor" />
       <rect x="6.8" y="8.5" width="2.4" height="5.5" fill="currentColor" opacity="0.6" />
       <rect x="12.1" y="10.5" width="2.4" height="3.5" fill="currentColor" opacity="0.35" />
@@ -658,9 +604,7 @@ function DelayIcon() {
   );
 }
 
-// One input arrow splitting into three output prongs, at rising heights —
-// gestures at "one signal split into three separate bands" (distinct from
-// SamplerIcon's flat waveform bars or MixerIcon's summing cable taps).
+// One input splitting into three bands.
 function BandSplitterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -675,17 +619,9 @@ function BandSplitterIcon() {
   );
 }
 
-// Two strands running together as a bound pair, then unzipping apart — a
-// stereo cable's own two channels separating, which is literally what this
-// node does.
-//
-// Deliberately NOT BandSplitterIcon's fork, which these two used to share:
-// a fork narrows to a single junction point and dims its lower branch, and
-// that is exactly MidiSwitchIcon/AudioSwitchIcon's motif (branches meeting
-// at one junction, the inactive one at low opacity). Splitter and Merger
-// were reading as switches because of it. Both strands stay at full
-// opacity here for the same reason — nothing is ever "the inactive input"
-// on a node that always carries both channels.
+// Two strands unzipping.
+// Not a fork: that reads as a switch.
+// Both stay full opacity for the same reason.
 function StereoSplitterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -695,8 +631,7 @@ function StereoSplitterIcon() {
   );
 }
 
-// StereoSplitterIcon mirrored left-to-right — StereoMerger is its zipping-
-// together opposite (two mono ins, one stereo out).
+// StereoSplitterIcon mirrored.
 function StereoMergerIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -715,8 +650,7 @@ function StereoUtilityIcon() {
   );
 }
 
-// Two crossing lines - one input fading down as the other fades up, the
-// crossfade motif.
+// Crossfading lines.
 function FadeIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -726,11 +660,7 @@ function FadeIcon() {
   );
 }
 
-// A needle swung up across a dial arc — a VU movement, unmistakably "a
-// meter". The old three rising bars were the third bar-stack glyph in this
-// file (SamplerIcon's waveform and DelayIcon's echo train are the others)
-// and read as a bar chart; this also no longer implies "levels only", which
-// undersells a node that now carries seven analysis views.
+// A VU needle.
 function MeterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -754,10 +684,7 @@ function LfoIcon() {
   );
 }
 
-// An ADSR trapezoid glyph (attack ramp up, decay down to a sustain
-// plateau, release ramp back down) — deliberately distinct from LfoIcon's
-// smooth sine and NoiseModulatorIcon's jagged wave, since an Envelope's
-// shape is a one-way-per-cycle contour, not a repeating oscillation.
+// ADSR trapezoid.
 function EnvelopeIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -772,8 +699,7 @@ function EnvelopeIcon() {
   );
 }
 
-// Audio bars of varying height with a smooth line riding their tops: the
-// follower's output tracing the input's level.
+// Bars with a line riding their tops.
 function EnvelopeFollowerIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -795,8 +721,7 @@ function EnvelopeFollowerIcon() {
   );
 }
 
-// A short keyboard on the left feeding three value bars on the right: notes
-// in, levels out.
+// Keyboard feeding value bars.
 function MidiToControlIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -808,11 +733,7 @@ function MidiToControlIcon() {
   );
 }
 
-// An asymmetric hand-drawn-looking curve with one small dot marking a
-// draggable point — deliberately distinct from LfoIcon's smooth symmetric
-// sine (this one has no periodic regularity, since the whole point of this
-// node is an arbitrary user-drawn shape) and from EnvelopeIcon's straight-
-// edged trapezoid (this one is curved, not linear ramps).
+// An asymmetric drawn curve with a point.
 function CurveLfoIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -841,12 +762,7 @@ function NoiseModulatorIcon() {
   );
 }
 
-// A stack of three knobs (a circle plus its pointer indicator each) — a
-// "bank of controls" glyph, deliberately distinct from LfoIcon's sine and
-// NoiseModulatorIcon's jagged wave, since a Macro is a modulation source
-// whose value comes from a user's hand rather than from a waveform.
-// Plus over minus over times: an arithmetic glyph, nothing else in the
-// palette draws operator signs.
+// Knob stack for Macro; operator signs for Math.
 function MathIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -871,10 +787,7 @@ function MacroIcon() {
   );
 }
 
-// A 2x2 pad grid, two "pressed" (filled) and two "unpressed" (outline) -
-// a momentary-button glyph, deliberately distinct from MacroIcon's
-// draggable-knob glyph just above even though both are Modulation-category
-// sources.
+// Pad grid, two pressed.
 function ButtonMacroIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -896,8 +809,7 @@ function MidiTransposeIcon() {
   );
 }
 
-// Three note stems of rising height, the shorter two capped: velocity read
-// as note strength, the way piano rolls draw their velocity lane.
+// Velocity stems.
 function MidiVelocityIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -911,7 +823,7 @@ function MidiVelocityIcon() {
   );
 }
 
-// One line forking into three: a single MIDI stream fanned out.
+// One line forking into three.
 function MidiSplitterIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -928,8 +840,7 @@ function MidiSplitterIcon() {
   );
 }
 
-// A metronome: a tapered body with a swung pendulum arm, read as "tempo
-// pulse" the way transport bars draw their click toggle.
+// A metronome.
 function MidiClockIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -940,12 +851,7 @@ function MidiClockIcon() {
   );
 }
 
-// An ascending staircase — pitch quantized onto fixed degrees, the same
-// mark quantize/snap controls use elsewhere in music software, and this
-// node is pitch quantization. The previous five vertical bars with two
-// filled were meant as highlighted scale keys, but at 14px they read as an
-// EQ band chart, and a keyboard-ish glyph would now collide with
-// PianoRollIcon's own keys anyway.
+// Rising staircase: pitch quantization.
 function ScaleFitIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -960,8 +866,7 @@ function ScaleFitIcon() {
   );
 }
 
-// A wave on the left resolving into note blocks on the right: audio read
-// as pitch.
+// A wave resolving into notes.
 function PitchTrackerIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -978,9 +883,7 @@ function PitchTrackerIcon() {
   );
 }
 
-// Notes climbing then falling back on a beat grid: four dots stepping up
-// and one down, the shape an Up/Down arp draws in a piano roll. Dots, not
-// ScaleFitIcon's continuous staircase, so the two MIDI tools read apart.
+// Up/Down arp dots.
 function ArpeggiatorIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="currentColor">
@@ -993,10 +896,7 @@ function ArpeggiatorIcon() {
   );
 }
 
-// A plain filled circle — the universal "record" glyph, deliberately
-// distinct from every other icon here (none of them are a bare dot) so it
-// reads immediately even at a glance, the same reasoning a real deck/DAW's
-// record button uses a plain red dot rather than a more elaborate glyph.
+// Plain record dot.
 function RecorderIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
@@ -1005,11 +905,7 @@ function RecorderIcon() {
   );
 }
 
-// An open circular arc with an arrowhead (a feedback/cycle loop) wrapped
-// around RecorderIcon's own plain dot (capture) - this node's whole
-// identity is "capture audio from inside a feedback loop, then play it
-// back," so the glyph combines both motifs, the same "combine two
-// existing motifs" approach MidiRecorderIcon's own comment already uses.
+// Loop arrow around a record dot.
 function ResamplerIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1026,7 +922,7 @@ function ResamplerIcon() {
   );
 }
 
-// A closed loop arrow around a record dot: audio going round and round.
+// Closed loop arrow around a dot.
 function LooperIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1043,10 +939,7 @@ function LooperIcon() {
   );
 }
 
-// RecorderIcon's dot (capture) combined with MidiTransposeIcon's own
-// in/out-arrow motif (passthrough) — a filled circle with a line feeding in
-// from the left and an arrow leading out to the right, reading as "tap a
-// passing signal."
+// Record dot with in and out arrows.
 function MidiRecorderIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1058,8 +951,7 @@ function MidiRecorderIcon() {
   );
 }
 
-// Three varying-width rows — a compact "track view" glyph, distinct from
-// ScaleFitIcon's vertical striped bars just above.
+// Track rows.
 function AudioLoopIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1070,10 +962,7 @@ function AudioLoopIcon() {
   );
 }
 
-// Three stacked horizontal lines of varying width, gesturing at lines of
-// written text. Deliberately the plainest/least "device" glyph in this
-// file (no waveform, no curve, no port arrows), matching NoteNode.tsx's own
-// "reads as a sticky note, not a device" intent.
+// Text lines, plain on purpose: not a device.
 function NoteIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1084,8 +973,7 @@ function NoteIcon() {
   );
 }
 
-// Tunnel: a signal dives into an arch (In) or comes out of one (Out), with
-// no cable drawn between the two nodes.
+// Into or out of an arch.
 function TunnelInIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1106,13 +994,7 @@ function TunnelOutIcon() {
   );
 }
 
-// Node grouping: a dashed container boundary around two member dots — reads
-// as "an empty box you put other nodes inside," deliberately distinct from
-// every other icon here (none of them are a dashed outline), and neutral
-// rather than committing to any one PORT_COLORS cable color — a fresh empty
-// Group has no ports of its own at all until the user adds some via
-// addGroupPort, same "genuinely no cable color yet" reasoning PluginIcon's
-// own comment gives.
+// Dashed container, neutral: empty Groups have no cables.
 export function GroupIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -1123,10 +1005,8 @@ export function GroupIcon() {
   );
 }
 
-// Row classes: each only sets --palette-kind-color on a row block, read by
-// the row's left stripe, its glyph and its preset blocks, the same way an
-// arrangement lane's stripe and clips read --arrangement-lane-color. Which
-// color a kind gets is lib/kindFamily.ts's call, shared with the canvas.
+// Each class only sets --palette-kind-color.
+// lib/kindFamily.ts picks the family, as on canvas.
 const familyClass = (family: KindFamily) => `palette--${family}`;
 const NEUTRAL_CHIP = familyClass("neutral");
 
@@ -1203,8 +1083,7 @@ export function KindIcon({ kind }: { kind: PaletteNodeKind }) {
   );
 }
 
-// Same 8px chevron the arrangement lane headers draw: points down when
-// open, rotated to point right when closed.
+// Matches the arrangement lane chevron.
 export function Chevron({ open }: { open: boolean }) {
   return (
     <svg
@@ -1238,67 +1117,40 @@ function ClearIcon() {
 }
 
 export const DRAG_MIME_TYPE = "application/loom-node-kind";
-// Set alongside DRAG_MIME_TYPE (kind="plugin") when dragging a catalogue
-// entry from the Plugins tab — Canvas.tsx's handleDrop reads this back at
-// drop time and, if present, calls instantiatePlugin() on the just-created
-// empty node instead of leaving it for the user to pick manually.
+// Plugin drags: handleDrop instantiates this id.
 export const DRAG_PLUGIN_ID_MIME_TYPE = "application/loom-plugin-id";
-// Same idea for an audio file from the Files tab (kind="sampler") —
-// handleDrop calls loadSampleAtPath() on the just-created node when this is
-// present.
+// Audio file drags: handleDrop loads it.
 export const DRAG_SAMPLE_PATH_MIME_TYPE = "application/loom-sample-path";
-// A MIDI file from the Files tab (kind="pianoroll"). handleDrop creates the
-// node and its notes in one call, store.addPianoRollFromMidi.
+// MIDI file drags: node and notes in one call.
 export const DRAG_MIDI_PATH_MIME_TYPE = "application/loom-midi-path";
-// Nodes picked inside a .loomproj in the Files tab, as a JSON
-// ProjectDragPayload. Rides with kind="group": no single kind describes a
-// mixed pick, and "group" is what turns the wire-splice preview off.
+// JSON ProjectDragPayload, with kind="group".
+// "group" turns off the splice preview.
 export const DRAG_PROJECT_ITEMS_MIME_TYPE = "application/loom-project-items";
 export interface ProjectDragPayload {
   projectPath: string;
   ids: number[];
 }
-// Set when dragging a saved preset row out of either tab's disclosure list
-// (PresetRow below) — handleDrop calls addNodeFromPreset() instead of
-// addNodeAt() when this is present, atomically creating the node already
-// loaded with the preset's captured state rather than kind defaults. No
-// plugin-id counterpart needed: a preset file already carries its own
-// kind/pluginIdentifier (see ProjectController::createNodeFromPreset).
+// Preset drags create the node preloaded.
 export const DRAG_PRESET_PATH_MIME_TYPE = "application/loom-preset-path";
 
-// "Drop node on wire" splicing's live highlight (Canvas.tsx) needs to know
-// which kind is being dragged on every `dragover` tick, to build a synthetic
-// node to hit-test with — but the HTML5 drag-and-drop spec deliberately
-// makes `dataTransfer.getData()` unreadable until the `drop` event itself
-// (only `.types` is visible during `dragover`, not the payload), so it can't
-// just read DRAG_MIME_TYPE back out mid-drag the way `handleDrop` does.
-// Since the drag source and drop target are both this same app/window, a
-// plain module-level binding sidesteps that restriction entirely — Canvas.tsx
-// imports and reads `draggingKind` live (ES module bindings, unlike a
-// snapshot import, always reflect this module's current value).
+// getData() is unreadable during dragover.
+// So Canvas.tsx reads this live module binding.
 export let draggingKind: DragKind | null = null;
-// FileBrowser.tsx's way in: an imported binding can't be assigned to.
+// Setter: imported bindings can't be assigned.
 export function setDraggingKind(kind: DragKind | null) {
   draggingKind = kind;
 }
 
 const ENTRY_CLASS = "palette__entry";
 
-// Node presets — a disclosure toggle next to a palette entry (built-in
-// kind or specific plugin) reveals that group's saved presets, each itself
-// draggable onto the canvas. Sibling of the draggable row rather than
-// nested inside it, so a click on the toggle can never be mistaken for the
-// start of the row's own native HTML5 drag gesture.
+// Preset disclosure toggle.
+// A sibling of the row, so clicks never start drags.
 function DisclosureButton({ open, onClick, title }: { open: boolean; onClick: () => void; title: string }) {
   return (
     <button
       type="button"
       onClick={(e) => {
-        // Sits inside a double-click-to-add row (PaletteEntry/
-        // GroupPaletteEntry/PluginEntry) — without this, two quick clicks
-        // toggling the disclosure would also bubble up as the row's own
-        // dblclick and add a node the user only meant to peek at presets
-        // for. Same guard the row's favorite-star button already has.
+        // Stop dblclick bubbling, which would add a node.
         e.stopPropagation();
         onClick();
       }}
@@ -1310,11 +1162,7 @@ function DisclosureButton({ open, onClick, title }: { open: boolean; onClick: ()
   );
 }
 
-// One saved preset row inside a disclosure list — draggable onto the
-// canvas (DRAG_PRESET_PATH_MIME_TYPE), double-click-to-rename (mirrors
-// GroupNode.tsx's exact local-state-then-commit-on-blur pattern), and a
-// delete icon with a confirmDialog guard (mirrors MenuBar.tsx's "New
-// Project" confirm).
+// One preset row: drag, rename or delete.
 function PresetRow({
   entry,
   kindForDrag,
@@ -1405,10 +1253,7 @@ function PresetRow({
   );
 }
 
-// Fetched fresh every time a disclosure opens rather than cached once
-// globally like availablePlugins — presets live in potentially hundreds of
-// small per-kind/per-plugin groups, most never opened in a session, and a
-// re-fetch on open also picks up a preset saved moments ago elsewhere.
+// Refetched on every open, catching new presets.
 function PresetList({
   groupKey,
   isPlugin,
@@ -1473,19 +1318,9 @@ function PaletteEntry({ kind }: { kind: PaletteNodeKind }) {
   );
 }
 
-// Node grouping: PaletteEntry's bespoke analogue for the "Group" row — not
-// PALETTE_KINDS-driven (see PaletteEntry above), since it needs different
-// drag behavior for its own row (empty-group creation, no PaletteNodeKind
-// of its own) than for its own preset-list rows (which DO carry a preset
-// path). Its own row drags DRAG_MIME_TYPE="group" with no preset path —
-// Canvas.tsx's handleDrop calls store.createEmptyGroup() for that case,
-// since a generic addNode("group", ...) can never construct a Group (see
-// nodeKindFromString's own comment). Its disclosure reuses DisclosureButton/
-// PresetList/PresetRow exactly as-is, wired to groupKey="group",
-// isPlugin=false — a listed group preset row drags both DRAG_MIME_TYPE and
-// DRAG_PRESET_PATH_MIME_TYPE (PresetRow already does this for every kind),
-// which is what lets Canvas.tsx's same branch tell "empty drag" from
-// "preset drag" apart by presence of a preset path.
+// The "Group" row. Not PALETTE_KINDS-driven.
+// Dragged bare it creates an empty group.
+// Preset rows add a preset path, telling them apart.
 function GroupPaletteEntry() {
   const [presetsOpen, setPresetsOpen] = useState(false);
   const requestAddNodeAtCenter = useGraphStore((s) => s.requestAddNodeAtCenter);
@@ -1522,16 +1357,12 @@ function GroupPaletteEntry() {
   );
 }
 
-// Node grouping: "group" isn't a PaletteNodeKind (see DragKind's own
-// comment), so it can't ride CATEGORIES' own kind-list filtering — matched
-// against the search query locally instead, and spliced into the "Utility"
-// category's own rendering below (both the category's visibility check and
-// its row list).
+// "group" isn't in CATEGORIES.
+// Matched here and shown under "Utility".
 const GROUP_LABEL = "Group";
 
-// Collapsed categories live in Palette (not NodesTab) so they survive a
-// switch to another tab and back. A search ignores them: every category
-// with a match opens, so a hit is never hidden behind a closed header.
+// Collapse state lives in Palette, surviving tab switches.
+// A search ignores it.
 function NodesTab({
   query,
   collapsed,
@@ -1581,10 +1412,7 @@ function NodesTab({
   );
 }
 
-// One catalogue plugin's draggable row plus its own presets disclosure —
-// PaletteEntry's exact analogue for a specific plugin (grouped by its own
-// catalogue id, never the generic "plugin" kind — see PresetList's own
-// groupKey/isPlugin split).
+// One plugin row with its presets.
 function PluginEntry({ plugin }: { plugin: AvailablePluginDescriptor }) {
   const [presetsOpen, setPresetsOpen] = useState(false);
   const setPluginFavorite = useGraphStore((s) => s.setPluginFavorite);
@@ -1635,12 +1463,10 @@ function PluginEntry({ plugin }: { plugin: AvailablePluginDescriptor }) {
 }
 
 const UNKNOWN_VENDOR = "Unknown vendor";
-// Plugin vendor headers share Palette's collapsed set with the node
-// categories; the prefix keeps a vendor named "Effects" from folding both.
+// Prefix avoids clashing with node category names.
 const vendorKey = (vendor: string) => `plugin-vendor:${vendor}`;
 
-// Groups the catalogue by vendor, the Nodes tab's category layout. Vendors
-// sort A to Z, unknown last; plugins keep the catalogue's own order inside.
+// Vendors A to Z, unknown last.
 function groupByVendor(plugins: AvailablePluginDescriptor[]) {
   const groups = new Map<string, AvailablePluginDescriptor[]>();
   for (const p of plugins) {
@@ -1658,9 +1484,7 @@ function groupByVendor(plugins: AvailablePluginDescriptor[]) {
     .map(([vendor, list]) => ({ key: vendorKey(vendor), label: vendor, plugins: list }));
 }
 
-// Favorites always lead the list, above every vendor. A favorite still
-// appears under its own vendor too, so a vendor's group stays complete.
-// Hidden while no favorite matches.
+// Favorites lead, and also stay under their vendor.
 const FAVORITES_KEY = "plugin-favorites";
 function pluginSections(plugins: AvailablePluginDescriptor[]) {
   const favorites = plugins.filter((p) => p.favorite);
@@ -1668,10 +1492,7 @@ function pluginSections(plugins: AvailablePluginDescriptor[]) {
   return favorites.length > 0 ? [{ key: FAVORITES_KEY, label: "Favorites", plugins: favorites }, ...vendors] : vendors;
 }
 
-// The Plugins tab — lists the background folder sweep's live catalogue
-// (same source PluginDeviceNode.tsx's PluginPicker uses), re-fetched on
-// mount so the list is current even if the sweep finished while this tab
-// wasn't open.
+// Refetched on mount, in case the sweep finished.
 function PluginsTab({
   query,
   collapsed,
@@ -1767,8 +1588,7 @@ export function Palette() {
   const [tab, setTab] = useState<Tab>("nodes");
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  // Mounted on first visit and then kept, hidden: unfolding a deep tree is
-  // the user's work, and switching tabs must not throw it away.
+  // Mounted on first visit, then kept hidden.
   const [filesVisited, setFilesVisited] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 

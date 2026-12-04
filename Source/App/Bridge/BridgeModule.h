@@ -12,27 +12,21 @@
 #include <type_traits>
 #include <vector>
 
-/*  The native bridge, split by domain. MainComponent hosts the WebView and
-    owns one BridgeModule per domain (graph edits, plugins, files, MIDI, ...).
-    Each module registers its own native functions, owns the state only it
-    uses (file choosers, caches, last-sent payloads), and does its own share
-    of the 30Hz tick. What several modules share lives in BridgeContext.
-    Argument shapes are documented in ui/src/bridge.ts, the one other place
-    that has to agree with each handler. */
+/*  The native bridge, split by domain.
+    MainComponent owns one BridgeModule per domain.
+    Each registers its functions and does its 30Hz share.
+    Shared state lives in BridgeContext.
+    Argument shapes are documented in ui/src/bridge.ts. Keep both agreeing. */
 
 namespace loom
 {
 
-// Forward-declared: LoomAudioEngine.h pulls in the whole render pipeline,
-// and most bridge modules never touch the engine. Those that do include it.
+// Forward-declared: LoomAudioEngine.h pulls in the whole render pipeline.
 class LoomAudioEngine;
 
-// Every push event leaves through here. Inside a tick, push() queues into
-// one coalesced "tick-batch" emission that skips unchanged payloads (see
-// PushEventBatch.h). Outside a tick it emits at once, which the event-driven
-// callers need (a plugin scan step, a MIDI hot-plug, an editor opening).
-// ui/src/bridge.ts's onEvent subscribes to both paths, so no caller has to
-// know which one it took.
+// Every push event leaves through here.
+// Inside a tick, push() coalesces and skips unchanged payloads.
+// Outside a tick it emits at once.
 class BridgeEvents
 {
 public:
@@ -40,27 +34,20 @@ public:
 
     void push (const juce::String& eventId, const juce::var& payload);
 
-    // Batched like push(), but never dropped as a repeat. For an event that
-    // reports a change rather than a state (param-changed), or whose caller
-    // already pushes only on change: the batch's identical-payload skip
-    // compares against the last payload under the same id, so a repeat of an
-    // old value after a change the frontend made itself would be lost.
+    // Batched like push(), but never dropped as a repeat.
+    // The frontend may have changed the value since last send.
     void pushDiscrete (const juce::String& eventId, const juce::var& payload);
 
-    // Always immediate, never batched: for an event whose identical-payload
-    // skip would be wrong (a second transport auto-stop), or which does its
-    // own change detection.
+    // Never batched. For events where skipping repeats is wrong.
     void emitNow (const juce::String& eventId, const juce::var& payload);
 
-    // Starts batching. forgetSent drops the batch's memory of what was
-    // already sent, so this tick re-sends everything.
+    // forgetSent makes this tick re-send everything.
     void beginTick (bool forgetSent);
 
-    // Emits whatever the tick queued, as one "tick-batch" event, and stops
-    // batching. An unchanged tick emits nothing at all.
+    // Emits queued events as one "tick-batch".
     void flushTick();
 
-    // Makes the next tick re-send every payload, e.g. once nodes come into view.
+    // Next tick re-sends all, e.g. once nodes come into view.
     void forgetSent() { batch.reset(); }
 
 private:
@@ -72,16 +59,14 @@ private:
     bool batching = false;
 };
 
-// What a project-level change means to the modules that cache project state.
+// A project change, as seen by modules caching state.
 enum class ProjectChange
 {
-    undoRedo,   // ProjectState moved under every module's feet
-    replaced    // load, new project or shell open: new node ids too
+    undoRedo,   // ProjectState moved under every module's feet.
+    replaced    // Load, new project or shell open. New node ids.
 };
 
-// The 30Hz tick's last-run figures, written by MainComponent::timerCallback
-// and read back by getDebugStats. Written every tick: the marks they come
-// from are collected unconditionally anyway.
+// Last tick's timings. Written by the timer, read by getDebugStats.
 struct TickStats
 {
     double totalMs = 0.0;
@@ -92,8 +77,8 @@ struct TickStats
 
 class BridgeModule;
 
-// State and services more than one module needs. Owned by MainComponent;
-// every reference here outlives every module.
+// State shared between modules. Owned by MainComponent.
+// Every reference here outlives every module.
 struct BridgeContext
 {
     ProjectController& controller;
@@ -103,23 +88,20 @@ struct BridgeContext
     SamplePreviewPlayer& samplePreviewPlayer;
     BridgeEvents& events;
 
-    // The component hosting the WebView. Window chrome reaches its top-level
-    // window and native peer through it.
+    // The component hosting the WebView.
     juce::Component& hostComponent;
 
-    // The WebView itself, set by MainComponent once it exists. Settings >
-    // Visual's page zoom goes straight to it.
+    // The WebView, set once it exists. Page zoom uses it.
     juce::WebBrowserComponent* browser = nullptr;
 
-    // A song export or a freeze render owns the transport and detaches the
-    // device for its whole run. ProjectBridge sets it; transport calls are
-    // refused while it is set.
+    // Export or freeze render owns the transport. Device detached.
+    // Transport calls are refused while set.
     bool offlineRenderActive = false;
 
-    // The page finished fetching a graph. Main.cpp closes the splash then.
+    // Page fetched a graph. Main.cpp closes the splash.
     std::function<void()> frontendReady;
 
-    // A user-opened project load. Main.cpp swaps the window for the splash.
+    // User-opened load. Main.cpp shows the splash.
     std::function<void (const juce::String& name)> projectLoadStarting;
     std::function<void (bool ok)> projectLoadEnded;
 
@@ -128,21 +110,18 @@ struct BridgeContext
     // Every module, in tick order. MainComponent fills it once.
     std::vector<BridgeModule*> modules;
 
-    // Tells every module the project changed underneath it, see ProjectChange.
+    // See ProjectChange.
     void projectChanged (ProjectChange change);
 
-    // "param-changed": a value the frontend did not set itself moved (a
-    // plugin's own GUI, a MIDI jump to a stepped param).
+    // "param-changed": a value the frontend did not set moved.
     void pushParamChanged (NodeId id, uint32_t paramId, float value);
 
-    // "transport-state" { isPlaying }, emitted at once. See
-    // TransportBridge::tick for the auto-stop case it exists for.
+    // "transport-state", emitted at once. See TransportBridge::tick.
     void pushTransportState();
 };
 
-// Hands a module's tick the node state every live push reads, plus the
-// timer's perf marks. Each module marks its own sections, so a slow tick's
-// log line still names the push that cost it.
+// Node state and perf marks for one tick.
+// Each module marks its sections, so slow ticks name culprits.
 class BridgeTick
 {
 public:
@@ -155,21 +134,20 @@ public:
 
     const AllNodeStateSnapshot& nodeState;
 
-    // 0 on the once-a-second tick that re-sends everything. Lets a module
-    // align its own change detection and half-rate pushes with it.
+    // 0 on the once-a-second full re-send tick.
     const int ticksSinceBatchResync;
 
 private:
     std::vector<Mark>& marks;
 };
 
-// Adds one module's handlers to the WebView options. add() picks the right
-// adapter from the handler's own signature:
-//   juce::var handler (const juce::Array<juce::var>&)   sync, with args
-//   juce::var handler()                                  sync, no args
-//   void handler (const juce::Array<juce::var>&, Completion)  async, with args
-//   void handler (Completion)                            async, no args
-// An async handler completes the JS promise itself, later.
+// Adds one module's handlers to the WebView options.
+// add() picks the adapter from the handler's signature:
+// - `juce::var handler (const juce::Array<juce::var>&)`
+// - `juce::var handler()`
+// - `void handler (const juce::Array<juce::var>&, Completion)`
+// - `void handler (Completion)`
+// Async handlers complete the JS promise themselves, later.
 class NativeFunctionRegistrar
 {
 public:
@@ -224,7 +202,7 @@ public:
 protected:
     BridgeContext& ctx;
 
-    // The three every domain reaches for, named as handler bodies use them.
+    // Every domain uses these three. Named as handlers use them.
     ProjectController& controller;
     AppSettings& appSettings;
     juce::AudioDeviceManager& deviceManager;
@@ -233,17 +211,11 @@ protected:
     void pushDiscreteEvent (const juce::String& eventId, const juce::var& payload) { ctx.events.pushDiscrete (eventId, payload); }
     void emitEvent (const juce::String& eventId, const juce::var& payload) { ctx.events.emitNow (eventId, payload); }
 
-    // GraphModel -> juce::var. Bodies in GraphStateSerialization.cpp, free
-    // functions over a const ProjectController so they are unit-testable.
+    // GraphModel to juce::var. Bodies in GraphStateSerialization.cpp.
     //
-    // A handful of mutations (removeNode's Group cascade, duplicateNodes'
-    // reconnected edges, createGroup's boundary rewiring) have a net
-    // topology effect the frontend can't predict without re-implementing
-    // that cascade. snapshotGraphTopology() captures node ids, each one's
-    // parentGroupId and edge ids, never params, before and after the
-    // mutation. graphDeltaToVar() diffs the two into exactly what changed:
-    // full descriptors for anything new, ids for anything removed, and
-    // (id, newParentGroupId) pairs for any survivor whose parent changed.
+    // Some mutations have effects the frontend can't predict.
+    // Snapshot topology before and after: ids, parents, edges.
+    // graphDeltaToVar() diffs the two. Never compares params.
     using GraphTopologySnapshot = graphwire::TopologySnapshot;
 
     juce::var nodeDescriptorToVar (const NodeDescriptor& d) const

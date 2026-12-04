@@ -42,8 +42,7 @@ void GraphBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("getEdgeState", this, &GraphBridge::handleGetEdgeState);
     r.add ("getNodePatch", this, &GraphBridge::handleGetNodePatch);
     r.add ("dumpProjectXml", this, &GraphBridge::handleDumpProjectXml);
-    // Dev/debug affordance: lets the frontend (notably SelfTestPanel) put a
-    // line in loom.log, so results are grep-able without reading a screenshot.
+    // Lets the frontend write to loom.log.
     r.add ("logMessage", this, &GraphBridge::handleLogMessage);
     r.add ("setControlTarget", this, &GraphBridge::handleSetControlTarget);
     r.add ("setEdgeAmount", this, &GraphBridge::handleSetEdgeAmount);
@@ -51,14 +50,8 @@ void GraphBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("setEdgeUnipolar", this, &GraphBridge::handleSetEdgeUnipolar);
 }
 
-// Returns a GraphTopologySnapshot-diffed delta (addedNodes carries the new
-// node's full descriptor) plus `newNodeId`, not just the id, so store.ts's
-// addNodeAt() can patch its local state via applyGraphDelta() instead of a
-// full refresh(). On a heavy-plugin graph that full getGraphState() walk is
-// seconds of frozen message thread per palette drop; the added node itself
-// is cheap to serialize (a palette node has ~0 params). Same delta+id shape
-// as handleDuplicateNodes. Bare `0` on bad args / unknown kind (the
-// frontend treats a missing newNodeId as failure).
+// Replies with a delta plus newNodeId. Bare 0 on failure.
+// A full refresh() freezes for seconds on heavy graphs.
 juce::var GraphBridge::handleAddNode (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 4))
@@ -73,14 +66,11 @@ juce::var GraphBridge::handleAddNode (const juce::Array<juce::var>& args)
 
     const juce::Point<float> position { static_cast<float> (static_cast<double> (args[1])),
                                         static_cast<float> (static_cast<double> (args[2])) };
-    // Node grouping: 0 (invalidNodeId) = root. See ui/src/store.ts's
-    // groupViewStack, the frontend's source for this argument.
+    // 0 means root.
     const auto parentGroupId = static_cast<NodeId> (static_cast<int64_t> (args[3]));
 
-    // addNodeWithDefaultPreset(), not addNode(): a palette/context-menu
-    // drop honours a "default" preset saved for this kind (right-click >
-    // Make Default Preset). sampleRate/blockSize are only consulted when
-    // such a preset exists and pulls in the createNodeFromPreset() path.
+    // Honours a "default" preset saved for this kind.
+    // Rate and block size only matter then.
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
 
     const auto before = snapshotGraphTopology();
@@ -92,14 +82,8 @@ juce::var GraphBridge::handleAddNode (const juce::Array<juce::var>& args)
     return delta;
 }
 
-// Returns a GraphTopologySnapshot-diffed delta (see BridgeModule.h's
-// comment on graphDeltaToVar), not a bare bool: removing a Group node
-// cascades (its GroupInput/GroupOutput children, its ordinary members, and
-// recursively any nested group's contents; see
-// ProjectController::removeNode's Group branch), and any edge touching a
-// removed node disappears with it. Diffing the graph's before/after state
-// reports that cascade exactly, without the frontend re-implementing it;
-// see store.ts's onNodesDelete. Null on bad args.
+// Removing a Group cascades to members and edges.
+// The topology diff reports that. Null on bad args.
 juce::var GraphBridge::handleRemoveNode (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 1))
@@ -110,10 +94,8 @@ juce::var GraphBridge::handleRemoveNode (const juce::Array<juce::var>& args)
     return graphDeltaToVar (before);
 }
 
-// Args: (nodeId, from, fromPort, to, toPort). One undo step, see
-// ProjectController::dissolveNode. Returns the same diffed GraphDelta as
-// handleRemoveNode, whose addedEdges carries the bridging wire, plus
-// `newEdgeId`. Null when refused or on bad args.
+// Args: `(nodeId, from, fromPort, to, toPort)`. One undo step.
+// Replies with a delta plus newEdgeId. Null when refused.
 juce::var GraphBridge::handleDissolveNode (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 5))
@@ -171,7 +153,7 @@ juce::var GraphBridge::handleDisconnectEdge (const juce::Array<juce::var>& args)
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // False when refused (a frozen set's wire), so the frontend keeps it.
+    // False when refused, e.g. frozen wires. Frontend keeps it.
     return juce::var (controller.disconnectEdge (static_cast<EdgeId> (static_cast<int64_t> (args[0]))));
 }
 
@@ -300,15 +282,9 @@ juce::var GraphBridge::handleDuplicateNode (const juce::Array<juce::var>& args)
     return juce::var (static_cast<int64_t> (newId));
 }
 
-// Returns a GraphTopologySnapshot-diffed delta, not just the new node ids:
-// duplicateNodes() also re-creates any edge whose endpoints are both within
-// the duplicated set (reconnectDuplicatedInternalEdges), at ids the caller
-// can't know in advance. The delta's addedEdges covers those, so store.ts's
-// duplicateNodes() can patch its local nodes/edges arrays directly instead
-// of a full refresh(). `newNodeIds` rides alongside the delta (in request
-// order, duplicates of unknown/failed source ids omitted) so the frontend
-// can re-select exactly the new nodes without re-deriving that order from
-// addedNodes' unordered array. Null on bad args.
+// Replies with a delta plus newNodeIds, in request order.
+// Internal edges are re-created at unpredictable ids.
+// Failed source ids are omitted. Null on bad args.
 juce::var GraphBridge::handleDuplicateNodes (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 3))
@@ -337,17 +313,9 @@ juce::var GraphBridge::handleDuplicateNodes (const juce::Array<juce::var>& args)
     return delta;
 }
 
-// Returns a GraphTopologySnapshot-diffed delta, not just the new group id:
-// createGroup() adds three new nodes (Group + its GroupInput/GroupOutput)
-// and rewires every edge crossing the new boundary into two new edges
-// through Group Input/Output, removing the original, all at ids the caller
-// can't predict (see ProjectController::createGroup: each boundary port is
-// created on demand, per crossing edge). The delta's addedNodes/addedEdges/
-// removedEdgeIds/reparented cover all of that, so store.ts's
-// groupSelection() can patch its local state directly instead of a full
-// refresh(). `groupId` rides alongside the delta for which addedNodes entry
-// to select. Null on bad args or if createGroup() failed (empty/unknown
-// memberIds).
+// Replies with a delta plus groupId.
+// Boundary edges are rewired at unpredictable ids.
+// Null on bad args or empty or unknown members.
 juce::var GraphBridge::handleCreateGroup (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 2))
@@ -369,10 +337,7 @@ juce::var GraphBridge::handleCreateGroup (const juce::Array<juce::var>& args)
     return delta;
 }
 
-// The Palette's "Group" entry, dragged as an empty row with no preset path.
-// See ProjectController::createEmptyGroup. Always succeeds (no member list
-// to reject), so unlike handleCreateGroup this never returns null for bad
-// topology, only for a malformed args array.
+// Palette "Group" with no preset. Null only on bad args.
 juce::var GraphBridge::handleCreateEmptyGroup (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 3))
@@ -396,15 +361,9 @@ juce::var GraphBridge::handleUngroupNode (const juce::Array<juce::var>& args)
     if (! hasArgs (args, 1))
         return juce::var();
 
-    // A GraphDelta, not a bare bool, so store.ts's ungroupSelection can patch
-    // its local state instead of a full getGraphState() refetch: the group
-    // and its Group Input/Output land in removedNodeIds, their edges in
-    // removedEdgeIds, and every promoted member in `reparented`. Null on
-    // failure (not a Group, bad args).
+    // GraphDelta: members land in `reparented`. Null on failure.
     const auto groupId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
-    // A group exposing params to an outer Group loses those mirror knobs
-    // along with itself; updatedNodes carries every ancestor's fresh
-    // descriptor so the frontend never needs a full refetch for it.
+    // Outer groups lose mirror knobs. updatedNodes carries ancestors.
     const auto ancestors = graphwire::ancestorGroupIds (controller, groupId);
     const auto before = snapshotGraphTopology();
     if (! controller.ungroupNode (groupId))
@@ -435,9 +394,8 @@ juce::var GraphBridge::handleAddGroupPort (const juce::Array<juce::var>& args)
         return juce::var (0);
     }
 
-    // NodePatch over the I/O node and its parent Group, the only two nodes
-    // addGroupPortToTree touches, plus the new port id. Still a bare 0 on
-    // failure.
+    // NodePatch of I/O node and parent, plus port id.
+    // Bare 0 on failure.
     const auto* ioDesc = controller.getGraphModel().getNodeDescriptor (ioNodeId);
     const auto parentGroupId = ioDesc != nullptr ? ioDesc->parentGroupId : invalidNodeId;
     const auto before = snapshotGraphTopology();
@@ -456,8 +414,7 @@ juce::var GraphBridge::handleRemoveGroupPort (const juce::Array<juce::var>& args
     if (! hasArgs (args, 2))
         return juce::var (false);
 
-    // Same two-node NodePatch as handleAddGroupPort; removedEdgeIds carries
-    // whatever wire was plugged into either side of the port.
+    // removedEdgeIds carries wires on either side of the port.
     const auto ioNodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto portId = static_cast<PortId> (static_cast<int> (args[1]));
     const auto* ioDesc = controller.getGraphModel().getNodeDescriptor (ioNodeId);
@@ -478,10 +435,7 @@ juce::var GraphBridge::handleRenameGroupPort (const juce::Array<juce::var>& args
     return juce::var (controller.renameGroupPort (ioNodeId, portId, args[2].toString()));
 }
 
-// Node grouping: same shape as handleSetControlTarget (Modulation system,
-// below). Returns just a success flag; the frontend follows up with a
-// refresh() to pick up the new/removed mirror param on the parent Group and
-// the exposedToGroup flag on the source.
+// Returns success only. The frontend then calls refresh().
 juce::var GraphBridge::handleSetGroupParamExposed (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 3))
@@ -491,9 +445,7 @@ juce::var GraphBridge::handleSetGroupParamExposed (const juce::Array<juce::var>&
     const auto paramId = static_cast<uint32_t> (static_cast<int> (args[1]));
     const bool enabled = static_cast<bool> (args[2]);
 
-    // Node patch over TWO nodes: the member's exposedToGroup flag and its
-    // parent Group's mirror knob (plus, on disable, the mirror's Control
-    // port and any wire into it).
+    // Patches the member and its parent Group.
     const auto* member = controller.getGraphModel().getNodeDescriptor (nodeId);
     const auto parentGroupId = member != nullptr ? member->parentGroupId : invalidNodeId;
     const auto before = snapshotGraphTopology();
@@ -502,10 +454,7 @@ juce::var GraphBridge::handleSetGroupParamExposed (const juce::Array<juce::var>&
     return graphwire::nodePatchToVar (controller, nodeId, before, { parentGroupId });
 }
 
-// Modulation system: returns a node patch (same as setPluginBusEnabled
-// above) carrying the new/removed Control port, the param's
-// mappedControlPort field, and any wire a disable dropped, so the frontend
-// swaps in this one node instead of refetching the whole graph.
+// Returns a node patch with port, mapping and dropped wires.
 juce::var GraphBridge::handleSetControlTarget (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 3))
@@ -557,11 +506,9 @@ juce::var GraphBridge::handleSetEdgeUnipolar (const juce::Array<juce::var>& args
     return juce::var (true);
 }
 
-// Undo and redo reply with a GraphDelta, not a bare true: adds and removes
-// from the topology diff, plus every node and edge the step touched in
-// place. The frontend patches that in rather than refetching the whole
-// graph. `full` is set when the step rebuilt everything, and the frontend
-// refetches as it always did.
+// Undo and redo reply with a GraphDelta.
+// It includes nodes and edges touched in place.
+// `full` means everything rebuilt, so the frontend refetches.
 juce::var GraphBridge::undoRedoReply (const GraphTopologySnapshot& before) const
 {
     const auto& outcome = controller.getLastUndoOutcome();
@@ -573,7 +520,7 @@ juce::var GraphBridge::undoRedoReply (const GraphTopologySnapshot& before) const
 
 juce::var GraphBridge::handleUndo()
 {
-    // An undo rebuilds the graph a freeze render or export is playing.
+    // Undo rebuilds the graph a freeze or export is playing.
     if (ctx.offlineRenderActive)
         return juce::var (false);
 
@@ -601,12 +548,8 @@ juce::var GraphBridge::handleGetGraphState() const
     return graphwire::graphStateToVar (controller);
 }
 
-// Lightweight counterpart to handleGetGraphState() above: canUndo/canRedo/
-// tempo/isPlaying only, skipping the nodes/edges walk that dominates that
-// call's cost on a large graph. store.ts's syncState() calls this instead
-// of a full refresh() after an edit whose optimistic local patch already
-// accounts for every node/edge it could have touched. See that function for
-// which edits qualify.
+// handleGetGraphState() without the costly nodes and edges walk.
+// See store.ts syncState() for which edits use it.
 juce::var GraphBridge::handleGetSyncState() const
 {
     auto* state = new juce::DynamicObject();
@@ -617,15 +560,8 @@ juce::var GraphBridge::handleGetSyncState() const
     return juce::var (state);
 }
 
-// store.ts's onConnect() used to follow every connectEdge() with a full
-// refresh() (handleGetGraphState()) just to learn the new edge's
-// descriptor. On a graph with a few heavy PluginInstance nodes (thousands
-// of exposed params each), that full nodes walk is what made "wire two
-// nodes together" freeze the UI, the same bug handleGetSyncState() above
-// fixed for param/position edits. This returns only the one edge
-// connectEdge() just created (edgeToVar() has no node/param lookups) plus
-// the same sync scalars, so onConnect() can patch its local edges array
-// directly.
+// Returns one new edge plus sync scalars.
+// A full nodes walk freezes the UI on heavy graphs.
 juce::var GraphBridge::handleGetEdgeState (const juce::Array<juce::var>& args) const
 {
     if (! hasArgs (args, 1))
@@ -645,10 +581,8 @@ juce::var GraphBridge::handleGetEdgeState (const juce::Array<juce::var>& args) c
     return juce::var (state);
 }
 
-// Node counterpart of handleGetEdgeState: one node's fresh descriptor as a
-// NodePatch, for a change the frontend only learns about from a push (a
-// Resampler section drained by the 30Hz poll). The snapshot is taken now,
-// so removedEdgeIds is always empty. False for an unknown node.
+// One node's NodePatch, for changes only known by push.
+// removedEdgeIds is always empty. false for unknown node.
 juce::var GraphBridge::handleGetNodePatch (const juce::Array<juce::var>& args) const
 {
     if (! hasArgs (args, 1))

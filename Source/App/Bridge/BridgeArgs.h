@@ -8,48 +8,37 @@
 #include <utility>
 #include <vector>
 
-/*  Argument decoding shared by more than one bridge module. Everything on
-    the C++ side works in enums and ids; the strings and loose JS shapes stop
-    here. */
+/*  Argument decoding shared between bridge modules.
+    C++ works in enums and ids. Loose JS shapes stop here. */
 
 namespace loom::bridge
 {
 
-// Defensive: a malformed call from JS (wrong arg count/type) should fail
-// cleanly, not crash the message thread.
+// A malformed JS call must fail cleanly, not crash.
 [[nodiscard]] inline bool hasArgs (const juce::Array<juce::var>& args, int count)
 {
     return args.size() >= count;
 }
 
-// Bridge string -> NodeKind. Each kind's string is its registry wireName.
-// Group/GroupInput/GroupOutput are deliberately not creatable by name
-// (ProjectController::createGroup is their only creation route), so a stray
-// empty Group can never be spawned via the palette's generic path.
+// Bridge string to NodeKind, by registry wireName.
+// Group kinds are not creatable by name. createGroup is the route.
 [[nodiscard]] std::optional<NodeKind> nodeKindFromString (const juce::String& s);
 
-// The one place a PortKind is decoded FROM the frontend rather than only
-// serialised to it (addGroupPort's and setTunnelKind's `kind` argument).
-// nullopt for an unrecognised string.
+// Decodes a PortKind from the frontend. nullopt if unknown.
 [[nodiscard]] std::optional<PortKind> portKindFromString (const juce::String& s);
 
-// [{ nodeId, x, y }], as moveNodes, spliceNodeOntoEdge and
-// setOverviewNodePositions send it.
+// [{ nodeId, x, y }]
 [[nodiscard]] std::vector<ProjectController::NodeMove> nodeMovesFromVar (const juce::var& list);
 
-// AudioLoop tracks as AudioLoopEditor.tsx sends them: [{ clips: [{
-// samplePath, startBeat, lengthBeats, sourceOffsetSeconds, ... }] }].
-// Shared by setAudioLoopTracks and setArrangementAndAudioLoops.
+// [{ clips: [{ samplePath, startBeat, lengthBeats, ... }] }]
 [[nodiscard]] std::vector<AudioLoopTrackDescriptor> audioLoopTracksFromVar (const juce::var& tracksVar);
 
-// Drawn curve points as every curve editor sends them: [{ x, y, curve }].
-// Missing fields read as 0. Not sorted or clamped: each caller has its own
-// contract for that.
+// [{ x, y, curve }]. Missing fields read 0.
+// Not sorted or clamped. Each caller owns that.
 [[nodiscard]] std::vector<CurveLfoPoint> curvePointsFromVar (const juce::var& pointsVar);
 
-// Any handler that may instantiate a plugin (addNode, duplicate, undo/redo,
-// a project load, a preset) needs a real sample rate and block size. Falls
-// back to the defaults PluginHostingTests.cpp uses when no device is open.
+// For handlers that may instantiate a plugin.
+// Falls back to test defaults with no device open.
 [[nodiscard]] std::pair<double, int> currentDeviceRateAndBlockSize (juce::AudioDeviceManager& deviceManager);
 
 } // namespace loom::bridge

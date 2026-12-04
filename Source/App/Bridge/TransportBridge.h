@@ -5,10 +5,8 @@
 namespace loom
 {
 
-/*  Play/stop, tempo, seek and the arrangement panel: its lanes, Live and
-    Record state, plus the transport-position, arrangement-live and
-    arrangement-recording pushes. Every transport call is refused while a
-    song export owns the transport (BridgeContext::ctx.offlineRenderActive). */
+/*  Transport and the arrangement panel.
+    Transport calls are refused during a song export. */
 class TransportBridge final : public BridgeModule
 {
 public:
@@ -18,13 +16,10 @@ public:
     void tick (BridgeTick&) override;
 
 private:
-    // Arrangement panel — see ProjectController's own doc comments.
-    // getArrangement() / setArrangement(state) return
-    // { ok, arrangement } (ok false = refused, arrangement unchanged);
-    // setArrangementAndAudioLoops(state, [{ nodeId, tracks, loopLengthBeats }])
-    // returns the same, one undo step for all of it;
-    // seekTransport(ppq); resumeArrangementLane(nodeId);
-    // setNodeInArrangement(nodeId, bool) returns { ok, arrangement } too.
+    // setArrangement returns { ok, arrangement }.
+    // ok false means refused and unchanged.
+    // setArrangementAndAudioLoops is one undo step.
+    // setNodeInArrangement replies likewise.
     juce::var handleGetArrangement() const;
     juce::var handleSetArrangement (const juce::Array<juce::var>& args);
     juce::var handleSetArrangementAndAudioLoops (const juce::Array<juce::var>& args);
@@ -34,12 +29,11 @@ private:
     juce::var handleSetParamInArrangement (const juce::Array<juce::var>& args);
     juce::var handleResumeAutomationLane (const juce::Array<juce::var>& args);
 
-    // 30Hz, only when changed: { detachedNodeIds, currentSegment: { [nodeId]: clipId } }.
+    // { detachedNodeIds, currentSegment }. Only on change.
     void pushArrangementLiveEvent (int ticksSinceBatchResync);
     juce::String lastArrangementLivePayload;
 
-    // Automation record: the Record button, and the arrangement-recording
-    // push (open takes' new points, commits, notices).
+    // Automation Record button and its push.
     juce::var handleSetArrangementLive (const juce::Array<juce::var>& args);
     juce::var handleSetArrangementRecord (const juce::Array<juce::var>& args);
     void pushArrangementRecordingEvent();
@@ -56,22 +50,12 @@ private:
     juce::var handleResume();
     juce::var stopResult (bool keepPosition);
 
-    // The toolbar's click toggle: getMetronomeEnabled() / setMetronomeEnabled(bool),
-    // both return the live state. Written through to AppSettings.
+    // Metronome toggle, returns live state. Written to AppSettings.
     juce::var handleGetMetronomeEnabled() const;
     juce::var handleSetMetronomeEnabled (const juce::Array<juce::var>& args);
 
-    // M10 polish: §6.1's "playhead" push event, previously unimplemented
-    // (see docs/agents/architecture.md's §4 note) — same 30Hz timerCallback
-    // cadence as the param-changed/plugin-crashed polls above. Reads
-    // TransportState::getPosition() directly (atomics, safe from the
-    // message thread — see that class's own comment) rather than adding a
-    // ProjectController accessor, since there's nothing to poll-for-change
-    // here: position always moves, so it's pushed unconditionally every
-    // tick. PianoRollNode.tsx derives its own highlighted step from
-    // ppqPosition mod its patternLengthBeats — the same arithmetic
-    // PianoRollProcessor::processBlock uses, so the highlight tracks
-    // exactly what's audible rather than approximating it client-side.
+    // The "playhead" push, every tick, as position always moves.
+    // The UI mirrors PianoRollProcessor's step arithmetic.
     void pushTransportPositionEvent();
 
     JUCE_DECLARE_NON_COPYABLE (TransportBridge)

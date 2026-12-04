@@ -1,46 +1,26 @@
 #include "WindowBridge.h"
 #include "BridgeArgs.h"
 
-// Custom window chrome (handleStartWindowDrag): the win32 "fake caption
-// click" trick needs raw PostMessage/WM_NCLBUTTONDOWN, not anything JUCE
-// wraps — see ClapPluginFormat.cpp for the existing precedent of reaching
-// for the platform header directly rather than a JUCE abstraction that
-// doesn't exist for this. NOMINMAX/WIN32_LEAN_AND_MEAN first, same reason
-// any Windows.h include needs them in a codebase that already uses
-// std::min/max and juce::var freely.
+// Window drag needs raw win32 calls JUCE doesn't wrap.
+// NOMINMAX first, because of std::min and std::max.
 #if JUCE_WINDOWS
  #define WIN32_LEAN_AND_MEAN
  #define NOMINMAX
  #include <windows.h>
- #include <commctrl.h>   // SetWindowSubclass / DefSubclassProc — see the
-                         // maximised-window resize guard near the window
-                         // chrome section below. comctl32 is already linked
-                         // (JUCE's juce_gui_basics.cpp #pragma comment(lib)).
+ #include <commctrl.h>   // SetWindowSubclass / DefSubclassProc. See the
+                         // maximised-window resize guard under window chrome.
+                         // comctl32 is already linked via JUCE's
+                         // juce_gui_basics.cpp `#pragma comment(lib)`.
 #endif
 namespace loom
 {
 
 using namespace bridge;
 
-// See this function's declaration in WindowBridge.h for the JUCE bug this
-// works around. juce::ResizableWindow::setFullScreen(true) on Windows
-// delegates to HWNDComponentPeer::setFullScreen(), which calls
-// ShowWindow(hwnd, SW_SHOWMAXIMIZED). Normally correct, but that peer's
-// WM_NCCALCSIZE handler (only reached because this window has no native
-// titlebar) then re-pads the maximised rect using the monitor's full
-// bounds instead of its work-area bounds, undoing Windows' own
-// taskbar-avoidance.
-//
-// Can't fix this with juce::Component::setBounds() afterward: that goes
-// through ComponentPeer::updateBounds(), which always calls the Windows
-// peer's setBounds(bounds, /*isNowFullScreen*/ false). The hardcoded
-// `false` doesn't match the peer's still-true isFullScreen(), so the peer's
-// setBounds() reads that mismatch as "user is restoring the window" and
-// calls setFullScreen(false) (SW_SHOWNORMAL), silently un-maximising it.
-// So this reaches for the same raw-HWND escape hatch handleStartWindowDrag()
-// uses and repositions the window directly with SetWindowPos, below JUCE's
-// bounds/fullscreen bookkeeping. isFullScreen() (and so the frontend's
-// restore-icon state) is unaffected.
+// JUCE pads a maximised borderless window to full monitor.
+// setBounds() would silently un-maximise it.
+// So move the HWND directly with SetWindowPos.
+// isFullScreen() stays unaffected.
 void fixMaximizedWindowBoundsForTaskbar (juce::ResizableWindow& window)
 {
 #if JUCE_WINDOWS
@@ -76,25 +56,13 @@ void fixMaximizedWindowBoundsForTaskbar (juce::ResizableWindow& window)
 #if JUCE_WINDOWS
 namespace
 {
-    // Custom window chrome: the maximised-window resize guard. Defined up
-    // here (not next to the other window-chrome code lower down) so both
-    // ~WindowBridge and installMaximizedResizeGuardIfNeeded() can name it.
-    //
-    // Any constant unique within this HWND's SetWindowSubclass chain. JUCE's
-    // own peer owns the raw WndProc directly and never uses the subclass
-    // API, so there is nothing here to collide with.
+    // Maximised-window resize guard.
+    // Any id unique within this HWND's subclass chain.
     constexpr UINT_PTR kMaximizedNoResizeSubclassId = 1;
 
-    // Loom's MainWindow is borderless (Main.cpp: setUsingNativeTitleBar
-    // (false)). For that case JUCE's peer emulates a resize border itself,
-    // returning HTLEFT/HTRIGHT/HTTOP/HTBOTTOM/corner codes from WM_NCHITTEST
-    // for any point near a window edge (juce_Windowing_windows.cpp's
-    // peerWindowProc). Unlike the WM_NCCALCSIZE handler right beside it,
-    // that hit-test has no isFullScreen() guard - so a maximised window
-    // still exposes a live resize strip along every edge, and dragging one
-    // makes Windows un-maximise and resize. Fold those size hit codes back
-    // to HTCLIENT while the window is maximised; leave the restored window,
-    // and every other message, exactly as JUCE returned it.
+    // JUCE emulates resize borders even when maximised.
+    // Dragging one would un-maximise the window.
+    // Fold those hit codes back to HTCLIENT then.
     LRESULT CALLBACK maximizedNoResizeSubclassProc (HWND hwnd, UINT message, WPARAM wParam,
                                                     LPARAM lParam, UINT_PTR, DWORD_PTR)
     {
@@ -112,9 +80,7 @@ namespace
 WindowBridge::~WindowBridge()
 {
    #if JUCE_WINDOWS
-    // Content component is destroyed before the window drops its peer, so the
-    // HWND is still valid here. A WM_NCDESTROY would auto-remove the subclass
-    // anyway, but do it explicitly rather than rely on teardown order.
+    // The HWND is still valid. Remove the subclass explicitly.
     if (maximizedResizeGuardInstalled)
         if (auto* top = ctx.hostComponent.getTopLevelComponent())
             if (auto* peer = top->getPeer())
@@ -155,9 +121,8 @@ juce::var WindowBridge::handleFrontendReady()
 
 namespace
 {
-    // Set per file by CMakeLists.txt. A fork changes LOOM_SOURCE_URL to its
-    // own repository: the AGPL asks that users can reach the source of the
-    // version they run.
+    // A fork must set LOOM_SOURCE_URL to its own repo.
+    // The AGPL requires reachable source.
    #ifndef LOOM_SOURCE_URL
     #define LOOM_SOURCE_URL ""
    #endif
@@ -165,8 +130,7 @@ namespace
     #define LOOM_COPYRIGHT ""
    #endif
 
-    // The licence and notices files the installer and the portable zip put
-    // next to Loom.exe. A development build has neither.
+    // Licence files sit beside Loom.exe, except in dev builds.
     juce::File besideExe (const char* name)
     {
         return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (name);
@@ -188,7 +152,7 @@ juce::var WindowBridge::handleOpenAppLink (const juce::Array<juce::var>& args)
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // A fixed set of targets, so the page can never open an arbitrary URL.
+    // Fixed targets: the page can't open arbitrary URLs.
     const auto kind = args[0].toString();
     const juce::String sourceUrl (LOOM_SOURCE_URL);
 
@@ -218,10 +182,8 @@ juce::var WindowBridge::handleWrapCursorVertically()
     if (! GetMonitorInfo (MonitorFromPoint (pos, MONITOR_DEFAULTTONEAREST), &info))
         return juce::var (false);
 
-    // Physical pixels: the process is per-monitor DPI aware, so cursor and
-    // monitor rects share one space. The edge zone is wide enough to catch
-    // the cursor before the OS clamps it. The warp keeps the overshoot and
-    // lands just outside the opposite zone, so it never bounces back.
+    // Physical pixels. The edge zone beats OS clamping.
+    // Land outside the opposite zone, so no bouncing back.
     constexpr LONG edge = 4;
     const auto& r = info.rcMonitor;
     const LONG span = (r.bottom - r.top) - 2 * edge;
@@ -283,15 +245,8 @@ juce::var WindowBridge::handleStartWindowDrag()
     {
         if (auto hwnd = static_cast<HWND> (peer->getNativeHandle()))
         {
-            // WM_SYSCOMMAND/SC_MOVE (below) is a documented no-op while the
-            // window is maximised (the app's default launch state, see
-            // Main.cpp's setFullScreen(true)), because Windows only runs its
-            // built-in "restore, then reposition so the clicked point stays
-            // under the cursor" behaviour for a genuine WM_NCLBUTTONDOWN/
-            // HTCAPTION caption click, a path this handler can't reach (see
-            // the comment further down for why). So do that restore-and-
-            // reposition step ourselves first when needed, then hand off to
-            // the same SC_MOVE mechanism the already-windowed case uses.
+            // SC_MOVE does nothing while maximised, the launch state.
+            // So restore and reposition first, then SC_MOVE.
             if (rw != nullptr && rw->isFullScreen())
             {
                 POINT cursorPos;
@@ -312,51 +267,21 @@ juce::var WindowBridge::handleStartWindowDrag()
                 const auto restoredWidth = restoredRect.right - restoredRect.left;
                 const auto restoredHeight = restoredRect.bottom - restoredRect.top;
 
-                // 20px: half the Toolbar's h-10 (40px) header height
-                // (ui/src/App.tsx), so the header lands back roughly under
-                // the cursor, the way a real title bar's
-                // restore-while-dragging keeps the caption under the mouse.
+                // Half the toolbar height, keeping the header under cursor.
                 const auto newLeft = (int) juce::jmax (0.0, cursorPos.x - fracX * restoredWidth);
                 const auto newTop = juce::jmax (0L, cursorPos.y - 20L);
                 SetWindowPos (hwnd, nullptr, newLeft, newTop, restoredWidth, restoredHeight,
                               SWP_NOZORDER | SWP_NOACTIVATE);
             }
 
-            // Previously this posted WM_NCLBUTTONDOWN/HTCAPTION (the usual
-            // "pretend the caption was clicked" trick), which relies on
-            // JUCE's peer (juce_Windowing_windows.cpp's
-            // HWNDComponentPeer::onNcLButtonDown/doMouseMove) deferring the
-            // DefWindowProc hand-off until it sees a follow-up mouse move
-            // classified as non-client (WM_NCMOUSEMOVE) at this window. That
-            // classification comes from a live WM_NCHITTEST at the cursor's
-            // current point, which Windows only sends to this top-level HWND
-            // for points not already covered by a child window. WebView2 is
-            // a real child HWND that fills 100% of the client area here, so
-            // every point the user can put the cursor over hit-tests to the
-            // WebView2 child instead, the deferred non-client move never
-            // arrives, and DefWindowProc's real move loop never starts.
-            // Confirmed by reproducing with a real OS-level SendInput drag
-            // over an empty header point: the window's rect never changed by
-            // even one pixel across a 150x100 drag.
+            // The WM_NCLBUTTONDOWN caption trick fails here.
+            // The WebView2 child covers the whole client area.
+            // So no non-client move ever arrives.
             //
-            // WM_SYSCOMMAND/SC_MOVE takes a different, unconditional path:
-            // DefWindowProc's SC_MOVE handling doesn't wait for any prior
-            // hit-test, and the low 0x0002 bit (undocumented but
-            // long-standing, the same one every "drag a borderless window
-            // from inside its own client area" implementation relies on)
-            // tells it to track the mouse from its current position rather
-            // than switching to keyboard-driven move mode. Once
-            // DefWindowProc's loop is running it calls SetCapture() on this
-            // HWND, and capture always wins over child-window hit testing, so
-            // the WebView2 coverage that broke the old trick stops mattering
-            // from here on. Aero Snap still works, same native loop either
-            // way.
+            // SC_MOVE with the 0x0002 bit tracks the mouse.
+            // Its capture beats child hit testing. Aero Snap works.
             //
-            // PostMessage, not SendMessage, for reentrancy: this handler
-            // already runs from inside WebView2's native-function-invoke
-            // call stack on the message thread, and SendMessage would call
-            // the WndProc synchronously from inside that in-progress call
-            // rather than as a fresh dispatch off the message loop.
+            // PostMessage, not SendMessage: we are inside a WebView2 call.
             ReleaseCapture();
             PostMessage (hwnd, WM_SYSCOMMAND, SC_MOVE | 0x0002, 0);
         }
@@ -375,10 +300,8 @@ void WindowBridge::pushWindowMaximizeChangedEventIfChanged()
     if (maximized == lastKnownWindowMaximized)
         return;
 
-    // Reached here without going through handleToggleMaximizeWindow(), e.g.
-    // Aero-snapping the draggable header to the screen's top edge, so the
-    // taskbar-covering JUCE bug fix needs applying here too, not just in
-    // that handler.
+    // Aero Snap maximises without the toggle handler.
+    // So the taskbar fix applies here too.
     if (maximized)
         fixMaximizedWindowBoundsForTaskbar (*rw);
 
@@ -398,7 +321,7 @@ void WindowBridge::installMaximizedResizeGuardIfNeeded()
     auto* peer = top != nullptr ? top->getPeer() : nullptr;
     auto hwnd = peer != nullptr ? static_cast<HWND> (peer->getNativeHandle()) : nullptr;
     if (hwnd == nullptr)
-        return;   // peer not on desktop yet - try again next tick
+        return;   // Peer not on desktop yet: retry next tick.
 
     SetWindowSubclass (hwnd, maximizedNoResizeSubclassProc, kMaximizedNoResizeSubclassId, 0);
     maximizedResizeGuardInstalled = true;

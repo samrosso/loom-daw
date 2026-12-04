@@ -1,15 +1,8 @@
 /**
- * The app's in-app replacement for window.confirm. window.confirm blocks
- * the WebView's main thread while it is open, so every 30Hz push queued
- * behind it lands in one burst when it closes. This dialog is a plain
- * Radix Dialog instead: nothing stops while it is up.
+ * In-app window.confirm. The native one blocks the main thread.
  *
- * Call confirmDialog() from anywhere, a component or a bridge event
- * handler alike: it resolves true on Confirm, false on Cancel, Escape or
- * a click outside. Requests made while one is open wait their turn.
- * <ConfirmDialogHost /> is mounted once, in App.tsx.
- *
- * Same Radix Dialog shell as Settings.tsx/Shortcuts.tsx/ExportSong.tsx.
+ * confirmDialog() resolves true on Confirm, false otherwise.
+ * Concurrent requests queue.
  */
 import { create } from "zustand";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -47,8 +40,7 @@ export function ConfirmDialogHost() {
   const request = useConfirmQueue((s) => s.queue[0]);
   if (!request) return null;
   return (
-    // Keyed per request, so the next one in the queue mounts fresh and
-    // gets its own autofocus.
+    // Keyed per request, so autofocus works again.
     <Dialog.Root key={request.id} open onOpenChange={(open) => !open && settle(request, false)}>
       <Dialog.Portal>
         <Dialog.Overlay className="panel-dialog__overlay" />

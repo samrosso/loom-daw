@@ -1,21 +1,9 @@
 /**
- * Drives a scripted sequence of real bridge calls (addNode, connectEdge,
- * setParam, duplicateNode, moveNode, undo, redo, disconnectEdge, removeNode)
- * and reports pass/fail for each step, alongside the resulting ValueTree XML
- * dump.
+ * Scripted real bridge calls with pass/fail reports.
+ * Exercises the same calls real gestures make.
  *
- * This is how M2's acceptance criterion — "the visible graph matching a
- * debug dump of the underlying ValueTree" — gets checked without a human at
- * the keyboard: it exercises the exact same bridge functions a real drag/
- * connect/delete gesture would call (Canvas.tsx and store.ts), so a pass
- * here means the full JS -> native function -> ProjectController ->
- * GraphModel/ProjectState -> response -> store refresh -> React re-render
- * path actually works, not just that the individual pieces compile.
- *
- * Only active with ?selftest=1 (see MainComponent.cpp's LOOM_SELFTEST
- * handling and scripts/selftest.ps1) — literal mouse drag-and-drop and
- * keyboard-driven delete still rely on React Flow's own tested handling of
- * onDrop/deleteKeyCode, which this script doesn't re-simulate.
+ * Only active with ?selftest=1, see scripts/selftest.ps1.
+ * Mouse drag and keyboard delete are not simulated.
  */
 import { useEffect, useState } from "react";
 import * as bridge from "@/bridge";
@@ -36,10 +24,7 @@ async function runSelfTest(
   report: (r: StepResult) => void,
   refresh: () => Promise<void>
 ): Promise<string> {
-  // Every count this script asserts is RELATIVE to whatever was already on
-  // the canvas when it started: a brand new project ships a pre-wired
-  // Mixer -> Output (see ProjectController's constructor), and the final
-  // step's old hardcoded absolute counts went stale the moment that landed.
+  // Counts are relative: new projects ship pre-wired nodes.
   const baseline = await bridge.getGraphState();
   const baselineNodes = baseline.nodes.length;
   const baselineEdges = baseline.edges.length;
@@ -70,10 +55,7 @@ async function runSelfTest(
   report({ label: "connectEdge(pan -> mixer)", pass: edge2 > 0, detail: `id=${edge2}` });
   await refresh();
 
-  // M3: Output joins the palette as a real AudioGraphIOProcessor. Wiring the
-  // mixer into it proves the same addNode/connectEdge path that placed
-  // Gain/Pan/Mixer also reaches the live audio engine, not just the metadata
-  // layer — GraphModel::createProcessorForKind is what actually backs this.
+  // Output proves the calls reach the live engine.
   const outputId = (await bridge.addNode("output", 550, 300, 0)).newNodeId;
   report({ label: "addNode(output)", pass: outputId > 0, detail: `id=${outputId}` });
 
@@ -90,11 +72,7 @@ async function runSelfTest(
     detail: `Gain param = ${gainAfter?.params[0]?.value}`,
   });
 
-  // Classic node-editor UX pass: duplicateNode should clone the gain's
-  // current (non-default) param value under a fresh id, offset from the
-  // source — then clean it up immediately so it doesn't affect the node
-  // counts the later steps assert, and so this transaction isn't what the
-  // upcoming undo()/redo() pair ends up targeting.
+  // Clean up at once, so later counts and undo hold.
   const gainCopyId = await bridge.duplicateNode(gainId, 24, 24);
   const afterDuplicate = await bridge.getGraphState();
   const gainCopy = afterDuplicate.nodes.find((n) => n.id === gainCopyId);
@@ -106,12 +84,7 @@ async function runSelfTest(
   await bridge.removeNode(gainCopyId);
   await refresh();
 
-  // Modulation system: setControlTarget creates a Control input port for
-  // Gain's own param, an LFO's Mod Out wires into it, and the edge's
-  // amount round-trips through getGraphState() — then everything is torn
-  // down immediately so it doesn't affect the node/edge counts the final
-  // checks below assert, same "duplicate then clean up" pattern the
-  // duplicateNode step above already uses.
+  // Control target, LFO wire and amount round-trip.
   const lfoId = (await bridge.addNode("lfo", 100, 400, 0)).newNodeId;
   report({ label: "addNode(lfo)", pass: lfoId > 0, detail: `id=${lfoId}` });
 
@@ -156,14 +129,7 @@ async function runSelfTest(
   await bridge.removeNode(lfoId);
   await refresh();
 
-  // 3-Band Splitter — verify it spawns with 1 audio in + 3 audio outs
-  // (Low/Mid/High) + 6 params (2 crossover freqs, Slope, 3 per-band Gain
-  // knobs — see Source/Nodes/BandSplitterProcessor.h), that a param
-  // round-trips through setParam, and that its multi-output-bus wiring
-  // (GraphModel::createProcessorForKind, the first node with more than one
-  // audio OUTPUT bus) reaches the live graph via connectEdge — then torn
-  // down immediately, same "duplicate then clean up" pattern the LFO/
-  // modulation-target steps above already use.
+  // 3-Band Splitter: ports, params and multi-bus wiring.
   const splitterId = (await bridge.addNode("bandsplitter", 100, 450, 0)).newNodeId;
   const afterSplitterAdd = await bridge.getGraphState();
   const splitterDesc = afterSplitterAdd.nodes.find((n) => n.id === splitterId);
@@ -204,9 +170,7 @@ async function runSelfTest(
   await bridge.removeNode(splitterOutputNodeId);
   await refresh();
 
-  // Parametric EQ — 1 audio in + 1 audio out, Output Gain + Auto Gain + 8
-  // bands x 6 params (see Source/Nodes/ParametricEqProcessor.h), Freq and Q
-  // carry a log taper, and a band's Freq round-trips through setParam.
+  // Parametric EQ: ports, params and log taper.
   const eqId = (await bridge.addNode("parametricEq", 100, 450, 0)).newNodeId;
   const eqDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === eqId);
   const eqBand3Freq = eqDesc?.params.find((p) => p.id === 100 + 2 * 10 + 2);
@@ -235,9 +199,7 @@ async function runSelfTest(
   await bridge.removeNode(eqId);
   await refresh();
 
-  // Arpeggiator — 1 MIDI in + 1 MIDI out, Mode/Rate/Feel/Octaves/Gate/
-  // Swing/Latch (see Source/Nodes/ArpeggiatorProcessor.h), Rate defaulting
-  // to 1/16 (index 4), and Mode round-trips through setParam.
+  // Arpeggiator: ports, defaults and a param round-trip.
   const arpId = (await bridge.addNode("arpeggiator", 100, 450, 0)).newNodeId;
   const arpDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === arpId);
   const arpRate = arpDesc?.params.find((p) => p.id === 2);
@@ -263,9 +225,7 @@ async function runSelfTest(
   await bridge.removeNode(arpId);
   await refresh();
 
-  // Pitch Tracker: 1 audio in + 1 MIDI out, no audio out, 5 params (see
-  // Source/Nodes/PitchTrackerProcessor.h), Range Low defaulting to 36, and
-  // Range High round-trips through setParam.
+  // Pitch Tracker: ports, defaults and a param round-trip.
   const ptId = (await bridge.addNode("pitchTracker", 100, 450, 0)).newNodeId;
   const ptDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === ptId);
   report({
@@ -291,9 +251,7 @@ async function runSelfTest(
   await bridge.removeNode(ptId);
   await refresh();
 
-  // Tunnel In/Out: a new Out joins the newest In's channel, a retype on the
-  // In carries the Out along, and a rename moves both ends. See
-  // ProjectController::setTunnelKind/renameTunnelChannel.
+  // Tunnels: joining, retype and rename.
   const tinId = (await bridge.addNode("tunnelIn", 100, 450, 0)).newNodeId;
   const toutId = (await bridge.addNode("tunnelOut", 300, 450, 0)).newNodeId;
   const tunnelPair = async () => {
@@ -328,8 +286,7 @@ async function runSelfTest(
   await bridge.removeNode(tinId);
   await refresh();
 
-  // Granular — MIDI In + Audio In + Audio Out, 16 params (see Source/Nodes/
-  // GranularProcessor.h), no sample yet, and Source round-trips to Live.
+  // Granular: ports, params, no sample yet.
   const granularId = (await bridge.addNode("granular", 100, 450, 0)).newNodeId;
   const granularDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === granularId);
   const granularKinds = granularDesc?.ports.map((p) => `${p.kind}:${p.direction}`).join(",");
@@ -356,8 +313,7 @@ async function runSelfTest(
   await bridge.removeNode(granularId);
   await refresh();
 
-  // Limiter — Audio In + Audio Out, 4 params (see Source/Nodes/
-  // LimiterProcessor.h); Lookahead round-trips as a whole-ms step.
+  // Limiter: ports and a stepped param.
   const limiterId = (await bridge.addNode("limiter", 100, 450, 0)).newNodeId;
   const limiterDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === limiterId);
   const limiterKinds = limiterDesc?.ports.map((p) => `${p.kind}:${p.direction}`).join(",");
@@ -385,8 +341,7 @@ async function runSelfTest(
   await bridge.removeNode(limiterId);
   await refresh();
 
-  // Gate — Audio In + Sidechain + Audio Out, 8 params (see Source/Nodes/
-  // GateProcessor.h); Mode round-trips to Expander.
+  // Gate: ports and Mode.
   const gateId = (await bridge.addNode("gate", 100, 450, 0)).newNodeId;
   const gateDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === gateId);
   const gatePorts = gateDesc?.ports.map((p) => `${p.name}:${p.direction}`).join(",");
@@ -409,9 +364,7 @@ async function runSelfTest(
   await bridge.removeNode(gateId);
   await refresh();
 
-  // Math — 2 Control In inputs + 1 Control Out (see Source/Nodes/
-  // MathProcessor.h); a cable into In 1 starts at depth 1, addMathInput
-  // grows to 3 inputs and removeMathInput shrinks back.
+  // Math: input add and remove.
   const mathId = (await bridge.addNode("math", 100, 450, 0)).newNodeId;
   const mathLfoId = (await bridge.addNode("lfo", 0, 450, 0)).newNodeId;
   const mathDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === mathId);
@@ -442,14 +395,7 @@ async function runSelfTest(
   await bridge.removeNode(mathLfoId);
   await refresh();
 
-  // Stereo Splitter/Merger — verify StereoSplitter spawns 1 audio in + 2
-  // mono audio outs (Left/Right) with no params, StereoMerger spawns the
-  // mirror image (2 mono audio ins + 1 audio out, no params), and that
-  // wiring Splitter's Left/Right Out straight into Merger's Left/Right In
-  // reaches the live graph on both the multi-OUTPUT-bus side and the
-  // multi-INPUT-bus side at once — see Source/Nodes/StereoSplitterProcessor.h
-  // / StereoMergerProcessor.h — then torn down immediately, same pattern the
-  // 3-Band Splitter block above uses.
+  // Stereo Splitter and Merger, wired to each other.
   const stereoSplitterId = (await bridge.addNode("stereosplitter", 100, 550, 0)).newNodeId;
   const afterStereoSplitterAdd = await bridge.getGraphState();
   const stereoSplitterDesc = afterStereoSplitterAdd.nodes.find((n) => n.id === stereoSplitterId);
@@ -591,15 +537,11 @@ async function runSelfTest(
   await bridge.removeNode(spliceNode);
   await refresh();
 
-  // Node grouping — same "exercise the real bridge path, then tear down
-  // before the final node/edge counts below" pattern the LFO/modulation
-  // steps above already use.
+  // Node grouping.
   const groupMember1 = (await bridge.addNode("gain", 100, 500, 0)).newNodeId;
   const groupMember2 = (await bridge.addNode("gain", 300, 500, 0)).newNodeId;
 
-  // createGroup now returns a GraphDelta (+ groupId) rather than a bare id —
-  // see GraphBridge::handleCreateGroup's own comment — extracted here so
-  // every downstream assertion below can keep treating groupId as a number.
+  // createGroup returns a delta plus groupId.
   const groupCreateResult = await bridge.createGroup([groupMember1, groupMember2], "SelfTest Group");
   const groupId = groupCreateResult?.groupId ?? 0;
   const afterCreateGroup = await bridge.getGraphState();
@@ -629,7 +571,7 @@ async function runSelfTest(
       groupPortId > 0 &&
       ioPort?.name === "Test Port" &&
       mirroredPort?.id === ioPort?.id &&
-      // The NodePatch must carry the parent Group too, or the canvas misses its mirrored port.
+      // The NodePatch needs the parent Group for its mirrored port.
       addPortPatch !== 0 &&
       addPortPatch.extraNodes.some((n) => n.id === groupId && n.ports.length === 1),
     detail: `portId=${groupPortId}, ioPort=${ioPort?.name}, mirroredPortId=${mirroredPort?.id}`,
@@ -643,8 +585,7 @@ async function runSelfTest(
     detail: `name=${afterRename.nodes.find((n) => n.id === groupId)?.name}`,
   });
 
-  // Generic node rename — unlike renameGroup above, works on any node kind
-  // (here the plain Gain node created at the very start of this script).
+  // Generic rename, on a plain node.
   const renameNodeOk = await bridge.renameNode(gainId, "Kick Bus");
   const afterRenameNode = await bridge.getGraphState();
   report({
@@ -682,13 +623,8 @@ async function runSelfTest(
   await bridge.removeNode(groupMember2);
   await refresh();
 
-  // Node presets — savePreset/listPresets/addNodeFromPreset/renamePreset/
-  // deletePreset exercised end-to-end through the real bridge, same
-  // "exercise then clean up before final counts" pattern as every step
-  // above. Writes to (and cleans up from) the REAL per-machine presets
-  // folder (PresetListing::presetsRootFolder()) — there's no test-mode
-  // override at the bridge boundary, unlike the C++ unit tests' own
-  // TempPresetsRoot.
+  // Presets, end to end.
+  // Writes to the real presets folder. No test override.
   const presetSourceId = (await bridge.addNode("gain", 100, 550, 0)).newNodeId;
   await bridge.setParam(presetSourceId, 1, 0.42);
   await bridge.renameNode(presetSourceId, "Preset Source");
@@ -713,10 +649,7 @@ async function runSelfTest(
   const presetNodeId = presetDelta ? presetDelta.newNodeId : 0;
   const afterPresetCreate = await bridge.getGraphState();
   const presetNode = afterPresetCreate.nodes.find((n) => n.id === presetNodeId);
-  // Float32-on-the-C++-side tolerance, not exact-equal — 0.42 round-trips as
-  // 0.419999986886978 through ParamDescriptor::defaultValue's `float`
-  // (see ParamDescriptor's own comment on that field), same reason the C++
-  // unit tests use expectWithinAbsoluteError rather than ==.
+  // C++ stores floats, so compare with tolerance.
   const paramMatches = Math.abs((presetNode?.params[0]?.value ?? -1) - 0.42) < 0.001;
   report({
     label: "addNodeFromPreset creates a node pre-loaded with the captured param + label",
@@ -745,13 +678,7 @@ async function runSelfTest(
   await bridge.removeNode(presetNodeId);
   await refresh();
 
-  // Overview panel — setNodeInOverview/setOverviewNodePosition exercised
-  // through the real bridge, same "exercise then clean up before the final
-  // counts below" pattern every section above uses. This drives the same
-  // data round trip OverviewCanvas.tsx's own rendering ultimately reads
-  // (data.inOverview/overviewX/overviewY on the node's descriptor) rather
-  // than mounting that component itself — a bridge-level script has no
-  // React tree to assert against, only what getGraphState() reports.
+  // Overview calls, checked through getGraphState() only.
   const overviewTestId = (await bridge.addNode("gain", 100, 600, 0)).newNodeId;
 
   const addedToOverview = await bridge.setNodeInOverview(overviewTestId, true);
@@ -790,20 +717,9 @@ async function runSelfTest(
   await bridge.removeNode(overviewTestId);
   await refresh();
 
-  // AudioLoop editor Tier 1 (§5.3) — the six new per-clip fields, the two
-  // new per-track flags, and a split's resulting clip count, all driven
-  // through the real setAudioLoopTracks bridge call. There is no frontend
-  // unit-test harness in this repo, so this is how AudioLoopEditor.tsx's own
-  // edits get covered: the panel's gestures (gain knob, fade handles, `S`,
-  // the track M toggle) all funnel into exactly this one call with exactly
-  // this shape, so asserting the shape round-trips is asserting the panel's
-  // whole commit path works — JS -> handleSetAudioLoopTracks -> descriptor
-  // -> ProjectState -> getGraphState.
-  //
-  // No real sample file is needed: an unresolvable samplePath leaves the
-  // clip silent at the audio layer (resolveAudioLoopTracks logs and moves
-  // on) but round-trips through the descriptor/persistence layers
-  // identically to a real one, which is what's under test here.
+  // AudioLoop clip and track fields via setAudioLoopTracks.
+  // The editor's gestures all use this one call.
+  // A missing sample stays silent but still round-trips.
   const loopId = (await bridge.addNode("audioLoop", 100, 700, 0)).newNodeId;
   report({ label: "addNode(audioLoop)", pass: loopId > 0, detail: `id=${loopId}` });
 
@@ -815,8 +731,7 @@ async function runSelfTest(
   });
   await refresh();
 
-  // One clip, gain and both fades set — the state the inspector's Gain knob
-  // and Fade In/Out fields produce.
+  // The inspector's gain and fade state.
   const loopClip = {
     samplePath: "C:\\loom-selftest-missing.wav",
     startBeat: 2,
@@ -844,9 +759,7 @@ async function runSelfTest(
   const afterLoopClip = await bridge.getGraphState();
   const loopAfterClip = afterLoopClip.nodes.find((n) => n.id === loopId);
   const storedClip = loopAfterClip?.audioLoopTracks?.[0]?.clips?.[0];
-  // Doubles all the way down on both sides of the bridge (unlike a
-  // ParamDescriptor's float), so these compare exactly — no tolerance
-  // needed, unlike the preset section above.
+  // Doubles on both sides, so compare exactly.
   report({
     label: "setAudioLoopTracks round-trips a clip's gain and both fade length/curve pairs",
     pass:
@@ -859,21 +772,15 @@ async function runSelfTest(
     detail: `gainDb=${storedClip?.gainDb}, fadeIn=${storedClip?.fadeInBeats}/${storedClip?.fadeInCurve}, fadeOut=${storedClip?.fadeOutBeats}/${storedClip?.fadeOutCurve}, muted=${storedClip?.muted}`,
   });
 
-  // The `S` split at beat 6, written out exactly as AudioLoopEditor.tsx's
-  // own split formula produces it (spec §4.2): A keeps the fade-in and
-  // loses its fade-out, B keeps the fade-out and loses its fade-in, and
-  // everything else carries to both halves. This asserts the resulting
-  // SHAPE survives the bridge — the formula itself lives in the panel and
-  // has no bridge call of its own to drive.
+  // The editor's `S` split at beat 6.
+  // This only checks the shape survives.
   const splitBeat = 6;
   const splitA = { ...loopClip, lengthBeats: splitBeat - loopClip.startBeat, fadeOutBeats: 0, fadeOutCurve: 0 };
   const splitB = {
     ...loopClip,
     startBeat: splitBeat,
     lengthBeats: loopClip.startBeat + loopClip.lengthBeats - splitBeat,
-    // 4 timeline beats consumed at the project's own 120bpm secondsPerBeat
-    // (0.5), since this clip is Natural/unstretched — the same
-    // effectiveStretchSecondsPerBeat the panel uses.
+    // 4 beats at 120bpm. The clip is unstretched.
     sourceOffsetSeconds: loopClip.sourceOffsetSeconds + (splitBeat - loopClip.startBeat) * 0.5,
     fadeInBeats: 0,
     fadeInCurve: 0,
@@ -910,16 +817,12 @@ async function runSelfTest(
     detail: `track2 muted=${mutedTrack?.muted}, soloed=${mutedTrack?.soloed}, track1 muted=${splitTrack?.muted}`,
   });
 
-  // Persistence layer: the same fields must survive the ValueTree, not just
-  // the in-memory descriptor the getGraphState calls above read back.
+  // The fields must also survive the ValueTree.
   const loopXml = await bridge.dumpProjectXml();
   report({
     label: "the new clip/track fields reach the project ValueTree",
-    // Attribute NAMES, not formatted values — juce::var's own double-to-
-    // string formatting is not something this script should pin down (the
-    // getGraphState assertions above already cover the values themselves).
-    // trackMuted is the one exception: a bool var writes as exactly "1",
-    // and it's the flag with no other assertion proving it reached the tree.
+    // Check attribute names, not value formatting.
+    // trackMuted has no other proof, so check "1".
     pass:
       loopXml.includes("clipGainDb") &&
       loopXml.includes("clipFadeInBeats") &&
@@ -933,8 +836,8 @@ async function runSelfTest(
   await refresh();
 
   const final = await bridge.getGraphState();
-  const expectedNodes = baselineNodes + 3;   // gain, pan, output — the mixer was removed
-  const expectedEdges = baselineEdges + 1;   // gain -> pan; the other two went with the mixer
+  const expectedNodes = baselineNodes + 3;   // Gain, pan, output. No mixer.
+  const expectedEdges = baselineEdges + 1;   // Only gain -> pan remains.
   report({
     label: "final state: 3 surviving nodes (mixer removed, output remains) and 1 edge, on top of the starting graph",
     pass: final.nodes.length === expectedNodes && final.edges.length === expectedEdges,
@@ -949,9 +852,7 @@ async function runSelfTest(
     detail: `xml has ${nodeTagCount} <Node> tags, getGraphState has ${final.nodes.length}`,
   });
 
-  // Runs after the final-state checks above on purpose: its two switches
-  // stay in the project, so the run ends with the Arrangement panel open on
-  // a few markers, clips and lanes for selftest.png.
+  // Last: its switches stay, for selftest.png.
   await runSwitchInputPatchSelfTest(report);
   await runMeterSelfTest(report, refresh);
   await runFreezeSelfTest(report, refresh);
@@ -961,9 +862,8 @@ async function runSelfTest(
   return xml;
 }
 
-// Meter node. Display params (View, Scale...) are view state: saved, never an
-// undo step. And the node's session keeps latches and histories with no view
-// mounted at all, which is what a tab switch does to a view.
+// Meter display params are view state, never undo steps.
+// The session keeps histories with no view mounted.
 async function runMeterSelfTest(report: (r: StepResult) => void, refresh: () => Promise<void>) {
   const VIEW = 603;
   const SCALE = 600;
@@ -985,7 +885,7 @@ async function runMeterSelfTest(report: (r: StepResult) => void, refresh: () => 
   await bridge.removeNode(meterId);
   await refresh();
 
-  // A node id the graph never has, so the session is dropped on release.
+  // An unknown node id, so release drops the session.
   const fakeId = 987654321;
   const base: MeterNodeLiveState = {
     peakLeft: 0.5, peakRight: 0.5, rmsLeft: 0.1, rmsRight: 0.1, truePeakLeft: 0.5, truePeakRight: 0.5, truePeakMax: 0.5, levelLeft: 0.5, levelRight: 0.5,
@@ -1015,13 +915,7 @@ async function runMeterSelfTest(report: (r: StepResult) => void, refresh: () => 
   liveStore.publish("meterNodeState", rest);
 }
 
-// Audio Clips inputs: add/remove/rename return a NodePatch (the one node's
-// fresh descriptor plus the wires the edit dropped), not a bool, so the
-// store patches one node instead of refetching the graph. Also checks that
-// an exact duplicate wire is refused. Cleans up after itself.
-// Every Files tab native call, through the real bridge. The disk side is
-// covered by FileBrowserListingTests/ProjectFileContentsTests, what matters
-// here is that the async replies come back and bad input fails cleanly.
+// File browser calls: async replies and clean failures.
 async function runFileBrowserSelfTest(report: (r: StepResult) => void) {
   const missing = "C:\loom-selftest-missing\nothing";
 
@@ -1051,10 +945,8 @@ async function runFileBrowserSelfTest(report: (r: StepResult) => void) {
   report({ label: "addPianoRollFromMidi answers 0 for a missing file", pass: midi === 0, detail: String(midi) });
 }
 
-// Subgraph freeze through the real app: the device really detaches for
-// the render and reattaches, the frozen loop must be audible on the wire
-// leaving the target while the transport plays, and the lock, undo, redo
-// and Unfreeze must all round trip. Cleans up after itself.
+// Freeze through the real app, device detach included.
+// The loop must be audible. Cleans up after.
 async function runFreezeSelfTest(report: (r: StepResult) => void, refresh: () => Promise<void>) {
   const pr = (await bridge.addNode("pianoroll", 100, 900, 0)).newNodeId;
   const osc = (await bridge.addNode("oscillator", 400, 900, 0)).newNodeId;
@@ -1188,8 +1080,7 @@ async function runSwitchInputPatchSelfTest(report: (r: StepResult) => void) {
   await bridge.removeNode(gain);
 }
 
-// Arrangement panel: the five bridge functions through the real
-// JS -> native -> ProjectController chain, plus undo/redo of an edit.
+// Arrangement bridge functions, plus undo and redo.
 async function runArrangementSelfTest(report: (r: StepResult) => void, refresh: () => Promise<void>) {
   const midiId = (await bridge.addNode("midiSwitch", 700, 80, 0)).newNodeId;
   const audioId = (await bridge.addNode("audioSwitch", 700, 320, 0)).newNodeId;
@@ -1294,13 +1185,10 @@ async function runArrangementSelfTest(report: (r: StepResult) => void, refresh: 
     pass: seekOk === true && resumeOk === true,
     detail: `seek=${seekOk}, resume=${resumeOk}`,
   });
-  // Back to beat 0: with an audio device the seek above really moves the
-  // playhead, and runArrangementSelectionSelfTest pastes at the playhead,
-  // expecting beat 0.
+  // The selection test pastes at beat 0.
   await bridge.seekTransport(0);
 
-  // Automation lanes: a knob's lane through setParamInArrangement, then a
-  // drawn curve (a bent ramp and a dip) through setArrangement.
+  // Automation lanes: knob write, then drawn curve.
   const gainId = (await bridge.addNode("gain", 950, 80, 0)).newNodeId;
   await bridge.renameNode(gainId, "Lead");
   const gainNode = (await bridge.getGraphState()).nodes.find((n) => n.id === gainId);
@@ -1374,8 +1262,7 @@ async function runArrangementSelfTest(report: (r: StepResult) => void, refresh: 
     });
   }
 
-  // Audio Loop lanes: the node's own tracks shown in the panel, no clips on
-  // the lane itself, the lane persisted as laneKind 2.
+  // Audio Loop lanes persist as laneKind 2.
   const songLoopId = (await bridge.addNode("audioLoop", 950, 320, 0)).newNodeId;
   await bridge.renameNode(songLoopId, "Stems");
   await bridge.addAudioLoopTrack(songLoopId);
@@ -1412,8 +1299,7 @@ async function runArrangementSelfTest(report: (r: StepResult) => void, refresh: 
     detail: `ok=${loopLaneResult?.ok}, lane=${loopLane?.nodeId}, clips=${loopLane?.clips.length}, laneKind2=${loopXml.includes('laneKind="2"')}`,
   });
 
-  // Piano Roll lanes: the node's own notes shown and edited in the panel,
-  // no clips on the lane, persisted as laneKind 3, the grid drawn.
+  // Piano Roll lanes persist as laneKind 3.
   const songRollId = (await bridge.addNode("pianoroll", 950, 520, 0)).newNodeId;
   await bridge.setPianoRollNotes(
     songRollId,
@@ -1441,16 +1327,14 @@ async function runArrangementSelfTest(report: (r: StepResult) => void, refresh: 
     pass: drawnNotes === 2,
     detail: `notes drawn=${drawnNotes}`,
   });
-  // The selection test below drives the panel by geometry: leave it the
-  // lanes it was written against.
+  // The selection test needs the previous lanes.
   await bridge.setNodeInArrangement(songRollId, false);
   await refresh();
   await runArrangementViewSelfTest(report);
   await runArrangementSelectionSelfTest(report, songLoopId);
 }
 
-// The dock reopens at its last height and the Arrangement at its last zoom,
-// and AppSettings holds both for the next launch. Puts the user's own view back at the end.
+// Dock height and arrangement zoom persist. Restores the user's.
 async function runArrangementViewSelfTest(report: (r: StepResult) => void) {
   const store = useGraphStore.getState;
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1484,9 +1368,7 @@ async function runArrangementViewSelfTest(report: (r: StepResult) => void) {
   await wait(500);
 }
 
-// The panel-wide selection, through real pointer and key events on the real
-// DOM: Ctrl+drag over every lane kind, the group move, delete and paste,
-// Shift+click. Each edit is undone, so the run still ends on the full panel.
+// Selection through real DOM events. Every edit is undone.
 async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, loopId: number) {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
   const store = useGraphStore.getState;
@@ -1551,8 +1433,7 @@ async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, 
     detail: `marquee=${drawn}, lane ${selectedLane()}/${totalLane}, audio ${selectedAudio()}/${totalAudio}`,
   });
 
-  // A plain drag on a selected clip moves the block 16 beats, at the
-  // panel's 12px a beat times its zoom, which the user's view may have set.
+  // 16 beats at 12px times the user's zoom.
   const sixteenBeatsPx = 16 * 12 * store().arrangementZoom;
   const lanes0 = clipStarts();
   const audio0 = audioStarts();
@@ -1589,10 +1470,8 @@ async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, 
 
   await selectAllByZone();
   scroller.focus();
-  // Ctrl+X then Ctrl+V: the paste lands at the playhead (beat 0 here, the
-  // earliest clip's own start), so everything comes back where it was.
-  // The arrangement test's seekTransport(20) puts it back at 0 itself; no
-  // seek here, since without an audio device one would never apply.
+  // The playhead is at beat 0, so paste returns clips.
+  // No seek: without a device it never applies.
   scroller.dispatchEvent(new KeyboardEvent("keydown", { key: "x", ctrlKey: true, bubbles: true, cancelable: true }));
   await settle();
   const cutLeft = clipStarts().length + audioStarts().length;
@@ -1613,8 +1492,7 @@ async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, 
     detail: `left after cut=${cutLeft}, pasted lanes=${pasted.lanes.join(",")}, audio=${pasted.audio.join(",")}, after undo audio=${audioStarts().join(",")}`,
   });
 
-  // Pasted onto the originals (playhead at 0), every copy overwrites its
-  // original: audio clips now overwrite like the lane clips do.
+  // Pasting onto originals overwrites them.
   await selectAllByZone();
   scroller.focus();
   scroller.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -1629,7 +1507,7 @@ async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, 
     detail: `lanes ${lanes0.length} -> ${overwritten.lanes}, audio ${audio0.length} -> ${overwritten.audio}`,
   });
 
-  // A plain click clears it all, so what follows starts from nothing.
+  // A plain click clears all, giving a clean start.
   const blank = inner.querySelector(".arrangement-markers");
   if (blank) {
     const at = middle(blank);
@@ -1651,7 +1529,7 @@ async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, 
     detail: `after clear=${cleared}, lane=${selectedLane()}, audio=${selectedAudio()}`,
   });
 
-  // Alt+click splits (Shift+click deletes, see a68d808's modifier convention).
+  // Alt+click splits. Shift+click deletes.
   const laneCut = laneClips()[0];
   const cutAt = middle(laneCut);
   fire(laneCut, "pointerdown", cutAt.x, cutAt.y, { altKey: true });
@@ -1672,8 +1550,7 @@ async function runArrangementSelectionSelfTest(report: (r: StepResult) => void, 
     detail: `lane ${lanes0.length} -> ${laneAfter}, audio ${audio0.length} -> ${audioAfter}`,
   });
 
-  // The docked editor is a small Arrangement panel: the same ruler, grid,
-  // labels and clips, its readouts in the dock header. Left open, so the run's screenshot shows it.
+  // Left open, so the screenshot shows the editor.
   store().openNodeEditor(loopId, "audioLoop");
   await settle();
   const docked = document.querySelector<HTMLElement>(".editor-panel .audio-loop-editor");
@@ -1726,7 +1603,7 @@ export function SelfTestPanel() {
     return () => {
       cancelled = true;
     };
-    // Runs once on mount — self-test, not a reactive view.
+    // Runs once on mount: a self-test, not a reactive view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

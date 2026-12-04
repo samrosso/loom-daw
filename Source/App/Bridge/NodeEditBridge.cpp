@@ -187,7 +187,7 @@ juce::var NodeEditBridge::handleAddMixerInput (const juce::Array<juce::var>& arg
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch, not a bool - same as handleAddMidiSwitchInput.
+    // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addMixerInput (nodeId))
@@ -202,8 +202,7 @@ juce::var NodeEditBridge::handleRemoveMixerInput (const juce::Array<juce::var>& 
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto portId = static_cast<PortId> (static_cast<int> (args[1]));
-    // Node patch: its `edges` carry every survivor re-pointed at its
-    // input's new port id (same edge id), which a plain removal list can't.
+    // Patch `edges` carry survivors re-pointed at new port ids.
     const auto before = snapshotGraphTopology();
     if (! controller.removeMixerInput (nodeId, portId))
         return juce::var (false);
@@ -225,7 +224,7 @@ juce::var NodeEditBridge::handleAddAudioLoopTrack (const juce::Array<juce::var>&
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch, not a bool - same as handleAddMidiSwitchInput.
+    // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addAudioLoopTrack (nodeId))
@@ -240,7 +239,7 @@ juce::var NodeEditBridge::handleRemoveAudioLoopTrack (const juce::Array<juce::va
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto portId = static_cast<PortId> (static_cast<int> (args[1]));
-    // Node patch, same re-pointed-survivor reasoning as handleRemoveMixerInput.
+    // Patch also carries re-pointed survivors.
     const auto before = snapshotGraphTopology();
     if (! controller.removeAudioLoopTrack (nodeId, portId))
         return juce::var (false);
@@ -262,7 +261,7 @@ juce::var NodeEditBridge::handleAddMacroKnob (const juce::Array<juce::var>& args
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch, not a bool - same as handleAddMidiSwitchInput.
+    // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addMacroKnob (nodeId))
@@ -275,7 +274,7 @@ juce::var NodeEditBridge::handleAddMathInput (const juce::Array<juce::var>& args
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch, not a bool - same as handleAddMacroKnob.
+    // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addMathInput (nodeId))
@@ -288,7 +287,7 @@ juce::var NodeEditBridge::handleRemoveMathInput (const juce::Array<juce::var>& a
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch: the dropped input's wire shows up in removedEdgeIds.
+    // The dropped wire shows in removedEdgeIds.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.removeMathInput (nodeId))
@@ -313,8 +312,7 @@ juce::var NodeEditBridge::handleRemoveMidiSplitterOutput (const juce::Array<juce
     if (! hasArgs (args, 2))
         return juce::var (false);
 
-    // Node patch: survivors re-pointed at their new port id ride in
-    // `edges` (same edge id), the removed output's cables in removedEdgeIds.
+    // Survivors ride in `edges`, removed cables in removedEdgeIds.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto portId = static_cast<PortId> (static_cast<int> (args[1]));
     const auto before = snapshotGraphTopology();
@@ -329,8 +327,7 @@ juce::var NodeEditBridge::handleRemoveMacroKnob (const juce::Array<juce::var>& a
         return juce::var (false);
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
-    // Node patch: GraphModel drops (never re-points) any wire the renumber
-    // orphaned, so removedEdgeIds plus the node's fresh descriptor suffice.
+    // Orphaned wires are dropped, never re-pointed.
     const auto before = snapshotGraphTopology();
     if (! controller.removeMacroKnob (nodeId, static_cast<int> (args[1])))
         return juce::var (false);
@@ -360,7 +357,7 @@ juce::var NodeEditBridge::handleAddButtonMacroButton (const juce::Array<juce::va
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch, not a bool - same as handleAddMidiSwitchInput.
+    // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addButtonMacroButton (nodeId))
@@ -375,7 +372,7 @@ juce::var NodeEditBridge::handleRemoveButtonMacroButton (const juce::Array<juce:
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto buttonId = static_cast<uint32_t> (static_cast<int> (args[1]));
-    // Node patch: a surviving button's ids never move, only its wires drop.
+    // Surviving button ids never move. Only wires drop.
     const auto before = snapshotGraphTopology();
     if (! controller.removeButtonMacroButton (nodeId, buttonId))
         return juce::var (false);
@@ -487,10 +484,7 @@ juce::var NodeEditBridge::handleTakePianoRollInputNotes (const juce::Array<juce:
     return juce::var (result);
 }
 
-// Same async FileChooser-then-complete shape as handleLoadSample/
-// handleExportRecorderTake above. This is a real file dialog, not a var
-// round trip, so it can't complete synchronously like
-// handleSetPianoRollNotes does.
+// Async: owns a real file dialog.
 void NodeEditBridge::handleImportPianoRollMidi (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete)
 {
     if (! hasArgs (args, 1))
@@ -501,8 +495,7 @@ void NodeEditBridge::handleImportPianoRollMidi (const juce::Array<juce::var>& ar
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
 
-    // Optional second arg: a path already on disk, from a file dropped onto
-    // the editor (FilesBridge::handleStageDroppedMidi). Skips the dialog.
+    // Optional path from a dropped file skips the dialog.
     if (args.size() >= 2 && args[1].isString() && args[1].toString().isNotEmpty())
     {
         const juce::File file (args[1].toString());
@@ -530,7 +523,7 @@ void NodeEditBridge::handleImportPianoRollMidi (const juce::Array<juce::var>& ar
             return;
         }
 
-        // Node patch, not a bool: only this roll's notes change.
+        // Returns a node patch.
         const auto before = snapshotGraphTopology();
         if (! controller.importPianoRollMidi (nodeId, file))
         {
@@ -592,9 +585,7 @@ juce::var NodeEditBridge::handleSetSequencerSteps (const juce::Array<juce::var>&
         for (const auto& noteVar : *notesArray)
         {
             MidiNoteDescriptor note;
-            // pitch = fixedPitch + the step's own semitone offset, clamped
-            // by ProjectController::setSequencerSteps. Defaults to
-            // fixedPitch (offset 0) when absent.
+            // Clamped by setSequencerSteps. Absent means fixedPitch.
             note.pitch = static_cast<int> (noteVar.getProperty ("pitch", 60));   // 60 = SequencerProcessor::fixedPitch
             note.startBeat = static_cast<double> (noteVar.getProperty ("startBeat", 0.0));
             note.lengthBeats = static_cast<double> (noteVar.getProperty ("lengthBeats", 0.25));
@@ -821,8 +812,7 @@ juce::var NodeEditBridge::handleSetOscillatorWaveform (const juce::Array<juce::v
     return juce::var (true);
 }
 
-// Same point shape as setCurveLfoPoints. Returns ProjectController::
-// setSaturationCurve's own verdict, so a refused curve reads false.
+// Returns false for a refused curve.
 juce::var NodeEditBridge::handleSetSaturationCurve (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 2))
@@ -846,7 +836,7 @@ juce::var NodeEditBridge::handleSetSaturationCurve (const juce::Array<juce::var>
     return juce::var (controller.setSaturationCurve (nodeId, points));
 }
 
-// (nodeId, count) -> number[]: Mode A's shape over shaper input -1..+1.
+// `(nodeId, count)` -> number[]: Mode A's shape over shaper input -1..+1.
 juce::var NodeEditBridge::handleGetSaturationModeACurve (const juce::Array<juce::var>& args)
 {
     juce::Array<juce::var> out;
@@ -876,8 +866,7 @@ juce::var NodeEditBridge::handleAddMidiSwitchInput (const juce::Array<juce::var>
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Node patch, not a bool: the frontend swaps in this one node instead of
-    // refetching the whole graph (see graphwire::nodePatchToVar).
+    // Returns a node patch, avoiding a full refetch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addMidiSwitchInput (nodeId))
@@ -953,7 +942,7 @@ juce::var NodeEditBridge::handleAddAudioSwitchInput (const juce::Array<juce::var
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    // Same node-patch result as handleAddMidiSwitchInput.
+    // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
     if (! controller.addAudioSwitchInput (nodeId))

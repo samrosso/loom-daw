@@ -1,21 +1,4 @@
-/**
- * Classic File/Edit/Help menu bar for the Toolbar (App.tsx) — replaces the
- * flat Undo/Redo buttons that used to sit directly in the header and the
- * Save Project…/Open Project… buttons that used to sit in Canvas.tsx's own
- * top-right Panel, plus folds the header's old standalone ⚙ Settings/
- * ⌨ Shortcuts buttons in under File/Help respectively, so every
- * document-/app-level action lives in one place instead of scattered across
- * the header and the canvas overlay.
- *
- * First real usage of `@radix-ui/react-dropdown-menu` in the app — it's been
- * an installed-but-unused dependency since the classic node-editor UX pass
- * (see ContextMenu.tsx's own top comment), which reached for
- * `@radix-ui/react-context-menu` instead for its right-click (not
- * click-to-open) use case. A click-to-open menu bar is exactly the case
- * dropdown-menu is for; styling below mirrors ContextMenu.tsx's
- * Content/Item/Separator classes verbatim so the two menu systems look like
- * one family.
- */
+/** File, Edit and Help menu bar for the Toolbar. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useState, type ReactNode } from "react";
 import { useGraphStore } from "@/store";
@@ -73,8 +56,7 @@ function MenuSeparator() {
   return <DropdownMenu.Separator className="menu-bar__separator" />;
 }
 
-/** File > Examples ▸: the example projects compiled into Loom.exe. The
- *  list never changes while the app runs, so it is fetched once. */
+/** Built-in example projects, fetched once. */
 function ExamplesMenu() {
   const [names, setNames] = useState<string[]>([]);
   useEffect(() => {
@@ -106,7 +88,7 @@ function ExamplesMenu() {
   );
 }
 
-/** An example replaces the current project, so ask first, like New Project. */
+/** An example replaces the project, so ask first. */
 function confirmOpenExample(name: string) {
   void confirmDialog({
     title: `Open the example ${name}?`,

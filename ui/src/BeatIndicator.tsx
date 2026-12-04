@@ -1,23 +1,10 @@
 /**
- * The app-wide beat/bar readout living in the Toolbar (App.tsx) — the one
- * place "on top of the software" that's visible regardless of canvas pan/
- * zoom or which group scope the user is currently inside of, unlike the
- * per-node playhead highlights PianoRollPlayhead (nodes/pianoRollShared.tsx)
- * draws inside a PianoRoll/Sequencer node's own grid.
+ * Toolbar bar and beat readout, one dot per count.
+ * Bars follow the meter map, matching TransportState.
+ * Long bars show fewer bars per cycle.
  *
- * Reads the live `transport` channel's `ppqPosition` (transport position in
- * quarter notes, pushed at ~30Hz — see live/liveStore.ts) and
- * renders a short cycle of bars, one dot per count of the bar under the
- * playhead: seven in 7/8, each an eighth long. Bars come from the arrangement's meter map (bar 1's meter,
- * then every time signature change), the same bars the Arrangement ruler
- * and the backend's TransportState count. Long bars show fewer bars per
- * cycle so the readout stays a sane width.
- *
- * Isolated in its own memoized component and drawn imperatively: the
- * ppqPosition tick moves the highlighted dot and the label through
- * refs, once per animation frame, and re-renders nothing. React renders it
- * again only when play/stop flips, or when the playhead enters a bar of a
- * different length.
+ * Drawn imperatively through refs, once per frame.
+ * Re-renders only on play/stop or bar length change.
  */
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore } from "@/store";
@@ -50,15 +37,13 @@ function BeatIndicatorImpl() {
     () => ({ beatsPerBar: baseBeatsPerBar, beatUnit: baseBeatUnit, meterChanges }),
     [baseBeatsPerBar, baseBeatUnit, meterChanges]
   );
-  // The count of the bar under the playhead: the dot layout. Changes only
-  // when the playhead enters a bar with another count.
+  // Changes only when a bar's count differs.
   const [beatsPerBar, setBeatsPerBar] = useState(baseBeatsPerBar);
   const cycleBars = barsPerCycle(beatsPerBar);
   const rootRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const dotRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  // The beat and play state the dot classes were last written for, so the
-  // class writes happen once per beat, not once per tick.
+  // Last written, so classes update once per beat.
   const written = useRef({ beat: "", playing: null as boolean | null, currentDot: -1 });
 
   const redraw = useLiveFrame([{ channel: "transport", key: "ppqPosition" }], () => {
@@ -92,8 +77,7 @@ function BeatIndicatorImpl() {
       }
     }
   });
-  // Play/stop, a new dot layout or a meter edit change how the same
-  // position is drawn.
+  // These change how the same position draws.
   useLayoutEffect(() => {
     written.current.beat = "";
     redraw();

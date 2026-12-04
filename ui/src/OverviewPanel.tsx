@@ -1,12 +1,6 @@
 /**
- * OverviewPane — the dock tab (dock/BottomDock.tsx) hosting the Overview's
- * own React Flow canvas (OverviewCanvas.tsx): references to the nodes the
- * user opted in with the main canvas's right-click "Add to Overview".
- *
- * Its own ReactFlowProvider keeps the Overview's viewport and selection
- * independent of the main canvas. The dock's fullscreen is for performance
- * use: it hides the palette and main canvas, never the toolbar, since
- * transport control is never optional mid-set.
+ * Dock tab hosting the Overview canvas.
+ * Own ReactFlowProvider keeps viewport and selection separate.
  */
 import { ReactFlowProvider } from "@xyflow/react";
 import { useNodesIgnoringPosition } from "@/store";

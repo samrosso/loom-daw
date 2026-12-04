@@ -1,20 +1,6 @@
 /**
- * Right-click context menus for the canvas — classic node-editor UX
- * (Blender-node-editor-inspired), wired from Canvas.tsx's
- * onNodeContextMenu/onEdgeContextMenu/onPaneContextMenu into one wrapping
- * `@radix-ui/react-context-menu` Root/Trigger around the whole canvas.
- * Radix handles cursor-position/viewport-flip positioning itself — nothing
- * here does manual x/y math.
- *
- * This is the first real usage of `@radix-ui/react-context-menu` in the app
- * (a new dependency, same family/API shape as the already-used
- * `@radix-ui/react-dialog`/`@radix-ui/react-popover`) — added rather than
- * repurposing the already-installed-but-unused `@radix-ui/react-dropdown-menu`,
- * since a right-click menu with a submenu (Add Node ▸) and correct
- * viewport-edge flipping is squarely in the "genuinely needs a
- * portal/positioning-aware primitive" camp this app already reserves Radix
- * for (Dialog, Popover), not the "simple enough to hand-roll" camp
- * (Knob, SearchableSelect).
+ * Right-click menus for the canvas.
+ * Radix handles positioning and viewport flipping.
  */
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import { Fragment, useRef, type ReactNode } from "react";
@@ -28,28 +14,16 @@ import { alignedPositions, type AlignMode } from "@/lib/alignNodes";
 
 export const Root = RadixContextMenu.Root;
 export const Trigger = RadixContextMenu.Trigger;
-// Bare re-export — AudioLoop editor Tier 1 §4.10/§6 step 6 needs the raw
-// `<Sub>` wrapper itself (a plain open-state provider, no DOM/styling of its
-// own) alongside SubTrigger/SubContent below to build its own Stretch
-// submenu, the same way PaneMenuContent's "Add Node ▸" already does one
-// section down — no reason to make a second file import
-// `@radix-ui/react-context-menu` directly just for this one un-styled piece.
+// Raw `<Sub>` for AudioLoop's Stretch submenu.
 export const Sub = RadixContextMenu.Sub;
 
-// Content/Item/Separator/SubTrigger/SubContent below are exported (AudioLoop
-// editor Tier 1 §4.10/§6 step 6) so AudioLoopEditor.tsx can compose its own
-// clip/track-header/empty-lane menus out of the SAME shared box chrome —
-// popup-surface/popup-surface__item plus this file's own context-menu__*
-// rules — instead of restyling a menu from scratch or duplicating these five
-// tiny wrappers. Nothing here pulls in canvas-specific logic (NodeMenuContent
-// etc. below stay exactly as they were, still module-private in spirit —
-// just not the only things this file exports anymore).
+// Exported so other editors reuse the same menu chrome.
 export function Content({
   children,
   onCloseAutoFocus,
 }: {
   children: ReactNode;
-  // A menu item that opens a popover takes focus away from the trigger.
+  // A popover-opening menu item takes focus from the trigger.
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
@@ -105,11 +79,7 @@ export function SubTrigger({ children }: { children: ReactNode }) {
   );
 }
 
-// sticky="always": Radix's default "partial" keeps a submenu glued to its
-// trigger row, so a tall submenu opened near the window's bottom edge
-// overflowed off screen. "always" lets it slide back inside the viewport,
-// same as the top-level menu does. collisionPadding keeps a small gap from
-// the edge; the CSS max-height scrolls it if it is taller than the window.
+// "always" lets tall submenus slide back on screen.
 export function SubContent({ children }: { children: ReactNode }) {
   return (
     <RadixContextMenu.Portal>
@@ -124,14 +94,8 @@ export function SubContent({ children }: { children: ReactNode }) {
   );
 }
 
-// Canvas context menu: node background color — a curated palette plus a
-// free-form custom picker, per this feature's own brief (unlike
-// NoteNode.tsx's own fixed eight-token-key set — see lib/nodeColor.ts's own
-// top comment for why this one stores a literal hex instead of a key).
-// Acts on every id in `nodeIds` (callers already strip Note nodes, which
-// own a separate color system). The active-swatch ring and the custom
-// `<input>`'s starting value show the color those nodes SHARE, or nothing
-// when they disagree; "Reset Color" shows as soon as any of them has one.
+// Node colour menu for all `nodeIds`.
+// Swatch state shows only a shared colour.
 function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
   const nodes = useNodesIgnoringPosition();
   const setNodeColor = useGraphStore((s) => s.setNodeColor);
@@ -156,11 +120,7 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
         <RadixContextMenu.Item
           className="context-menu__item popup-surface__item"
           onSelect={(event) => {
-            // preventDefault keeps this submenu open — Radix's default is to
-            // close on select, but a native <input type="color"> opens its
-            // own OS-level popup asynchronously; if the input were unmounted
-            // the instant this fires, the click that was meant to open that
-            // popup would have nothing left to act on.
+            // Keep the menu open: the colour input must stay mounted.
             event.preventDefault();
             customInputRef.current?.click();
           }}
@@ -181,9 +141,7 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
   );
 }
 
-// Single-node menu. A right-click on a node that is part of a multi-node
-// selection opens SelectionMenuContent below instead (Canvas.tsx decides),
-// so every item here acts on the right-clicked node alone.
+// Single node only. Selections use SelectionMenuContent.
 export function NodeMenuContent({ nodeId }: { nodeId: number }) {
   const selectedIds = [nodeId];
   const duplicateNodes = useGraphStore((s) => s.duplicateNodes);
@@ -206,31 +164,18 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
 
   const node = nodes.find((n) => Number(n.id) === nodeId);
   const isGroup = node?.data.kind === "group";
-  // Subgraph freeze: any node with an audio output can be frozen; any
-  // member of a frozen set unfreezes the whole set. The backend checks the
-  // rest (live inputs, a set that changed) and says why in the dialog.
+  // Unfreeze from any member. The backend explains refusals.
   const isFrozen = node?.data.frozenBy !== undefined;
   const canFreeze = canFreezeNode(node?.data);
-  // Overview panel: mirrors what the right-clicked node's OWN reference
-  // state currently is, not the whole selection's — same as every other
-  // item here that reads a single node's flag (see isGroup just above).
-  // "Add"/"Remove" acts on selectedIds regardless, matching Duplicate/
-  // Delete's own "whole effective selection" contract.
+  // Label follows the clicked node, action hits all selected.
   const isInOverview = !!node?.data.inOverview;
-  // Parallel graph render: the right-clicked plugin's own flag, applied to
-  // every selected plugin, same pattern as Overview just above.
+  // Same pattern for the audio-thread flag.
   const isPlugin = node?.data.kind === "plugin";
   const isAudioThreadOnly = !!node?.data.audioThreadOnly;
   const selectedPluginIds = selectedIds.filter((id) => nodes.find((n) => Number(n.id) === id)?.data.kind === "plugin");
-  // Note already owns a completely separate color system (noteColor, a
-  // token key, set via its own toolbar swatches — see NoteNode.tsx's own
-  // top comment) and deliberately never composes the shared .node-box shell
-  // this menu's own Color submenu targets, so offering it here would be a
-  // dead control with zero visual effect on a Note.
+  // Notes have their own colour system.
   const isNote = node?.data.kind === "note";
-  // Arrangement panel: switches, Audio Loops and Piano Rolls, the
-  // right-clicked node's own state, applied to every selected one, same
-  // wording pattern as Overview.
+  // Switches, Audio Loops and Piano Rolls arrange.
   const isArrangeable = (kind: string | undefined) =>
     kind === "midiSwitch" ||
     kind === "audioSwitch" ||
@@ -243,11 +188,7 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
     const kind = nodes.find((n) => Number(n.id) === id)?.data.kind;
     return isArrangeable(kind);
   });
-  // Resampler node design: "Convert to Sampler" / "Copy to Sampler" are
-  // specified as context-menu entries on the node (the node's own strip
-  // carries only the Copy variant, which is the non-destructive one) — both
-  // resolve the node's CURRENTLY SELECTED section natively, so they're only
-  // offered once there is one.
+  // Convert and Copy need a selected section.
   const isResampler = node?.data.kind === "resampler";
   const hasResamplerSection =
     isResampler &&
@@ -335,12 +276,8 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
   );
 }
 
-// Multi-selection menu: opened by a right-click on React Flow's selection
-// box (onSelectionContextMenu) or on any node that belongs to a selection
-// of two or more (Canvas.tsx routes both here). Only items that make sense
-// for several nodes at once — single-node items like Dissolve, Save as
-// Preset or Enter Group stay on NodeMenuContent. Every item acts on
-// `nodeIds`, which Canvas.tsx already scoped to the visible group level.
+// Menu for selections of two or more.
+// Single-node items stay on NodeMenuContent.
 const ALIGN_ITEMS: { mode: AlignMode; label: string; min: number }[] = [
   { mode: "left", label: "Align Left", min: 2 },
   { mode: "center", label: "Align Center", min: 2 },
@@ -368,14 +305,11 @@ export function SelectionMenuContent({ nodeIds }: { nodeIds: number[] }) {
   const colorableIds = selected.filter((n) => n.data.kind !== "note").map((n) => Number(n.id));
   const allInOverview = selected.length > 0 && selected.every((n) => !!n.data.inOverview);
   const allGroups = selected.length > 0 && selected.every((n) => n.data.kind === "group");
-  // Subgraph freeze: one freeze per selected chain's last node. Read fresh
-  // on open, edges are not subscribed here.
+  // One freeze per selected chain end. Read fresh on open.
   const freezeIds = freezeTargets(nodeIds, nodes, useGraphStore.getState().edges);
 
-  // Same two steps a multi-node drag takes: React Flow-style position
-  // changes for instant local feedback, then onNodeDragStop to persist.
-  // Positions are read fresh from the store here, not from `nodes` above,
-  // which deliberately ignores position.
+  // Move locally, then persist like a drag.
+  // Positions are read fresh. `nodes` ignores them.
   const align = (mode: AlignMode) => {
     const current = useGraphStore.getState().nodes.filter((n) => nodeIds.includes(Number(n.id)));
     const moved = alignedPositions(current, mode);
@@ -437,18 +371,8 @@ export function SelectionMenuContent({ nodeIds }: { nodeIds: number[] }) {
   );
 }
 
-// Overview panel: the Overview's own node context menu — deliberately just
-// two items, both from the removed spec 2026-08-28-overview-panel-design (git history)'s "Gestures" section. No Duplicate/
-// Copy/Dissolve/Save as Preset/Group/Delete here — the Overview can never
-// change graph topology, and this menu is one of the places that promise
-// is enforced, not just the suppressed node-renderer controls. There is
-// also deliberately no pane menu for the Overview (see that same section)
-// — a pane menu would put Add Node/Paste one right-click away from a
-// canvas that's supposed to be incapable of touching the graph.
-//
-// Wired up by OverviewCanvas.tsx's own <ContextMenu.Root>/
-// onNodeContextMenu pair, which mirrors Canvas.tsx's menuTarget idiom
-// minus its edge and pane cases.
+// Only two items: the Overview never changes topology.
+// There is deliberately no pane menu either.
 export function OverviewNodeMenuContent({ nodeId }: { nodeId: number }) {
   const revealNodeInGraph = useGraphStore((s) => s.revealNodeInGraph);
   const setNodeInOverview = useGraphStore((s) => s.setNodeInOverview);
@@ -463,12 +387,7 @@ export function OverviewNodeMenuContent({ nodeId }: { nodeId: number }) {
   );
 }
 
-// Ctrl-drag a cable and drop it in the void — Canvas.tsx's handleConnectEnd
-// pre-filters PALETTE_KINDS down to the ones with a port matching the
-// dragged handle's own kind/direction, so this just lists whatever it was
-// handed (no PALETTE_KIND_PORTS import here — that table lives in
-// Canvas.tsx and this stays a dumb list, same "don't reach across for
-// canvas-only tables" boundary the rest of this file already keeps).
+// Lists the pre-filtered kinds it is handed.
 export function ConnectDropMenuContent({
   kinds,
   onAddNode,

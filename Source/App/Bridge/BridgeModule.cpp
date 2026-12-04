@@ -42,8 +42,7 @@ void BridgeEvents::flushTick()
 {
     batching = false;
 
-    // An entirely unchanged tick emits nothing at all, which is the common
-    // case on an idle graph and was previously ~19 script evaluations.
+    // An unchanged tick emits nothing, the common idle case.
     if (batch.isEmpty() && discrete.isEmpty())
         return;
 
@@ -67,9 +66,7 @@ void BridgeContext::pushParamChanged (NodeId id, uint32_t paramId, float value)
     obj->setProperty ("nodeId", static_cast<int64_t> (id));
     obj->setProperty ("paramId", static_cast<int> (paramId));
     obj->setProperty ("value", static_cast<double> (value));
-    // A change, not a state: the same value can legitimately repeat after
-    // the frontend set the param itself (a MIDI toggle, a plugin GUI moving a
-    // knob back), and the frontend must still hear it.
+    // A change, not a state. A repeated value must still arrive.
     events.pushDiscrete ("param-changed", juce::var (obj));
 }
 

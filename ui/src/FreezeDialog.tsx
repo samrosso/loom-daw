@@ -1,14 +1,6 @@
 /**
- * Subgraph freeze dialog. Picks the loop to render (a start bar and a
- * length in bars), then hands it to ProjectBridge::handleFreezeNode, which
- * renders the node and everything upstream that feeds only it offline and
- * swaps the set for the loop. Like Export Song, the dialog cannot be
- * dismissed while the render runs: it shows progress and the only way out
- * is Cancel.
- *
- * openFreezeDialog(nodeId) opens it from anywhere (the canvas context
- * menu). <FreezeDialogHost /> is mounted once, in App.tsx. Same Radix
- * Dialog shell and green "selected" chips as ExportSong.tsx.
+ * Subgraph freeze dialog: start bar and length.
+ * It cannot be dismissed while rendering, only cancelled.
  */
 import { useEffect, useState } from "react";
 import { create } from "zustand";
@@ -23,9 +15,8 @@ import { beatOfBar, buildTempoMap, tempoPointsInEffect } from "@/arrangement/arr
 const BAR_CHOICES = [1, 2, 4, 8, 16, 32];
 const MAX_BARS = 256;   // ProjectController::maxFreezeBars
 
-// Several targets come from a multi-selection (freezeTargets in
-// lib/freezeLock.ts). They freeze one after another with the same loop,
-// each its own undo step, and the run stops at the first failure.
+// Multiple targets freeze one by one, each undoable.
+// The run stops at the first failure.
 const useFreezeDialog = create<{ nodeIds: number[] }>(() => ({ nodeIds: [] }));
 
 export function openFreezeDialog(nodeIds: number | number[]) {

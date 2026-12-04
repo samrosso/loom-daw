@@ -1,27 +1,15 @@
 /**
- * The sidebar's Files tab: a tree over the folders set in Settings > Files.
+ * Files tab: a tree over the Settings folders.
  *
- * Nothing is pre-scanned. A folder's contents are fetched when it unfolds
- * (store.listFileFolder) and a .loomproj's when it does
- * (store.listProjectContents, off the message thread since a project can be
- * megabytes of XML). Every visible row is flattened into one list on each
- * render, which is what keeps a Shift-range pick and a deep tree simple.
+ * Nothing is pre-scanned. Contents load on unfold.
+ * Rows are flattened, keeping range picks simple.
  *
- * A file drops on the canvas as what it can become:
- *  - audio: a Sampler loaded with it (and onto AudioLoopEditor's tracks)
- *  - MIDI: a Piano Roll holding its notes
- *  - preset: the node or group it captured
- *  - a node or group inside a project: a copy of it. Ctrl/Shift pick
- *    several, and the wires between them come along (store.importProjectNodes).
+ * Drops: audio makes a Sampler, MIDI a Piano Roll.
+ * Presets and project items copy in with their wires.
  *
- * The search bar is recursive, unlike the tree, so it runs in the backend
- * (store.searchFiles) and shows a flat list. Its rows are ordinary rows: a
- * matching folder or project still unfolds in place.
- *
- * Playing an audio row opens a preview strip under the tree: the file's
- * waveform and a playhead. A click along the waveform plays from there, also
- * once the sample has ended. The strip owns the 30Hz position, so a tick never
- * re-renders the tree.
+ * Search runs in the backend and lists flat.
+ * The preview strip owns the 30Hz position.
+ * So ticks never re-render the tree.
  */
 import {
   useCallback,
@@ -57,16 +45,16 @@ import {
   type ProjectDragPayload,
 } from "@/Palette";
 
-// Shorter than this a recursive search matches too much to be worth a walk.
+// Shorter searches match too much.
 const MIN_SEARCH_LENGTH = 2;
 const SEARCH_DEBOUNCE_MS = 200;
 
 const PREVIEW_BUCKETS = 256;
-// The SVG stretches to the sidebar's width: these only set the path's units.
+// Path units only: the SVG stretches.
 const PREVIEW_VIEW_WIDTH = 256;
 const PREVIEW_VIEW_HEIGHT = 44;
 
-// Three nodes wired together, this app's whole idea of a project.
+// Three wired nodes, the app's idea of a project.
 function ProjectIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
@@ -124,9 +112,8 @@ function fileDragKind(entry: FileBrowserEntry): DragKind | null {
     case "midi":
       return "pianoroll";
     case "preset":
-      // A node preset's own kind is inside the file, unknown at drag time.
-      // "plugin" is the kind with no ports to preview, so the wire-splice
-      // highlight stays off while Canvas.tsx's drop still loads the preset.
+      // A preset's kind is unknown at drag time.
+      // "plugin" has no ports, so no splice highlight.
       return entry.presetIsGroup ? "group" : "plugin";
     default:
       return null;
@@ -139,7 +126,7 @@ function itemLabel(item: ProjectContentItem): string {
   return LABELS[item.kind as PaletteNodeKind] ?? (item.kind === "group" ? "Group" : item.kind);
 }
 
-// A parent folder for a search result, so two hits with one name read apart.
+// Parent folder per search result, so same names differ.
 export function parentFolderName(path: string): string {
   const segments = path.split(/[\\/]/).filter(Boolean);
   return segments[segments.length - 2] ?? "";
@@ -149,12 +136,9 @@ function groupKey(projectPath: string, id: number): string {
   return `${projectPath}#${id}`;
 }
 
-// One open folder at a time, like Ableton's browser. The open set is always
-// a single chain: unfolding a folder keeps only the folders above it, so a
-// sibling branch folds away, and folding one keeps only its ancestors.
-// Built from the row key (root>folder>...>path, and Windows paths can't hold
-// ">"), so the chain follows the tree even under Favorites, whose children
-// live elsewhere on disk. The first segment is the root or "search".
+// One open folder chain at a time.
+// Built from row keys, so Favorites works too.
+// Windows paths cannot contain ">".
 export function openChain(rowKey: string, open: boolean): Set<string> {
   const chain = rowKey.split(">").slice(1);
   if (!open) chain.pop();
@@ -168,7 +152,7 @@ export function toggled<T>(set: ReadonlySet<T>, value: T): Set<T> {
   return next;
 }
 
-// What a project row holds: not fetched yet is simply absent from the map.
+// Not fetched yet means absent from the map.
 type ProjectContents = ProjectContentItem[] | "loading" | "unreadable";
 
 interface Selection {
@@ -265,8 +249,7 @@ export function StarButton({ entry, onToggle }: { entry: FileBrowserEntry; onTog
   );
 }
 
-// Enter/Space on a row that unfolds, since a row is a div: it holds buttons
-// of its own (star, preview) and a button can't nest inside a button.
+// Rows are divs: they hold buttons already.
 function unfoldKeyHandler(onToggle: () => void) {
   return (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
@@ -366,13 +349,10 @@ export function FilesTab({ active, query }: { active: boolean; query: string }) 
   const [projects, setProjects] = useState<Record<string, ProjectContents | undefined>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
-  // The one root unfolded. Undefined until the roots first load, which opens
-  // the first; null once the user folds it.
+  // undefined opens the first root. null means folded.
   const [openRoot, setOpenRoot] = useState<string | null | undefined>(undefined);
   const [selection, setSelection] = useState<Selection | null>(null);
-  // The file in the strip. It outlives the sound, so an ended sample can be
-  // clicked again. Play state is the player's own: what stopped it may be the
-  // sample ending, or a Sampler node's picker taking the one voice.
+  // Outlives the sound, so ended samples replay.
   const [previewPath, setPreviewPath] = useState<string | null>(null);
   const playingPath = useLiveSelector("samplePreview", "current", (state) => (state?.playing ? state.path : null));
   const [search, setSearch] = useState<{ entries: FileBrowserEntry[]; truncated: boolean; loading: boolean } | null>(null);
@@ -394,15 +374,13 @@ export function FilesTab({ active, query }: { active: boolean; query: string }) 
     [listProjectContents]
   );
 
-  // Refs so reload(), run on tab activation, reads the current fold state
-  // without re-firing every time a folder is toggled.
+  // Refs, so reload() doesn't re-fire on folding.
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
   const openRootRef = useRef(openRoot);
   openRootRef.current = openRoot;
 
-  // Everything on screen, re-read: a tab that has been hidden may be showing
-  // a take recorded or a file moved in the meantime.
+  // A hidden tab may be stale. Re-read all.
   const reload = useCallback(async () => {
     const nextRoots = await listFileFolder("");
     setRoots(nextRoots);
@@ -424,7 +402,7 @@ export function FilesTab({ active, query }: { active: boolean; query: string }) 
       void reload();
       return;
     }
-    // A preview must not outlive the tab holding its Stop button.
+    // Stop preview with its tab.
     void stopPreviewSample();
     setPreviewPath(null);
   }, [active, reload, stopPreviewSample]);
