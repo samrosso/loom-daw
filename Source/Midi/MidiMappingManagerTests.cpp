@@ -5,13 +5,6 @@
 namespace loom
 {
 
-/**
-    M-MIDI.3: exercises MidiMappingManager's capture-only contract directly
-    - beginLearn/handleMessage/cancelLearn/checkLearnTimeout are all
-    message-thread-only ordinary calls (see this class's own header
-    comment on why, unlike MidiControllerHub, nothing here needs a
-    background thread or a lock-free primitive to test).
-*/
 class MidiMappingManagerTests final : public juce::UnitTest
 {
 public:
@@ -123,10 +116,7 @@ private:
 
     void runLearnTimeoutTest()
     {
-        // A short injected timeout (see MidiMappingManager's constructor
-        // comment) instead of the real 8s production default - keeps this
-        // test fast without testing anything different, since
-        // checkLearnTimeout's logic doesn't care what the duration is.
+        // Short timeout keeps the test fast.
         constexpr uint32_t shortTimeoutMs = 50;
         MidiMappingManager manager (shortTimeoutMs);
         manager.beginLearn (1, 1);
@@ -134,10 +124,7 @@ private:
         manager.checkLearnTimeout();
         expect (manager.isLearning(), "checkLearnTimeout should not cancel a learn that hasn't reached its deadline");
 
-        // Poll past the short injected deadline rather than sleeping a fixed
-        // guess - same wall-clock-bounded-wait shape this codebase's other
-        // background-completion tests already use (e.g. MidiRecorderProcessor's
-        // writer-finalize wait).
+        // Bounded polling, not one fixed sleep.
         const auto deadline = juce::Time::getMillisecondCounter() + 5000;
         while (manager.isLearning() && juce::Time::getMillisecondCounter() < deadline)
         {
@@ -195,9 +182,7 @@ private:
         expectWithinAbsoluteError (lastValue, 1.0f, 1.0e-6f, "full-velocity note-on should normalize to 1.0");
 
         manager.handleMessage (juce::MidiMessage::noteOff (2, 60, (juce::uint8) 0), "device-a");
-        // Different messageType (noteOff vs. the captured noteOn) - must NOT
-        // match this mapping, so lastValue should be unchanged from the
-        // note-on case above.
+        // A note off must not match a note on.
         expectWithinAbsoluteError (lastValue, 1.0f, 1.0e-6f,
                                    "a note-off should not route a mapping captured from a note-on");
     }
@@ -405,9 +390,7 @@ private:
         expect (manager.getMappings()[0].relative, "relative should be set to true");
         expectEquals (changedCount, 1, "setMappingRelative should fire mappingsChanged");
 
-        // Nudge relativeAccumulated away from center, then toggle relative
-        // again - either direction should re-center it, so a stale
-        // accumulated position never applies once the flag flips.
+        // Move off center first.
         manager.setMappingTriggeredCallback ([] (MidiMappingId, NodeId, uint32_t, float) {});
         manager.handleMessage (juce::MidiMessage::controllerEvent (1, 10, (juce::uint8) 10), "device-a");
         expect (manager.getMappings()[0].relativeAccumulated > 0.5f, "a positive relative delta should move it above center");
@@ -429,22 +412,22 @@ private:
         float lastValue = -1.0f;
         manager.setMappingTriggeredCallback ([&] (MidiMappingId, NodeId, uint32_t, float v) { lastValue = v; });
 
-        // Two's-complement: raw 1 decodes to delta +1 -> +1/127 nudge.
+        // Raw 1 means delta +1.
         manager.handleMessage (juce::MidiMessage::controllerEvent (1, 10, (juce::uint8) 1), "device-a");
         expectWithinAbsoluteError (lastValue, 0.5f + 1.0f / 127.0f, 1.0e-6f,
                                    "raw CC 1 (delta +1) should nudge relativeAccumulated up by 1/127 from center");
 
-        // Raw 127 decodes to delta -1 (127 - 128) -> -1/127 nudge from there.
+        // Raw 127 means delta -1.
         manager.handleMessage (juce::MidiMessage::controllerEvent (1, 10, (juce::uint8) 127), "device-a");
         expectWithinAbsoluteError (lastValue, 0.5f, 1.0e-6f,
                                    "raw CC 127 (delta -1) should undo the previous +1 nudge, back to center");
 
-        // Drive it far enough negative to hit the floor and confirm it clamps at 0, not below.
+        // Clamps at 0.
         for (int i = 0; i < 100; ++i)
             manager.handleMessage (juce::MidiMessage::controllerEvent (1, 10, (juce::uint8) 65), "device-a");   // delta -63 each
         expectWithinAbsoluteError (lastValue, 0.0f, 1.0e-6f, "relativeAccumulated should clamp at 0.0, never go negative");
 
-        // And the ceiling at 1, driving it positive from the floor.
+        // Clamps at 1.
         for (int i = 0; i < 100; ++i)
             manager.handleMessage (juce::MidiMessage::controllerEvent (1, 10, (juce::uint8) 63), "device-a");   // delta +63 each
         expectWithinAbsoluteError (lastValue, 1.0f, 1.0e-6f, "relativeAccumulated should clamp at 1.0, never exceed it");
@@ -463,21 +446,15 @@ private:
         manager.setMappingTriggeredCallback (
             [&] (MidiMappingId, NodeId, uint32_t, float v) { ++callCount; lastValue = v; });
 
-        // A soft-velocity press should still force exactly 1.0, not the
-        // message's own velocity-derived fraction.
         manager.handleMessage (juce::MidiMessage::noteOn (2, 60, (juce::uint8) 5), "device-a");
         expectEquals (callCount, 1, "a momentary mapping's own note-on should route");
         expectWithinAbsoluteError (lastValue, 1.0f, 1.0e-6f,
                                    "a momentary press should force exactly 1.0 regardless of velocity");
 
-        // The PAIRED note-off (same device/channel/number) should also
-        // route, even though messageType is still noteOn - forced to
-        // exactly 0.0.
         manager.handleMessage (juce::MidiMessage::noteOff (2, 60, (juce::uint8) 0), "device-a");
         expectEquals (callCount, 2, "a momentary mapping should also route on its paired note-off");
         expectWithinAbsoluteError (lastValue, 0.0f, 1.0e-6f, "a momentary release should force exactly 0.0");
 
-        // A note-off for a DIFFERENT note number should not route.
         manager.handleMessage (juce::MidiMessage::noteOff (2, 61, (juce::uint8) 0), "device-a");
         expectEquals (callCount, 2, "a note-off for an unrelated note number should not route a momentary mapping");
     }
@@ -506,9 +483,6 @@ private:
         const auto momentaryId = manager.getMappings()[0].id;
         manager.setMappingMomentary (momentaryId, true);
 
-        // A fresh capture from the PAIRED note-off - not the exact
-        // messageType the existing mapping was captured from (noteOn), but
-        // already claimed by it because it's momentary.
         manager.beginLearn (2, 2);
         manager.handleMessage (juce::MidiMessage::noteOff (2, 60, (juce::uint8) 0), "device-a");
 
@@ -528,8 +502,6 @@ private:
         manager.handleMessage (juce::MidiMessage::controllerEvent (5, 30, (juce::uint8) 64), "device-b");
         const auto mappingBId = manager.getMappings()[1].id;
 
-        // Re-learn B onto A's exact source - should be blocked, leaving B's
-        // own source completely untouched.
         manager.beginRelearn (mappingBId);
         manager.handleMessage (juce::MidiMessage::controllerEvent (3, 20, (juce::uint8) 100), "device-a");
 
@@ -550,9 +522,6 @@ private:
         manager.handleMessage (juce::MidiMessage::controllerEvent (3, 20, (juce::uint8) 64), "device-a");
         const auto id = manager.getMappings()[0].id;
 
-        // Re-learn the mapping back onto the IDENTICAL source it already
-        // has - must not self-block (findConflict excludes the mapping
-        // being relearned from the collision check).
         manager.beginRelearn (id);
         manager.handleMessage (juce::MidiMessage::controllerEvent (3, 20, (juce::uint8) 100), "device-a");
 
@@ -561,18 +530,10 @@ private:
                       "relearning onto one's own current source should not be reported as a conflict");
     }
 
-    // Button Macro addition: beginLearnForButtonMacro's exact analogue of
-    // beginLearnForSwitchInput - binds to (targetNodeId, targetPortId), and
-    // (unlike switchInput) forces the resulting mapping's own momentary
-    // flag true automatically, since a button press has a genuine down/up
-    // shape a single-fire click doesn't - see MidiMappingTargetKind's own
-    // comment. Mirrors runMomentaryRoutesPairedComplementTest's own
-    // press/release routing proof, minus the manual setMappingMomentary
-    // call that test needs and this one doesn't.
     void runBeginLearnForButtonMacroTest()
     {
         MidiMappingManager manager;
-        manager.beginLearnForButtonMacro (7, 3);   // node 7, the button's own Control Out port id 3
+        manager.beginLearnForButtonMacro (7, 3);   // node 7, port 3
 
         expect (manager.isLearning(), "beginLearnForButtonMacro should start a learn session");
         expect (manager.getLearnTargetKind() == MidiMappingTargetKind::buttonMacro,
@@ -592,10 +553,7 @@ private:
                "setMappingMomentary call, unlike an ordinary noteOn/noteOff mapping");
         expect (! manager.isLearning(), "learn mode should end once the capture completes");
 
-        // Momentary being forced (not just left at its post-capture value)
-        // is what makes BOTH halves of the press/release pair route -
-        // proven the same way runMomentaryRoutesPairedComplementTest proves
-        // it for a manually-flagged mapping.
+        // Forced momentary means both halves route.
         int callCount = 0;
         float lastValue = -1.0f;
         manager.setMappingTriggeredCallback (

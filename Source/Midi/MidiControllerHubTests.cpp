@@ -11,17 +11,8 @@ namespace loom
 {
 
 /**
-    M-MIDI.1: exercises the callback-hand-off path directly (calling
-    handleIncomingMidiMessage() the way a real juce::MidiInput device would,
-    per this class's own doc comment on why that override is public) rather
-    than through real hardware, which no CI machine can guarantee - same
-    "drive the code path directly, not the OS device" precedent
-    SamplePreviewPlayerTests.cpp already establishes for audio.
-
-    runBurstThenSingleDrainTest and runConcurrentPushDrainStressTest both
-    specifically exist to pin down the behaviour this class's header
-    DESIGN NOTE argues a naive reuse of ModulationRouter's triple buffer
-    would have gotten wrong - see that comment for the full reasoning.
+    Drives the MIDI callback directly, without hardware.
+    Burst and stress tests guard against lost messages.
 */
 class MidiControllerHubTests final : public juce::UnitTest
 {
@@ -89,8 +80,7 @@ private:
         MidiControllerHub hub;
         constexpr int burstSize = 20;
 
-        // Encodes its own push order into the controller value so this test
-        // can verify ordering, not just count.
+        // Controller value encodes push order.
         for (int i = 0; i < burstSize; ++i)
             hub.handleIncomingMidiMessage (nullptr, juce::MidiMessage::controllerEvent (1, 10, (juce::uint8) i));
 
@@ -108,23 +98,11 @@ private:
     {
         MidiControllerHub hub;
 
-        // Deliberately kept below MidiControllerHub's ring capacity (512,
-        // 511 usable - see its own class comment): this test's producer
-        // thread has no pacing at all, unlike any real MIDI controller
-        // (bounded by USB-MIDI throughput and human gesture speed), so an
-        // unthrottled tight loop can legitimately outrun the reader thread
-        // under CI scheduling jitter even though real MIDI traffic never
-        // would. Staying under capacity makes the "nothing lost" assertion
-        // below hold even in the worst case (the reader thread not getting
-        // scheduled at all until after the writer thread has already
-        // finished), rather than depending on how finely the two threads
-        // happen to interleave.
+        // Stay under ring capacity.
+        // The unpaced writer could overflow it on slow CI.
         constexpr int totalMessages = 400;
 
-        // channel/note jointly encode this message's push index (channel in
-        // [1,16], note in [0,127] covers 2048 distinct indices, comfortably
-        // above totalMessages) so the reader can verify both completeness
-        // and arrival order, not just a count.
+        // Channel and note together encode the push index.
         std::thread midiThread ([&hub]
         {
             for (int i = 0; i < totalMessages; ++i)
@@ -147,8 +125,7 @@ private:
 
         midiThread.join();
 
-        // One final drain in case the last message(s) were still mid-flight
-        // when the loop above last checked.
+        // Catch anything still in flight.
         for (auto& m : hub.drainPendingMessages())
             received.push_back (m);
 
@@ -167,7 +144,7 @@ private:
 
     void runDecideHotPlugActionDeviceDisappearedTest()
     {
-        juce::Array<juce::MidiDeviceInfo> available;   // desired device not present
+        juce::Array<juce::MidiDeviceInfo> available;
         available.add ({ "Some Other Device", "other-id" });
 
         expect (MidiControllerHub::decideHotPlugAction (true, "my-id", available)
