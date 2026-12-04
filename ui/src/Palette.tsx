@@ -1418,7 +1418,7 @@ function PluginEntry({ plugin }: { plugin: AvailablePluginDescriptor }) {
   const setPluginFavorite = useGraphStore((s) => s.setPluginFavorite);
   const requestAddNodeAtCenter = useGraphStore((s) => s.requestAddNodeAtCenter);
   return (
-    <div className={`palette__entry-block ${NEUTRAL_CHIP}`}>
+    <div className={`palette__entry-block ${familyClass(KIND_FAMILY.plugin)}`}>
       <div className="palette__entry-row">
         <div
           draggable
