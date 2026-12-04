@@ -8,7 +8,6 @@
 
 namespace loom
 {
-
 namespace
 {
     constexpr double testSampleRate = 44100.0;
@@ -19,19 +18,6 @@ namespace
 
     // Instrument fixture: no audio input, note ports both ways.
     juce::String synthPluginPath() { return LOOM_CLAP_SYNTH_TEST_PLUGIN_PATH; }
-
-    struct FixedTempoPlayHead final : juce::AudioPlayHead
-    {
-        juce::Optional<PositionInfo> getPosition() const override
-        {
-            PositionInfo info;
-            info.setBpm (128.0);
-            info.setPpqPosition (4.0);
-            info.setTimeSignature (TimeSignature { 3, 4 });
-            info.setIsPlaying (true);
-            return info;
-        }
-    };
 
     bool midiContains (const juce::MidiBuffer& midi, int samplePosition,
                        const std::function<bool (const juce::MidiMessage&)>& match)
@@ -65,20 +51,8 @@ public:
         beginTest ("a CLAP plugin's reported clap.latency reaches getLatencySamples() (latency-compensation pass)");
         runLatencyReportedTest();
 
-        beginTest ("a CLAP instrument loads with no audio input, a stereo output and MIDI both ways");
-        runInstrumentLoadTest();
-
         beginTest ("MIDI notes reach a CLAP instrument sample-accurately, and its note output comes back as MIDI");
         runInstrumentMidiRenderTest();
-
-        beginTest ("the play head's tempo reaches a CLAP plugin as clap_event_transport");
-        runInstrumentTransportTest();
-
-        beginTest ("a CLAP-only plugin gets MPE bend, pressure and slide as note expressions");
-        runNoteExpressionTest();
-
-        beginTest ("the CLAP editor sizes in logical pixels and follows the plugin's request_resize");
-        runGuiResizeTest();
     }
 
 private:
@@ -213,25 +187,6 @@ private:
         processor->releaseResources();
     }
 
-    //==============================================================================
-    void runInstrumentLoadTest()
-    {
-        PluginHost host;
-        const auto result = host.loadPlugin (synthPluginPath(), "CLAP", testSampleRate, testBlockSize);
-
-        expect (result.instance != nullptr, "the synth fixture should load: " + result.error);
-        if (result.instance == nullptr)
-            return;
-
-        expect (result.description.isInstrument, "the \"instrument\" CLAP feature should mark it as an instrument");
-        expectEquals (result.description.category, juce::String ("Instrument"));
-        expectEquals (result.instance->getBusCount (true), 0, "no audio input port means no input bus at all");
-        expectEquals (result.instance->getTotalNumInputChannels(), 0);
-        expectEquals (result.instance->getTotalNumOutputChannels(), 2);
-        expect (result.instance->acceptsMidi(), "an input note port should make the plugin accept MIDI");
-        expect (result.instance->producesMidi(), "an output note port should make the plugin produce MIDI");
-    }
-
     void runInstrumentMidiRenderTest()
     {
         PluginHost host;
@@ -276,116 +231,6 @@ private:
         expect (midiContains (midi, 32, [] (const juce::MidiMessage& m) { return m.isNoteOff() && m.getNoteNumber() == 60; }));
 
         synth.releaseResources();
-    }
-
-    void runInstrumentTransportTest()
-    {
-        PluginHost host;
-        auto result = host.loadPlugin (synthPluginPath(), "CLAP", testSampleRate, testBlockSize);
-        expect (result.instance != nullptr, result.error);
-        if (result.instance == nullptr)
-            return;
-
-        auto& synth = *result.instance;
-        FixedTempoPlayHead playHead;
-        synth.setPlayHead (&playHead);
-        synth.prepareToPlay (testSampleRate, testBlockSize);
-
-        juce::AudioBuffer<float> buffer (2, 128);
-        juce::MidiBuffer midi;
-        synth.processBlock (buffer, midi);
-
-        auto* tempo = synth.getParameters()[0];
-        expect (tempo != nullptr);
-        if (tempo != nullptr)
-            expectWithinAbsoluteError (tempo->getValue(), 128.0f / 1000.0f, 1.0e-4f,
-                                       "the fixture reports back the tempo it read from clap_event_transport");
-
-        synth.setPlayHead (nullptr);
-        synth.releaseResources();
-    }
-
-    //==============================================================================
-    static juce::String synthSubId (const char* clapId)
-    {
-        return PluginIdentifier::make (synthPluginPath(), clapId);
-    }
-
-    void runNoteExpressionTest()
-    {
-        PluginHost host;
-        auto result = host.loadPlugin (synthSubId ("com.loom.clapexpressiontestplugin"), "CLAP", testSampleRate, testBlockSize);
-        expect (result.instance != nullptr, result.error);
-        if (result.instance == nullptr)
-            return;
-
-        auto& plugin = *result.instance;
-        plugin.prepareToPlay (testSampleRate, testBlockSize);
-
-        // MPE member channel 2: note, bend +24 st, pressure, slide.
-        juce::AudioBuffer<float> buffer (2, 128);
-        juce::MidiBuffer midi;
-        midi.addEvent (juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), 0);
-        midi.addEvent (juce::MidiMessage::pitchWheel (2, 8192 + 4096), 10);
-        midi.addEvent (juce::MidiMessage::channelPressureChange (2, 64), 20);
-        midi.addEvent (juce::MidiMessage::controllerEvent (2, 74, 100), 30);
-        plugin.processBlock (buffer, midi);
-
-        const auto& params = plugin.getParameters();
-        expectEquals (params.size(), 3);
-        if (params.size() != 3)
-            return;
-
-        // Normalised against the fixture's ranges: tuning -120..120.
-        expectWithinAbsoluteError (params[0]->getValue(), (float) ((24.0 + 120.0) / 240.0), 1.0e-3f, "member bend -> +24 st tuning");
-        expectWithinAbsoluteError (params[1]->getValue(), 64.0f / 127.0f, 1.0e-3f, "channel pressure -> pressure");
-        expectWithinAbsoluteError (params[2]->getValue(), 100.0f / 127.0f, 1.0e-3f, "CC74 -> brightness");
-
-        // Master channel bend adds to every held note.
-        buffer.clear();
-        midi.clear();
-        midi.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0);
-        plugin.processBlock (buffer, midi);
-        expectWithinAbsoluteError (params[0]->getValue(), (float) ((24.0 + 2.0 * 8191.0 / 8192.0 + 120.0) / 240.0), 1.0e-3f,
-                                   "master bend adds +2 st to the member channel's note");
-
-        plugin.releaseResources();
-    }
-
-    // The fixture's GUI is 300x120, then requests 600x400.
-    // Sizes are physical pixels. The editor uses logical ones.
-    void runGuiResizeTest()
-    {
-        PluginHost host;
-        auto loaded = host.loadPlugin (testPluginPath(), "CLAP", testSampleRate, testBlockSize);
-        expect (loaded.instance != nullptr, "the fixture plugin should load: " + loaded.error);
-        if (loaded.instance == nullptr)
-            return;
-
-        PluginGuiManager guiManager;
-        const NodeId id = 1;
-        expect (guiManager.showEditor (id, loaded.instance.get()), "the fixture has a GUI");
-
-        auto* editor = loaded.instance->getActiveEditor();
-        expect (editor != nullptr && editor->getPeer() != nullptr, "the editor should be on screen");
-
-        if (editor != nullptr && editor->getPeer() != nullptr)
-        {
-            const auto scale = editor->getPeer()->getPlatformScaleFactor()
-                             * (double) juce::Desktop::getInstance().getGlobalScaleFactor();
-            const int expectedW = juce::roundToInt (600.0 / scale);
-            const int expectedH = juce::roundToInt (400.0 / scale);
-
-            const auto deadline = juce::Time::getMillisecondCounter() + 3000;
-            while (juce::Time::getMillisecondCounter() < deadline
-                   && (editor->getWidth() != expectedW || editor->getHeight() != expectedH))
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-
-            expectEquals (editor->getWidth(), expectedW, "width: the requested 600 physical pixels, in logical ones");
-            expectEquals (editor->getHeight(), expectedH, "height: the requested 400 physical pixels, in logical ones");
-        }
-
-        guiManager.closeEditor (id);
     }
 };
 

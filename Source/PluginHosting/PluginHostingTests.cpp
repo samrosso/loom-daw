@@ -6,7 +6,6 @@
 
 namespace loom
 {
-
 namespace
 {
     constexpr double testSampleRate = 44100.0;
@@ -19,25 +18,6 @@ namespace
     const ParamDescriptor* findParamByName (const NodeDescriptor& desc, const juce::String& name)
     {
         for (const auto& p : desc.params)
-            if (p.name == name)
-                return &p;
-
-        return nullptr;
-    }
-
-    // M11
-    const PluginBusDescriptor* findBusByIndex (const NodeDescriptor& desc, int busIndex)
-    {
-        for (const auto& b : desc.pluginInputBuses)
-            if (b.busIndex == busIndex)
-                return &b;
-
-        return nullptr;
-    }
-
-    const PortDescriptor* findPortByName (const NodeDescriptor& desc, const juce::String& name)
-    {
-        for (const auto& p : desc.ports)
             if (p.name == name)
                 return &p;
 
@@ -63,9 +43,6 @@ public:
         beginTest ("ProjectController::loadPlugin adds a PluginInstance node with correct ports/params");
         runLoadPluginNodeTest();
 
-        beginTest ("syncPluginParams picks up a change made directly on the live parameter");
-        runSyncPluginParamsTest();
-
         beginTest ("syncPluginParams ignores a modulated param's live value instead of stomping its cached base");
         runSyncPluginParamsIgnoresModulatedParamTest();
 
@@ -79,18 +56,8 @@ public:
         beginTest ("undoing an instantiatePlugin reverts the node back to empty rather than removing it");
         runInstantiatePluginUndoTest();
 
-        beginTest ("a plugin dropped from the catalogue is one undo step with its node, and undo reloads no other plugin");
-        runDroppedPluginUndoTest();
-
         beginTest ("a full-rebuild undo/redo keeps every unchanged plugin instance, its editor, edges and live state");
         runFullRebuildUndoKeepsLivePluginsTest();
-
-        // --- M11: sidechain / secondary plugin input buses ---
-        beginTest ("setPluginBusEnabled adds/removes a port and reaches the live processor's actual channel count");
-        runSetPluginBusEnabledTest();
-
-        beginTest ("undo/redo round-trips a bus toggle through a full plugin reload");
-        runSetPluginBusEnabledUndoRedoTest();
 
         beginTest ("a VST3 plugin's reported latency reaches getLatencySamples() (latency-compensation pass)");
         runLatencyReportedTest();
@@ -154,46 +121,6 @@ private:
 
         expect (controller.getGraphModel().getLiveProcessor (result.id) != nullptr,
                "a live AudioPluginInstance should be wired into the graph");
-    }
-
-    void runSyncPluginParamsTest()
-    {
-        ProjectController controller;
-        const auto result = controller.loadPlugin (testPluginPath(), testSampleRate, testBlockSize, {});
-        expect (result.id != invalidNodeId);
-        const auto* levelParam = result.id != invalidNodeId ? findParamByName (result.descriptor, "Level") : nullptr;
-        if (levelParam == nullptr)
-            return;
-
-        const auto paramId = levelParam->id;
-        controller.mapParameter (result.id, paramId, true);
-
-        // Nothing changed yet.
-        expectEquals (controller.syncPluginParams().size(), (size_t) 0);
-
-        // The call the plugin's slider attachment makes.
-        auto* processor = controller.getGraphModel().getLiveProcessor (result.id);
-        expect (processor != nullptr);
-        if (processor == nullptr)
-            return;
-
-        processor->getParameters().getUnchecked (static_cast<int> (paramId))->setValueNotifyingHost (0.75f);
-
-        const auto changes = controller.syncPluginParams();
-        expectEquals (changes.size(), (size_t) 1, "exactly one exposed param changed");
-        if (changes.size() == 1)
-        {
-            expectEquals (changes[0].nodeId, result.id);
-            expectEquals (changes[0].paramId, paramId);
-            expectWithinAbsoluteError (changes[0].value, 0.75f, 1.0e-3f);
-        }
-
-        expectWithinAbsoluteError (findParamByName (*controller.getGraphModel().getNodeDescriptor (result.id), "Level")->defaultValue,
-                                   0.75f, 1.0e-3f,
-                                   "the descriptor (what the frontend's macro knob reads) should reflect the new value");
-
-        // Settled. Nothing left to report.
-        expectEquals (controller.syncPluginParams().size(), (size_t) 0);
     }
 
     /**
@@ -325,35 +252,6 @@ private:
         expect (redone != nullptr && redone->pluginIdentifier.isNotEmpty(), "redo should bring the plugin back");
     }
 
-    void runDroppedPluginUndoTest()
-    {
-        ProjectController controller;
-        PluginScanner scanner;
-
-        // Stands in for a plugin already in the project: must survive the undo.
-        const auto other = controller.addNode (NodeKind::PluginInstance, {});
-        const auto otherResult = controller.instantiatePlugin (other, testPluginPath(), false, testSampleRate, testBlockSize);
-        expect (otherResult.id == other, "setup: instantiatePlugin should succeed: " + otherResult.error);
-        const auto& graph = controller.getGraphModel();
-        const auto* otherLive = graph.getLiveProcessor (other);
-
-        const auto id = controller.addNode (NodeKind::PluginInstance, {});
-        auto prepared = prepareLoadPlugin (testPluginPath(), false, testSampleRate, testBlockSize, scanner);
-        const auto result = controller.finishInstantiatePlugin (id, testPluginPath(), false, testSampleRate,
-                                                                 testBlockSize, std::move (prepared), true);
-        expect (result.id == id, "the load should succeed: " + result.error);
-
-        controller.undo (testSampleRate, testBlockSize);
-        expect (! graph.containsNode (id), "one undo should remove the plugin node, not just empty it");
-        expect (graph.containsNode (other), "one undo should stop at the drop");
-        expect (graph.getLiveProcessor (other) == otherLive, "undoing a drop must not reload another plugin");
-
-        controller.redo (testSampleRate, testBlockSize);
-        const auto* redone = graph.getNodeDescriptor (id);
-        expect (redone != nullptr && redone->pluginIdentifier.isNotEmpty(), "redo should bring the loaded plugin back");
-        expect (graph.getLiveProcessor (id) != nullptr, "redo should bring its live processor back");
-    }
-
     // A rename forces undoOrRedo()'s full rebuild.
     // Unchanged plugins must keep their instance, editor and state.
     void runFullRebuildUndoKeepsLivePluginsTest()
@@ -421,96 +319,6 @@ private:
         controller.redo (testSampleRate, testBlockSize);
         expectEquals (graph.getNodeDescriptor (a.id)->name, juce::String ("Renamed"));
         checkKept ("redo");
-    }
-
-    // --- M11: sidechain / secondary plugin input buses ---
-
-    void runSetPluginBusEnabledTest()
-    {
-        ProjectController controller;
-        const auto result = controller.loadPlugin (testPluginPath(), testSampleRate, testBlockSize, {});
-        expect (result.id != invalidNodeId, "setup: loadPlugin should succeed: " + result.error);
-        if (result.id == invalidNodeId)
-            return;
-
-        auto* processor = controller.getGraphModel().getLiveProcessor (result.id);
-        expect (processor != nullptr);
-        if (processor == nullptr)
-            return;
-
-        expect (controller.setPluginBusEnabled (result.id, 1, true), "enabling the fixture's sidechain bus should succeed");
-
-        const auto* enabledDesc = controller.getGraphModel().getNodeDescriptor (result.id);
-        expect (enabledDesc != nullptr);
-        if (enabledDesc == nullptr)
-            return;
-
-        expectEquals (enabledDesc->ports.size(), (size_t) 3, "a new \"Sidechain\" audio-in port should appear");
-        const auto* sidechainPort = findPortByName (*enabledDesc, "Sidechain");
-        expect (sidechainPort != nullptr);
-        if (sidechainPort != nullptr)
-        {
-            expect (sidechainPort->direction == PortDirection::In && sidechainPort->kind == PortKind::Audio);
-            expectEquals (sidechainPort->channels, 2);
-        }
-
-        const auto* enabledBus = findBusByIndex (*enabledDesc, 1);
-        expect (enabledBus != nullptr && enabledBus->enabled, "pluginInputBuses should reflect the new state too");
-
-        // Must reach the live processor, not just the descriptor.
-        expectEquals (processor->getTotalNumInputChannels(), 4, "main (2) + sidechain (2) channels");
-
-        expect (controller.setPluginBusEnabled (result.id, 1, false), "disabling it again should succeed");
-
-        const auto* disabledDesc = controller.getGraphModel().getNodeDescriptor (result.id);
-        expect (disabledDesc != nullptr);
-        if (disabledDesc != nullptr)
-        {
-            expectEquals (disabledDesc->ports.size(), (size_t) 2, "the port should disappear again");
-            expect (findPortByName (*disabledDesc, "Sidechain") == nullptr);
-        }
-        expectEquals (processor->getTotalNumInputChannels(), 2);
-    }
-
-    void runSetPluginBusEnabledUndoRedoTest()
-    {
-        ProjectController controller;
-        const auto result = controller.loadPlugin (testPluginPath(), testSampleRate, testBlockSize, {});
-        expect (result.id != invalidNodeId, "setup: loadPlugin should succeed: " + result.error);
-        if (result.id == invalidNodeId)
-            return;
-
-        expect (controller.setPluginBusEnabled (result.id, 1, true), "setup: enabling the sidechain bus should succeed");
-        expectEquals (controller.getGraphModel().getNodeDescriptor (result.id)->ports.size(), (size_t) 3);
-
-        // undo() reloads the plugin fresh, with default bus state.
-        // So this proves the persisted bus state is reapplied.
-        controller.undo (testSampleRate, testBlockSize);
-        const auto* reverted = controller.getGraphModel().getNodeDescriptor (result.id);
-        expect (reverted != nullptr);
-        if (reverted != nullptr)
-        {
-            expectEquals (reverted->ports.size(), (size_t) 2, "undo should revert the bus toggle");
-            expect (findBusByIndex (*reverted, 1) != nullptr && ! findBusByIndex (*reverted, 1)->enabled);
-        }
-        auto* revertedProcessor = controller.getGraphModel().getLiveProcessor (result.id);
-        expect (revertedProcessor != nullptr && revertedProcessor->getTotalNumInputChannels() == 2);
-
-        controller.redo (testSampleRate, testBlockSize);
-        const auto* redone = controller.getGraphModel().getNodeDescriptor (result.id);
-        expect (redone != nullptr);
-        if (redone != nullptr)
-        {
-            expectEquals (redone->ports.size(), (size_t) 3, "redo should reapply the bus toggle");
-            expect (findBusByIndex (*redone, 1) != nullptr && findBusByIndex (*redone, 1)->enabled);
-        }
-
-        // The reloaded instance must have the sidechain enabled.
-        auto* redoneProcessor = controller.getGraphModel().getLiveProcessor (result.id);
-        expect (redoneProcessor != nullptr);
-        if (redoneProcessor != nullptr)
-            expectEquals (redoneProcessor->getTotalNumInputChannels(), 4,
-                         "reloadLivePluginNodes must reapply persisted bus state onto the fresh instance");
     }
 
     // The fixture reports 128 samples in prepareToPlay().

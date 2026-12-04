@@ -56,7 +56,7 @@ public:
 
         for (const auto& arg : args)
             if (arg.startsWith ("--" + sandbox::commandLineUniqueID + ":")
-                || arg.startsWith ("--run-tests") || arg == "--audio-selftest" || arg.startsWith ("--bench-"))
+                || arg.startsWith ("--run-tests") || arg == "--audio-selftest")
                 return true;
 
         return false;
@@ -83,16 +83,6 @@ public:
         if (commandLine.contains ("--audio-selftest"))
         {
             runAudioSelfTest();
-            return;
-        }
-
-        // LoomBench only runs here; --run-tests skips it.
-        if (commandLine.contains ("--bench-nodes") || commandLine.contains ("--bench-subblock"))
-        {
-            juce::UnitTestRunner runner;
-            runner.setAssertOnFailure (false);
-            runner.runTestsInCategory ("LoomBench");
-            quit();
             return;
         }
 

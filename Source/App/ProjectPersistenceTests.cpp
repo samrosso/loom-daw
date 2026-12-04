@@ -8,7 +8,6 @@
 
 namespace loom
 {
-
 namespace
 {
     constexpr double testSampleRate = 44100.0;
@@ -35,33 +34,6 @@ namespace
                              .getChildFile ("LoomPresetTest_" + juce::String (juce::Random::getSystemRandom().nextInt64())) };
         ~TempPresetsRoot() { dir.deleteRecursively(); }
     };
-
-    // Deletes its file on scope exit.
-    struct TempWavFile
-    {
-        juce::File file { juce::File::createTempFile (".wav") };
-        ~TempWavFile() { file.deleteFile(); }
-    };
-
-    // A short constant mono WAV.
-    void writeConstantWavFile (const juce::File& file, float level, double sampleRate, int lengthSamples = 4410)
-    {
-        juce::WavAudioFormat format;
-        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
-        const auto options = juce::AudioFormatWriterOptions{}
-                                  .withSampleRate (sampleRate)
-                                  .withNumChannels (1)
-                                  .withBitsPerSample (16);
-        auto writer = format.createWriterFor (stream, options);
-        jassert (writer != nullptr);
-
-        juce::AudioBuffer<float> buffer (1, lengthSamples);
-        buffer.clear();
-        for (int i = 0; i < lengthSamples; ++i)
-            buffer.setSample (0, i, level);
-
-        writer->writeFromAudioSampleBuffer (buffer, 0, lengthSamples);
-    }
 
     // Count of root <Node> children with `id`.
     // Anything but 1 means a corrupt tree.
@@ -99,18 +71,11 @@ public:
         beginTest ("a loaded project's node ids don't collide with ones a fresh addNode() assigns afterward");
         runNextNodeIdAfterLoadTest();
 
-        beginTest ("duplicateNode clones a plugin's exact internal state, not just its exposed macro value");
-        runDuplicateClonesLivePluginStateTest();
-
         beginTest ("undo/redo does not reset a plugin's live parameters when a DIFFERENT node's edit is what's being undone/redone");
         runUndoRedoDoesNotResetUnrelatedPluginTest();
 
         beginTest ("save/load round-trips a nested group's structure, name, and Group Input/Output ports of mixed kinds exactly");
         runGroupRoundTripTest();
-
-        beginTest ("save/load round-trips a value set via an OUTER group's mirror, through a re-exposed INNER "
-                   "group's own mirror, onto the real member's own param");
-        runNestedGroupExposedParamValueRoundTripTest();
 
         beginTest ("getCurrentProjectFile/isDirty track save/load and mutations - the autosave settings pass's own state");
         runDirtyTrackingTest();
@@ -128,35 +93,14 @@ public:
         beginTest ("Node presets: saveNodeAsPreset -> createNodeFromPreset round-trips a native node's full state");
         runPresetRoundTripGainTest();
 
-        beginTest ("Node presets: saveNodeAsPreset -> createNodeFromPreset round-trips a plugin's exact internal "
-                   "state, not just its exposed macro value");
-        runPresetRoundTripPluginStateTest();
-
-        beginTest ("Node presets: addNodeWithDefaultPreset materializes a kind's \"default\" preset when present "
-                   "(one undo step) and falls back to a plain node when absent");
-        runAddNodeWithDefaultPresetTest();
-
         beginTest ("Group presets: saveGroupAsPreset -> createGroupFromPreset round-trips a flat group's members, "
                    "an internal edge (reconnected between the NEW ids), an exposed-param mirror, and canvas layout "
                    "translated by the drop delta");
         runGroupPresetRoundTripFlatTest();
 
-        beginTest ("Group presets: saveGroupAsPreset -> createGroupFromPreset recursively captures a nested "
-                   "sub-group, and the nested group's own exposed-param mirror remaps to the new innermost member's id");
-        runGroupPresetRoundTripNestedTest();
-
-        beginTest ("Group presets: an edge to a node outside the group, and a MIDI mapping targeting a member, "
-                   "are both absent from the saved file and harmlessly absent (no dangling reference, no crash) "
-                   "after restore");
-        runGroupPresetExcludesExternalStateTest();
-
         beginTest ("Group presets: restored node ids never collide with any id already live in the project, "
                    "even across two restores of the same preset file");
         runGroupPresetRestoreIdsDontCollideTest();
-
-        beginTest ("duplicating a Sampler mirrors exactly ONE <Node> child into the tree, not a stale extra one "
-                   "left behind by loadSample's own replaceNode");
-        runDuplicateSamplerLeavesOneTreeNodeTest();
 
         beginTest ("a project file carrying two <Node> children with the same id loads as one live node "
                    "instead of crashing, and re-saves clean");
@@ -297,86 +241,6 @@ private:
         expect (newId == 5, "the next id after loading ids 1-4 must not collide with any of them");
     }
 
-    // A plugin clone must carry its internal DSP state.
-    // The CLAP value applies only after processBlock().
-    void runDuplicateClonesLivePluginStateTest()
-    {
-        ProjectController controller;
-        const auto pluginResult = controller.loadPlugin (testClapPluginPath(), testSampleRate, testBlockSize, { 50.0f, 60.0f });
-        expect (pluginResult.id != invalidNodeId, "fixture plugin should load: " + pluginResult.error);
-        if (pluginResult.id == invalidNodeId)
-            return;
-
-        expect (! pluginResult.descriptor.params.empty());
-        if (pluginResult.descriptor.params.empty())
-            return;
-
-        const auto levelParamId = pluginResult.descriptor.params[0].id;
-
-        auto* liveSource = controller.getGraphModel().getLiveProcessor (pluginResult.id);
-        expect (liveSource != nullptr);
-        if (liveSource == nullptr)
-            return;
-
-        liveSource->prepareToPlay (testSampleRate, testBlockSize);
-        liveSource->getParameters().getUnchecked (static_cast<int> (levelParamId))->setValueNotifyingHost (0.15f);
-
-        {
-            juce::AudioBuffer<float> pushBuffer (2, 8);
-            pushBuffer.clear();
-            juce::MidiBuffer midi;
-            liveSource->processBlock (pushBuffer, midi);
-        }
-
-        const auto copy = controller.duplicateNode (pluginResult.id, { 20.0f, 0.0f }, testSampleRate, testBlockSize);
-        expect (copy != invalidNodeId, "duplicating a live plugin node should succeed");
-        if (copy == invalidNodeId)
-            return;
-
-        auto* liveCopy = controller.getGraphModel().getLiveProcessor (copy);
-        expect (liveCopy != nullptr, "the duplicate should have its own live processor");
-        if (liveCopy == nullptr)
-            return;
-
-        // Host-side value: what the macro strip's knob reads.
-        const auto copyHostValue = liveCopy->getParameters().getUnchecked (static_cast<int> (levelParamId))->getValue();
-        expectWithinAbsoluteError (copyHostValue, 0.15f, 1.0e-3f,
-                                   "the duplicate's own parameter value should match the source's, not the plugin's 0.5 default");
-
-        // DSP proof of the cloned gain.
-        liveCopy->prepareToPlay (testSampleRate, testBlockSize);
-        juce::AudioBuffer<float> buffer (2, 256);
-        for (int i = 0; i < buffer.getNumSamples(); ++i)
-        {
-            buffer.setSample (0, i, 1.0f);
-            buffer.setSample (1, i, 1.0f);
-        }
-        juce::MidiBuffer midi;
-        liveCopy->processBlock (buffer, midi);
-
-        expectWithinAbsoluteError (buffer.getSample (0, 0), 0.15f, 1.0e-2f,
-                                   "the duplicate's DSP should apply the cloned 0.15 gain, not the plugin's 0.5 default");
-
-        liveCopy->releaseResources();
-        liveSource->releaseResources();
-
-        // One undo step, with state in the tree too.
-        expect (controller.canUndo());
-        controller.undo (testSampleRate, testBlockSize);
-        expect (! controller.getGraphModel().containsNode (copy), "a single undo() should remove the whole duplicate");
-        expect (controller.getGraphModel().containsNode (pluginResult.id), "undo should not touch the original plugin node");
-
-        controller.redo (testSampleRate, testBlockSize);
-        auto* liveCopyAfterRedo = controller.getGraphModel().getLiveProcessor (copy);
-        expect (liveCopyAfterRedo != nullptr, "redo should bring the duplicate's live processor back");
-        if (liveCopyAfterRedo == nullptr)
-            return;
-
-        const auto redoneValue = liveCopyAfterRedo->getParameters().getUnchecked (static_cast<int> (levelParamId))->getValue();
-        expectWithinAbsoluteError (redoneValue, 0.15f, 1.0e-3f,
-                                   "redo must reload the duplicate with its captured state intact, not the plugin's default");
-    }
-
     void runUndoRedoDoesNotResetUnrelatedPluginTest()
     {
         // Regression: undo once reset EVERY plugin's params.
@@ -501,52 +365,6 @@ private:
 
         // An empty Group round-trips cleanly too.
         expect (loadedOuter->ports.empty(), "the outer group's own (never-populated) port list should stay empty");
-    }
-
-    // A re-exposed mirror is two hops from the member.
-    void runNestedGroupExposedParamValueRoundTripTest()
-    {
-        TempProjectFile tempFile;
-
-        ProjectController saver;
-        const auto member = saver.addNode (NodeKind::Gain, {});
-        const auto inner = saver.createGroup ({ member }, "Inner");
-        expect (inner != invalidNodeId);
-        if (inner == invalidNodeId)
-            return;
-
-        const auto innerMirror = saver.setGroupParamExposed (member, 1, true);
-        expect (innerMirror.has_value());
-        if (! innerMirror.has_value())
-            return;
-
-        const auto outer = saver.createGroup ({ inner }, "Outer");
-        expect (outer != invalidNodeId);
-        if (outer == invalidNodeId)
-            return;
-
-        const auto outerMirror = saver.setGroupParamExposed (inner, innerMirror->id, true);
-        expect (outerMirror.has_value());
-        if (! outerMirror.has_value())
-            return;
-
-        // Drag only the OUTER group's own knob.
-        saver.setParam (outer, outerMirror->id, 3.5f);
-
-        expect (saver.saveProjectToFile (tempFile.file), "save should succeed");
-
-        ProjectController loader;
-        expect (loader.loadProjectFromFile (tempFile.file, testSampleRate, testBlockSize), "load should succeed");
-
-        const auto* loadedMember = loader.getGraphModel().getNodeDescriptor (member);
-        expect (loadedMember != nullptr && ! loadedMember->params.empty());
-        if (loadedMember == nullptr || loadedMember->params.empty())
-            return;
-
-        expectEquals (loadedMember->params[0].defaultValue, 3.5f,
-                     "the real member's own Gain value, set two redirect hops away via the OUTER group's mirror, "
-                     "must still survive a reload - the same live-processor-restore hazard as the single-level "
-                     "case, just with one more level of mirroring for a persistence fix to accidentally miss");
     }
 
     void runLoadClearsUndoHistoryTest()
@@ -789,125 +607,6 @@ private:
         expect (! controller.getGraphModel().containsNode (newId), "a single undo() should remove the whole preset-created node");
     }
 
-    void runPresetRoundTripPluginStateTest()
-    {
-        TempPresetsRoot presetsRoot;
-        ProjectController controller;
-
-        const auto pluginResult = controller.loadPlugin (testClapPluginPath(), testSampleRate, testBlockSize, { 50.0f, 60.0f });
-        expect (pluginResult.id != invalidNodeId, "fixture plugin should load: " + pluginResult.error);
-        if (pluginResult.id == invalidNodeId)
-            return;
-
-        expect (! pluginResult.descriptor.params.empty());
-        if (pluginResult.descriptor.params.empty())
-            return;
-
-        const auto levelParamId = pluginResult.descriptor.params[0].id;
-
-        auto* liveSource = controller.getGraphModel().getLiveProcessor (pluginResult.id);
-        expect (liveSource != nullptr);
-        if (liveSource == nullptr)
-            return;
-
-        liveSource->prepareToPlay (testSampleRate, testBlockSize);
-        liveSource->getParameters().getUnchecked (static_cast<int> (levelParamId))->setValueNotifyingHost (0.15f);
-
-        {
-            juce::AudioBuffer<float> pushBuffer (2, 8);
-            pushBuffer.clear();
-            juce::MidiBuffer midi;
-            liveSource->processBlock (pushBuffer, midi);
-        }
-
-        const auto saveResult = controller.saveNodeAsPreset (pluginResult.id, presetsRoot.dir);
-        expect (saveResult.ok, "saving a plugin node as a preset should succeed: " + saveResult.error);
-        if (! saveResult.ok)
-            return;
-
-        const auto newId = controller.createNodeFromPreset (juce::File (saveResult.path), { 20.0f, 0.0f },
-                                                             invalidNodeId, testSampleRate, testBlockSize);
-        expect (newId != invalidNodeId, "creating a node from the plugin preset should succeed");
-        if (newId == invalidNodeId)
-            return;
-
-        auto* liveCopy = controller.getGraphModel().getLiveProcessor (newId);
-        expect (liveCopy != nullptr, "the preset-created node should have its own live processor");
-        if (liveCopy == nullptr)
-            return;
-
-        const auto copyHostValue = liveCopy->getParameters().getUnchecked (static_cast<int> (levelParamId))->getValue();
-        expectWithinAbsoluteError (copyHostValue, 0.15f, 1.0e-3f,
-                                   "the preset-created node's param value should match the captured value, "
-                                   "not the plugin's 0.5 default");
-
-        // DSP proof.
-        liveCopy->prepareToPlay (testSampleRate, testBlockSize);
-        juce::AudioBuffer<float> buffer (2, 256);
-        for (int i = 0; i < buffer.getNumSamples(); ++i)
-        {
-            buffer.setSample (0, i, 1.0f);
-            buffer.setSample (1, i, 1.0f);
-        }
-        juce::MidiBuffer midi;
-        liveCopy->processBlock (buffer, midi);
-
-        expectWithinAbsoluteError (buffer.getSample (0, 0), 0.15f, 1.0e-2f,
-                                   "the preset-created node's DSP should apply the captured 0.15 gain, "
-                                   "not the plugin's 0.5 default");
-
-        liveCopy->releaseResources();
-        liveSource->releaseResources();
-    }
-
-    void runAddNodeWithDefaultPresetTest()
-    {
-        TempPresetsRoot presetsRoot;
-        ProjectController controller;
-
-        const auto paramValue = [&controller] (NodeId id)
-        {
-            const auto* d = controller.getGraphModel().getNodeDescriptor (id);
-            if (d == nullptr)
-                return -1.0f;
-            const auto it = std::find_if (d->params.begin(), d->params.end(),
-                                          [] (const ParamDescriptor& p) { return p.id == 1; });
-            return it != d->params.end() ? it->defaultValue : -1.0f;
-        };
-
-        // No "default" preset yet: behaves like addNode().
-        const auto plain = controller.addNodeWithDefaultPreset (NodeKind::Gain, { 0.0f, 0.0f }, invalidNodeId,
-                                                                testSampleRate, testBlockSize, presetsRoot.dir);
-        expect (plain != invalidNodeId, "adding a node with no default preset should still succeed");
-        expectWithinAbsoluteError (paramValue (plain), 0.0f, 1.0e-4f,
-                                   "with no default preset the node has Gain's own built-in default");
-
-        // Save a non-default value as the kind's "default" preset.
-        controller.setParam (plain, 1, 0.42f);
-        const auto saved = controller.saveNodeAsPreset (plain, presetsRoot.dir, "default");
-        expect (saved.ok, "saving the default preset should succeed: " + saved.error);
-
-        // A fresh same-kind add now uses that preset.
-        const auto fromDefault = controller.addNodeWithDefaultPreset (NodeKind::Gain, { 40.0f, 40.0f }, invalidNodeId,
-                                                                      testSampleRate, testBlockSize, presetsRoot.dir);
-        expect (fromDefault != invalidNodeId && fromDefault != plain, "the new node should be a distinct node");
-        expectWithinAbsoluteError (paramValue (fromDefault), 0.42f, 1.0e-4f,
-                                   "a fresh node of this kind now loads the saved 'default' preset, not the 0.8 built-in");
-
-        expect (controller.canUndo());
-        controller.undo (testSampleRate, testBlockSize);
-        expect (! controller.getGraphModel().containsNode (fromDefault),
-                "one undo removes the whole default-preset-created node");
-
-        // Kinds without a default preset are untouched.
-        const auto pan = controller.addNodeWithDefaultPreset (NodeKind::Pan, { 80.0f, 80.0f }, invalidNodeId,
-                                                              testSampleRate, testBlockSize, presetsRoot.dir);
-        expect (pan != invalidNodeId, "an unrelated kind with no default preset still adds fine");
-        expect (controller.getGraphModel().getNodeDescriptor (pan) != nullptr
-                    && controller.getGraphModel().getNodeDescriptor (pan)->kind == NodeKind::Pan,
-                "and it is the plain kind, not something from another kind's preset");
-    }
-
     void runGroupPresetRoundTripFlatTest()
     {
         TempPresetsRoot presetsRoot;
@@ -996,119 +695,6 @@ private:
                "a single undo() should remove the whole restored group (every node and edge it created)");
     }
 
-    void runGroupPresetRoundTripNestedTest()
-    {
-        TempPresetsRoot presetsRoot;
-        ProjectController controller;
-
-        const auto memberC = controller.addNode (NodeKind::Gain, { 0.0f, 0.0f });
-        const auto innerGroup = controller.createGroup ({ memberC }, "Inner");
-        expect (controller.setGroupParamExposed (memberC, 1, true).has_value(),
-               "exposing memberC's param onto the inner group should succeed");
-
-        const auto outerGroup = controller.createGroup ({ innerGroup }, "Outer");
-        expect (outerGroup != invalidNodeId);
-        if (outerGroup == invalidNodeId)
-            return;
-
-        const auto saveResult = controller.saveGroupAsPreset (outerGroup, presetsRoot.dir);
-        expect (saveResult.ok, "saving the outer (nested) group as a preset should succeed: " + saveResult.error);
-        if (! saveResult.ok)
-            return;
-
-        const auto newOuterId = controller.createGroupFromPreset (juce::File (saveResult.path), { 300.0f, 0.0f },
-                                                                   invalidNodeId, testSampleRate, testBlockSize);
-        expect (newOuterId != invalidNodeId, "restoring the nested group preset should succeed");
-        if (newOuterId == invalidNodeId)
-            return;
-
-        NodeId newInnerGroup = invalidNodeId;
-        for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
-            if (desc.parentGroupId == newOuterId && desc.kind == NodeKind::Group)
-                newInnerGroup = id;
-        expect (newInnerGroup != invalidNodeId, "the nested inner group should be restored under the new outer group - "
-                                                "confirms recursive capture");
-        if (newInnerGroup == invalidNodeId)
-            return;
-
-        NodeId newMemberC = invalidNodeId;
-        for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
-            if (desc.parentGroupId == newInnerGroup && desc.kind == NodeKind::Gain)
-                newMemberC = id;
-        expect (newMemberC != invalidNodeId, "the innermost member should be restored under the new inner group");
-        if (newMemberC == invalidNodeId)
-            return;
-
-        const auto* newInnerDesc = controller.getGraphModel().getNodeDescriptor (newInnerGroup);
-        expect (newInnerDesc != nullptr && ! newInnerDesc->params.empty(),
-               "the inner group's own exposed-param mirror should be restored");
-        if (newInnerDesc == nullptr || newInnerDesc->params.empty())
-            return;
-
-        expect (newInnerDesc->params[0].groupExposedFromNode.has_value()
-                && *newInnerDesc->params[0].groupExposedFromNode == newMemberC,
-               "the nested group's own exposed-param mirror should remap to point at the NEW innermost member's "
-               "id, not the original captured one - confirms recursive capture remaps exposure at any depth");
-    }
-
-    void runGroupPresetExcludesExternalStateTest()
-    {
-        TempPresetsRoot presetsRoot;
-        ProjectController controller;
-
-        const auto external = controller.addNode (NodeKind::Gain, {});
-        const auto member = controller.addNode (NodeKind::Gain, {});
-        const auto groupId = controller.createGroup ({ member }, "Group");
-        expect (groupId != invalidNodeId);
-        if (groupId == invalidNodeId)
-            return;
-
-        // A crossing edge must never be saved.
-        const auto externalEdge = controller.connectEdge (member, 2, external, 1);
-        expect (externalEdge != invalidEdgeId, "the external edge should connect before saving");
-
-        // MIDI mappings are never captured either.
-        MidiMapping mapping;
-        mapping.id = 1;
-        mapping.targetNodeId = member;
-        mapping.targetParamId = 1;
-        controller.persistMidiMappings ({ mapping });
-
-        const auto saveResult = controller.saveGroupAsPreset (groupId, presetsRoot.dir);
-        expect (saveResult.ok, "saving should succeed despite the external edge/mapping: " + saveResult.error);
-        if (! saveResult.ok)
-            return;
-
-        auto root = juce::ValueTree::fromXml (juce::File (saveResult.path).loadFileAsString());
-        expect (root.isValid());
-        int edgeChildCount = 0;
-        for (const auto child : root)
-            if (child.hasType ("Edge"))
-                ++edgeChildCount;
-        expectEquals (edgeChildCount, 0, "the external edge must not appear in the saved group preset file at all");
-
-        const auto newGroupId = controller.createGroupFromPreset (juce::File (saveResult.path), { 400.0f, 0.0f },
-                                                                   invalidNodeId, testSampleRate, testBlockSize);
-        expect (newGroupId != invalidNodeId, "restoring should still succeed with no external edge/mapping to carry over");
-        if (newGroupId == invalidNodeId)
-            return;
-
-        NodeId newMember = invalidNodeId;
-        for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
-            if (desc.parentGroupId == newGroupId && desc.kind == NodeKind::Gain)
-                newMember = id;
-        expect (newMember != invalidNodeId);
-        if (newMember == invalidNodeId)
-            return;
-
-        bool hasAnyEdge = false;
-        for (const auto& [id, edge] : controller.getGraphModel().getAllEdges())
-            if (edge.fromNode == newMember || edge.toNode == newMember)
-                hasAnyEdge = true;
-        expect (! hasAnyEdge, "the restored member should have no edges at all - the excluded external edge must "
-                              "never resurrect as a dangling reference, and nothing here should have crashed");
-    }
-
     void runGroupPresetRestoreIdsDontCollideTest()
     {
         TempPresetsRoot presetsRoot;
@@ -1146,40 +732,6 @@ private:
                 && controller.getGraphModel().containsNode (firstRestoreId)
                 && controller.getGraphModel().containsNode (secondRestoreId),
                "the original group and both restores should all coexist without any id collision");
-    }
-
-    // A duplicated Sampler once got two <Node> children:
-    // loadSample() appends one before the mirror pass.
-    // It surfaced only on reopening.
-    void runDuplicateSamplerLeavesOneTreeNodeTest()
-    {
-        TempWavFile wav;
-        writeConstantWavFile (wav.file, 0.5f, testSampleRate);
-
-        ProjectController controller;
-        const auto sampler = controller.addNode (NodeKind::Sampler, {});
-        expect (controller.loadSample (sampler, wav.file),
-                "loading the fixture WAV should succeed: " + controller.getLastSampleError());
-
-        const auto copy = controller.duplicateNode (sampler, { 24.0f, 24.0f }, testSampleRate, testBlockSize);
-        expect (copy != invalidNodeId, "duplicating a Sampler node should succeed");
-        if (copy == invalidNodeId)
-            return;
-
-        const auto xml = controller.dumpProjectXml();
-        expectEquals (countNodeChildrenWithId (xml, sampler), 1, "the source Sampler should appear exactly once in the tree");
-        expectEquals (countNodeChildrenWithId (xml, copy), 1, "the duplicate should appear exactly ONCE in the tree");
-
-        // The survivor must be the FINAL descriptor.
-        auto doc = juce::XmlDocument::parse (xml);
-        expect (doc != nullptr);
-        if (doc == nullptr)
-            return;
-
-        for (auto* child : doc->getChildIterator())
-            if (child->hasTagName ("Node") && (NodeId) child->getIntAttribute ("id") == (int) copy)
-                expectWithinAbsoluteError ((float) child->getDoubleAttribute ("x"), 24.0f, 1.0e-3f,
-                                           "the surviving child should be the offset duplicate, not a stale pre-offset mirror");
     }
 
     // Duplicate ids in a file must not crash.

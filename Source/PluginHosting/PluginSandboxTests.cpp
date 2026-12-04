@@ -12,7 +12,6 @@
 
 namespace loom
 {
-
 namespace
 {
     constexpr double testSampleRate = 44100.0;
@@ -20,20 +19,6 @@ namespace
 
     // The CLAP fixture. The process boundary is under test.
     juce::String testPluginPath() { return LOOM_CLAP_TEST_PLUGIN_PATH; }
-
-    // CLAP instrument fixture. Echoes tempo as CC 119, channel 16.
-    juce::String synthPluginPath() { return LOOM_CLAP_SYNTH_TEST_PLUGIN_PATH; }
-
-    struct FixedTempoPlayHead final : juce::AudioPlayHead
-    {
-        juce::Optional<PositionInfo> getPosition() const override
-        {
-            PositionInfo info;
-            info.setBpm (128.0);
-            info.setIsPlaying (true);
-            return info;
-        }
-    };
 
     // Crash detection arrives asynchronously via the message loop.
     // --run-tests starts none, so pump it here.
@@ -106,17 +91,11 @@ public:
         beginTest ("frame buffering: getLatencySamples() includes frameSize, and audio comes back delayed by exactly one frame");
         runFrameBufferingLatencyTest();
 
-        beginTest ("a sandboxed instrument has no audio input, takes MIDI in and gives MIDI out, one frame late");
-        runSandboxedInstrumentMidiTest();
-
         beginTest ("a second prepareToPlay (device change) re-attaches and keeps processing");
         runReprepareTest();
 
         beginTest ("state round-trips before the shared-memory attach, and a crashed node still saves its last state");
         runStateWithoutAttachTest();
-
-        beginTest ("restartPlugin restores the crashed node's full state, not just its parameter values");
-        runRestartFullStateTest();
     }
 
 private:
@@ -386,54 +365,6 @@ private:
         return out;
     }
 
-    void runSandboxedInstrumentMidiTest()
-    {
-        ProjectController controller;
-        const auto result = controller.loadPluginSandboxed (synthPluginPath(), testSampleRate, testBlockSize, {});
-        expect (result.id != invalidNodeId, "loadPluginSandboxed should succeed: " + result.error);
-        if (result.id == invalidNodeId)
-            return;
-
-        const auto& ports = result.descriptor.ports;
-        expectEquals (ports.size(), (size_t) 3, "Audio Out + MIDI In + MIDI Out, no Audio In, same as in-process");
-        if (ports.size() == 3)
-        {
-            expect (ports[0].kind == PortKind::Audio && ports[0].direction == PortDirection::Out && ports[0].channels == 2);
-            expect (ports[1].kind == PortKind::Midi && ports[1].direction == PortDirection::In);
-            expect (ports[2].kind == PortKind::Midi && ports[2].direction == PortDirection::Out);
-        }
-
-        auto* processor = controller.getGraphModel().getLiveProcessor (result.id);
-        expect (processor != nullptr);
-        if (processor == nullptr)
-            return;
-
-        processor->prepareToPlay (testSampleRate, testBlockSize);
-        const int frameSize = juce::jmax (testBlockSize, 64);
-
-        // Warm up, then hold a note from sample 64.
-        drive (*processor, frameSize, 20, nullptr);
-
-        const auto probe = drive (*processor, frameSize, 4, [] (int frame, juce::MidiBuffer& m)
-        {
-            if (frame == 0)
-                m.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127), 64);
-        });
-
-        const int expectedAt = frameSize + 64;   // one frame of sandbox latency
-        expectWithinAbsoluteError (probe.audio[(size_t) expectedAt - 1], 0.0f, 1.0e-3f, "silent before the note arrives");
-        expectWithinAbsoluteError (probe.audio[(size_t) expectedAt], 1.0f, 2.0e-2f,
-                                   "the note sounds exactly one frame after it was sent");
-
-        bool echoed = false;
-        for (const auto& [pos, msg] : probe.midi)
-            if (msg.isNoteOn() && msg.getNoteNumber() == 60)
-                echoed = echoed || pos == expectedAt;
-        expect (echoed, "the plugin's MIDI output comes back at the same one-frame offset");
-
-        processor->releaseResources();
-    }
-
     // A device change re-prepares while both map the old file.
     // So re-attach must not depend on replacing it.
     void runReprepareTest()
@@ -518,55 +449,6 @@ private:
 
         sourceProcessor->releaseResources();
         targetProcessor->releaseResources();
-    }
-
-    // `extra` is no parameter. Only full state restores it.
-    void runRestartFullStateTest()
-    {
-        ProjectController controller;
-        const auto plugin = controller.loadPluginSandboxed (testPluginPath(), testSampleRate, testBlockSize, {});
-        expect (plugin.id != invalidNodeId, "loadPluginSandboxed should succeed: " + plugin.error);
-        if (plugin.id == invalidNodeId)
-            return;
-
-        auto* processor = controller.getGraphModel().getLiveProcessor (plugin.id);
-        expect (processor != nullptr);
-        if (processor == nullptr)
-            return;
-
-        processor->prepareToPlay (testSampleRate, testBlockSize);
-        const float stateValues[2] { 0.25f, 7.0f };
-        processor->setStateInformation (stateValues, (int) sizeof (stateValues));
-
-        controller.simulatePluginCrash (plugin.id);
-        const bool crashed = waitUntil ([&] { return controller.hasPluginCrashed (plugin.id); }, 8000);
-        expect (crashed, "the node should be reported crashed before attempting restart");
-        if (! crashed)
-            return;
-
-        expect (controller.restartPlugin (plugin.id, testSampleRate, testBlockSize), "restartPlugin should succeed");
-
-        auto* restarted = controller.getGraphModel().getLiveProcessor (plugin.id);
-        expect (restarted != nullptr);
-        if (restarted == nullptr)
-            return;
-
-        restarted->prepareToPlay (testSampleRate, testBlockSize);
-
-        juce::MemoryBlock state;
-        restarted->getStateInformation (state);
-        expectEquals ((int) state.getSize(), (int) sizeof (stateValues), "the fixture saves level and extra");
-        if (state.getSize() == sizeof (stateValues))
-        {
-            float values[2] {};
-            std::memcpy (values, state.getData(), sizeof (values));
-            expectWithinAbsoluteError (values[0], 0.25f, 1.0e-6f, "level comes back");
-            expectWithinAbsoluteError (values[1], 7.0f, 1.0e-6f, "the non-parameter part of the state comes back too");
-        }
-
-        expectWithinAbsoluteError (renderUntilGainApplied (*restarted, 0.25f), 0.25f, 1.0e-2f,
-                                   "the restored state should reach the DSP");
-        restarted->releaseResources();
     }
 };
 

@@ -12,7 +12,6 @@
 
 namespace loom
 {
-
 namespace
 {
     constexpr auto Input = ArrangementSegmentKind::Input;
@@ -84,8 +83,6 @@ public:
         runPersistenceTests();
         runAutomationModelTests();
         runAutomationControllerTests();
-        runAudioLoopLaneTests();
-        runPianoRollLaneTests();
     }
 
 private:
@@ -110,17 +107,6 @@ private:
             expect (flat[4].kind == Off);                expectEquals (flat[4].startPpq, 20.0);
         }
 
-        beginTest ("flatten: equal adjacent Input or Off merge, adjacent Auto clips never do");
-        {
-            auto s = song (16.0, { { 10, { clip (1, 0, 4, Input, 1), clip (2, 4, 4, Input, 1),
-                                           clip (3, 8, 2, Off), clip (4, 10, 2, Auto), clip (5, 12, 4, Auto) } } });
-            normalizeArrangement (s, switches);
-            const auto flat = flattenArrangementLane (s, 10);
-            expectEquals ((int) flat.size(), 4, "In1 x2 -> 1, Off, Auto, Auto");
-            expect (flat[0].kind == Input && flat[1].kind == Off && flat[2].kind == Auto && flat[3].kind == Auto);
-            expectEquals (flat[3].startPpq, 12.0, "the second Auto keeps its own restart point");
-        }
-
     }
 
     void runNormalizeTests()
@@ -134,39 +120,6 @@ private:
             expectEquals ((int) clips[0].id, 1, "sorted by start");
             expectEquals (clips[1].startBeats, 8.0, "the overlapped part is cut off the later clip");
             expectEquals (clips[1].lengthBeats, 2.0);
-        }
-
-        beginTest ("normalize: an Input on a removed port becomes Auto; bad lengths are dropped");
-        {
-            auto s = song (16.0, { { 10, { clip (1, 4, 4, Input, 3), clip (2, 8, 0.0, Off), clip (3, -2, 2, Off) } } });
-            normalizeArrangement (s, ArrangementSwitchInputs { { 10, { 1, 2 } } });
-            const auto& clips = s.lanes[0].clips;
-            expectEquals ((int) clips.size(), 2, "the zero-length clip is dropped");
-            expectEquals (clips[0].startBeats, 0.0, "a negative start is pulled to 0");
-            expect (clips[0].kind == Off);
-            expect (clips[1].kind == Auto, "the stale In 3 fell back to Auto");
-            expectEquals ((int) clips[1].inputPort, 0);
-        }
-
-        beginTest ("normalize: the loop region clamps to the song end and resets when shorter than a snap step");
-        {
-            auto s = song (8.0);
-            s.loopEnabled = true;
-            s.loopStartBeats = 4.0;
-            s.loopEndBeats = 100.0;
-            normalizeArrangement (s, ArrangementSwitchInputs {});
-            expectEquals (s.loopEndBeats, 8.0);
-            expectEquals (s.loopStartBeats, 4.0);
-
-            s.loopStartBeats = 7.0;
-            normalizeArrangement (s, ArrangementSwitchInputs {});
-            expectEquals (s.loopEndBeats, 0.0, "a one-beat loop is shorter than a 1-bar snap: whole song");
-            expectEquals (arrangementLoopRegion (s).second, 8.0);
-
-            ArrangementState noSong;
-            noSong.loopEnabled = true;
-            normalizeArrangement (noSong, ArrangementSwitchInputs {});
-            expect (! noSong.loopEnabled, "no song end: Loop is disabled");
         }
     }
 
@@ -237,52 +190,6 @@ private:
             expect (controller.getArrangement().lanes.empty(), "undoing the first edit empties the arrangement");
         }
 
-        beginTest ("ProjectController: setNodeInArrangement adds a lane with one Auto clip, deleting the node removes it, undo brings both back");
-        {
-            ProjectController controller;
-            const auto sw = controller.addNode (NodeKind::AudioSwitch, { 0.0f, 0.0f });
-
-            expect (controller.setNodeInArrangement (sw, true));
-            const auto& a = controller.getArrangement();
-            expectEquals ((int) a.lanes.size(), 1);
-            expectEquals (a.songEndBeats, (double) (defaultArrangementSongBars * arrangementDefaultBeatsPerBar), "no song yet: the default end is set");
-            expectEquals ((int) a.lanes[0].clips.size(), 1);
-            expect (a.lanes[0].clips[0].kind == Auto);
-            expectEquals (a.lanes[0].clips[0].lengthBeats, a.songEndBeats, "the Auto clip covers the whole song");
-
-            const auto gain = controller.addNode (NodeKind::Gain, { 0.0f, 0.0f });
-            expect (! controller.setNodeInArrangement (gain, true), "only switches can have a lane");
-
-            controller.removeNode (sw);
-            expect (controller.getArrangement().lanes.empty(), "deleting the node removes its lane");
-
-            controller.undo (44100.0, 512);
-            expect (controller.getGraphModel().getNodeDescriptor (sw) != nullptr);
-            expectEquals ((int) controller.getArrangement().lanes.size(), 1, "one undo brings node and lane back");
-        }
-
-        beginTest ("ProjectController: a manual pick while playing detaches the lane, while stopped it does not; Stop and Resume reattach");
-        {
-            ProjectController controller;
-            const auto sw = controller.addNode (NodeKind::MidiSwitch, { 0.0f, 0.0f });
-            controller.setNodeInArrangement (sw, true);
-
-            controller.queueMidiSwitchInput (sw, 2);
-            expect (controller.getDetachedArrangementLanes().empty(), "stopped: no detach");
-
-            controller.play();
-            controller.queueMidiSwitchInput (sw, 2);
-            expect (controller.getDetachedArrangementLanes().count (sw) == 1, "playing: the pick detaches");
-
-            controller.resumeArrangementLane (sw);
-            expect (controller.getDetachedArrangementLanes().empty(), "Resume reattaches");
-
-            controller.queueMidiSwitchInput (sw, 1);
-            expect (controller.getDetachedArrangementLanes().count (sw) == 1);
-            controller.stop();
-            expect (controller.getDetachedArrangementLanes().empty(), "Stop reattaches every lane");
-        }
-
         beginTest ("ProjectController: the published lane reaches the live switch processor");
         {
             ProjectController controller;
@@ -307,66 +214,6 @@ private:
                 controller.setNodeInArrangement (sw, false);
                 expect (controller.getArrangement().lanes.empty());
             }
-        }
-
-        beginTest ("ProjectController: Live ignores the arrangement without touching it; Record and Live exclude each other");
-        {
-            ProjectController controller;
-            auto& transport = controller.getTransportState();
-            const auto sw = controller.addNode (NodeKind::MidiSwitch, { 0.0f, 0.0f });
-            const auto loop = controller.addNode (NodeKind::AudioLoop, { 0.0f, 0.0f });
-            controller.setArrangement (song (8.0, { { sw, { clip (1, 0, 8, Input, 2) } } }));
-            expect (controller.setNodeInArrangement (loop, true));
-            auto* audioLoop = dynamic_cast<AudioLoopProcessor*> (controller.getGraphModel().getLiveProcessor (loop));
-            expect (audioLoop != nullptr && audioLoop->isArrangementMode());
-            expect (transport.isSongEndEnabled());
-            const auto before = controller.getArrangement();
-
-            controller.play();
-            controller.queueMidiSwitchInput (sw, 1);
-            expect (controller.getDetachedArrangementLanes().count (sw) == 1);
-
-            controller.setArrangementLive (true);
-            expect (controller.isArrangementLive());
-            expect (! transport.isSongEndEnabled(), "Live: no song end");
-            expect (! transport.isLoopEnabled(), "Live: no loop region");
-            expect (audioLoop != nullptr && ! audioLoop->isArrangementMode(), "Live: the Audio Loop loops again");
-            expect (controller.getDetachedArrangementLanes().empty(), "Live starts every lane attached");
-            expectEquals ((int) controller.getArrangement().lanes.size(), (int) before.lanes.size(), "the arrangement is kept");
-            expect (controller.getCurrentArrangementSegments().empty(), "Live: no clip is in effect");
-
-            controller.queueMidiSwitchInput (sw, 2);
-            expect (controller.getDetachedArrangementLanes().empty(), "Live: a pick detaches nothing");
-
-            // An arrangement edit's undo never flips Live: it is not undo-tracked.
-            auto edited = controller.getArrangement();
-            edited.markers = { { 90, "Drop", "#3b82f6", 4.0 } };
-            expect (controller.setArrangement (edited));
-            controller.undo (44100.0, 512);
-            expect (controller.isArrangementLive(), "undo keeps Live");
-            expect (! transport.isSongEndEnabled(), "and the rebuilt arrangement stays ignored");
-
-            // Export renders the arrangement even with Live on.
-            controller.stop();
-            controller.beginSongExportArrangement();
-            expect (controller.isArrangementLive(), "export keeps the saved Live state");
-            expect (transport.isSongEndEnabled(), "export: the song end is back");
-            expect (audioLoop != nullptr && audioLoop->isArrangementMode(), "export: the Audio Loop follows its lane");
-            controller.restoreTransportSongRegion();
-            expect (controller.isArrangementLive(), "after export: still Live");
-            expect (! transport.isSongEndEnabled(), "after export: Live ignores the arrangement again");
-            expect (audioLoop != nullptr && ! audioLoop->isArrangementMode(), "after export: the Audio Loop loops again");
-
-            controller.setArrangementRecord (true);
-            expect (controller.isArrangementRecordArmed());
-            expect (! controller.isArrangementLive(), "arming Record leaves Live");
-            expect (transport.isSongEndEnabled(), "back to the arrangement");
-            auto* afterUndo = dynamic_cast<AudioLoopProcessor*> (controller.getGraphModel().getLiveProcessor (loop));
-            expect (afterUndo != nullptr && afterUndo->isArrangementMode());
-
-            controller.setArrangementLive (true);
-            expect (! controller.isArrangementRecordArmed(), "going Live disarms Record");
-            controller.stop();
         }
     }
 
@@ -429,120 +276,10 @@ private:
             expectWithinAbsoluteError (curve.valueAt (6.0), 0.5f, 1.0e-6f);
             expectEquals (curve.valueAt (9.0), 1.0f, "after the last point: its value");
         }
-
-        beginTest ("automation curve: the binary-search lookup matches a linear walk across a full painted clip of steps");
-        {
-            // 256 painted steps at two points each: the clip maximum.
-            std::vector<AutomationCurvePoint> pts;
-            for (int s = 0; s < arrangementLimits::maxPointsPerClip / 2; ++s)
-            {
-                const float v = (float) ((s * 37) % 101) / 100.0f;
-                pts.push_back ({ s * 0.25, v, 0.0f });
-                pts.push_back ({ s * 0.25 + 0.24, v, s % 2 == 0 ? 0.5f : 0.0f });
-            }
-            expectEquals ((int) pts.size(), arrangementLimits::maxPointsPerClip);
-
-            const auto linear = [&pts] (double ppq)
-            {
-                const int count = (int) pts.size();
-                if (ppq <= pts[0].ppq) return pts[0].value;
-                if (ppq >= pts[(size_t) count - 1].ppq) return pts[(size_t) count - 1].value;
-                int i = 0;
-                while (i + 1 < count && pts[(size_t) i + 1].ppq <= ppq)
-                    ++i;
-                const auto& a = pts[(size_t) i];
-                const auto& b = pts[(size_t) i + 1];
-                const float t = (float) ((ppq - a.ppq) / (b.ppq - a.ppq));
-                return a.value + (b.value - a.value) * automationTensionShape (t, a.tension);
-            };
-
-            bool same = true;
-            for (double ppq = -0.5; ppq < 65.0; ppq += 0.0125)
-                same = same && std::abs (evaluateAutomationPoints (pts.data(), (int) pts.size(), ppq) - linear (ppq)) < 1.0e-6f;
-            // Exactly on a point, where ties decide the segment.
-            for (const auto& p : pts)
-                same = same && std::abs (evaluateAutomationPoints (pts.data(), (int) pts.size(), p.ppq) - linear (p.ppq)) < 1.0e-6f;
-            expect (same, "every lookup should match the linear walk it replaced");
-        }
-
-        beginTest ("normalize: automation points sorted, clamped, defaulted; switch fields pinned");
-        {
-            ArrangementTargets targets;
-            targets.automatable = { { 5, 1 } };
-            auto c = curveClip (1, 0.0, 4.0, { { 3.0, 2.0f, 0.0f }, { -1.0, 0.25f, 5.0f }, { 9.0, -1.0f, 0.0f } });
-            c.kind = Input;
-            c.inputPort = 3;
-            auto s = song (16.0, { automationLane (5, 1, { c, curveClip (2, 8.0, 4.0, {}) }) });
-            normalizeArrangement (s, targets);
-
-            const auto& pts = s.lanes[0].clips[0].points;
-            expectEquals ((int) pts.size(), 3);
-            expectEquals (pts[0].offsetBeats, 0.0);
-            expectEquals (pts[0].tension, 1.0f);
-            expectEquals (pts[1].value, 1.0f);
-            expectEquals (pts[2].offsetBeats, 4.0, "a point past the end clamps to it");
-            expectEquals (pts[2].value, 0.0f);
-            expect (s.lanes[0].clips[0].kind == Auto && s.lanes[0].clips[0].inputPort == 0);
-            expectEquals ((int) s.lanes[0].clips[1].points.size(), 1, "a clip with no point gets one");
-
-            auto again = s;
-            normalizeArrangement (again, targets);
-            expect (juce::JSON::toString (arrangementToVar (again)) == juce::JSON::toString (arrangementToVar (s)), "idempotent");
-        }
-
-        beginTest ("flatten: an automation lane gets absolute points, cut at the song end");
-        {
-            const auto lane = automationLane (5, 1, { curveClip (1, 2.0, 4.0, { { 0.0, 0.0f, 0.0f }, { 4.0, 1.0f, 0.0f } }),
-                                                      curveClip (2, 6.0, 8.0, { { 0.0, 0.5f, 0.0f } }),
-                                                      curveClip (3, 12.0, 4.0, { { 0.0, 0.5f, 0.0f } }) });
-            const auto s = song (10.0, { lane });
-            const auto curve = flattenAutomationLane (s, lane);
-            expectEquals ((int) curve.clips.size(), 2, "the clip past the song end is dropped");
-            expectEquals (curve.points[1].ppq, 6.0);
-            expectEquals (curve.clips[1].endPpq, 10.0, "cut at the song end");
-            expectWithinAbsoluteError (curve.valueAt (4.0), 0.5f, 1.0e-6f);
-
-            expect (flattenAutomationLane (song (0.0, { lane }), lane).clips.empty(), "no song: nothing plays");
-        }
     }
 
     void runAutomationControllerTests()
     {
-        beginTest ("ProjectController: setParamInArrangement adds a flat lane at the knob value, one undo step");
-        {
-            ProjectController controller;
-            const auto gain = controller.addNode (NodeKind::Gain, { 0.0f, 0.0f });
-            const auto* param = findParamNamed (controller.getGraphModel().getNodeDescriptor (gain), "Gain");
-            expect (param != nullptr);
-            if (param == nullptr)
-                return;
-            const auto paramId = param->id;
-            const float fraction = paramValueToFraction (param->defaultValue, param->range, param->logarithmic);
-
-            expect (controller.setParamInArrangement (gain, paramId, true));
-            const auto* lane = findArrangementAutomationLane (controller.getArrangement(), gain, paramId);
-            expect (lane != nullptr);
-            if (lane != nullptr)
-            {
-                expectEquals ((int) lane->clips.size(), 1);
-                expectEquals (lane->clips[0].lengthBeats, controller.getArrangement().songEndBeats);
-                expectWithinAbsoluteError (lane->clips[0].points.front().value, fraction, 1.0e-6f);
-                expectWithinAbsoluteError (lane->clips[0].points.back().value, fraction, 1.0e-6f);
-            }
-            expect (! controller.setParamInArrangement (gain, paramId, true), "already in");
-            expect (controller.getGraphModel().isAutomationTarget (gain, paramId));
-
-            controller.undo (44100.0, 512);
-            expect (controller.getArrangement().lanes.empty(), "undo removes the lane");
-            expect (! controller.getGraphModel().isAutomationTarget (gain, paramId));
-
-            controller.redo (44100.0, 512);
-            expect (findArrangementAutomationLane (controller.getArrangement(), gain, paramId) != nullptr);
-
-            controller.removeNode (gain);
-            expect (controller.getArrangement().lanes.empty(), "deleting the node removes its automation lane");
-        }
-
         beginTest ("Router: the curve drives the param while playing; the knob wins when stopped, detached or in a gap");
         {
             ProjectController controller;

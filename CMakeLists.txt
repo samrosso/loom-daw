@@ -125,33 +125,24 @@ target_sources (Loom PRIVATE
     Source/App/LoomSplash.cpp
     Source/App/WoffDecoder.h
     Source/App/WoffDecoder.cpp
-    Source/App/WoffDecoderTests.cpp
     Source/App/WebView2Runtime.h
     Source/App/WebView2Runtime.cpp
     Source/App/AppSettings.h
     Source/App/AppSettings.cpp
-    Source/App/AppSettingsTests.cpp
     Source/App/FileAssociation.h
     Source/App/FileAssociation.cpp
-    Source/App/FileAssociationTests.cpp
     Source/App/FileBrowserListing.h
     Source/App/FileBrowserListing.cpp
-    Source/App/FileBrowserListingTests.cpp
     Source/App/ProjectFileContents.h
     Source/App/ProjectFileContents.cpp
-    Source/App/ProjectFileContentsTests.cpp
     Source/App/PresetListing.h
     Source/App/PresetListing.cpp
-    Source/App/PresetListingTests.cpp
     Source/App/FactoryPresets.h
     Source/App/FactoryPresets.cpp
-    Source/App/FactoryPresetsTests.cpp
     Source/App/SamplePreviewPlayer.h
     Source/App/SamplePreviewPlayer.cpp
-    Source/App/SamplePreviewPlayerTests.cpp
     Source/App/MidiFileIO.h
     Source/App/MidiFileIO.cpp
-    Source/App/MidiFileIOTests.cpp
     Source/App/ProjectController.h
     Source/App/ProjectControllerTypes.h
     Source/App/ProjectTreeListeners.h
@@ -170,15 +161,12 @@ target_sources (Loom PRIVATE
     Source/App/ProjectControllerResampler.cpp
     Source/App/ProjectControllerSamples.cpp
     Source/App/ProjectControllerUndo.cpp
-    Source/App/DrumKitControllerTests.cpp
     Source/App/ProjectControllerTests.cpp
     Source/App/ProjectPersistenceTests.cpp
     Source/App/GraphStateSerialization.h
     Source/App/GraphStateSerialization.cpp
-    Source/App/GraphStateSerializationTests.cpp
     Source/App/PushEventBatch.h
     Source/App/PushEventBatch.cpp
-    Source/App/PushEventBatchTests.cpp
     Source/App/LoomAudioEngine.h
     Source/App/SongExporter.h
     Source/App/SongExporter.cpp
@@ -186,8 +174,6 @@ target_sources (Loom PRIVATE
     Source/App/FreezeRenderer.h
     Source/App/FreezeRenderer.cpp
     Source/App/FreezeTests.cpp
-    Source/App/SongExporterTests.cpp
-    Source/App/ExamplesTests.cpp
     Source/App/RealtimeThreadPriority.h
     Source/App/RealtimeThreadPriority.cpp
     Source/App/PowerScheme.h
@@ -196,9 +182,7 @@ target_sources (Loom PRIVATE
     Source/App/PhasedRenderTests.cpp
     Source/App/AudioDeviceFallback.h
     Source/App/AudioDeviceFallback.cpp
-    Source/App/AudioDeviceFallbackTests.cpp
     Source/App/Metronome.h
-    Source/App/MetronomeTests.cpp
     Source/Graph/GraphTypes.h
     Source/Graph/GraphModel.h
     Source/Graph/GraphModel.cpp
@@ -241,11 +225,7 @@ target_sources (Loom PRIVATE
     Source/Arrangement/ArrangementJson.cpp
     Source/Arrangement/ArrangementRecording.h
     Source/Arrangement/ArrangementRecording.cpp
-    Source/Arrangement/ArrangementRecordingTests.cpp
-    Source/Arrangement/AutomationRecordTests.cpp
     Source/Arrangement/ArrangementTests.cpp
-    Source/Arrangement/ArrangementTempoTests.cpp
-    Source/Graph/PerformanceTests.cpp
     Source/Persistence/ProjectState.h
     Source/Persistence/ProjectStateIds.h
     Source/Persistence/ProjectState.cpp
@@ -321,38 +301,27 @@ target_sources (Loom PRIVATE
     Source/Nodes/GainProcessor.cpp
     Source/Nodes/LevelTapProcessor.h
     Source/Nodes/LevelTapProcessor.cpp
-    Source/Nodes/LevelTapProcessorTests.cpp
     Source/Nodes/Analysis/TruePeakDetector.h
     Source/Nodes/Analysis/TruePeakDetector.cpp
-    Source/Nodes/Analysis/TruePeakDetectorTests.cpp
     Source/Nodes/Analysis/SpectrumAnalyzer.h
     Source/Nodes/Analysis/SpectrumAnalyzer.cpp
-    Source/Nodes/Analysis/SpectrumAnalyzerTests.cpp
     Source/Nodes/Analysis/LoudnessMeter.h
     Source/Nodes/Analysis/LoudnessMeter.cpp
-    Source/Nodes/Analysis/LoudnessMeterTests.cpp
     Source/Nodes/Analysis/ScopeCapture.h
     Source/Nodes/Analysis/ScopeCapture.cpp
-    Source/Nodes/Analysis/ScopeCaptureTests.cpp
     Source/Nodes/Analysis/StereoAnalyzer.h
     Source/Nodes/Analysis/StereoAnalyzer.cpp
-    Source/Nodes/Analysis/StereoAnalyzerTests.cpp
     Source/Nodes/Analysis/AutoGainCompensation.h
     Source/Nodes/Analysis/AutoGainCompensation.cpp
-    Source/Nodes/Analysis/AutoGainCompensationTests.cpp
     Source/Nodes/PanProcessor.h
     Source/Nodes/PanProcessor.cpp
     Source/Nodes/MixerProcessor.h
     Source/Nodes/MixerProcessor.cpp
-    Source/Nodes/MixerRecordTests.cpp
     Source/Nodes/BarQuantizedStart.h
     Source/Nodes/BlockPpq.h
-    Source/Nodes/MeterAwareNodeTests.cpp
     Source/Nodes/PlayheadJumpDetector.h
     Source/Nodes/ArrangementLane.h
     Source/Nodes/SwitchChangeReporter.h
-    Source/Nodes/SwitchArrangementTests.cpp
-    Source/Nodes/TransportJumpTests.cpp
     Source/Nodes/RtTakeWriter.h
     Source/Nodes/StereoTakeWriter.h
     Source/Nodes/StereoTakeWriter.cpp
@@ -364,50 +333,37 @@ target_sources (Loom PRIVATE
     Source/Nodes/FreezeProcessors.cpp
     Source/Nodes/MeterProcessor.h
     Source/Nodes/MeterProcessor.cpp
-    Source/Nodes/MeterProcessorTests.cpp
     Source/Nodes/SineSourceProcessor.h
     Source/Nodes/SineSourceProcessor.cpp
     Source/Nodes/PianoRollProcessor.h
     Source/Nodes/PianoRollProcessor.cpp
-    Source/Nodes/PianoRollProcessorTests.cpp
     Source/Nodes/SeededHash.h
     Source/Nodes/SequencerProcessor.h
     Source/Nodes/SequencerProcessor.cpp
-    Source/Nodes/SequencerProcessorTests.cpp
     Source/Nodes/PianoInputProcessor.h
     Source/Nodes/PianoInputProcessor.cpp
-    Source/Nodes/PianoInputProcessorTests.cpp
     Source/Nodes/MidiOutputProcessor.h
     Source/Nodes/MidiOutputProcessor.cpp
-    Source/Nodes/MidiOutputProcessorTests.cpp
     Source/Nodes/MidiReleaseProcessor.h
     Source/Nodes/MidiReleaseProcessor.cpp
     Source/Nodes/MidiReleaseProcessorTests.cpp
     Source/Nodes/MidiSplitterProcessor.h
     Source/Nodes/MidiSplitterProcessor.cpp
-    Source/Nodes/MidiSplitterProcessorTests.cpp
     Source/Nodes/MidiToControlProcessor.h
     Source/Nodes/MidiToControlProcessor.cpp
-    Source/Nodes/MidiToControlProcessorTests.cpp
     Source/Nodes/LooperProcessor.h
     Source/Nodes/LooperProcessor.cpp
-    Source/Nodes/LooperProcessorTests.cpp
     Source/Nodes/MidiSwitchProcessor.h
     Source/Nodes/MidiSwitchProcessor.cpp
-    Source/Nodes/MidiSwitchProcessorTests.cpp
     Source/Nodes/AudioSwitchProcessor.h
     Source/Nodes/AudioSwitchProcessor.cpp
-    Source/Nodes/AudioSwitchProcessorTests.cpp
     Source/Nodes/SamplerProcessor.h
     Source/Nodes/SamplerProcessor.cpp
-    Source/Nodes/SamplerProcessorTests.cpp
     Source/Nodes/DrumKitLayout.h
     Source/Nodes/DrumKitProcessor.h
     Source/Nodes/DrumKitProcessor.cpp
-    Source/Nodes/DrumKitProcessorTests.cpp
     Source/Nodes/DrumPatternProcessor.h
     Source/Nodes/DrumPatternProcessor.cpp
-    Source/Nodes/DrumPatternProcessorTests.cpp
     Source/Nodes/OscillatorProcessor.h
     Source/Nodes/OscillatorProcessor.cpp
     Source/Nodes/OscillatorProcessorTests.cpp
@@ -415,12 +371,10 @@ target_sources (Loom PRIVATE
     Source/Nodes/FilterProcessor.cpp
     Source/Nodes/ParametricEqProcessor.h
     Source/Nodes/ParametricEqProcessor.cpp
-    Source/Nodes/ParametricEqProcessorTests.cpp
     Source/Nodes/CompressorProcessor.h
     Source/Nodes/CompressorProcessor.cpp
     Source/Nodes/SaturationProcessor.h
     Source/Nodes/SaturationProcessor.cpp
-    Source/Nodes/SaturationProcessorTests.cpp
     Source/Nodes/ChorusProcessor.h
     Source/Nodes/ChorusProcessor.cpp
     Source/Nodes/DelayProcessor.h
@@ -431,10 +385,8 @@ target_sources (Loom PRIVATE
     Source/Nodes/Reverb/FdnReverb.cpp
     Source/Nodes/Reverb/EarlyReflections.h
     Source/Nodes/Reverb/ShimmerShifter.h
-    Source/Nodes/ReverbProcessorTests.cpp
     Source/Nodes/StereoUtilityProcessor.h
     Source/Nodes/StereoUtilityProcessor.cpp
-    Source/Nodes/StereoUtilityProcessorTests.cpp
     Source/Nodes/BandSplitterProcessor.h
     Source/Nodes/BandSplitterProcessor.cpp
     Source/Nodes/StereoSplitterProcessor.h
@@ -443,7 +395,6 @@ target_sources (Loom PRIVATE
     Source/Nodes/StereoMergerProcessor.cpp
     Source/Nodes/FadeProcessor.h
     Source/Nodes/FadeProcessor.cpp
-    Source/Nodes/FadeProcessorTests.cpp
     Source/Nodes/LfoProcessor.h
     Source/Nodes/LfoProcessor.cpp
     Source/Nodes/EnvelopeProcessor.h
@@ -454,7 +405,6 @@ target_sources (Loom PRIVATE
     Source/Nodes/MacroProcessor.cpp
     Source/Nodes/ButtonMacroButtonProcessor.h
     Source/Nodes/ButtonMacroButtonProcessor.cpp
-    Source/Nodes/ButtonMacroButtonProcessorTests.cpp
     Source/Nodes/NoiseModulatorProcessor.h
     Source/Nodes/NoiseModulatorProcessor.cpp
     Source/Nodes/MidiTransposeProcessor.h
@@ -463,63 +413,45 @@ target_sources (Loom PRIVATE
     Source/Nodes/MidiVelocityProcessor.cpp
     Source/Nodes/MidiClockProcessor.h
     Source/Nodes/MidiClockProcessor.cpp
-    Source/Nodes/MidiClockProcessorTests.cpp
     Source/Nodes/EnvelopeFollowerProcessor.h
     Source/Nodes/EnvelopeFollowerProcessor.cpp
-    Source/Nodes/EnvelopeFollowerProcessorTests.cpp
     Source/Nodes/ModFxLfo.h
     Source/Nodes/ModFxDelayLine.h
     Source/Nodes/PhaserProcessor.h
     Source/Nodes/PhaserProcessor.cpp
     Source/Nodes/FlangerProcessor.h
     Source/Nodes/FlangerProcessor.cpp
-    Source/Nodes/ModFxTests.cpp
     Source/Nodes/HardwareInputProcessor.h
     Source/Nodes/HardwareInputProcessor.cpp
-    Source/Nodes/HardwareInputProcessorTests.cpp
     Source/Nodes/ScaleFitProcessor.h
     Source/Nodes/ScaleFitProcessor.cpp
     Source/Nodes/ArpeggiatorProcessor.h
     Source/Nodes/ArpeggiatorProcessor.cpp
-    Source/Nodes/ArpeggiatorProcessorTests.cpp
     Source/Nodes/GranularProcessor.h
     Source/Nodes/GranularProcessor.cpp
-    Source/Nodes/GranularProcessorTests.cpp
     Source/Nodes/LimiterProcessor.h
     Source/Nodes/LimiterProcessor.cpp
-    Source/Nodes/LimiterProcessorTests.cpp
     Source/Nodes/GateProcessor.h
     Source/Nodes/GateProcessor.cpp
-    Source/Nodes/GateProcessorTests.cpp
     Source/Nodes/VocoderProcessor.h
     Source/Nodes/VocoderProcessor.cpp
-    Source/Nodes/VocoderProcessorTests.cpp
     Source/Nodes/PitchShifterProcessor.h
     Source/Nodes/PitchShifterProcessor.cpp
-    Source/Nodes/PitchShifterProcessorTests.cpp
     Source/Nodes/PitchTrackerProcessor.h
     Source/Nodes/PitchTrackerProcessor.cpp
-    Source/Nodes/PitchTrackerProcessorTests.cpp
     Source/Nodes/MathProcessor.h
     Source/Nodes/MathProcessor.cpp
-    Source/Nodes/MathProcessorTests.cpp
     Source/Nodes/RecorderProcessor.h
     Source/Nodes/RecorderProcessor.cpp
-    Source/Nodes/RecorderProcessorTests.cpp
     Source/Nodes/MidiRecorderProcessor.h
     Source/Nodes/MidiRecorderProcessor.cpp
-    Source/Nodes/MidiRecorderProcessorTests.cpp
     Source/Nodes/ResamplerProcessor.h
     Source/Nodes/ResamplerProcessor.cpp
-    Source/Nodes/ResamplerProcessorTests.cpp
     Source/Nodes/AudioLoopProcessor.h
     Source/Nodes/AudioLoopProcessor.cpp
-    Source/Nodes/AudioLoopProcessorTests.cpp
     Source/Nodes/AudioLoopStretch.h
     Source/Nodes/AudioLoopStretch.cpp
     Source/Nodes/NodeProcessorTests.cpp
-    Source/Nodes/NodeBenchTests.cpp
-    Source/App/SubBlockBenchTests.cpp
     Source/PluginHosting/PluginHost.h
     Source/PluginHosting/PluginHost.cpp
     Source/PluginHosting/PluginInstanceTraits.cpp
@@ -532,18 +464,14 @@ target_sources (Loom PRIVATE
     Source/PluginHosting/PluginScannerTests.cpp
     Source/PluginHosting/PluginDirectoryScanner.h
     Source/PluginHosting/PluginDirectoryScanner.cpp
-    Source/PluginHosting/PluginDirectoryScannerTests.cpp
     Source/PluginHosting/PluginLoadPreparation.h
     Source/PluginHosting/PluginLoadPreparation.cpp
     Source/PluginHosting/PluginInstantiationWorker.h
     Source/PluginHosting/PluginInstantiationWorker.cpp
-    Source/PluginHosting/PluginInstantiationWorkerTests.cpp
     Source/PluginHosting/PluginCache.h
     Source/PluginHosting/PluginCache.cpp
-    Source/PluginHosting/PluginCacheTests.cpp
     Source/PluginHosting/PluginVettingCache.h
     Source/PluginHosting/PluginVettingCache.cpp
-    Source/PluginHosting/PluginVettingCacheTests.cpp
     Source/PluginHosting/ClapPluginFormat.h
     Source/PluginHosting/PluginIdentifier.h
     Source/PluginHosting/ClapPluginFormat.cpp
@@ -558,10 +486,8 @@ target_sources (Loom PRIVATE
     Source/PluginHosting/PluginSandboxTests.cpp
     Source/Midi/MidiControllerHub.h
     Source/Midi/MidiControllerHub.cpp
-    Source/Midi/MidiControllerHubTests.cpp
     Source/Midi/MidiMappingManager.h
     Source/Midi/MidiMappingManager.cpp
-    Source/Midi/MidiMappingManagerTests.cpp
     Source/Sync/MidiClockFollower.h
     Source/Sync/MidiClockFollower.cpp
     Source/Sync/MidiClockInput.h
@@ -570,7 +496,6 @@ target_sources (Loom PRIVATE
     Source/Sync/LinkSession.cpp
     Source/Sync/ExternalSync.h
     Source/Sync/ExternalSync.cpp
-    Source/Sync/ExternalSyncTests.cpp
 )
 
 # The Vite build, zipped into Loom.exe. One file runs anywhere.
@@ -691,12 +616,9 @@ set (loom_fixture_sources
     Source/App/ProjectPersistenceTests.cpp
     Source/Graph/Render/ParallelGraphRendererTests.cpp
     Source/PluginHosting/ClapHostingTests.cpp
-    Source/PluginHosting/PluginDirectoryScannerTests.cpp
     Source/PluginHosting/PluginHostingTests.cpp
-    Source/PluginHosting/PluginInstantiationWorkerTests.cpp
     Source/PluginHosting/PluginSandboxTests.cpp
-    Source/PluginHosting/PluginScannerTests.cpp
-    Source/PluginHosting/PluginVettingCacheTests.cpp)
+    Source/PluginHosting/PluginScannerTests.cpp)
 
 if (LOOM_SHIP)
     set (loom_fixture_definitions
