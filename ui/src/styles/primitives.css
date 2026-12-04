@@ -748,6 +748,10 @@
   box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-400));
 }
 
+.knob--ring {
+  border-radius: var(--loom-radius-full);
+}
+
 /* --knob-color is a full color callers may set. */
 .knob__track {
   stroke: oklch(var(--loom-border));

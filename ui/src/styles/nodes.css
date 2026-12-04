@@ -460,7 +460,7 @@ input.device-node__param-value {
   flex: 1 0 100%;
 }
 
-.device-node__param--row > .chip-button.device-node__param-corner {
+.device-node__param--row > .device-node__param-corner {
   position: static;
 }
 
@@ -502,13 +502,38 @@ input.device-node__param-value {
 }
 
 /* Chips start level with the dial's top. */
-.chip-button.device-node__param-corner {
+.device-node__param-corner {
   position: absolute;
   top: 13px;
-  width: 14px;
-  height: 14px;
+  display: flex;
   opacity: 0;
   transition: opacity var(--loom-transition-duration) var(--loom-transition-timing);
+}
+
+/* Round shell shared by the expose and mod chips. */
+.device-node__corner-chip {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--loom-radius-full);
+}
+
+.chip-button.chip-button--icon.device-node__corner-chip {
+  border-width: 1.5px;
+  border-color: oklch(var(--loom-border));
+}
+
+.chip-button.chip-button--icon.device-node__corner-chip.chip-button--active {
+  border-color: oklch(var(--loom-color-purple-500));
+}
+
+.chip-button.chip-button--icon.device-node__corner-chip.chip-button--warn {
+  border-color: oklch(var(--loom-color-yellow-500));
+}
+
+.device-node__corner-chip--count {
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
 }
 
 .device-node__param-corner--left {
@@ -531,8 +556,9 @@ input.device-node__param-value {
 }
 
 .device-node__param:hover > .device-node__param-corner,
-.chip-button.device-node__param-corner--on,
-.chip-button.device-node__param-corner:focus-visible {
+.device-node__param-corner.device-node__param-corner--on,
+.device-node__param-corner:focus-visible,
+.device-node__param-corner:focus-within {
   opacity: 1;
 }
 
@@ -540,25 +566,16 @@ input.device-node__param-value {
   opacity: 0.3;
 }
 
-/* Never over the dial. */
-.device-node__depth-row {
-  display: flex;
-  flex: none;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
-  gap: var(--loom-space-2xs);
-}
-
+/* Keeps the readout positioned against the cell. */
 .device-node__depth {
-  position: relative;
-  display: flex;
+  display: contents;
 }
 
-/* In vertical cells it floats above the live pill. */
+/* Floats above the cell and its live pill.
+   20px: pill offset 4, height 13, gap 3. */
 .device-node__depth-readout {
   position: absolute;
-  bottom: calc(100% + 3px);
+  bottom: calc(100% + 20px);
   left: 50%;
   z-index: 3;
   display: none;
@@ -575,8 +592,8 @@ input.device-node__param-value {
   pointer-events: none;
 }
 
-.device-node__depth:hover .device-node__depth-readout,
-.device-node__depth:has(.knob--dragging) .device-node__depth-readout {
+.device-node__param:has(> .device-node__mod-chip:hover) .device-node__depth-readout,
+.device-node__param:has(> .device-node__mod-chip .knob--dragging) .device-node__depth-readout {
   display: block;
 }
 
@@ -586,37 +603,16 @@ input.device-node__depth-readout {
   pointer-events: auto;
 }
 
-/* 20px: pill offset 4, height 13, gap 3. */
-.device-node__param:not(.device-node__param--row) .device-node__depth {
-  position: static;
-}
-
-.device-node__param:not(.device-node__param--row) .device-node__depth-readout {
-  bottom: calc(100% + 20px);
-}
-
-/* "+N" for sources past the last slot. */
-.device-node__depth-more {
-  border: 1px solid oklch(var(--loom-border));
-  border-radius: var(--loom-radius-full);
-  background-color: oklch(var(--loom-surface-sunken));
-  padding-inline: var(--loom-space-2xs);
-  font-family: var(--loom-font-mono);
-  font-size: var(--loom-font-size-xs);
-  line-height: 10px;
-  color: oklch(var(--loom-text-soft));
-}
-
-.device-node__depth-more:hover {
-  border-color: oklch(var(--loom-color-neutral-500));
-  color: oklch(var(--loom-text-strong));
-}
-
 .device-node__depth-popover {
   display: flex;
   flex-direction: column;
   gap: var(--loom-space-xs);
   padding: var(--loom-space-sm) var(--loom-space-md);
+}
+
+.device-node__depth-popover-action {
+  align-self: flex-start;
+  margin-top: var(--loom-space-2xs);
 }
 
 .device-node__port-row {

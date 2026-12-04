@@ -597,84 +597,153 @@ export function MidiMappingAmountRow({ mappingId, amount, unipolar }: { mappingI
   );
 }
 
-// Depth knobs sit under the dial, never over it.
-// Extra sources collapse into a "+N" popover.
-const DEPTH_ROW_MAX = 3;
+const CORNER_CHIP_SIZE = 16;
 
-function DepthKnob({ source }: { source: DepthSource }) {
+// Matches Palette.tsx's LfoIcon.
+function LfoGlyph({ size, x, y }: { size: number; x?: number; y?: number }) {
+  return (
+    <svg x={x} y={y} viewBox="0 0 16 16" width={size} height={size} aria-hidden fill="none">
+      <path d="M1 8 C3 2 5 2 8 8 C11 14 13 14 15 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// One source: the chip is its depth knob.
+// The readout sits in the cell, floating above it.
+function DepthChip({ source, disabled }: { source: DepthSource; disabled?: boolean }) {
   const { localAmount, handleChange, handleCommit, valueEdit } = useDepthAmount(
     source.amount,
     source.onAmountChangeLive,
     source.onAmountCommit
   );
+  const glyph = 9;
+  const offset = (CORNER_CHIP_SIZE - glyph) / 2;
   return (
-    <span className="device-node__depth" style={{ "--depth-color": source.color } as React.CSSProperties}>
-      <Knob
-        value={localAmount}
-        min={-1}
-        max={1}
-        size={14}
-        color={source.color}
-        defaultValue={0}
-        arcOrigin={0}
-        onChange={handleChange}
-        onCommit={handleCommit}
-        onRequestEdit={() => valueEdit.startEdit(localAmount)}
-        menuItems={[{ label: source.unipolar ? "Make Bipolar" : "Make Unipolar", onSelect: source.onUnipolarToggle }]}
-        onQuickToggle={source.onUnipolarToggle}
-      />
-      <KnobValueText edit={valueEdit} className="device-node__depth-readout">
-        {depthLabel(localAmount)} {source.unipolar ? "uni" : "bi"}
-      </KnobValueText>
-    </span>
+    <>
+      <RadixPopover.Trigger asChild>
+        <span
+          className="nodrag device-node__param-corner device-node__param-corner--right device-node__param-corner--on device-node__corner-chip device-node__mod-chip"
+          style={{ color: source.color }}
+          title="Drag for depth, click for sources"
+        >
+          <Knob
+            value={localAmount}
+            min={-1}
+            max={1}
+            size={CORNER_CHIP_SIZE}
+            color={source.color}
+            defaultValue={0}
+            arcOrigin={0}
+            variant="ring"
+            glyph={<LfoGlyph size={glyph} x={offset} y={offset} />}
+            clickable
+            disabled={disabled}
+            onChange={handleChange}
+            onCommit={handleCommit}
+            onRequestEdit={() => valueEdit.startEdit(localAmount)}
+            menuItems={[{ label: source.unipolar ? "Make Bipolar" : "Make Unipolar", onSelect: source.onUnipolarToggle }]}
+            onQuickToggle={source.onUnipolarToggle}
+          />
+        </span>
+      </RadixPopover.Trigger>
+      <span className="device-node__depth" style={{ "--depth-color": source.color } as React.CSSProperties}>
+        <KnobValueText edit={valueEdit} className="device-node__depth-readout">
+          {depthLabel(localAmount)} {source.unipolar ? "uni" : "bi"}
+        </KnobValueText>
+      </span>
+    </>
   );
 }
 
-function ModDepthRow({ sources }: { sources: DepthSource[] }) {
-  // "+N" only when it stands for two or more.
-  const shown = sources.length > DEPTH_ROW_MAX ? DEPTH_ROW_MAX - 1 : sources.length;
-  const extra = sources.length - shown;
-  const [moreOpen, setMoreOpen] = useState(false);
+// Top-right chip: Control In toggle, depth, source list.
+// Zero sources: a plain toggle. Two or more: a count.
+function ModChip({
+  sources,
+  modInputOn,
+  canToggleInput,
+  disabled,
+  onToggleInput,
+}: {
+  sources: DepthSource[];
+  modInputOn: boolean;
+  canToggleInput: boolean;
+  disabled?: boolean;
+  onToggleInput: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const cornerClass = "device-node__param-corner device-node__param-corner--right device-node__corner-chip";
+  if (sources.length === 0) {
+    if (!canToggleInput) return null;
+    const label = modInputOn ? "Remove modulation input" : "Add modulation input";
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        title={label}
+        aria-label={label}
+        onClick={onToggleInput}
+        className={chipButtonClass(
+          modInputOn ? "active" : "neutral",
+          `chip-button--icon ${cornerClass}${modInputOn ? " device-node__param-corner--on" : ""}`
+        )}
+      >
+        <LfoGlyph size={9} />
+      </button>
+    );
+  }
   return (
-    <span className="device-node__depth-row">
-      {sources.slice(0, shown).map((s) => (
-        <DepthKnob key={s.key} source={s} />
-      ))}
-      {extra > 0 && (
-        <RadixPopover.Root open={moreOpen} onOpenChange={setMoreOpen}>
-          <RadixPopover.Trigger asChild>
+    <RadixPopover.Root open={open} onOpenChange={setOpen}>
+      {sources.length === 1 ? (
+        <DepthChip source={sources[0]} disabled={disabled} />
+      ) : (
+        <RadixPopover.Trigger asChild>
+          <button
+            type="button"
+            disabled={disabled}
+            title={`${sources.length} modulation sources`}
+            aria-label={`${sources.length} modulation sources`}
+            className={chipButtonClass(
+              "active",
+              `chip-button--icon ${cornerClass} device-node__param-corner--on device-node__corner-chip--count`
+            )}
+          >
+            {sources.length}
+          </button>
+        </RadixPopover.Trigger>
+      )}
+      <RadixPopover.Portal>
+        <DismissiblePopoverContent
+          onClose={() => setOpen(false)}
+          side="bottom"
+          sideOffset={6}
+          className="device-node__depth-popover popup-surface"
+        >
+          {sources.map((s) => (
+            <ModulationAmountRow
+              key={s.key}
+              amount={s.amount}
+              unipolar={s.unipolar}
+              color={s.color}
+              onAmountChangeLive={s.onAmountChangeLive}
+              onAmountCommit={s.onAmountCommit}
+              onUnipolarToggle={s.onUnipolarToggle}
+            />
+          ))}
+          {canToggleInput && (
             <button
               type="button"
-              className="nodrag device-node__depth-more"
-              title="All modulation sources"
-              aria-label="All modulation sources"
+              className={chipButtonClass("neutral", "device-node__depth-popover-action")}
+              onClick={() => {
+                setOpen(false);
+                onToggleInput();
+              }}
             >
-              +{extra}
+              {modInputOn ? "Remove modulation input" : "Add modulation input"}
             </button>
-          </RadixPopover.Trigger>
-          <RadixPopover.Portal>
-            <DismissiblePopoverContent
-              onClose={() => setMoreOpen(false)}
-              side="bottom"
-              sideOffset={6}
-              className="device-node__depth-popover popup-surface"
-            >
-              {sources.map((s) => (
-                <ModulationAmountRow
-                  key={s.key}
-                  amount={s.amount}
-                  unipolar={s.unipolar}
-                  color={s.color}
-                  onAmountChangeLive={s.onAmountChangeLive}
-                  onAmountCommit={s.onAmountCommit}
-                  onUnipolarToggle={s.onUnipolarToggle}
-                />
-              ))}
-            </DismissiblePopoverContent>
-          </RadixPopover.Portal>
-        </RadixPopover.Root>
-      )}
-    </span>
+          )}
+        </DismissiblePopoverContent>
+      </RadixPopover.Portal>
+    </RadixPopover.Root>
   );
 }
 
@@ -825,10 +894,10 @@ export function GroupExposeButton({
       title={exposedToGroup ? "Remove from parent Group's box" : "Expose on parent Group's box"}
       aria-label={exposedToGroup ? "Remove from parent Group's box" : "Expose on parent Group's box"}
       onClick={() => void useGraphStore.getState().exposeGroupParam(nodeId, paramId, !exposedToGroup)}
-      className={chipButtonClass(exposedToGroup ? "warn" : "neutral", `chip-button--icon ${className ?? ""}`)}
+      className={chipButtonClass(exposedToGroup ? "warn" : "neutral", `chip-button--icon device-node__corner-chip ${className ?? ""}`)}
     >
       {/* Matches Palette.tsx's GroupIcon. */}
-      <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden fill="none">
+      <svg viewBox="0 0 16 16" width="9" height="9" aria-hidden fill="none">
         <rect x="1.5" y="1.5" width="13" height="13" rx="1.5" stroke="currentColor" strokeWidth="1.8" strokeDasharray="3 2.2" />
         <circle cx="8" cy="8" r="2" fill="currentColor" />
       </svg>
@@ -1086,7 +1155,6 @@ export function ParamKnob({
       {formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
     </KnobValueText>
   );
-  const depthRow = depthSources.length > 0 && <ModDepthRow sources={depthSources} />;
 
   // Vertical cell, or row with dial first.
   // Hover is tracked only where a pill shows.
@@ -1127,38 +1195,17 @@ export function ParamKnob({
           {valueEl}
         </span>
       ) : (
-        <>
-          {depthRow}
-          {valueEl}
-        </>
+        valueEl
       )}
       {isRow && trail !== undefined && <div className="device-node__param-trail">{trail}</div>}
-      {/* Rows put depth knobs at line end. */}
-      {isRow && depthRow}
-      {/* Structural, so hidden in the Overview. */}
-      {!isOverview && !fixedModInput && (
-        <button
-          type="button"
-          disabled={disabled}
-          title={modInputOn ? "Remove modulation input" : "Add modulation input"}
-          aria-label={modInputOn ? "Remove modulation input" : "Add modulation input"}
-          onClick={() => void graph().setControlTarget(nodeId, paramId, !modInputOn)}
-          className={chipButtonClass(
-            modInputOn ? "active" : "neutral",
-            `chip-button--icon device-node__param-corner device-node__param-corner--right${modInputOn ? " device-node__param-corner--on" : ""}`
-          )}
-        >
-          {/* Matches Palette.tsx's LfoIcon. */}
-          <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden fill="none">
-            <path
-              d="M1 8 C3 2 5 2 8 8 C11 14 13 14 15 8"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
-      )}
+      {/* Adding or removing Control In is structural: not in the Overview. */}
+      <ModChip
+        sources={depthSources}
+        modInputOn={modInputOn}
+        canToggleInput={!isOverview && !fixedModInput}
+        disabled={disabled}
+        onToggleInput={() => void graph().setControlTarget(nodeId, paramId, !modInputOn)}
+      />
       {groupCorner}
     </div>
   );

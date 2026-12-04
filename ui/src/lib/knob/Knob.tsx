@@ -41,6 +41,11 @@ function canvasRadians(angleDeg: number): number {
 
 const START_ANGLE = -135; // degrees, 0 = straight up, clockwise positive
 const SWEEP_DEGREES = 270;
+const RING_START_ANGLE = -180;
+const RING_SWEEP_DEGREES = 360;
+const RING_STROKE = 1.5;
+// Pointer travel before a clickable knob starts dragging.
+const CLICK_SLOP_PX = 3;
 const DRAG_RANGE_PX = 150; // vertical pixels to sweep the full min..max range
 // Shift stretches the same drag over this many times the travel.
 const PRECISE_DRAG_MULTIPLIER = 6;
@@ -144,6 +149,12 @@ export interface KnobProps {
   menuItems?: readonly { label: string; onSelect: () => void }[];
   // Alt+click or U. Alt+click starts no drag.
   onQuickToggle?: () => void;
+  // "ring": full circle, origin at 12 o'clock, `glyph` inside.
+  variant?: "dial" | "ring";
+  glyph?: React.ReactNode;
+  // Small moves stay a click; a drag's click is cancelled.
+  // Lets a wrapping Popover.Trigger open on click only.
+  clickable?: boolean;
 }
 
 export function Knob({
@@ -169,8 +180,14 @@ export function Knob({
   arcOrigin,
   menuItems,
   onQuickToggle,
+  variant = "dial",
+  glyph,
+  clickable,
 }: KnobProps) {
   const [dragging, setDragging] = useState(false);
+  const ring = variant === "ring";
+  const startAngle = ring ? RING_START_ANGLE : START_ANGLE;
+  const sweep = ring ? RING_SWEEP_DEGREES : SWEEP_DEGREES;
 
   // The live dot turns red while this lane records.
   // Not purple: purple means control and modulation.
@@ -191,19 +208,22 @@ export function Knob({
     lastValue: number;
     precise: boolean;
     wrap: VerticalWrapDrag;
+    moved: boolean;
   } | null>(null);
+  const suppressClick = useRef(false);
 
   const fraction = valueToFraction(value, min, max, logarithmic);
-  const valueAngle = START_ANGLE + fraction * SWEEP_DEGREES;
+  const valueAngle = startAngle + fraction * sweep;
 
   const cx = size / 2;
   const cy = size / 2;
-  const r = size / 2 - 3;
-  const strokeWidth = Math.max(2, size * 0.1);
+  const r = ring ? size / 2 - RING_STROKE / 2 : size / 2 - 3;
+  const strokeWidth = ring ? RING_STROKE : Math.max(2, size * 0.1);
 
-  const trackPath = arcPath(cx, cy, r, START_ANGLE, START_ANGLE + SWEEP_DEGREES);
+  // A full-circle arc is degenerate. The ring draws a circle.
+  const trackPath = ring ? "" : arcPath(cx, cy, r, startAngle, startAngle + sweep);
   const originAngle =
-    arcOrigin === undefined ? START_ANGLE : START_ANGLE + valueToFraction(arcOrigin, min, max, logarithmic) * SWEEP_DEGREES;
+    arcOrigin === undefined ? startAngle : startAngle + valueToFraction(arcOrigin, min, max, logarithmic) * sweep;
   const valuePath = arcPath(cx, cy, r, Math.min(originAngle, valueAngle), Math.max(originAngle, valueAngle));
   const pointerInner = polarToCartesian(cx, cy, r * 0.35, valueAngle);
   const pointerOuter = polarToCartesian(cx, cy, r * 0.85, valueAngle);
@@ -211,7 +231,7 @@ export function Knob({
   const modRingR = r + MOD_RING_GAP;
   const modLo = clamp(fraction + (modulationSpan?.[0] ?? 0), 0, 1);
   const modHi = clamp(fraction + (modulationSpan?.[1] ?? 0), 0, 1);
-  const modRingPath = arcPath(cx, cy, modRingR, START_ANGLE + modLo * SWEEP_DEGREES, START_ANGLE + modHi * SWEEP_DEGREES);
+  const modRingPath = arcPath(cx, cy, modRingR, startAngle + modLo * sweep, startAngle + modHi * sweep);
 
   // Dot and wedge. Inside a graph canvas the live overlay paints them.
   // The SVG is then only the placeholder.
@@ -229,7 +249,7 @@ export function Knob({
       const k = part.w / size;
       const ox = part.x + cx * k;
       const oy = part.y + cy * k;
-      const angle = START_ANGLE + valueToFraction(modulated, min, max, logarithmic) * SWEEP_DEGREES;
+      const angle = startAngle + valueToFraction(modulated, min, max, logarithmic) * sweep;
       ctx.strokeStyle = liveDotColor;
       if (Math.abs(angle - valueAngle) > 0.01) {
         ctx.beginPath();
@@ -275,13 +295,13 @@ export function Knob({
       wedgeEl.setAttribute("visibility", "hidden");
       return;
     }
-    const angle = START_ANGLE + valueToFraction(modulated, min, max, logarithmic) * SWEEP_DEGREES;
+    const angle = startAngle + valueToFraction(modulated, min, max, logarithmic) * sweep;
     const dot = polarToCartesian(cx, cy, modRingR, angle);
     dotEl.setAttribute("transform", `translate(${dot.x} ${dot.y})`);
     dotEl.setAttribute("visibility", "visible");
     wedgeEl.setAttribute("d", arcPath(cx, cy, r, Math.min(angle, valueAngle), Math.max(angle, valueAngle)));
     wedgeEl.setAttribute("visibility", "visible");
-  }, [min, max, logarithmic, cx, cy, r, modRingR, valueAngle]);
+  }, [min, max, logarithmic, cx, cy, r, modRingR, valueAngle, startAngle, sweep]);
   useLiveEffect("modulatedValues", modSlot.active ? undefined : modulatedKey, (modulated) => {
     modValueRef.current = modulated;
     placeModDot();
@@ -304,6 +324,7 @@ export function Knob({
         lastValue: value,
         precise: e.shiftKey,
         wrap: new VerticalWrapDrag(e.clientY),
+        moved: false,
       };
       setDragging(true);
     },
@@ -315,6 +336,10 @@ export function Knob({
       const drag = dragState.current;
       if (!drag) return;
       const y = drag.wrap.update(e.clientY);
+      if (!drag.moved) {
+        if (clickable && Math.abs(y - drag.startY) < CLICK_SLOP_PX) return;
+        drag.moved = true;
+      }
 
       // Rebase when Shift changes, or the value jumps mid drag.
       if (e.shiftKey !== drag.precise) {
@@ -330,20 +355,29 @@ export function Knob({
       drag.lastValue = next;
       onChange(next);
     },
-    [max, min, logarithmic, step, onChange]
+    [max, min, logarithmic, step, onChange, clickable]
   );
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
-      if (!dragState.current) return;
+      const drag = dragState.current;
+      if (!drag) return;
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-      dragState.current.wrap.end();
-      onCommit?.(dragState.current.lastValue);
+      drag.wrap.end();
+      if (!clickable || drag.moved) onCommit?.(drag.lastValue);
+      suppressClick.current = !!clickable && drag.moved;
       dragState.current = null;
       setDragging(false);
     },
-    [onCommit]
+    [onCommit, clickable]
   );
+
+  // Radix triggers skip their toggle on a prevented click.
+  const handleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
+    if (!suppressClick.current) return;
+    suppressClick.current = false;
+    e.preventDefault();
+  }, []);
 
   // pointercancel or a lost grab gives no pointerup.
   // Without this, plain hover keeps moving the value.
@@ -433,10 +467,15 @@ export function Knob({
           onLostPointerCapture={handleLostPointerCapture}
           onDoubleClick={handleDoubleClick}
           onKeyDown={handleKeyDown}
-          className={`nodrag knob ${disabled ? "knob--disabled" : dragging ? "knob--dragging" : "knob--idle"}`}
+          onClick={clickable ? handleClick : undefined}
+          className={`nodrag knob${ring ? " knob--ring" : ""} ${disabled ? "knob--disabled" : dragging ? "knob--dragging" : "knob--idle"}`}
           style={{ touchAction: "none", overflow: "visible", ...(color === undefined ? null : { "--knob-color": color }) } as React.CSSProperties}
         >
-          <path d={trackPath} className="knob__track" strokeWidth={strokeWidth} fill="none" strokeLinecap="round" />
+          {ring ? (
+            <circle cx={cx} cy={cy} r={r} className="knob__track" strokeWidth={strokeWidth} fill="none" />
+          ) : (
+            <path d={trackPath} className="knob__track" strokeWidth={strokeWidth} fill="none" strokeLinecap="round" />
+          )}
           {valuePath !== "" && <path d={valuePath} className="knob__value" strokeWidth={strokeWidth} fill="none" strokeLinecap="round" />}
           {modulatedKey !== undefined && !modSlot.active && (
             <path
@@ -462,16 +501,22 @@ export function Knob({
               className="knob__learning-ring"
             />
           )}
-          <circle cx={cx} cy={cy} r={r * 0.55} className="knob__cap" />
-          <line
-            x1={pointerInner.x}
-            y1={pointerInner.y}
-            x2={pointerOuter.x}
-            y2={pointerOuter.y}
-            className="knob__value"
-            strokeWidth={strokeWidth * 0.6}
-            strokeLinecap="round"
-          />
+          {ring ? (
+            glyph
+          ) : (
+            <>
+              <circle cx={cx} cy={cy} r={r * 0.55} className="knob__cap" />
+              <line
+                x1={pointerInner.x}
+                y1={pointerInner.y}
+                x2={pointerOuter.x}
+                y2={pointerOuter.y}
+                className="knob__value"
+                strokeWidth={strokeWidth * 0.6}
+                strokeLinecap="round"
+              />
+            </>
+          )}
           {modulatedKey !== undefined && !modSlot.active && (
             <g ref={modDotRef} visibility="hidden">
               <circle r={MOD_HALO_RADIUS} fill="none" stroke={liveDotColor} strokeOpacity={MOD_HALO_OPACITY} strokeWidth={1} />
