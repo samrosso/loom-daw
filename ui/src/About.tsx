@@ -9,7 +9,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { getAppInfo, openAppLink } from "@/bridge";
 import type { AppInfo, AppLinkTarget } from "@/types";
-import logoUrl from "@/assets/logo.png";
+import logoUrl from "@/assets/logo.svg";
 
 export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [info, setInfo] = useState<AppInfo | null>(null);

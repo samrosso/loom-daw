@@ -104,6 +104,11 @@ juce_add_gui_app (Loom
     ICON_SMALL   "${CMAKE_CURRENT_SOURCE_DIR}/logo.png"
 )
 
+# JUCE writes icon.ico from logo.png at configure time only. Reconfigure
+# when the logo changes, or the exe and installer keep the old icon.
+set_property (DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/logo.png")
+
 # JUCE regenerates Loom_resources.rc (the exe's version, company and
 # copyright) only when the icon changes, so a version bump left the exe
 # reporting the old version. Make it also depend on Info.txt, which JUCE
