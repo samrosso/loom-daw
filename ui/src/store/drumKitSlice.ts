@@ -5,8 +5,7 @@ import { nodePatchState } from "./flow";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
 export interface DrumKitSlice {
-  // Drum Kit pad edits, each one undo step patched in from its NodePatch.
-  // The multi-file loads resolve to how many files found no pad.
+  // Multi-file loads resolve to the count that found no pad.
   loadDrumPadSample: (nodeId: number, pad: number, path: string) => Promise<void>;
   loadDrumPadSamples: (nodeId: number, pad: number, paths: string[]) => Promise<number>;
   chooseDrumPadSample: (nodeId: number, pad: number) => Promise<number>;
@@ -14,7 +13,7 @@ export interface DrumKitSlice {
   renameDrumPad: (nodeId: number, pad: number, name: string) => Promise<void>;
   setDrumPadReverse: (nodeId: number, pad: number, on: boolean) => Promise<void>;
   setDrumPadOutput: (nodeId: number, pad: number, toPort: boolean) => Promise<void>;
-  // Plays a pad through the live node; no undo step, no state change.
+  // Plays a pad: no undo step, no state change.
   auditionDrumPad: (nodeId: number, pad: number, velocity: number, on: boolean) => Promise<void>;
 }
 

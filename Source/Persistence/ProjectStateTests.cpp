@@ -19,8 +19,7 @@ namespace loom
 
 namespace
 {
-    // Mirrors PerformanceTests.cpp's own makeGainNode - port/param ids
-    // matching ProjectController::buildDescriptor's real Gain case.
+    // Ids match ProjectController::buildDescriptor's Gain case.
     NodeDescriptor makeGainNode (NodeId id)
     {
         NodeDescriptor d;
@@ -79,7 +78,7 @@ private:
 
         ProjectState state;
         state.addNode (meter);
-        state.undo();   // drop the add itself, then redo it so the node exists
+        state.undo();   // undo the add, then redo
         expect (! state.canUndo(), "the add must be the only undo step");
         state.redo();
         expect (state.canUndo(), "redo brings the add back");
@@ -100,7 +99,7 @@ private:
             expectEquals (node->params[1].defaultValue, 2.0f, "Scale is saved");
         }
 
-        // A Gain param with the same id range is a real edit and stays undoable.
+        // The same id on Gain stays undoable.
         ProjectState other;
         auto gain = makeGainNode (8);
         gain.params.push_back ({ kMeterViewParamId, "Fake", 0.0f, { 0.0f, 6.0f }, true });
@@ -110,8 +109,7 @@ private:
         expect (other.canUndo(), "a non-Meter param at id 603 is still an undo step");
     }
 
-    // An old Meter <Node> with only View and Spectrum Shape, at their old
-    // ranges, holding `view`.
+    // An old Meter <Node> holding `view`. Old ranges.
     static juce::ValueTree makeSevenViewMeter (NodeId id, float view)
     {
         juce::ValueTree node { VT::Node };
@@ -180,13 +178,7 @@ private:
 
     void runIndexedMutatorsRoundtripTest()
     {
-        // Regression guard for the id-indexed nodeIndex/edgeIndex lookup
-        // (replacing an O(N) linear scan in setParam/setNodePosition/
-        // setEdgeAmount/etc.) - mutates several nodes/edges by id, then
-        // reloads into a fresh GraphModel and confirms each mutation
-        // landed on the RIGHT node/edge, not a neighboring one (the exact
-        // class of bug a wrong-map-key or stale-entry index would
-        // produce).
+        // Mutations by id must land on the right node.
         ProjectState state;
         state.addNode (makeGainNode (1));
         state.addNode (makeGainNode (2));
@@ -222,20 +214,14 @@ private:
 
     void runUndoResurrectsIndexEntryTest()
     {
-        // Regression guard for a real gap found during design review: undo()/
-        // redo() call JUCE's UndoManager directly, which reverses ValueTree
-        // child add/remove WITHOUT going through removeNodeImpl/addNode/etc -
-        // so a removed node's erased index entry would never come back when
-        // the removal is undone, silently breaking any index-based mutator
-        // called on that id afterward (e.g. dragging a just-undeleted node
-        // would silently fail to persist its new position). undo()/redo() must
-        // call rebuildIndices() to restore the invariant.
+        // UndoManager bypasses the index bookkeeping.
+        // undo() and redo() must rebuild the indices.
         ProjectState state;
         state.addNode (makeGainNode (1));
         state.addNode (makeGainNode (2));
 
         state.removeNode (1);
-        state.undo();   // node 1 should be back in `tree` AND back in nodeIndex
+        state.undo();   // node 1 returns, indexed
 
         state.setNodePosition (1, { 55.0f, 66.0f });
 
@@ -254,9 +240,7 @@ private:
     {
         using S = SaturationProcessor;
 
-        // The removed tanh Saturation as an older build saved it: Drive 4
-        // linear, Mix 0.5 with a control port, Output Gain still linear
-        // 0.5 of {0, 2}, Oversample on.
+        // The old tanh Saturation, with Mix modulated.
         NodeDescriptor old;
         old.id = 1;
         old.kind = NodeKind::RetiredSaturation;
@@ -286,9 +270,9 @@ private:
         saved.addNode (group);
         saved.addNode (makeGainNode (3));
         saved.addNode (makeGainNode (4));
-        saved.connect (10, 3, 2, 1, 1);    // Gain out -> Audio In
-        saved.connect (11, 1, 2, 4, 1);    // Audio Out -> Gain in
-        saved.connect (12, 3, 9, 1, 3);    // a Control source -> Mix Mod
+        saved.connect (10, 3, 2, 1, 1);    // into Saturation
+        saved.connect (11, 1, 2, 4, 1);
+        saved.connect (12, 3, 9, 1, 3);    // Control -> Mix Mod
 
         ProjectState::PersistedMidiMapping mapping;
         mapping.id = 1;
@@ -345,8 +329,7 @@ private:
         expectWithinAbsoluteError (valueOf (S::driveParamId), juce::Decibels::gainToDecibels (4.0f), 1.0e-3f,
                                    "Drive 4 linear becomes 12 dB");
 
-        // Output Gain: the old linear 0.5 is -6 dB, plus the make-up that
-        // keeps a full-scale input peaking where the old normalized tanh did.
+        // Output Gain: old 0.5 is -6 dB, plus make-up.
         const float shaped = S::shape (S::Mode::Soft, 4.0f, valueOf (S::shapeAParamId), nullptr);
         expectWithinAbsoluteError (valueOf (S::outputGainParamId),
                                    juce::Decibels::gainToDecibels (0.5f) - juce::Decibels::gainToDecibels (shaped), 1.0e-3f,
@@ -357,8 +340,7 @@ private:
         expect (mix != nullptr && mix->mappedControlPort.has_value() && *mix->mappedControlPort > S::audioOutPortId,
                 "Mix keeps its control port, renumbered past the fixed ports");
 
-        // Read from the tree: the stand-in Control source is not a real one,
-        // so the model would refuse that edge.
+        // The model would refuse the stand-in Control edge.
         const auto edgePort = [&tree] (int edgeId, const char* prop)
         {
             for (const auto& child : tree)
@@ -387,8 +369,7 @@ private:
 
     void runLinearGainMigrationTest()
     {
-        // A Gain node as an old build saved it: linear {0, 5}, 0.5 current,
-        // 0.8 reset. Node 2 is a Group whose knob mirrors it.
+        // Old linear Gain, mirrored by a Group knob.
         NodeDescriptor oldGain;
         oldGain.id = 1;
         oldGain.kind = NodeKind::Gain;
@@ -461,8 +442,7 @@ private:
 
     void runSyncLengthAndNameMigrationTest()
     {
-        // As an old build saved them: synced Rate a stepped 0..9 index.
-        // Index 5 is 1/1 (4 beats); index 0 is 1/32, below the new floor.
+        // Old synced Rate index: 5 is 1/1, 0 is 1/32.
         NodeDescriptor curve;
         curve.id = 1;
         curve.kind = NodeKind::CurveLfo;
@@ -507,8 +487,7 @@ private:
         loaded.loadInto (model);
 
         const auto* c = model.getNodeDescriptor (1);
-        // 1 saved param plus the 5 One Shot/Delay/Rise and 4 output-stage
-        // params backfilled after it by addMissingCurveLfoParams.
+        // 1 saved param plus 9 backfilled.
         expect (c != nullptr && c->params.size() == 10, "the CurveLfo should load, with the newer params backfilled");
         if (c != nullptr && c->params.size() == 10)
         {
@@ -530,8 +509,7 @@ private:
         }
 
         const auto* n = model.getNodeDescriptor (2);
-        // 1 saved param plus the 8 shape/output params and the 16 v2 chain
-        // params backfilled after it.
+        // 1 saved param plus 24 backfilled.
         expect (n != nullptr && n->params.size() == 25 && n->params[0].defaultValue == 0.25f,
                 "index 0 (1/32) is below the new floor and should clamp to a sixteenth");
 
@@ -589,7 +567,7 @@ private:
 
     void runSwitchStepLengthMigrationTest()
     {
-        // An Audio Clips node on a 2-beat Grid with two steps.
+        // Audio Clips: 2-beat Grid, two steps.
         NodeDescriptor a;
         a.id = 1;
         a.kind = NodeKind::AudioSwitch;

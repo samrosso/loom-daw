@@ -1,5 +1,4 @@
-// Push events from C++: one subscription that patches the store as
-// graph deltas, param changes and live state arrive.
+// One subscription patching the store from C++ push events.
 
 import * as bridge from "@/bridge";
 import { liveStore, publish, type LiveRecordingTake } from "@/live/liveStore";
@@ -10,17 +9,11 @@ import type { StoreSet, StoreGet } from "./storeTypes";
 
 let unsubscribeBridgeEvents: (() => void) | null = null;
 
-// Guards the resampler-state-update listener's own stale-descriptor refetch,
-// so a capture finalizing off ProjectController's tick costs ONE
-// getGraphState() rather than one per 30Hz push until it lands. Module scope,
-// same as refreshRequestId above: it guards a single listener rather than any
-// per-node state, and must never participate in React re-rendering.
+// One refetch per finished capture, not one per tick.
 let resamplerStaleRefreshInFlight = false;
 
 export interface BridgeEventsSlice {
-  // Wires up bridge.onPluginGuiState/onParamChanged exactly once — see the
-  // DESIGN NOTE above this interface. Idempotent; safe to call from a
-  // component effect that may re-run (e.g. React StrictMode's double-invoke).
+  // Idempotent: effects may re-run under StrictMode.
   subscribeToBridgeEvents: () => void;
 }
 
@@ -32,19 +25,15 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       set((s) => ({ pluginGuiOpen: { ...s.pluginGuiOpen, [nodeId]: visible } }));
     });
 
-    // One set() per tick, not one per changed param. A preset switch in a
-    // plugin's own editor moves every exposed param at once, and each set()
-    // runs every selector in the app. The microtask lands after the whole
-    // tick-batch has been delivered.
+    // One set() per tick: each runs every selector.
+    // The microtask runs after the whole tick batch.
     let pendingParamChanges: Map<number, Map<number, number>> | null = null;
     const flushParamChanges = () => {
       const pending = pendingParamChanges;
       pendingParamChanges = null;
       if (pending === null) return;
       set((s) => {
-        // Only nodes whose value really moved get a new object, and the
-        // array is kept when none did: an echo of a value the store already
-        // holds (a knob's own drag, say) must not re-render the canvas.
+        // Keep unchanged objects, so echoes don't re-render.
         let anyChanged = false;
         const nodes = s.nodes.map((n) => {
           const changes = pending.get(Number(n.id));
@@ -60,7 +49,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
           anyChanged = true;
           return { ...n, data: { ...n.data, params } };
         });
-        // Returning the state itself makes zustand skip the notify entirely.
+        // Returning the state itself skips the notify.
         return anyChanged ? { nodes } : s;
       });
     };
@@ -83,12 +72,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       }));
     });
 
-    // §8, M10 polish: the background folder sweep's live progress — see
-    // PluginDirectoryScanner's class comment. Refetches the catalogue on
-    // every tick rather than trying to merge `found` incrementally here;
-    // the list is small (installed plugin counts are in the tens, not
-    // thousands) and this keeps the store from needing its own copy of the
-    // backend's "found so far" accumulation logic.
+    // Refetch the small catalogue on every scan tick.
     const offScanProgress = bridge.onPluginScanProgress(({ scanning }) => {
       set({ scanning });
       void get().fetchAvailablePlugins();
@@ -98,11 +82,9 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       publish("transport", { ppqPosition, elapsedSeconds: timeInSeconds });
     });
 
-    // Arrangement panel: the end of the song stopped playback on the audio
-    // thread, so no user action exists to trigger the usual refetch.
-    // That stop also merged every armed Piano Roll or MIDI Recorder take
-    // into its notes, so fetch those nodes back. A user Stop clears
-    // isPlaying first and gets its patch from bridge.stop() instead.
+    // Song end stops playback with no user action.
+    // It also merged armed takes, so refetch those nodes.
+    // A user Stop is patched by bridge.stop() instead.
     const offTransportState = bridge.onTransportState(({ isPlaying }) => {
       const wasPlaying = get().isPlaying;
       set({ isPlaying });
@@ -131,10 +113,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       });
     });
 
-    // Automation record: accumulate each open take's new points into
-    // liveStore (the timeline overlay and knob dots read them there), keep
-    // the rarely-changing lane list and armed flag in React state, refetch
-    // the arrangement after each commit, toast any notice.
+    // Take points go to liveStore. Lanes go to React state.
     let recordingTakes: Record<string, LiveRecordingTake> = {};
     let lastRecordingCommits = -1;
     const offArrangementRecording = bridge.onArrangementRecording((e) => {
@@ -170,11 +149,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
     });
 
     const offMeterUpdate = bridge.onMeterUpdate((m) => {
-      // One pass over the parallel arrays, not twelve Object.fromEntries
-      // passes over an array of per-edge objects. This runs 30 times a second
-      // on the WebView's renderer main thread, which a CDP trace found
-      // saturated at 100% on a 50-node project - see Source/App/
-      // PushEventBatch.h. Twelve liveStore channels out the other side.
+      // One pass: this runs 30x a second on a busy thread.
       const edgeLevels: Record<number, number> = {};
       const edgeRmsLevels: Record<number, number> = {};
       const edgeRmsLeft: Record<number, number> = {};
@@ -201,8 +176,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         edgeTruePeakLeft[id] = m.tpL[i];
         edgeTruePeakRight[id] = m.tpR[i];
         edgeClipCounts[id] = m.clip[i];
-        // -1 means this edge has never seen a note on. Absent from the slice
-        // entirely, matching what the old `note?` omission produced.
+        // -1 means no note was ever seen.
         if (m.note[i] >= 0) edgeMidiNotes[id] = m.note[i];
       }
 
@@ -306,8 +280,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       );
     });
 
-    // Curves arrive only when one changed, so a node absent from a push
-    // keeps its last curve: merged into the channel, never replaced.
+    // Only changed curves arrive, so merge rather than replace.
     const offSaturationCurveUpdate = bridge.onSaturationCurveUpdate(({ values }) => {
       publish("saturationCurves", {
         ...liveStore.getChannel("saturationCurves"),
@@ -533,17 +506,8 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       );
       for (const s of states) void get().syncResamplerWaveform(s.nodeId, s.waveformBucketCount, s.waveformGeneration);
 
-      // A capture finalizing is the one thing that appends to a node's
-      // resamplerSections WITHOUT any frontend call having asked for it:
-      // ProjectController::drainResamplerCaptures runs off its own tick, so
-      // unlike setResamplerSection/deleteResamplerSection/rename (which each
-      // refetch on success) there is no request here to hang a refetch off.
-      // Without this, a freshly recorded take stays invisible until some
-      // unrelated action happens to refetch the graph. This push already
-      // carries the authoritative sectionCount/selectedSection, so comparing
-      // them against the descriptor we're currently rendering detects exactly
-      // that case, and nothing else — a match costs one comparison per node
-      // per tick and refetches nothing.
+      // A finished capture appends sections with no request.
+      // Comparing this push against the descriptor detects that.
       const nodesById = get().nodes;
       const staleIds = states
         .filter((s) => {
@@ -556,19 +520,8 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         })
         .map((s) => s.nodeId);
       //
-      // It has to refetch the stale node's descriptor: syncState() re-reads
-      // four scalars and never touches nodes/edges, so calling it here
-      // detected the stale descriptor correctly and then did nothing
-      // whatsoever about it. That is what made stopping the transport to end
-      // a capture leave the node's section strip empty - the take was on
-      // disk, in the descriptor, and in the project; only the canvas never
-      // heard about it. getNodePatch fetches just that node, not the whole
-      // graph a refresh() would walk.
-      //
-      // Guarded by an in-flight flag: at 30Hz a single stale capture would
-      // otherwise fire a fetch on every tick until the first one landed. One
-      // at a time is enough - if it somehow doesn't resolve the staleness,
-      // the next tick re-detects it and tries again.
+      // syncState() skips nodes, so fetch the node patch.
+      // The in-flight flag stops a fetch every tick.
       if (staleIds.length > 0 && !resamplerStaleRefreshInFlight) {
         resamplerStaleRefreshInFlight = true;
         void Promise.all(staleIds.map((id) => bridge.getNodePatch(id)))
@@ -589,16 +542,12 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
 
     const offMidiLearnState = bridge.onMidiLearnState((e) => {
       const previous = get().midiLearnState;
-      // The backend re-sends this about once a second even when nothing
-      // changed; replacing it with an equal object would re-run every
-      // selector on it (and re-render MidiPanel) for no reason.
+      // Resent about once a second. Skip equal objects.
       const same = (Object.keys(e) as Array<keyof typeof e>).every((k) => Object.is(previous[k], e[k]));
       if (same) return;
       const wasActive = previous.active;
       set({ midiLearnState: e });
-      // Refetch right after a session ends (captured, cancelled, or timed
-      // out) rather than on every tick — mappings only ever change at that
-      // exact transition.
+      // Mappings only change when a session ends.
       if (wasActive && !e.active) void get().fetchMidiMappings();
     });
 
@@ -606,16 +555,12 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       set({ midiControllerActive: active });
     });
 
-    // M-MIDI.11: keeps midiDeviceOptions live across a hot-plug even when
-    // Settings/the MIDI panel never called fetchMidiDeviceOptions itself —
-    // same store slice either way, so every existing reader (MidiTab) picks
-    // this up with no changes of its own.
+    // Keeps device options live across hot-plug.
     const offMidiDeviceUpdate = bridge.onMidiDeviceUpdate((options) => {
       set({ midiDeviceOptions: options });
     });
 
-    // Double-click-to-open (Source/App/FileAssociation.h): the native side
-    // already loaded the file, so this is loadProject()'s post-load half.
+    // Double-click open: native already loaded the file.
     const offProjectOpened = bridge.onProjectOpened(({ ok, fileName }) => {
       if (!ok) {
         set({ lastError: `Could not open ${fileName} — the current project is unchanged.` });

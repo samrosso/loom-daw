@@ -1,5 +1,4 @@
-// Arrangement timeline: the arrangement itself, its panel view, lanes,
-// live mode and record arming.
+// Arrangement timeline: data, view, lanes, live mode, record arming.
 
 import * as bridge from "@/bridge";
 import {
@@ -14,11 +13,9 @@ import {
 } from "./constants";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
-// A resize drag or a zoom wheel fires many times a second, and each save
-// rewrites the settings file: wait for the gesture to settle.
+// Resize and zoom fire rapidly. Save after the gesture settles.
 const ARRANGEMENT_VIEW_SAVE_DELAY_MS = 300;
-// The AppSettings record is still called the arrangement view, but its height
-// and fullscreen now belong to the whole bottom dock (panelsSlice).
+// The record's height and fullscreen belong to the whole dock.
 let arrangementViewSaveTimer: ReturnType<typeof setTimeout> | undefined;
 export function saveArrangementViewSoon(get: StoreGet) {
   clearTimeout(arrangementViewSaveTimer);
@@ -33,23 +30,16 @@ export function saveArrangementViewSoon(get: StoreGet) {
 }
 
 export interface ArrangementSlice {
-  // Arrangement panel (the removed spec 2026-11-05-arrangement-panel-design (git history)).
-  // `arrangement` is server-authoritative: every action calls the bridge and
-  // applies the normalized state it returns. `arrangementLive` is the
-  // arrangement-live push (detached lanes, segment in effect); it changes a
-  // few times a song, so it lives here rather than in liveStore. Whether the
-  // panel shows is the dock's business (panelsSlice's dockTab).
+  // `arrangement` is server-authoritative: apply what the bridge returns.
+  // `arrangementLive` is a rare push, so not in liveStore.
   arrangement: Arrangement;
   arrangementLive: ArrangementLiveEvent;
-  // Zoom lives here, not in the panel, because switching dock tabs unmounts
-  // it. It survives a relaunch through AppSettings, saved debounced, along
-  // with the dock's height and fullscreen.
+  // Zoom lives here: switching dock tabs unmounts the panel.
   arrangementZoom: number;
   setArrangementZoom: (zoom: number) => void;
   fetchArrangementView: () => Promise<void>;
   fetchArrangement: () => Promise<void>;
-  // Resolves false when the backend refused the edit (flattened-lane limit);
-  // also sets lastError so the toast shows.
+  // False when the backend refused the edit. Sets lastError.
   commitArrangement: (next: Arrangement) => Promise<boolean>;
   commitArrangementAndAudioLoops: (
     next: Arrangement,
@@ -58,20 +48,16 @@ export interface ArrangementSlice {
   seekTransport: (ppq: number) => Promise<void>;
   resumeArrangementLane: (nodeId: number) => Promise<void>;
   setNodeInArrangement: (nodeIds: number[], inArrangement: boolean) => Promise<void>;
-  // Automation lanes: a knob's right-click "Add to Arrangement".
+  // Automation lanes: a knob's "Add to Arrangement".
   setParamInArrangement: (nodeId: number, paramId: number, inArrangement: boolean) => Promise<void>;
   resumeAutomationLane: (nodeId: number, paramId: number) => Promise<void>;
-  // Automation record (the removed spec 2026-11-07-automation-record-design (git history)). `recordArmed` is the top bar's Record, session state only.
-  // `recordingLanes` lists the open takes by lane key; it changes only when
-  // a take opens or closes. Their live points go through liveStore's
-  // recordingTakes channel, never React state.
+  // `recordArmed` is session state only.
+  // Live take points use liveStore, never React state.
   recordArmed: boolean;
   recordingLanes: { lane: string; kind: "automation" | "switch"; provisional: boolean }[];
   toggleRecord: () => Promise<void>;
-  // The panel's Live switch (ProjectController::setArrangementLive): the
-  // graph plays as if the arrangement were empty. Not to be confused with
-  // `arrangementLive`, the push above. Project-saved, no undo; refreshed by
-  // fetchArrangement after a load or New Project.
+  // The Live switch: plays as if the arrangement were empty.
+  // Not the `arrangementLive` push. Project-saved, no undo.
   arrangementLiveMode: boolean;
   toggleArrangementLiveMode: () => Promise<void>;
 }
@@ -94,8 +80,7 @@ export const createArrangementSlice = (set: StoreSet, get: StoreGet): Arrangemen
 
   fetchArrangement: async () => {
     const result = await bridge.getArrangement();
-    // Only replace on a real change, so a refresh() that touched nothing
-    // arrangement-related never re-renders the panel.
+    // Replace only on real change, avoiding panel re-renders.
     if (result && JSON.stringify(result.arrangement) !== JSON.stringify(get().arrangement))
       set({ arrangement: result.arrangement });
     if (result && result.live !== undefined && result.live !== get().arrangementLiveMode)
@@ -114,8 +99,7 @@ export const createArrangementSlice = (set: StoreSet, get: StoreGet): Arrangemen
     return true;
   },
 
-  // A panel group edit: one undo step. Patches the nodes first like
-  // setAudioLoopTracks; the syncState below undoes that on a refusal.
+  // One undo step. syncState() reverts the patch on refusal.
   commitArrangementAndAudioLoops: async (next, edits) => {
     set((s) => ({
       nodes: s.nodes.map((n) => {
