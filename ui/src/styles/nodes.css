@@ -2160,7 +2160,8 @@ input.device-node__depth-readout {
   text-align: left;
 }
 
-.button-macro-node__midi-mapped-dot {
+.button-macro-node__midi-mapped-dot,
+.drum-kit-node__pad-midi {
   height: 0.375rem;
   width: 0.375rem;
   flex-shrink: 0;

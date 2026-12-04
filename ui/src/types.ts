@@ -692,9 +692,10 @@ export type MidiMappingMessageType = "controllerChange" | "noteOn" | "noteOff" |
 export type MidiTakeoverMode = "jump" | "pickup" | "scale";
 
 // "param" uses targetParamId. The others use targetPortId.
-// "buttonMacro" is always forced momentary.
+// "buttonMacro" and "drumPad" are forced momentary.
+// For "drumPad", targetPortId is the pad index.
 // The server decides this.
-export type MidiMappingTargetKind = "param" | "switchInput" | "buttonMacro";
+export type MidiMappingTargetKind = "param" | "switchInput" | "buttonMacro" | "drumPad";
 
 export interface MidiMapping {
   id: number;

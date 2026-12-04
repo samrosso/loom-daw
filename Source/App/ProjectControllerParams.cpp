@@ -393,10 +393,9 @@ void ProjectController::syncMidiModulationRoutes (const std::vector<MidiMapping>
 
     for (const auto& mapping : mappings)
     {
-        // switchInput and buttonMacro targets bypass the router.
-        // MidiBridge calls their methods directly instead.
-        if (mapping.targetKind == MidiMappingTargetKind::switchInput
-            || mapping.targetKind == MidiMappingTargetKind::buttonMacro)
+        // Only param targets use the router.
+        // MidiBridge calls the other targets directly.
+        if (mapping.targetKind != MidiMappingTargetKind::param)
             continue;
 
         GraphModel::MidiModulationRoute route;

@@ -75,6 +75,18 @@ void MidiMappingManager::beginLearnForButtonMacro (NodeId targetNodeId, PortId t
     lastCaptureConflictMappingId = invalidMidiMappingId;
 }
 
+void MidiMappingManager::beginLearnForDrumPad (NodeId targetNodeId, int pad)
+{
+    learning = true;
+    learnTargetNodeId = targetNodeId;
+    learnTargetParamId = 0;
+    learnTargetKind = MidiMappingTargetKind::drumPad;
+    learnTargetPortId = static_cast<PortId> (pad);
+    learnDeadlineMs = juce::Time::getMillisecondCounter() + learnTimeoutMs;
+    relearnTargetMappingId = invalidMidiMappingId;
+    lastCaptureConflictMappingId = invalidMidiMappingId;
+}
+
 void MidiMappingManager::beginRelearn (MidiMappingId mappingId)
 {
     for (const auto& mapping : mappings)
@@ -165,7 +177,8 @@ void MidiMappingManager::handleMessage (const juce::MidiMessage& message, const 
                 if (mapping.momentary
                     && (type == MidiMappingMessageType::noteOn || type == MidiMappingMessageType::noteOff))
                 {
-                    valueToRoute = type == MidiMappingMessageType::noteOn ? 1.0f : 0.0f;
+                    const float pressed = mapping.targetKind == MidiMappingTargetKind::drumPad ? normalizedValue : 1.0f;
+                    valueToRoute = type == MidiMappingMessageType::noteOn ? pressed : 0.0f;
                 }
                 else if (mapping.relative && type == MidiMappingMessageType::controllerChange)
                 {
@@ -225,7 +238,8 @@ void MidiMappingManager::handleMessage (const juce::MidiMessage& message, const 
         mapping.targetPortId = learnTargetPortId;
 
         // Forced, since the UI offers no toggle here.
-        if (mapping.targetKind == MidiMappingTargetKind::buttonMacro)
+        if (mapping.targetKind == MidiMappingTargetKind::buttonMacro
+            || mapping.targetKind == MidiMappingTargetKind::drumPad)
             mapping.momentary = true;
 
         mappings.push_back (mapping);

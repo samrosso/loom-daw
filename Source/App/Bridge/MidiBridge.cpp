@@ -49,6 +49,7 @@ namespace
             case MidiMappingTargetKind::param:       return "param";
             case MidiMappingTargetKind::switchInput: return "switchInput";
             case MidiMappingTargetKind::buttonMacro: return "buttonMacro";
+            case MidiMappingTargetKind::drumPad:     return "drumPad";
         }
         return "param";
     }
@@ -101,6 +102,14 @@ MidiBridge::MidiBridge (BridgeContext& context)
                 const auto buttonId = ButtonMacroButtonProcessor::buttonIdForPort (mapping->targetPortId);
                 controller.pressButtonMacroButton (nodeId, buttonId, normalizedValue > 0.0f);
             }
+            return;
+        }
+
+        // The value is the velocity. Zero releases.
+        if (mapping->targetKind == MidiMappingTargetKind::drumPad)
+        {
+            (void) controller.auditionDrumPad (nodeId, static_cast<int> (mapping->targetPortId),
+                                               normalizedValue, normalizedValue > 0.0f);
             return;
         }
 
@@ -182,6 +191,8 @@ void MidiBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("startMidiLearnForSwitchInput", this, &MidiBridge::handleStartMidiLearnForSwitchInput);
     // beginLearn for button macros.
     r.add ("startMidiLearnForButtonMacro", this, &MidiBridge::handleStartMidiLearnForButtonMacro);
+    // beginLearn for drum pads.
+    r.add ("startMidiLearnForDrumPad", this, &MidiBridge::handleStartMidiLearnForDrumPad);
     r.add ("cancelMidiLearn", this, &MidiBridge::handleCancelMidiLearn);
     r.add ("getMidiMappings", this, &MidiBridge::handleGetMidiMappings);
     r.add ("setMidiMappingAmount", this, &MidiBridge::handleSetMidiMappingAmount);
@@ -357,6 +368,16 @@ juce::var MidiBridge::handleStartMidiLearnForButtonMacro (const juce::Array<juce
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto portId = static_cast<PortId> (static_cast<int> (args[1]));
     midiMappingManager.beginLearnForButtonMacro (nodeId, portId);
+    return juce::var (true);
+}
+
+juce::var MidiBridge::handleStartMidiLearnForDrumPad (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 2))
+        return juce::var (false);
+
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    midiMappingManager.beginLearnForDrumPad (nodeId, static_cast<int> (args[1]));
     return juce::var (true);
 }
 

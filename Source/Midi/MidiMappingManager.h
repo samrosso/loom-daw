@@ -37,11 +37,14 @@ enum class MidiTakeoverMode
 //   param:       targetNodeId plus targetParamId.
 //   switchInput: queues the switch input at targetPortId.
 //   buttonMacro: presses a button. Always momentary.
+//   drumPad:     targetPortId is the pad index. Always momentary.
+// Persisted as ints, so only append.
 enum class MidiMappingTargetKind
 {
     param,
     switchInput,
-    buttonMacro
+    buttonMacro,
+    drumPad
 };
 
 // Never recycled. 0 means invalid.
@@ -146,6 +149,9 @@ public:
     // For Button Macro buttons. Captures are forced momentary.
     void beginLearnForButtonMacro (NodeId targetNodeId, PortId targetPortId);
 
+    // For Drum Kit pads. Note presses keep their velocity.
+    void beginLearnForDrumPad (NodeId targetNodeId, int pad);
+
     // Rebinds the source only. Target and depth stay.
     void beginRelearn (MidiMappingId mappingId);
 
@@ -170,7 +176,7 @@ public:
     [[nodiscard]] NodeId getLearnTargetNodeId() const noexcept { return learnTargetNodeId; }
     [[nodiscard]] uint32_t getLearnTargetParamId() const noexcept { return learnTargetParamId; }
 
-    // Port applies to switch and button targets.
+    // Port applies to switch, button and pad targets.
     [[nodiscard]] MidiMappingTargetKind getLearnTargetKind() const noexcept { return learnTargetKind; }
     [[nodiscard]] PortId getLearnTargetPortId() const noexcept { return learnTargetPortId; }
 

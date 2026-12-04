@@ -127,6 +127,22 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
   const pressed = useRef(false);
   const empty = pad.path === "";
 
+  const mapping = useGraphStore((s) =>
+    s.midiMappings.find((m) => m.targetKind === "drumPad" && m.targetNodeId === nodeId && m.targetPortId === pad.index)
+  );
+  const learning = useGraphStore(
+    (s) =>
+      s.midiLearnState.active &&
+      s.midiLearnState.targetKind === "drumPad" &&
+      s.midiLearnState.targetNodeId === nodeId &&
+      s.midiLearnState.targetPortId === pad.index
+  );
+  const toggleMidiLearn = () => {
+    const graph = useGraphStore.getState();
+    if (learning) void graph.cancelMidiLearn();
+    else void graph.startMidiLearnForDrumPad(nodeId, pad.index);
+  };
+
   const press = () => {
     onSelect(pad.index);
     pressed.current = true;
@@ -215,6 +231,8 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
               <span className="drum-kit-node__pad-meta">
                 <span>{pitchName(FIRST_NOTE + pad.index)}</span>
                 {chokeGroup > 0 && <span className="drum-kit-node__pad-choke">G{chokeGroup}</span>}
+                {learning && <span className="midi-learn-dot" title="Listening for MIDI…" />}
+                {!learning && mapping && <span className="drum-kit-node__pad-midi" title="Mapped to a MIDI controller" />}
                 {onPort && <span className="drum-kit-node__pad-port" title="On its own output port" />}
               </span>
             </button>
@@ -238,6 +256,13 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
             Load…
           </Menu.Item>
           <Menu.Item onSelect={() => onRename(pad.index)}>Rename</Menu.Item>
+          <Menu.Separator />
+          <Menu.Item onSelect={toggleMidiLearn}>{learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+          {mapping && (
+            <Menu.Item onSelect={() => void useGraphStore.getState().removeMidiMapping(mapping.id)}>
+              Remove Mapping
+            </Menu.Item>
+          )}
           <Menu.Separator />
           <Menu.Item
             danger

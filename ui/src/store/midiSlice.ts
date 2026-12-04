@@ -19,6 +19,8 @@ export interface MidiSlice {
   startMidiLearnForSwitchInput: (nodeId: number, portId: number) => Promise<void>;
   // For a Button Macro row.
   startMidiLearnForButtonMacro: (nodeId: number, portId: number) => Promise<void>;
+  // For a Drum Kit pad.
+  startMidiLearnForDrumPad: (nodeId: number, pad: number) => Promise<void>;
   cancelMidiLearn: () => Promise<void>;
   fetchMidiMappings: () => Promise<void>;
 
@@ -55,6 +57,11 @@ export const createMidiSlice = (set: StoreSet, get: StoreGet): MidiSlice => ({
 
   startMidiLearnForButtonMacro: async (nodeId, portId) => {
     await bridge.startMidiLearnForButtonMacro(nodeId, portId);
+    // Push is authoritative.
+  },
+
+  startMidiLearnForDrumPad: async (nodeId, pad) => {
+    await bridge.startMidiLearnForDrumPad(nodeId, pad);
     // Push is authoritative.
   },
 

@@ -626,6 +626,9 @@ export const startMidiLearnForButtonMacro = native<[nodeId: number, portId: numb
   "startMidiLearnForButtonMacro"
 );
 
+/** Binds to a Drum Kit pad. Velocity sensitive, always momentary. */
+export const startMidiLearnForDrumPad = native<[nodeId: number, pad: number], boolean>("startMidiLearnForDrumPad");
+
 /** Cancels an in-progress learn with no mapping created. Always succeeds. */
 export const cancelMidiLearn = native<[], boolean>("cancelMidiLearn");
 

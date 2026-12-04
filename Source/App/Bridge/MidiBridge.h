@@ -26,6 +26,9 @@ private:
     // Args: `(nodeId, controlOutPortId)`.
     juce::var handleStartMidiLearnForButtonMacro (const juce::Array<juce::var>& args);
 
+    // Args: `(nodeId, pad)`.
+    juce::var handleStartMidiLearnForDrumPad (const juce::Array<juce::var>& args);
+
     // Available devices plus open and desired identifiers.
     // Shared by the pull call and the push event.
     juce::var buildMidiDeviceOptionsVar() const;

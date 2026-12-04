@@ -13,7 +13,7 @@ import { SearchableSelect } from "@/lib/SearchableSelect";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { DockHeader } from "@/dock/dockSlots";
 import { SWITCH_STOP_PORT_ID } from "@/nodes/midiSwitchShared";
-import type { MidiMapping, MidiMappingMessageType, MidiTakeoverMode, NodeKind } from "@/types";
+import type { MidiMapping, MidiMappingMessageType, MidiMappingTargetKind, MidiTakeoverMode, NodeKind } from "@/types";
 import { Select } from "@/lib/Select";
 
 const MESSAGE_TYPE_LABELS: Record<MidiMappingMessageType, string> = {
@@ -138,11 +138,22 @@ export function MidiPane() {
     return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${portName}`;
   }
 
+  function padTargetLabel(nodeId: number, pad: number): string {
+    const node = nodes.find((n) => n.data.id === nodeId);
+    if (!node) return "(deleted)";
+    const padName = node.data.drumPads?.[pad]?.name ?? `Pad ${pad + 1}`;
+    return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${padName}`;
+  }
+
   // Picks by targetKind. All displays go through this.
+  function kindTargetLabel(kind: MidiMappingTargetKind | undefined, nodeId: number, paramId: number, portId: number): string {
+    if (kind === "drumPad") return padTargetLabel(nodeId, portId);
+    if (kind === "switchInput" || kind === "buttonMacro") return portTargetLabel(nodeId, portId);
+    return targetLabel(nodeId, paramId);
+  }
+
   function mappingTargetLabel(m: MidiMapping): string {
-    return m.targetKind === "switchInput" || m.targetKind === "buttonMacro"
-      ? portTargetLabel(m.targetNodeId, m.targetPortId)
-      : targetLabel(m.targetNodeId, m.targetParamId);
+    return kindTargetLabel(m.targetKind, m.targetNodeId, m.targetParamId, m.targetPortId);
   }
 
   // Orphans count as stepped: no route, no knob.
@@ -200,9 +211,12 @@ export function MidiPane() {
               <div className="midi-panel__listening">
                 <span className="midi-panel__pulse-dot" />
                 Listening for input targeting{" "}
-                {midiLearnState.targetKind === "switchInput" || midiLearnState.targetKind === "buttonMacro"
-                  ? portTargetLabel(midiLearnState.targetNodeId ?? 0, midiLearnState.targetPortId ?? 0)
-                  : targetLabel(midiLearnState.targetNodeId ?? 0, midiLearnState.targetParamId ?? 0)}
+                {kindTargetLabel(
+                  midiLearnState.targetKind,
+                  midiLearnState.targetNodeId ?? 0,
+                  midiLearnState.targetParamId ?? 0,
+                  midiLearnState.targetPortId ?? 0
+                )}
                 …
                 <button type="button" onClick={() => void cancelMidiLearn()} className={chipButtonClass("neutral")}>
                   Cancel
@@ -279,6 +293,8 @@ export function MidiPane() {
                         ) : m.targetKind === "buttonMacro" ? (
                           // Always momentary, so no takeover or depth.
                           <span className="midi-panel__cell-note">Press/hold</span>
+                        ) : m.targetKind === "drumPad" ? (
+                          <span className="midi-panel__cell-note">Velocity hit</span>
                         ) : isStepped(m.targetNodeId, m.targetParamId) ? (
                           <MidiTakeoverControls
                             mappingId={m.id}
