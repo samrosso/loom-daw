@@ -6,6 +6,7 @@ namespace loom
 MidiControllerHub::~MidiControllerHub()
 {
     closeDevice();
+    cancelPendingUpdate();
 }
 
 juce::Array<juce::MidiDeviceInfo> MidiControllerHub::getAvailableDevices()
@@ -112,6 +113,15 @@ void MidiControllerHub::handleIncomingMidiMessage (juce::MidiInput*, const juce:
         ringBuffer[(size_t) scope.startIndex1] = message;
     else
         droppedMessages.fetch_add (1, std::memory_order_relaxed);   // never log here
+
+    if (messagesArrived)
+        triggerAsyncUpdate();
+}
+
+void MidiControllerHub::handleAsyncUpdate()
+{
+    if (messagesArrived)
+        messagesArrived();
 }
 
 std::vector<juce::MidiMessage> MidiControllerHub::drainPendingMessages()

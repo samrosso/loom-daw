@@ -4,6 +4,8 @@
 #include "../../Midi/MidiControllerHub.h"
 #include "../../Midi/MidiMappingManager.h"
 
+#include <map>
+
 namespace loom
 {
 
@@ -63,8 +65,11 @@ private:
 
     // --- Raw controller input, MIDI Learn and routing ---
     // Drains the hub's queue and feeds the mapping manager.
-    // Called from the 30Hz tick.
+    // Runs on arrival, and from the 30Hz tick.
     void drainAndProcessMidiControllerMessages();
+
+    // Held for the tick: CC floods stay 30Hz.
+    std::map<std::pair<NodeId, uint32_t>, float> pendingParamChanges;
 
     // Learns the next message for `(nodeId, paramId)`.
     juce::var handleStartMidiLearn (const juce::Array<juce::var>& args);

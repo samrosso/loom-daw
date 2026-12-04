@@ -58,10 +58,13 @@ namespace
 MidiBridge::MidiBridge (BridgeContext& context)
     : BridgeModule (context)
 {
+    // Waiting for the tick would jitter pad hits.
+    midiControllerHub.setMessagesArrivedCallback ([this] { drainAndProcessMidiControllerMessages(); });
+
     // Fires when a message matches a captured mapping.
     // switchInput targets route first: they have no param.
     // stepped targets jump via applyMidiMappingValue.
-    // They are never router targets, so push param-changed here.
+    // They are never router targets, so queue param-changed here.
     // Continuous targets go through ModulationRouter.
     // The modulation-update poll reports those. Don't push twice.
     // A removed target resolves to a safe no-op.
@@ -125,7 +128,7 @@ MidiBridge::MidiBridge (BridgeContext& context)
         if (stepped)
         {
             if (const auto value = controller.applyMidiMappingValue (*mapping, normalizedValue))
-                ctx.pushParamChanged (nodeId, paramId, *value);
+                pendingParamChanges[{ nodeId, paramId }] = *value;
         }
         else
         {
@@ -164,8 +167,13 @@ void MidiBridge::start()
 
 void MidiBridge::tick (BridgeTick& tick)
 {
+    // Also expires a stale learn when nothing arrives.
     drainAndProcessMidiControllerMessages();
     tick.mark ("midiControllerDrain");
+
+    for (const auto& [target, value] : pendingParamChanges)
+        ctx.pushParamChanged (target.first, target.second, value);
+    pendingParamChanges.clear();
 
     pushMidiControllerUpdateEvent();
     tick.mark ("midiControllerUpdate");
@@ -176,6 +184,7 @@ void MidiBridge::tick (BridgeTick& tick)
 
 void MidiBridge::projectChanged (ProjectChange)
 {
+    pendingParamChanges.clear();
     resyncMidiMappingsFromProjectState();
 }
 
