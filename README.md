@@ -12,7 +12,7 @@ together on a canvas.
 The audio engine is C++20 on JUCE. The interface is React and TypeScript,
 rendered inside the app through WebView2.
 
-![A full Loom song patch: Sequencers driving Samplers through effect chains into Mixers, a 3-Band Splitter and the Output](docs/screenshot.png)
+![A Loom patch: Sequencers and a Piano Roll driving Samplers and VST3 synths through Delay, Filter and sidechain Duck into a Mixer and the Output](docs/screenshot.png)
 
 ## Download
 
