@@ -1,147 +1,17 @@
 /**
  * Plugin instance node: GUI button, format badge, macros.
  * Map Parameter's Control port toggle lives on ParamKnob.
- * Favorites are sorted first by the backend.
- * So toggling just re-fetches the catalogue.
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
-import * as Popover from "@radix-ui/react-popover";
 import type { NodeProps } from "@xyflow/react";
+import { PluginPicker } from "@/nodes/PluginPicker";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
 import { useIsOverview } from "@/OverviewContext";
 import type { NodeDescriptor, PortDescriptor } from "@/types";
 import { Checkbox } from "@/lib/Checkbox";
-
-// "Choose Plugin..." lists scanned plugins, not raw files.
-// The portal popover needs no "nodrag" tricks.
-function PluginPicker({ nodeId }: { nodeId: number }) {
-  const availablePlugins = useGraphStore((s) => s.availablePlugins);
-  const scanning = useGraphStore((s) => s.scanning);
-  const fetchAvailablePlugins = useGraphStore((s) => s.fetchAvailablePlugins);
-  const instantiatePlugin = useGraphStore((s) => s.instantiatePlugin);
-  const setPluginFavorite = useGraphStore((s) => s.setPluginFavorite);
-  const isLoading = useGraphStore((s) => s.instantiating[nodeId] ?? false);
-  const [sandboxed, setSandboxed] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const pressedOutside = useRef(false);
-
-  // Radix waits for a click. The canvas swallows mousedown.
-  useEffect(() => {
-    if (!open) return;
-    pressedOutside.current = false;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (contentRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      pressedOutside.current = true;
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => window.removeEventListener("pointerdown", onPointerDown, true);
-  }, [open]);
-
-  const filteredPlugins = (() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return availablePlugins;
-    return availablePlugins.filter(
-      (p) => p.name.toLowerCase().includes(q) || (p.vendor ?? "").toLowerCase().includes(q),
-    );
-  })();
-
-  return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        setQuery("");
-        if (next) void fetchAvailablePlugins();
-      }}
-    >
-      <Popover.Trigger asChild>
-        <button
-          ref={triggerRef}
-          type="button"
-          disabled={isLoading}
-          className="nodrag plugin-device-node__picker-trigger"
-        >
-          {isLoading ? "Loading…" : "Choose Plugin…"}
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          ref={contentRef}
-          // Refocusing the trigger would steal the outside press's focus.
-          onCloseAutoFocus={(e) => pressedOutside.current && e.preventDefault()}
-          side="right"
-          align="start"
-          sideOffset={8}
-          className="nodrag plugin-device-node__picker-popover popup-surface"
-        >
-          <input
-            type="text"
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search plugins…"
-            className="field-input plugin-device-node__picker-search"
-          />
-          <div className="plugin-device-node__picker-list">
-            {availablePlugins.length === 0 && (
-              <div className="plugin-device-node__picker-empty">
-                {scanning ? "Scanning…" : "No plugins found — add a folder in Settings."}
-              </div>
-            )}
-            {availablePlugins.length > 0 && filteredPlugins.length === 0 && (
-              <div className="plugin-device-node__picker-empty">No matches</div>
-            )}
-            {filteredPlugins.map((p) => (
-              <div key={p.id} className="plugin-device-node__picker-row">
-                <button
-                  type="button"
-                  title={p.favorite ? "Remove from favorites" : "Add to favorites"}
-                  className={`nodrag plugin-device-node__picker-favorite ${
-                    p.favorite ? "plugin-device-node__picker-favorite--active" : "plugin-device-node__picker-favorite--idle"
-                  }`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void setPluginFavorite(p.id, !p.favorite);
-                  }}
-                >
-                  {p.favorite ? "★" : "☆"}
-                </button>
-                <button
-                  type="button"
-                  className="plugin-device-node__picker-option"
-                  onClick={() => {
-                    setOpen(false);
-                    void instantiatePlugin(nodeId, p.id, sandboxed);
-                  }}
-                >
-                  <span className="plugin-device-node__picker-option-name">{p.name}</span>
-                  <span className="plugin-device-node__picker-option-meta">
-                    {p.vendor || "Unknown vendor"} · {p.format}
-                  </span>
-                </button>
-              </div>
-            ))}
-          </div>
-          <label
-            className="plugin-device-node__picker-sandbox-row"
-            title="Runs in its own isolated process — a crash there won't take down the rest of the graph."
-          >
-            <Checkbox checked={sandboxed} onChange={setSandboxed} />
-            Run in isolated process
-          </label>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);

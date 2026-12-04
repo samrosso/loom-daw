@@ -2723,100 +2723,13 @@ input.device-node__depth-readout {
   opacity: var(--loom-disabled-opacity);
 }
 
-.plugin-device-node__picker-popover {
-  width: 14rem;
-  padding: var(--loom-space-sm);
-  font-size: var(--loom-font-size-md);
-  color: oklch(var(--loom-text));
-}
-
-.plugin-device-node__picker-search {
-  margin-bottom: var(--loom-space-sm);
-  width: 100%;
-  padding-block: var(--loom-space-xs);
-  font-size: var(--loom-font-size-base);
-}
-
-.plugin-device-node__picker-list {
-  max-height: 14rem;
-  overflow-y: auto;
-}
-
-.plugin-device-node__picker-empty {
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-sm);
-  font-size: var(--loom-font-size-base);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.plugin-device-node__picker-row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-2xs);
-  border-radius: var(--loom-radius);
-}
-
-.plugin-device-node__picker-row:hover {
-  background-color: oklch(var(--loom-surface-raised));
-}
-
-.plugin-device-node__picker-favorite {
-  width: 1.25rem;
-  flex-shrink: 0;
-  text-align: center;
-  font-size: var(--loom-font-size-md);
-  background: transparent;
-}
-
-.plugin-device-node__picker-favorite--idle {
-  color: oklch(var(--loom-text-faint));
-}
-
-.plugin-device-node__picker-favorite--idle:hover {
-  color: oklch(var(--loom-text-soft));
-}
-
-.plugin-device-node__picker-favorite--active {
-  color: oklch(var(--loom-color-amber-400));
-}
-
-.plugin-device-node__picker-option {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0%;
-  flex-direction: column;
-  align-items: flex-start;
-  padding-block: var(--loom-space-xs);
-  padding-right: var(--loom-space-md);
-  text-align: left;
-  color: inherit;
-  background: transparent;
-}
-
-.plugin-device-node__picker-option-name {
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plugin-device-node__picker-option-meta {
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.plugin-device-node__picker-sandbox-row {
-  margin-top: var(--loom-space-xs);
+/* PluginPicker.tsx, on top of .sample-picker. */
+.plugin-picker__sandbox {
   display: flex;
   align-items: center;
   gap: var(--loom-space-sm);
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-  padding-inline: var(--loom-space-md);
-  padding-top: var(--loom-space-sm);
   font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
+  color: oklch(var(--loom-text-subtle));
 }
 
 .plugin-device-node__map-row {

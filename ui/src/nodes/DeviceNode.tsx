@@ -8,6 +8,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Handle, Position, useNodeId, type NodeProps } from "@xyflow/react";
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import * as RadixPopover from "@radix-ui/react-popover";
+import { DismissiblePopoverContent } from "@/lib/DismissiblePopoverContent";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphStore, edgesTargeting, isParamAutomated, midiMappingsForParam, modulationSpan, type LoomNode } from "@/store";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
@@ -633,13 +634,14 @@ function ModDepthRow({ sources }: { sources: DepthSource[] }) {
   // "+N" only when it stands for two or more.
   const shown = sources.length > DEPTH_ROW_MAX ? DEPTH_ROW_MAX - 1 : sources.length;
   const extra = sources.length - shown;
+  const [moreOpen, setMoreOpen] = useState(false);
   return (
     <span className="device-node__depth-row">
       {sources.slice(0, shown).map((s) => (
         <DepthKnob key={s.key} source={s} />
       ))}
       {extra > 0 && (
-        <RadixPopover.Root>
+        <RadixPopover.Root open={moreOpen} onOpenChange={setMoreOpen}>
           <RadixPopover.Trigger asChild>
             <button
               type="button"
@@ -651,7 +653,12 @@ function ModDepthRow({ sources }: { sources: DepthSource[] }) {
             </button>
           </RadixPopover.Trigger>
           <RadixPopover.Portal>
-            <RadixPopover.Content side="bottom" sideOffset={6} className="device-node__depth-popover popup-surface">
+            <DismissiblePopoverContent
+              onClose={() => setMoreOpen(false)}
+              side="bottom"
+              sideOffset={6}
+              className="device-node__depth-popover popup-surface"
+            >
               {sources.map((s) => (
                 <ModulationAmountRow
                   key={s.key}
@@ -663,7 +670,7 @@ function ModDepthRow({ sources }: { sources: DepthSource[] }) {
                   onUnipolarToggle={s.onUnipolarToggle}
                 />
               ))}
-            </RadixPopover.Content>
+            </DismissiblePopoverContent>
           </RadixPopover.Portal>
         </RadixPopover.Root>
       )}

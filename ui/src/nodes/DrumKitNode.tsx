@@ -250,6 +250,7 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
       </Menu.Root>
       <SamplePickerContent
         samplePath={pad.path || undefined}
+        onClose={() => setPickerOpen(false)}
         onPick={(path) => {
           setPickerOpen(false);
           void useGraphStore.getState().loadDrumPadSample(nodeId, pad.index, path);

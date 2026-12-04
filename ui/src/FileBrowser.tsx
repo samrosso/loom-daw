@@ -231,7 +231,7 @@ function appendFolderChildren(rows: Row[], source: RowSource, path: string, dept
   else appendEntryRows(rows, source, children, depth, parentKey);
 }
 
-export function StarButton({ entry, onToggle }: { entry: FileBrowserEntry; onToggle: () => void }) {
+export function StarButton({ entry, onToggle }: { entry: Pick<FileBrowserEntry, "isFavorite">; onToggle: () => void }) {
   return (
     <button
       type="button"

@@ -15,6 +15,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import * as Popover from "@radix-ui/react-popover";
+import { DismissiblePopoverContent } from "@/lib/DismissiblePopoverContent";
 import { useGraphStore } from "@/store";
 import type { FileBrowserEntry } from "@/types";
 import { useLiveSelector } from "@/live/useLive";
@@ -486,17 +487,25 @@ export function SamplePickerContent({
   samplePath,
   onPick,
   onBrowse,
+  onClose,
 }: {
   samplePath?: string;
   onPick: (path: string) => void;
   onBrowse: () => void;
+  onClose: () => void;
 }) {
   return (
     <Popover.Portal>
-      <Popover.Content side="right" align="start" sideOffset={8} className="nodrag sample-picker popup-surface">
+      <DismissiblePopoverContent
+        onClose={onClose}
+        side="right"
+        align="start"
+        sideOffset={8}
+        className="nodrag sample-picker popup-surface"
+      >
         {/* Mounted only while open: fresh each time. */}
         <SamplePickerPanel samplePath={samplePath} onPick={onPick} onBrowse={onBrowse} />
-      </Popover.Content>
+      </DismissiblePopoverContent>
     </Popover.Portal>
   );
 }
@@ -589,6 +598,7 @@ export function SamplePicker({
         </Popover.Trigger>
         <SamplePickerContent
           samplePath={samplePath}
+          onClose={() => setOpen(false)}
           onPick={(path) => {
             setOpen(false);
             void loadSampleAtPath(nodeId, path);

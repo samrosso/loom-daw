@@ -1486,7 +1486,7 @@ function groupByVendor(plugins: AvailablePluginDescriptor[]) {
 
 // Favorites lead, and also stay under their vendor.
 const FAVORITES_KEY = "plugin-favorites";
-function pluginSections(plugins: AvailablePluginDescriptor[]) {
+export function pluginSections(plugins: AvailablePluginDescriptor[]) {
   const favorites = plugins.filter((p) => p.favorite);
   const vendors = groupByVendor(plugins);
   return favorites.length > 0 ? [{ key: FAVORITES_KEY, label: "Favorites", plugins: favorites }, ...vendors] : vendors;
