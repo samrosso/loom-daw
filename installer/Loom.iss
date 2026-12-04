@@ -1,12 +1,9 @@
-; Loom installer (Inno Setup 6.3+). Built by scripts/package.ps1, which
-; passes SourceExe, AppVersion and IconFile on the ISCC command line.
+; Loom installer, Inno Setup 6.3+.
+; scripts/package.ps1 passes SourceExe, AppVersion and IconFile.
 ;
-; Loom.exe is self-contained: static MSVC runtime, statically linked
-; WebView2 loader, UI compiled in. The only outside dependency is the
-; Microsoft Edge WebView2 Runtime, which Windows 11 ships and some
-; Windows 10 PCs lack. This installer fetches it when missing; Loom.exe
-; also checks at launch (Source/App/WebView2Runtime.cpp), so the portable
-; exe is covered too.
+; Loom.exe is self-contained except the WebView2 Runtime.
+; This installs it if missing.
+; The portable exe checks too, in WebView2Runtime.cpp.
 
 #ifndef SourceExe
   #error SourceExe is not defined. Build through scripts\package.ps1.
@@ -17,8 +14,7 @@
 #ifndef NoticesFile
   #error NoticesFile is not defined. Build through scripts\package.ps1.
 #endif
-; Same repository as CMakeLists.txt's LOOM_SOURCE_URL. A fork passes its own
-; with /DAppURL=... on the ISCC command line.
+; Matches LOOM_SOURCE_URL. Forks pass /DAppURL=...
 #ifndef AppURL
   #define AppURL "https://github.com/samrosso/loom-daw"
 #endif
@@ -33,18 +29,16 @@ AppCopyright=Copyright (C) 2026 Samuel Rosso. AGPL-3.0-or-later.
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}/issues
 AppUpdatesURL={#AppURL}/releases
-; Setup.exe's own version resource. Without it the file version is blank.
+; Without this, Setup.exe has a blank file version.
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=Loom
 DefaultDirName={autopf}\Loom
 DefaultGroupName=Loom
 DisableProgramGroupPage=yes
-; Per-user install by default, no admin needed. The dialog lets an admin
-; install for all users instead.
+; Per-user by default, no admin. The dialog offers all users.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-; x64 build. x64compatible also admits Windows 11 on ARM, which runs x64
-; binaries under emulation.
+; x64compatible also admits Windows 11 on ARM.
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; WebView2 needs Windows 10 or later.
@@ -59,7 +53,7 @@ UninstallDisplayName=Loom
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; Loom is single-instance; make the user close it before overwriting.
+; Loom is single-instance. Close it before overwriting.
 CloseApplications=yes
 RestartApplications=no
 
@@ -68,8 +62,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
-; AGPLv3 text plus every bundled component's licence. MIT/BSD/zlib/OFL
-; notices must travel with the binary.
+; MIT, BSD, zlib and OFL notices must ship.
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#NoticesFile}"; DestDir: "{app}"; Flags: ignoreversion
 

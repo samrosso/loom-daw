@@ -1,28 +1,13 @@
-// A tiny, real CLAP instrument used to prove ClapPluginFormat.cpp hosts
-// CLAP synths the way VST3 ones are hosted: no audio input, a stereo main
-// output, and a note port in each direction. Same no-JUCE discipline as
-// TestFixtures/LoomClapTestPlugin (see its DESIGN NOTE).
+// CLAP instrument fixture: no audio input, stereo out.
 //
-// Behaviour, chosen so a test can read every host-side path off the output:
-//   - Audio: a DC level equal to the last note-on velocity while any note
-//     is held, 0 otherwise, switched at each event's exact sample offset.
-//   - Notes and MIDI: every incoming note or raw MIDI event is echoed to
-//     the output note port unchanged, so a test can check timing and
-//     dialect conversion in both directions.
-//   - Transport: a read-only "Tempo" parameter (0..1000) that the plugin
-//     reports back as a CLAP_EVENT_PARAM_VALUE whenever the host's
-//     transport carries a tempo, plus CC 119 on channel 16 = tempo / 2.
+//   - Audio: DC at last velocity while notes are held.
+//   - Notes and MIDI: echoed unchanged.
+//   - Tempo: read-only param, plus CC 119 on channel 16.
 //
-// The file exports three plugins, which also makes it the multi-plugin
-// fixture (each is loaded as "path|id", see Source/PluginHosting/
-// PluginIdentifier.h):
-//   0. LoomClapSynthTestPlugin: the above. Note ports speak CLAP and MIDI.
-//   1. LoomClapExpressionTestPlugin: CLAP dialect only. Reports the last
-//      tuning, pressure and brightness note expression it received through
-//      read-only parameters, so a test can see the host's MIDI-to-
-//      expression conversion.
-//   2. LoomClapMpeTestPlugin: MPE dialect only. Echoes only raw MIDI
-//      events, so a note coming back proves the host sent it raw.
+// Three plugins in one file, loaded as "path|id":
+//   0. LoomClapSynthTestPlugin: CLAP and MIDI dialects.
+//   1. LoomClapExpressionTestPlugin: CLAP only. Reports note expressions.
+//   2. LoomClapMpeTestPlugin: MPE only. Echoes raw MIDI.
 
 #include <clap/clap.h>
 
@@ -255,8 +240,7 @@ namespace
         out->try_push (out, &ev.header);
     }
 
-    // Expression plugin: remember the latest value of each expression kind
-    // and report it back through its read-only parameter.
+    // Expression plugin: report each kind's latest value.
     void applyExpression (PluginData* data, const clap_event_header_t* header, const clap_output_events_t* out)
     {
         if (header->space_id != CLAP_CORE_EVENT_SPACE_ID || header->type != CLAP_EVENT_NOTE_EXPRESSION || out == nullptr)
@@ -334,9 +318,8 @@ namespace
             data->tempo = process->transport->tempo;
             pushParamValue (process->out_events, kTempoParamId, data->tempo);
 
-            // Also as MIDI (CC 119 on channel 16, value tempo / 2): the
-            // sandbox doesn't relay plugin-side parameter changes back, but
-            // it does relay MIDI, so this is how a sandbox test sees tempo.
+            // Also as CC 119, value tempo / 2.
+            // The sandbox relays MIDI but not parameter changes.
             const double half = data->tempo / 2.0;
             clap_event_midi_t cc {};
             cc.header.size = sizeof (cc);

@@ -1,23 +1,9 @@
 /**
- * NoteLengthMenu — a popover for picking a classic tempo-synced note length
- * (1/32 through 16/1, optionally with Straight/Dotted/Triplet), for any
- * Rate/Division-shaped param. The "fast, familiar list of musical values"
- * counterpart to LengthField's "arbitrary precise length" job — see that
- * file's own header comment for the split.
+ * Popover for tempo-synced note lengths.
+ * LengthField covers arbitrary precise lengths.
  *
- * Backed by the exact same NOTE_DIVISION_LABELS/NOTE_MOD_* tables every
- * backend ...beatsPerDivision table already matches (lengthUnits.ts) — the
- * value this emits is a stepped index into that table, not a beat count, so
- * it's a drop-in replacement for lib/Select.tsx wherever a param's steps are
- * that same division list (see DeviceNode.tsx's ParamKnob, which does this
- * automatically for any kind/name matching a plain Rate param).
- *
- * A row's own label selects that division at Straight; the N/./T buttons
- * next to it select that same division at a specific modifier — either way
- * one click commits a full division+modifier choice and closes, instead of
- * needing two separate controls the way Division and Mod currently are two
- * separate params/knobs (see DelayNode.tsx, the one caller combining both
- * modIndex/onModChange here into a single control).
+ * Emits an index into the NOTE_DIVISION tables, not beats.
+ * One click picks division and modifier together.
  */
 import { useRef, useState } from "react";
 import { AnchoredPopup } from "@/lib/AnchoredPopup";
@@ -26,9 +12,7 @@ import { NOTE_DIVISION_LABELS, NOTE_MOD_BUTTON_LABELS, NOTE_MOD_SUFFIXES, NOTE_M
 export interface NoteLengthMenuProps {
   divisionIndex: number;
   onDivisionChange: (index: number) => void;
-  // Straight/Dotted/Triplet — omit both to render division-only rows (a
-  // plain Rate param), pass both for a combined division+modifier picker
-  // (Delay's Division+Mod pair).
+  // Pass both for division plus modifier, or neither.
   modIndex?: number;
   onModChange?: (index: number) => void;
   disabled?: boolean;
@@ -51,8 +35,7 @@ export function NoteLengthMenu({
   const currentSuffix = modIndex !== undefined ? NOTE_MOD_SUFFIXES[modIndex] ?? "" : "";
 
   return (
-    // The list is portaled (AnchoredPopup), like lib/Select.tsx's, so a
-    // trigger at the bottom of a node flips it upward instead of cutting it.
+    // Portaled so it can flip up instead of being cut.
     <div ref={rootRef} className={`nodrag nowheel note-length-menu ${className ?? ""}`}>
       <button
         type="button"

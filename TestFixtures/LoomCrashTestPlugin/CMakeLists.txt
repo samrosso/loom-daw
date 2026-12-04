@@ -1,7 +1,4 @@
-# A tiny, real VST3 that crashes on construction — a fixture for M6's
-# out-of-process scanning safety net (Source/PluginHosting/PluginScanner).
-# See the DESIGN NOTE in PluginProcessor.h. Not a product; never packaged or
-# installed anywhere.
+# VST3 fixture that crashes on construction. Never packaged.
 
 juce_add_plugin (LoomCrashTestPlugin
     COMPANY_NAME "Loom"

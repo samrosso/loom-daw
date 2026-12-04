@@ -1,10 +1,8 @@
 /**
- * Pure Sequence-mode helpers for the MIDI/Audio Clips nodes
- * (ClipsNodeBody.tsx). A hand mirror of Source/Nodes/SwitchSequence.h and
- * GraphTypes.h's snapSequenceStepBeats (no shared schema, AGENTS.md gotcha
- * 8): the step list is anchored at bar 1 (ppq 0) and loops, so the step in
- * effect is a pure function of the song position. That makes the UI's step
- * highlight, playhead and countdown exact, read straight from ppqPosition.
+ * Pure Sequence-mode helpers.
+ * Hand mirror of SwitchSequence.h and snapSequenceStepBeats.
+ *
+ * Steps loop from ppq 0, so position gives the step.
  */
 import type { MidiSwitchRotationStep } from "@/types";
 import { SIXTEENTH_BEATS, SIXTEENTHS_PER_BAR, SIXTEENTHS_PER_BEAT } from "@/lib/length/lengthUnits";
@@ -25,8 +23,7 @@ export interface SequenceCursor {
   end: number;
 }
 
-// The steps the backend actually plays: the authored list, or, while it is
-// empty, every declared input for one Quantize length each.
+// An empty list plays each input for one Quantize length.
 export function playedSteps(
   rotation: MidiSwitchRotationStep[],
   inputPorts: number[],

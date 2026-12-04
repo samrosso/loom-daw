@@ -1,18 +1,12 @@
 /**
- * Endless vertical value drags. While a knob-style drag is active, the
- * native side warps the cursor from one vertical screen edge to the other
- * (WindowBridge::handleWrapCursorVertically), so the drag never stalls at
- * the border. This tracker turns the raw, wrapping pointer Y into an
- * unwrapped one, so callers keep their usual `startY - y` math.
+ * Endless vertical drags. The native side warps the cursor.
+ * This unwraps pointer Y, so callers use `startY - y`.
  *
- * The warp shows up as one pointer event whose Y jumps by nearly a whole
- * screen height. No real hand moves half a screen between two pointer
- * events, so any jump that large is treated as the warp and dropped.
+ * A huge single-event jump is the warp, and dropped.
  */
 import { isNativeHost, wrapCursorVertically } from "@/bridge";
 
-// Fraction of the screen height a single-event jump must exceed to count as
-// a warp. Below half, so page zoom shrinking the jump in CSS px still trips it.
+// Below half, so page zoom still trips it.
 const WARP_JUMP_FRACTION = 0.4;
 
 export class VerticalWrapDrag {
@@ -41,10 +35,9 @@ export class VerticalWrapDrag {
     this.ended = true;
   }
 
-  // One native call at a time, so a pointermove burst does not queue a pile
-  // of them. The native side decides whether the cursor is at an edge. A
-  // move skipped while a call is in flight re-issues once it returns: a
-  // cursor pinned against the edge sends no further pointer events.
+  // One native call at a time.
+  // Moves skipped meanwhile re-issue after it returns.
+  // A pinned cursor sends no further pointer events.
   private requestWrap() {
     if (this.ended || !isNativeHost()) return;
     if (this.inFlight) {

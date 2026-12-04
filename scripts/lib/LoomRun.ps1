@@ -1,35 +1,15 @@
 <#
 .SYNOPSIS
-    Shared helpers that let several agents build, test and launch Loom at once.
+    Lets several agents build, test and launch concurrently.
 
 .DESCRIPTION
     Dot-source it: . (Join-Path $PSScriptRoot 'lib\LoomRun.ps1')
 
-    Several Claude sessions often share this working tree. Without these
-    helpers they collide in four ways:
-
-      1. Two ninja runs in the same build\ directory corrupt each other.
-      2. A test run holds build\...\Loom.exe open, so the next link fails
-         with LNK1104.
-      3. --run-tests launched while any Loom GUI is open forwarded its
-         command line to that GUI and exited 0: a false "Tests passed".
-      4. Every run appended to the one %APPDATA%\Loom\loom.log.
-
-    The fixes:
-
-      - Enter-LoomLock / Exit-LoomLock: a named, cross-process mutex. A
-        second build waits for the first instead of colliding. The mutex is
-        released by Windows if the holder dies, so a killed agent never
-        leaves it stuck.
-      - New-LoomSnapshot: copies Loom.exe into its own %TEMP%\LoomRuns\<id>
-        folder, taken while the build lock is held so it is never a
-        half-linked binary. Tests and launches run the copy, so linking is
-        never blocked and runs proceed in parallel.
-      - Set-LoomRunEnv: a per-run log file (LOOM_LOG_FILE), a per-run
-        WebView2 profile (LOOM_WEBVIEW2_DATA_DIR) and
-        LOOM_ALLOW_SECOND_INSTANCE, read by Main.cpp, DebugLogging.cpp and
-        MainComponent.cpp. LOOM_NO_QUIT_PROMPT skips the unsaved-changes
-        prompt, so a script's CloseMainWindow() actually closes Loom.
+    Prevents shared-tree collisions:
+      - A named mutex serializes builds.
+      - Runs use exe snapshots, so linking never blocks.
+      - Each run gets its own log and WebView2 profile.
+      - A second instance is allowed, without quit prompts.
 #>
 
 $script:LoomScriptsDir = Split-Path -Parent $PSScriptRoot
@@ -51,9 +31,8 @@ function Find-LoomExe {
     $exe
 }
 
-# Acquires the named lock, waiting as long as it takes up to TimeoutMinutes.
-# Re-entrant within one script: test.ps1 holds Build while calling build.ps1.
-# Returns the mutex; pass it to Exit-LoomLock in a finally block.
+# Blocks up to TimeoutMinutes. Re-entrant within one script.
+# Pass the mutex to Exit-LoomLock in a finally block.
 function Enter-LoomLock {
     param(
         [Parameter(Mandatory)] [ValidateSet('Build')] [string] $Name,
@@ -95,8 +74,7 @@ function Exit-LoomLock {
     $Mutex.Dispose()
 }
 
-# Copies Loom.exe into a fresh run folder and returns that folder's info:
-# @{ Dir; Exe; Log }. Call it while holding the Build lock.
+# Returns @{ Dir; Exe; Log }. Hold the Build lock.
 function New-LoomSnapshot {
     param([Parameter(Mandatory)] [System.IO.FileInfo] $Exe, [string] $Tag = 'run')
 
@@ -109,8 +87,7 @@ function New-LoomSnapshot {
     [pscustomobject]@{ Dir = $dir; Exe = $copy; Log = (Join-Path $dir 'loom.log') }
 }
 
-# Deletes run folders older than two days. A folder whose exe is still
-# running fails to delete and is simply skipped.
+# Deletes runs over two days old. Running ones are skipped.
 function Remove-OldLoomRuns {
     if (-not (Test-Path $script:LoomRunsRoot)) { return }
     $cutoff = (Get-Date).AddDays(-2)
@@ -119,8 +96,7 @@ function Remove-OldLoomRuns {
         ForEach-Object { try { Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop } catch {} }
 }
 
-# Sets the env vars a snapshot run reads. Child processes inherit them,
-# including the plugin sandbox and scanner workers.
+# Child processes inherit these, including plugin workers.
 function Set-LoomRunEnv {
     param([Parameter(Mandatory)] $Run)
     $env:LOOM_LOG_FILE              = $Run.Log
@@ -135,8 +111,7 @@ function Clear-LoomRunEnv {
     }
 }
 
-# Builds (unless SkipBuild) and snapshots under one hold of the Build lock,
-# so the snapshot is exactly the binary this script built.
+# One lock hold, so the snapshot matches this build.
 function Invoke-LoomBuildAndSnapshot {
     param(
         [string] $Config = 'Release',

@@ -4,11 +4,7 @@
 #include <cstring>
 
 LoomTestPluginProcessor::LoomTestPluginProcessor()
-    // M11: a second input bus, disabled by default (the `false`, matching
-    // how a real sidechain-capable plugin typically ships). Exercises
-    // ProjectController::buildPluginAudioPorts/setPluginBusEnabled against
-    // an actual multi-bus plugin instance rather than only against
-    // LoomTestPlugin's usual single-bus stereo shape.
+    // Second input bus, disabled by default like real sidechains.
     : AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())
                                        .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)
                                        .withOutput ("Out", juce::AudioChannelSet::stereo()))
@@ -19,21 +15,14 @@ LoomTestPluginProcessor::LoomTestPluginProcessor()
 
 void LoomTestPluginProcessor::prepareToPlay (double, int)
 {
-    // latency-compensation pass: a fixed, nonzero value so
-    // PluginHostingTests.cpp can prove JUCE's own VST3 host-side relay
-    // (VST3PluginInstance::prepareToPlay reading processor->getLatencySamples()
-    // back through the IAudioProcessor interface, confirmed by reading
-    // juce_VST3PluginFormatImpl.h) actually reaches Loom's plugin-loading
-    // pipeline for a real fixture, the same proof LoomClapTestPlugin's
-    // clap.latency extension gives the CLAP path.
+    // Nonzero, to prove latency reaches Loom.
     setLatencySamples (128);
 }
 void LoomTestPluginProcessor::releaseResources() {}
 
 bool LoomTestPluginProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    // M11: the sidechain bus (index 1) may be stereo (enabled) or disabled.
-    // Anything else, or a non-stereo main bus, is rejected.
+    // Sidechain: stereo or disabled. Main must be stereo.
     const auto sidechain = layouts.getChannelSet (true, 1);
     return layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
         && layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
@@ -66,8 +55,7 @@ juce::AudioProcessorEditor* LoomTestPluginProcessor::createEditor()
     return new LoomTestPluginEditor (*this);
 }
 
-// Required, standard JUCE plugin-client boilerplate: juce_audio_plugin_client
-// looks up this exact symbol by name.
+// Required: the JUCE plugin client looks up this symbol.
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new LoomTestPluginProcessor();

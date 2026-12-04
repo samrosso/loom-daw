@@ -1,8 +1,6 @@
 /**
- * Settings > Sync: what leads Loom's tempo and transport. Internal (the
- * project's own tempo map), Ableton Link, or an external MIDI clock. One
- * source at a time; see Source/Sync/ExternalSync.h for the behavior.
- * Machine-level (AppSettings), like the rest of Settings.
+ * Settings > Sync: Internal, Ableton Link or MIDI clock.
+ * Machine-level. See Source/Sync/ExternalSync.h.
  */
 import { useEffect, useState } from "react";
 import { useGraphStore } from "@/store";
