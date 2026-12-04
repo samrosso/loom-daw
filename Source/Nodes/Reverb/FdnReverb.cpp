@@ -10,14 +10,11 @@ namespace
 {
 constexpr double twoPi = 6.283185307179586;
 
-// One table per Mode. Line lengths are at Size = 1, spread over roughly an
-// octave and chosen with no small common ratios, so the lines' modes
-// interleave instead of piling up on shared frequencies. LFO rates: one per
-// line, none a simple multiple of another. maxModulationMs is the peak
-// read-position excursion at Modulation = 1.
+// Line lengths at Size 1 avoid small common ratios.
+// So modes interleave. No LFO rate is a multiple of another.
+// maxModulationMs is the peak excursion at Modulation 1.
 //
-// Hall is the original v1 table, value for value: it is what every project
-// saved before Mode existed renders with.
+// Hall must not change: projects without a Mode render with it.
 struct ModeTable
 {
     std::array<float, FdnReverb::numLines> lengthsMs;
@@ -54,38 +51,33 @@ const ModeTable& modeTable (FdnReverb::Mode mode) noexcept
     return modeTables[(size_t) std::clamp ((int) mode, 0, FdnReverb::numModes - 1)];
 }
 
-// Size 0 still leaves a small room rather than a comb filter.
+// Size 0 keeps a small room, not a comb filter.
 constexpr float minSizeScale = 0.1f;
 
-// Input diffusers. The right side is detuned slightly from the left so the
-// two halves of the tank start decorrelated.
+// The right side is detuned. Tank halves start decorrelated.
 constexpr std::array<float, 4> diffuserMsL { 4.771f, 3.595f, 12.73f, 9.307f };
 constexpr std::array<float, 4> diffuserMsR { 4.993f, 3.811f, 12.31f, 9.689f };
 
-// A mode change slides every line to its new length over this long: a short
-// pitch glide instead of a click.
+// A mode change glides line lengths: no click.
 constexpr double modeGlideSeconds = 0.08;
 
-// Share of lines 0 and 1's feedback replaced by its shifted copy at
-// Shimmer = 1.
+// Shimmer 1 replaces this share of lines 0 and 1.
 constexpr float maxShimmerMix = 0.8f;
 
-// Bass Decay's RT60 limits, so x2 on a 20 s Decay stays a finite number.
+// Bass Decay's RT60 limits. Keeps x2 on 20 s finite.
 constexpr double minBassDecaySeconds = 0.1;
 constexpr double maxBassDecaySeconds = 40.0;
 
-// Damping sets the RT60 at this frequency relative to the low RT60.
+// Damping sets this frequency's RT60 against the low one.
 constexpr double highRefHz = 5000.0;
 // Damping = 1 decays highs ten times faster than lows.
 constexpr float maxDampingRatio = 0.9f;
 
-// Freeze: long enough to read as infinite, short enough that rounding can
-// never accumulate.
+// Reads as infinite, yet rounding can never accumulate.
 constexpr float freezeDecaySeconds = 1000.0f;
 
-// Injection and output gains. With both, the default 2.5 s tail fed white
-// noise settles near unity wet gain. Freeverb ran about 3 dB hotter than
-// that at a 1.2 s tail; matching it would make long decays blare.
+// Default tail on white noise settles near unity wet gain.
+// Matching Freeverb's 3 dB hotter level makes long decays blare.
 constexpr float injectGain = 0.5f;
 constexpr float outputGain = 0.59f;
 
@@ -132,10 +124,8 @@ void FdnReverb::DelayLine::clear() noexcept
 
 float FdnReverb::DelayLine::readAllpass (float delaySamples, float& state) const noexcept
 {
-    // Split the delay into an integer part and a fraction kept in
-    // [0.5, 1.5), where the allpass coefficient stays well away from -1
-    // (a pole that would ring) and its phase delay is close to flat.
-    // The newest sample sits at writePos - 1, so delay m reads writePos - m.
+    // Fraction stays in [0.5, 1.5), keeping the allpass pole safe.
+    // The newest sample is the one before writePos.
     const int m = (int) std::floor (delaySamples - 0.5f);
     const float frac = delaySamples - (float) m;
     const float eta = (1.0f - frac) / (1.0f + frac);
@@ -165,8 +155,7 @@ void FdnReverb::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
 
-    // Every line is sized for the longest mode, so a mode change never
-    // allocates.
+    // Sized for the longest mode, so mode changes never allocate.
     float maxLengthMs = 0.0f;
     for (const auto& table : modeTables)
         maxLengthMs = std::max (maxLengthMs,
@@ -187,7 +176,7 @@ void FdnReverb::prepare (double newSampleRate)
 
     applyModeTables();
 
-    // 10 ms fade for the tank input when Freeze engages or releases.
+    // 10 ms input fade as Freeze toggles.
     inputGainCoeff = (float) (1.0 - std::exp (-1.0 / (0.01 * sampleRate)));
 
     reset();
@@ -235,7 +224,7 @@ void FdnReverb::reset() noexcept
     shimmerShifter.reset();
     shimmerActive = false;
 
-    // Spread the LFO phases evenly so the lines never move in step.
+    // Spread LFO phases so lines never move in step.
     for (int i = 0; i < numLines; ++i)
     {
         const double phase = twoPi * i / numLines;
@@ -300,8 +289,8 @@ void FdnReverb::computeTargets() noexcept
         const double gDc = std::pow (10.0, -3.0 * lengthSamples / (t60Low * sampleRate));
         const double gHf = std::pow (10.0, -3.0 * lengthSamples / (t60High * sampleRate));
 
-        // One-pole y = b x + p y[-1] with gain gDc at DC and gHf at highRefHz:
-        // solving |H(w)| = gHf for p gives p^2 - 2Bp + 1 = 0, B >= 1 always.
+        // One pole: gain gDc at DC, gHf at highRefHz.
+        // Solving for p gives a quadratic. B is at least 1.
         const double r = gHf / gDc;
         double pole = 0.0;
         if (r < 0.99999)
@@ -315,9 +304,8 @@ void FdnReverb::computeTargets() noexcept
         t.p = (float) pole;
         t.b = (float) (gDc * (1.0 - pole));
 
-        // The shelf's DC gain k turns this line's low-band loss from gDc
-        // into the one the bass RT60 asks for; it is near 1 above the
-        // crossover, so the mid and high RT60s stay as solved above.
+        // Shelf gain k retargets low band loss for bass RT60.
+        // Near 1 above crossover, leaving mid and high intact.
         const double gDcBass = std::pow (10.0, -3.0 * lengthSamples / (t60Bass * sampleRate));
         targetShelfDelta[(size_t) i] = bassShelf ? (float) (gDcBass / gDc - 1.0) : 0.0f;
     }
@@ -354,8 +342,7 @@ void FdnReverb::process (const float* inL, const float* inR, float* outL, float*
         primed = true;
     }
 
-    // Where the lines land at the end of this call: the targets, or part of
-    // the way there while a mode change glides.
+    // Line lengths at call end: targets, or partway while gliding.
     std::array<float, numLines> callLength {};
     if (modeGlideRemaining > 0)
     {
@@ -370,7 +357,7 @@ void FdnReverb::process (const float* inL, const float* inR, float* outL, float*
             callLength[(size_t) i] = target[(size_t) i].length;
     }
 
-    // Linear ramp from the current state to the targets across this call.
+    // Ramp linearly to the targets across this call.
     const float inv = 1.0f / (float) numSamples;
     std::array<float, numLines> dLength {}, dB {}, dP {}, dShelf {};
     bool bassOn = false;
@@ -386,8 +373,7 @@ void FdnReverb::process (const float* inL, const float* inR, float* outL, float*
         shelfState.fill (0.0f);
     const float dMod = (targetModDepth - modDepth) * inv;
 
-    // A shifter that sat idle holds a stale tail; clear it before it is
-    // heard again.
+    // An idle shifter holds a stale tail: clear it.
     const bool shimmerOn = shimmerGain > 0.0f || targetShimmerGain > 0.0f;
     if (shimmerOn && ! shimmerActive)
         shimmerShifter.reset();
@@ -439,9 +425,8 @@ void FdnReverb::process (const float* inL, const float* inR, float* outL, float*
 
         hadamard8 (y);
 
-        // Shimmer: crossfade two lines' feedback toward a pitch-shifted copy
-        // of itself. A crossfade of two uncorrelated signals never adds
-        // energy, so the shifted tail decays with Decay like the rest.
+        // Crossfade toward a shifted copy. Uncorrelated crossfades add
+        // no energy. The shimmer still decays with Decay.
         if (shimmerOn)
         {
             shimmerGain += dShimmer;

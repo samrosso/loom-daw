@@ -1,9 +1,6 @@
 /**
- * The one look every node visualizer paints with ("Solid" direction, see
- * docs/agents/conventions.md's visualizer section): flat filled shapes with a
- * lighter top edge, major grid lines only, scale labels only on hover, color
- * by what the signal carries. Colors come from the --loom-color-* tokens
- * through slotStyle's tokenColor, so the canvas and the overlay share them.
+ * The shared "Solid" visualizer look, see conventions.md.
+ * Colors come from --loom-color-* tokens, shared with the overlay.
  */
 import { tokenColor, tokenPx } from "@/live/overlay/slotStyle";
 
@@ -18,9 +15,8 @@ export const VIZ_HEIGHT = {
 } as const;
 
 /**
- * Buckets to fetch for a whole-file waveform in a node: more than any node's
- * device-pixel width at normal zooms, so each pixel column gets its own
- * min/max. The native side clamps to [16, 4096].
+ * Waveform buckets per node, above any node's pixel width.
+ * The native side clamps to [16, 4096].
  */
 export const VIZ_WAVE_BUCKETS = 1024;
 
@@ -36,11 +32,11 @@ const SIGNAL_TOKEN: Record<VizSignal, string> = {
   bypass: "neutral-500",
 };
 
-/** Alpha of a solid area under a curve or inside a waveform. */
+/** Alpha of solid areas and waveform fills. */
 export const VIZ_FILL_ALPHA = 0.35;
-/** Alpha of a waveform's peak body; the RMS core draws fully opaque. */
+/** Waveform peak body alpha. The RMS core is opaque. */
 export const VIZ_WAVE_PEAK_ALPHA = 0.5;
-/** Curve edge width in screen px, the same at every canvas zoom. */
+/** Curve edge width in screen px, zoom independent. */
 export const VIZ_STROKE_SCREEN_PX = 1.25;
 
 export interface VizPalette {
@@ -49,7 +45,7 @@ export interface VizPalette {
   label: string;
   marker: string;
   markerSoft: string;
-  /** Darkens a region a node does not play (before Start, after End). */
+  /** Darkens regions a node does not play. */
   shade: string;
   /** The translucent backing behind a hover label. */
   chip: string;
@@ -77,7 +73,7 @@ export function vizColor(signal: VizSignal, alpha?: number): string {
   return tokenColor(SIGNAL_TOKEN[signal], alpha);
 }
 
-/** A signal's top-edge color: its hue lifted toward white, so the edge reads over its own fill. */
+/** The signal hue lifted toward white, to read over fills. */
 export function vizEdgeColor(signal: VizSignal): string {
   let c = edgeCache.get(signal);
   if (c === undefined) {

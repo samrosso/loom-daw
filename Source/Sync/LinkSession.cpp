@@ -1,5 +1,4 @@
-// First, before anything that includes windows.h: asio needs winsock2.h
-// to come ahead of it. See LinkSession.h.
+// First: asio needs winsock2.h before windows.h. See LinkSession.h.
 #include <ableton/Link.hpp>
 
 #include "LinkSession.h"
@@ -17,8 +16,7 @@ struct LinkSession::Impl
 {
     explicit Impl (double bpm) : link (bpm) {}
 
-    // Link's clock and JUCE's both read QueryPerformanceCounter, from
-    // different origins. Sampled together, the gap converts either way.
+    // Link and JUCE both read QueryPerformanceCounter, offset origins.
     [[nodiscard]] std::chrono::microseconds toLink (double hostSeconds) const
     {
         const double nowHost = juce::Time::getMillisecondCounterHiRes() * 0.001;
@@ -76,7 +74,7 @@ double LinkSession::alignStart (double phaseBeat, double hostSeconds, double qua
         session.requestBeatAtTime (phaseBeat, at, quantum);
     impl->link.commitAppSessionState (session);
 
-    // Rounding can land the mapped time a hair before the request.
+    // Rounding can land a hair before the request.
     return std::max (hostSeconds, impl->toHost (session.timeAtBeat (phaseBeat, quantum)));
 }
 

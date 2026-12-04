@@ -9,17 +9,12 @@ namespace loom
 {
 
 /**
-    Stereo delay-line pitch shifter for FdnReverb's shimmer loop. Pure DSP,
-    no allocation outside prepare().
+    Stereo delay line pitch shifter for the shimmer loop.
+    No allocation outside prepare().
 
-    Two read taps per side sweep through a short window at the speed the
-    pitch ratio asks for, half a window apart, each under a Hann gain. The
-    two Hann windows always sum to one, so a steady input keeps its level.
-    This is the classic, cheap shifter: it smears transients, which inside
-    a reverb tail is exactly what nobody can hear.
-
-    read() is called before write() within a sample, so every tap sits at
-    least one sample behind the newest write.
+    Two Hann taps, half a window apart, sum to unity.
+    Cheap, and its transient smear is inaudible in a tail.
+    Call read() before write() each sample.
 */
 class ShimmerShifter
 {
@@ -48,13 +43,12 @@ public:
 
     void setSemitones (float semitones) noexcept
     {
-        // Each sample the read point moves (1 - ratio) samples relative to
-        // the write point, which is a phase step of that over the window.
+        // The read point drifts against the write point by ratio.
         const float ratio = std::pow (2.0f, semitones / 12.0f);
         phaseStep = (1.0f - ratio) / window;
     }
 
-    // The shifted signal for this sample, from what was written before it.
+    // This sample, shifted from what was written before.
     void read (float& outL, float& outR) noexcept
     {
         constexpr float twoPi = 6.2831853f;

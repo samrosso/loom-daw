@@ -11,18 +11,13 @@ namespace loom
 {
 
 /**
-    Stereo early reflections for ReverbProcessor: one tapped delay line fed
-    with the mid of the pre-delayed input. Pure DSP, no allocation outside
-    prepare().
+    Stereo early reflections: one tapped line fed the pre-delayed mid.
+    No allocation outside prepare().
 
-    Every mode shares one tap pattern (positions, levels, pans) stretched
-    over the mode's own span and scaled by Size, so a Room's first echoes
-    arrive within 40 ms and an Ambient's spread over 120 ms. Plate has a
-    very short span: a real plate has no room around it.
-
-    Tap times ramp linearly across each process() call and are read with
-    linear interpolation, so a moving Size knob glides instead of clicking.
-    The output runs parallel to the FDN tank, ReverbProcessor sums them.
+    Modes share one tap pattern. Mode span and Size stretch it.
+    Plate's span is tiny: a plate has no room around it.
+    Tap times ramp per call, so Size glides without clicks.
+    ReverbProcessor sums this with the FDN tank.
 */
 class EarlyReflections
 {
@@ -38,8 +33,7 @@ public:
     // Size 0 keeps a third of the span: still a room, not a flam.
     static float sizeScale (float size) noexcept { return 0.3f + 0.7f * std::clamp (size, 0.0f, 1.0f); }
 
-    // Tap positions as a fraction of the span, with their left and right
-    // levels. Irregular spacing, falling level, alternating sides.
+    // Tap positions as span fractions, with levels. Irregular spacing.
     static constexpr std::array<float, numTaps> position { 0.05f, 0.11f, 0.17f, 0.26f, 0.33f, 0.42f, 0.51f, 0.63f, 0.77f, 0.92f };
     static constexpr std::array<float, numTaps> gainL { 1.0f, 0.3f, 0.75f, 0.32f, 0.58f, 0.22f, 0.44f, 0.16f, 0.3f, 0.1f };
     static constexpr std::array<float, numTaps> gainR { 0.4f, 0.85f, 0.35f, 0.66f, 0.25f, 0.52f, 0.2f, 0.38f, 0.12f, 0.24f };

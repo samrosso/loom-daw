@@ -1,8 +1,6 @@
 /**
- * A shape preview (oscillator wave, LFO, envelope, curve LFO): one curve,
- * built as an SVG path string in a `viewW` x `viewH` space, drawn solid
- * into a VizCanvas. `fill` closes the area to the zero line ("mid") or the
- * floor ("bottom"). Hover shows the value scale.
+ * A shape preview: one SVG path in `viewW` x `viewH` space.
+ * `fill` closes to the zero line or floor.
  */
 import { forwardRef } from "react";
 import { VizCanvas } from "@/lib/viz/VizCanvas";

@@ -1,8 +1,6 @@
 /**
- * Tells every VizCanvas to size its backing store again. The canvas zoom
- * scales a node with a CSS transform, so a bitmap sized for one zoom blurs at
- * another. Canvas.tsx calls `notifyVizRescale` once a zoom settles; a monitor
- * change (devicePixelRatio) arrives here as a window resize.
+ * Resizes every VizCanvas backing store. CSS zoom blurs a stale bitmap.
+ * Canvas.tsx notifies after zoom settles. Monitor changes arrive as resize.
  */
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -12,7 +10,7 @@ export function subscribeVizRescale(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** Redraws every visualizer after `delayMs` of quiet, so a zoom gesture redraws once. */
+/** Redraws all after `delayMs` quiet: once per zoom gesture. */
 export function notifyVizRescale(delayMs = 120): void {
   if (timer !== null) clearTimeout(timer);
   timer = setTimeout(() => {

@@ -1,25 +1,13 @@
 /**
- * Tells the backend which nodes and wires the canvas can currently see, so
- * the 30Hz tick stops serialising and scripting readouts nobody is looking at
- * (setLiveVisibility, Source/App/Bridge/LiveStateBridge.cpp).
+ * Tells the backend what is visible, so unseen readouts stop.
+ * Recomputes about 4 times a second, trailing included.
+ * Sends only changes.
  *
- * Mounted once, inside <ReactFlow>, as <LiveVisibility />. It watches the
- * React Flow transform and the graph store, recomputes the visible set at most
- * about four times a second (leading edge immediately, then trailing, so the
- * final resting view is always the one sent), and sends only when the set
- * actually changed.
- *
- * "Visible" is the viewport grown by half a viewport on every side, so a pan
- * does not outrun the data. The set always also holds what can be read from
- * somewhere other than the canvas rectangle:
- *   - every node in the Overview panel while it is open (any group scope)
- *   - the node whose bottom-panel editor is open
- *   - the edges on a visible Mixer, Output, Meter or BandSplitter, because
- *     those nodes draw their level meters from the wire into or out of them
- * An edge is visible when its bounding box meets the margin-grown viewport
- * even if both ends are off screen, since a long wire can cross the view.
- *
- * Framework-light on purpose: the compute is a pure function of plain inputs.
+ * Visible: the viewport grown by half on every side.
+ * Always also: Overview nodes and the open editor's node.
+ * Also wires that meters read.
+ * An edge counts if its bounding box meets the view.
+ * The compute is pure.
  */
 import { useEffect } from "react";
 import { useStoreApi } from "@xyflow/react";
@@ -28,14 +16,14 @@ import { useGraphStore } from "@/store";
 
 /** Minimum gap between two recomputes. About 4 per second. */
 const MIN_INTERVAL_MS = 250;
-/** The viewport is grown by this share of its own size on each side. */
+/** Viewport growth per side, as a share of size. */
 const MARGIN_SHARE = 0.5;
-/** Extra reach, in flow units, for a backward wire's bezier overshoot. */
+/** Extra flow units for backward wire overshoot. */
 const WIRE_PAD = 120;
 /** Used for a node React Flow has not measured yet. */
 const UNMEASURED_SIZE = 400;
 
-/** Node kinds that read the level of the wire into or out of them. */
+/** Node kinds that read their wire levels. */
 const EDGE_READING_KINDS: ReadonlySet<string> = new Set(["mixer", "output", "meter", "bandsplitter"]);
 
 interface HandleRect {
@@ -94,7 +82,7 @@ function nodeRect(entry: FlowNodeLike): Rect {
   return { x0: x, y0: y, x1: x + w, y1: y + h };
 }
 
-/** Centre of a port's handle in flow coordinates, or the node's side midpoint without one. */
+/** Port handle center in flow coordinates, else side midpoint. */
 function handlePoint(
   entry: FlowNodeLike,
   side: "source" | "target",
@@ -108,7 +96,7 @@ function handlePoint(
   return { x: side === "source" ? x + w : x, y: y + h / 2 };
 }
 
-/** Pure: the node and edge ids the backend should keep sending live data for. */
+/** Pure: node and edge ids to keep live. */
 export function computeVisibleSet(input: VisibilityInput): { nodes: number[]; edges: number[] } {
   const { flow, nodes, edges, scopeId, overviewOpen, editorNodeId } = input;
   const [tx, ty, zoom] = flow.transform;
@@ -131,7 +119,7 @@ export function computeVisibleSet(input: VisibilityInput): { nodes: number[]; ed
     if ((n.data.parentGroupId || 0) !== scopeId) continue;
     inScope.add(n.id);
     const entry = flow.nodeLookup.get(n.id);
-    // Not in React Flow's lookup yet (just added): keep it live rather than guess.
+    // Not in React Flow yet: keep it live.
     if (entry === undefined || meets(nodeRect(entry), view)) visibleNodes.add(n.id);
   }
 
@@ -142,7 +130,7 @@ export function computeVisibleSet(input: VisibilityInput): { nodes: number[]; ed
 
   const visibleEdges = new Set<string>();
   for (const e of edges) {
-    // A wire on a node that draws a meter from it, wherever its other end is.
+    // A meter node's wire, wherever its far end is.
     if (
       (visibleNodes.has(e.source) && EDGE_READING_KINDS.has(kindOf.get(e.source) ?? "")) ||
       (visibleNodes.has(e.target) && EDGE_READING_KINDS.has(kindOf.get(e.target) ?? ""))
@@ -174,7 +162,7 @@ export function computeVisibleSet(input: VisibilityInput): { nodes: number[]; ed
   };
 }
 
-/** Renders nothing. Reports the visible set to the backend for as long as it is mounted. */
+/** Renders nothing. Reports visibility while mounted. */
 export function LiveVisibility(): null {
   const flowStore = useStoreApi() as unknown as FlowStoreLike;
 
@@ -208,14 +196,13 @@ export function LiveVisibility(): null {
       if (key === lastKey) return;
       lastKey = key;
       bridge.setLiveVisibility(set).catch(() => {
-        // Let the next change retry rather than believing it was delivered.
+        // Let the next change retry the send.
         lastKey = "";
       });
     };
 
-    // Leading edge runs at once, later ones are spaced out, and whichever
-    // notification arrives during the wait is served by the one timer, which
-    // reads the state at the moment it fires: that is the trailing send.
+    // Leading edge at once, later runs spaced out.
+    // The one timer reads state when it fires: the trailing send.
     const schedule = () => {
       if (disposed || timer !== 0) return;
       timer = window.setTimeout(run, Math.max(0, lastRunMs + MIN_INTERVAL_MS - performance.now()));

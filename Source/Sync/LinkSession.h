@@ -7,20 +7,16 @@ namespace loom
 {
 
 /**
-    Loom's one Ableton Link peer. A thin pimpl over ableton::Link so the
-    Link SDK and its bundled asio stay inside LinkSession.cpp: asio needs
-    winsock2.h ahead of windows.h, which every JUCE header would otherwise
-    pull in first.
+    Loom's one Link peer. A pimpl keeps Link and asio in the .cpp.
+    asio needs winsock2.h before windows.h, which JUCE pulls in.
 
-    Message thread only: every call captures or commits the app session
-    state, which Link documents as the non-realtime side. Times are host
-    seconds on JUCE's clock (Time::getMillisecondCounterHiRes() / 1000).
-    Both that and Link's own clock read QueryPerformanceCounter, so the
-    conversion is a fixed offset, re-measured per call.
+    Message thread only: Link's app session state is not realtime safe.
+    Times are host seconds on JUCE's millisecond counter.
+    The offset to Link's clock is measured per call.
 
-    Constructing one joins no session; setEnabled(true) does. Link's own
-    threads start with the object, so ExternalSync creates it only once
-    Settings > Sync picks Ableton Link.
+    Link's threads start with the object.
+    So ExternalSync creates it only once Link is picked.
+    setEnabled joins the session.
 */
 class LinkSession
 {
@@ -45,11 +41,9 @@ public:
 
     void proposeTempo (double bpm, double hostSeconds);
 
-    // Maps `phaseBeat` (Loom's position within its bar) to `hostSeconds`:
-    // exactly when Loom is alone in the session, else to the first moment
-    // at or after it where the session's phase matches. With `startPlaying`
-    // it also starts the session there. Returns that moment, which is when
-    // Loom should start.
+    // Maps `phaseBeat` within the bar to `hostSeconds`.
+    // Alone, exactly. With peers, the next matching phase.
+    // `startPlaying` also starts the session. Returns Loom's start time.
     double alignStart (double phaseBeat, double hostSeconds, double quantum, bool startPlaying);
     void proposeStop (double hostSeconds);
 

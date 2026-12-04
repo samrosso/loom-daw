@@ -1,8 +1,6 @@
 /**
- * Drawing helpers for node visualizers. Everything is in layout px (what the
- * DOM laid out, before canvas zoom), so the same call works on a VizCanvas
- * and on the live overlay, whose context is already scaled to the node.
- * Hairlines snap to device pixels by reading the context's own transform.
+ * Drawing helpers in layout px. One call fits canvas and overlay.
+ * Hairlines snap using the context's own transform.
  */
 import {
   VIZ_FILL_ALPHA,
@@ -28,12 +26,12 @@ export function devicePx(ctx: CanvasRenderingContext2D): number {
   return a > 0 ? 1 / a : 1;
 }
 
-/** Layout px per screen (CSS) px: a stroke this wide looks the same at every zoom. */
+/** Layout px per screen px, for zoom independent strokes. */
 export function screenPx(ctx: CanvasRenderingContext2D): number {
   return devicePx(ctx) * (window.devicePixelRatio || 1);
 }
 
-/** `v` moved to the center of the device pixel it falls in, along x or y. */
+/** Centers `v` in its device pixel, along x or y. */
 function snap(ctx: CanvasRenderingContext2D, v: number, axis: "x" | "y"): number {
   const t = ctx.getTransform();
   const scale = axis === "x" ? t.a : t.d;
@@ -43,9 +41,7 @@ function snap(ctx: CanvasRenderingContext2D, v: number, axis: "x" | "y"): number
 }
 
 /**
- * A path drawn in a `viewW` x `viewH` coordinate space (a viewBox), mapped
- * into `box`. The geometry is stretched, the stroke is not: this replaces an
- * SVG's preserveAspectRatio="none" without thickening its lines.
+ * Maps a viewBox path into `box`. Geometry stretches, stroke does not.
  */
 export function fitPath(d: string | Path2D, viewW: number, viewH: number, box: VizBox): Path2D {
   const src = typeof d === "string" ? new Path2D(d) : d;
@@ -82,12 +78,12 @@ export function vizVLine(ctx: CanvasRenderingContext2D, box: VizBox, x: number, 
   ctx.restore();
 }
 
-/** The zero line (0 V, 0 dB): one step brighter than the grid. */
+/** The 0 V or 0 dB line, brighter than grid. */
 export function vizZeroLine(ctx: CanvasRenderingContext2D, box: VizBox, y: number): void {
   vizHLine(ctx, box, y, vizPalette().zero);
 }
 
-/** A neutral marker line (playhead, Start, End, cutoff), `width` in screen px. */
+/** A neutral marker line. `width` is in screen px. */
 export function vizMarker(
   ctx: CanvasRenderingContext2D,
   box: VizBox,
@@ -108,10 +104,7 @@ export function vizMarker(
   ctx.restore();
 }
 
-/**
- * A solid shape: `area` filled flat, `line` stroked on top with the signal's
- * lifted edge color. Either may be omitted (a transfer curve has no area).
- */
+/** `area` filled flat, `line` stroked on top. Either may be omitted. */
 export function vizShape(
   ctx: CanvasRenderingContext2D,
   signal: VizSignal,
@@ -134,7 +127,7 @@ export function vizShape(
   }
 }
 
-/** Points (flat x,y pairs) as an open line and as an area closed down to `baseY`. */
+/** Flat x,y pairs as a line, plus area to `baseY`. */
 export function linePaths(xy: ArrayLike<number>, baseY: number | null): { line: Path2D; area?: Path2D } {
   const line = new Path2D();
   const n = Math.floor(xy.length / 2);
@@ -147,7 +140,7 @@ export function linePaths(xy: ArrayLike<number>, baseY: number | null): { line: 
   return { line, area };
 }
 
-/** A small round handle on a curve, in a signal's edge color or a neutral marker color. */
+/** A small round handle on a curve. */
 export function vizDot(ctx: CanvasRenderingContext2D, x: number, y: number, color: VizSignal | "marker"): void {
   const s = screenPx(ctx);
   ctx.save();
@@ -158,7 +151,7 @@ export function vizDot(ctx: CanvasRenderingContext2D, x: number, y: number, colo
   ctx.restore();
 }
 
-/** Darkens a span of the box the node does not play. */
+/** Darkens a span the node never plays. */
 export function vizShade(ctx: CanvasRenderingContext2D, box: VizBox, x0: number, x1: number): void {
   if (x1 <= x0) return;
   ctx.fillStyle = vizPalette().shade;
@@ -166,9 +159,8 @@ export function vizShade(ctx: CanvasRenderingContext2D, box: VizBox, x0: number,
 }
 
 /**
- * A hover scale label on a translucent chip, so it reads over a curve or a
- * bar. `align`/`baseline` as canvas text. A label over live data must be
- * painted by the live slot, after the data (see VizCanvas's onHoverChange).
+ * A hover label on a translucent chip.
+ * Over live data, the live slot paints it last.
  */
 export function vizLabel(
   ctx: CanvasRenderingContext2D,
@@ -215,26 +207,24 @@ export function vizCornerLabel(
 
 export interface WaveformOpts {
   signal?: VizSignal;
-  /** A color of its own (a clip's track color) in place of the signal's. */
+  /** Overrides the signal color, say with a track color. */
   color?: string;
   /** Linear gain applied to every peak before drawing. */
   gain?: number;
-  /** Vertical inset, layout px, that keeps a full-scale peak off the edge. */
+  /** Vertical inset in layout px, for full scale peaks. */
   margin?: number;
-  /** Bucket range to draw across the box, fractional; defaults to all buckets. */
+  /** Fractional bucket range to draw. Default all. */
   from?: number;
   to?: number;
-  /** Optional per-bucket RMS, drawn as a brighter core inside the peak body. */
+  /** Per bucket RMS, a brighter core inside peaks. */
   rms?: ArrayLike<number>;
-  /** Draws the body only, dimmer (a bypassed or muted source). */
+  /** Body only and dimmer, for bypassed or muted sources. */
   dim?: boolean;
 }
 
 /**
- * A waveform as one bar per device pixel, from the true minimum to the true
- * maximum of the buckets under that pixel. No outline: a stroke smears a
- * transient over two pixels, a column keeps it sharp. With `rms`, a brighter
- * core shows loudness separately from peaks.
+ * One min to max column per device pixel. No outline:
+ * a stroke smears transients. `rms` adds a brighter core.
  */
 export function vizWaveform(
   ctx: CanvasRenderingContext2D,
@@ -251,7 +241,7 @@ export function vizWaveform(
   const to = Math.min(n, opts.to ?? n);
   if (to <= from) return;
 
-  // Work in device pixels so each column is exactly one pixel wide.
+  // Device pixels keep each column one pixel wide.
   const t = ctx.getTransform();
   const sx = t.a;
   const sy = t.d;
@@ -313,7 +303,7 @@ export function vizWaveform(
 export const VIZ_FREQ_MIN = 20;
 export const VIZ_FREQ_MAX = 20000;
 
-/** A frequency's x position in a box on the shared log axis. */
+/** A frequency's x on the shared log axis. */
 export function freqX(box: VizBox, hz: number): number {
   return box.x + (Math.log(hz / VIZ_FREQ_MIN) / Math.log(VIZ_FREQ_MAX / VIZ_FREQ_MIN)) * box.w;
 }
@@ -329,7 +319,7 @@ export function vizFreqGrid(ctx: CanvasRenderingContext2D, box: VizBox): void {
   for (const [hz] of FREQ_DECADES) vizVLine(ctx, box, freqX(box, hz));
 }
 
-/** The decade lines' hover labels, along the bottom edge, right of each line unless that overflows. */
+/** Decade hover labels at the bottom, flipping sides on overflow. */
 export function vizFreqLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   ctx.save();
   ctx.font = vizLabelFont();
@@ -341,11 +331,7 @@ export function vizFreqLabels(ctx: CanvasRenderingContext2D, box: VizBox): void 
   ctx.restore();
 }
 
-/**
- * Solid level bars across a box, one per value in 0..1, bottom-anchored,
- * separated by a one-device-pixel gap. Each bar gets the lighter top edge
- * of the solid look unless `edge` is false.
- */
+/** Bottom anchored bars, values 0..1. `edge` adds the lighter top. */
 export function vizBars(
   ctx: CanvasRenderingContext2D,
   box: VizBox,

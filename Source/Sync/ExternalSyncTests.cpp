@@ -11,11 +11,8 @@ namespace loom
 {
 
 /**
-    Settings > Sync: the MIDI clock follower's tempo and song position,
-    the shared phase lock, the transport's start gate, armed start, tempo
-    override and suspended song region, and ExternalSync driving the
-    transport from MIDI Start, Stop and Song Position Pointer. Ableton Link
-    itself is not exercised here: it opens network sockets.
+    Settings > Sync: follower, phase lock, start gate and tempo.
+    Also MIDI driven transport. Link is untested: it opens sockets.
 */
 class ExternalSyncTests final : public juce::UnitTest
 {
@@ -25,8 +22,7 @@ public:
     static MidiClockEvent pulse (double t) { return { MidiClockEvent::Type::pulse, 0, t }; }
     static MidiClockEvent ev (MidiClockEvent::Type type, double t, int spp = 0) { return { type, spp, t }; }
 
-    // `count` pulses at `bpm` from `t0`, each stamp off by up to `jitter`
-    // seconds (deterministic). Returns the time of the next pulse.
+    // `count` jittered pulses, deterministic. Returns the next pulse time.
     static double feedPulses (MidiClockFollower& f, double t0, double bpm, int count, double jitter = 0.0)
     {
         const double interval = 60.0 / (bpm * 24.0);
@@ -121,8 +117,8 @@ public:
             expect (c.seek);
             expectWithinAbsoluteError (c.seekBeat, 12.0, 1.0e-12);
 
-            // Link: a whole bar apart is in phase. Half a beat late seeks by
-            // half a beat, not by a bar.
+            // Link: a whole bar apart is in phase.
+            // Half a beat late seeks that, not a bar.
             c = SyncPll::correct (120.0, 4.0, 0.0, 4.0);
             expect (! c.seek);
             c = SyncPll::correct (120.0, 5.5, 1.0, 4.0);
@@ -181,7 +177,7 @@ public:
             expectEquals ((int) t.getSamplePosition(), 412);
             expect (t.consumeAutoStarted());
 
-            // A start already in the past plays from the first sample.
+            // A past start plays from the first sample.
             t.stop();
             t.armStartAt (10.0);
             t.serviceArmedStart (callbackAudible, 512);

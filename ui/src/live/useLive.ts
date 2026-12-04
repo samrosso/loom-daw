@@ -1,6 +1,6 @@
 /**
- * React bindings for liveStore. Both hooks accept an `undefined` key, which
- * means "nothing to watch": they subscribe to nothing and cost nothing.
+ * React bindings for liveStore.
+ * An `undefined` key subscribes to nothing and costs nothing.
  */
 import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { liveStore, type LiveChannel, type LiveKey, type LiveValue } from "@/live/liveStore";
@@ -8,11 +8,8 @@ import { BEAT_DOM, cancelBeat, requestBeat } from "@/live/frameBeat";
 
 const NOOP_UNSUBSCRIBE = () => {};
 
-// Live visuals share one animation-frame request with the overlay, the wires
-// and the Signal Field (frameBeat.ts), instead of one per component. Callbacks
-// queued during a frame's lifetime run together on the next frame, in the order
-// they were first queued; queueing the same function twice before the frame
-// runs collapses to one call.
+// One shared frame for all live visuals, see frameBeat.ts.
+// Queueing one function twice before it runs calls it once.
 function queueFrame(cb: () => void): void {
   requestBeat(BEAT_DOM, cb);
 }
@@ -22,10 +19,8 @@ function cancelFrame(cb: () => void): void {
 }
 
 /**
- * The live value of one key, re-rendering the caller only when that key's own
- * value changes. `fallback` is returned while the channel has no entry for the
- * key. It is applied outside the store read, so an object literal fallback
- * does not break snapshot stability.
+ * One key's live value, re-rendering only when it changes.
+ * `fallback` applies outside the store, so literals are safe.
  */
 export function useLiveValue<C extends LiveChannel, F = undefined>(
   channel: C,
@@ -46,16 +41,12 @@ export function useLiveValue<C extends LiveChannel, F = undefined>(
 }
 
 /**
- * Like useLiveValue, but re-renders only when `select(value)` changes under
- * `isEqual`. For a slice that mixes rarely-changing fields (armed, recording)
- * with per-tick ones (elapsed time, level): the component watches just the
- * rare part here and reads the per-tick part through useLiveEffect or
- * useLiveFrame, so a tick re-renders nothing.
+ * Re-renders only when `select(value)` changes under `isEqual`.
+ * Watch rare fields here. Read per tick fields through useLiveEffect.
  *
- * `select` and `isEqual` are held in refs, so callers need not memoize them.
- * An equal result keeps the previous reference, which is what keeps the
- * snapshot stable for useSyncExternalStore. `select` must return a primitive
- * or a fresh small object, never mutate its input.
+ * `select` and `isEqual` need no memoizing.
+ * `select` returns a primitive or a fresh small object.
+ * It never mutates its input.
  */
 export function useLiveSelector<C extends LiveChannel, S>(
   channel: C,
@@ -67,9 +58,8 @@ export function useLiveSelector<C extends LiveChannel, S>(
   const equalRef = useRef(isEqual);
   selectRef.current = select;
   equalRef.current = isEqual;
-  // `select` is part of the cache key: a selector that closes over props
-  // (a row's path, a node's steps) must re-run when those props change, even
-  // while the live value itself stays put (transport stopped, say).
+  // `select` is in the cache key. It may close over props.
+  // Those must apply even while the live value stands still.
   const cache = useRef<{ source: unknown; select: typeof select; out: S } | null>(null);
 
   const subscribe = useCallback(
@@ -100,22 +90,14 @@ export interface LiveSource {
 }
 
 /**
- * Runs `draw()` at most once per animation frame after any of `sources`
- * changes, with no React render. For visuals fed by several keys (a meter's
- * peak, RMS and true-peak, say) or that must not write the DOM once per tick:
- * a burst of ticks costs one write. `draw` reads the latest values itself
- * through liveStore.get and keeps any ballistics/hold state in a ref or
- * closure, never in React state.
+ * Runs `draw()` at most once per frame after `sources` change.
+ * No React render. `draw` reads liveStore.get itself.
+ * Keep hold and ballistics in refs, not state.
  *
- * `draw` also runs once synchronously on mount, in a layout effect, so the
- * first paint already shows real values. It is held in a ref, so callers need
- * not memoize it. The returned function runs `draw` immediately (call it from
- * a layout effect when a prop that `draw` depends on changes).
- *
- * `onData`, when given, runs synchronously on every change (and on mount),
- * before the frame is scheduled. Use it for state that must see every tick
- * even when frames are dropped, such as a history trail or a scrolling
- * canvas column; keep it to cheap bookkeeping and leave DOM writes to `draw`.
+ * `draw` also runs on mount, in a layout effect.
+ * The returned function redraws now, for prop changes.
+ * `onData` runs synchronously on every change, even dropped frames.
+ * Keep it to cheap bookkeeping. DOM writes belong in `draw`.
  */
 export function useLiveFrame(sources: readonly LiveSource[], draw: () => void, onData?: () => void): () => void {
   const drawRef = useRef(draw);
@@ -124,7 +106,7 @@ export function useLiveFrame(sources: readonly LiveSource[], draw: () => void, o
   onDataRef.current = onData;
   const redraw = useCallback(() => drawRef.current(), []);
 
-  // The array is usually rebuilt every render; its content is what matters.
+  // Usually rebuilt each render. Only content matters.
   const sourcesKey = sources.map((s) => `${s.channel}:${s.key ?? ""}`).join("|");
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
@@ -152,17 +134,13 @@ export function useLiveFrame(sources: readonly LiveSource[], draw: () => void, o
 }
 
 /**
- * Runs `cb(value)` on mount and then after changes of the key's value, with
- * no React render. For imperative DOM writes through refs. `value` is
- * undefined while the channel has no entry for the key. `cb` is held in a ref,
- * so callers need not memoize it, and it always sees the latest props.
+ * Runs `cb(value)` on mount and changes. No React render.
+ * For imperative DOM writes. `value` is undefined without an entry.
+ * `cb` needs no memoizing.
  *
- * The mount call is synchronous, in a layout effect, so the first write lands
- * before the browser paints the freshly mounted element. After that, changes
- * are coalesced to one call per animation frame, with the value as of that
- * frame, so a burst of ticks (a page that fell behind) costs one DOM write.
- * Callers that must see every value, rather than the latest, belong on
- * useLiveFrame with an `onData` callback instead.
+ * The mount call precedes the first paint.
+ * Later changes coalesce to one call per frame.
+ * To see every value, use useLiveFrame with `onData`.
  */
 export function useLiveEffect<C extends LiveChannel>(
   channel: C,
