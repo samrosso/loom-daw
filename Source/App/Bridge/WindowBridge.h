@@ -70,6 +70,9 @@ private:
     juce::var handleGetAppInfo();
     juce::var handleOpenAppLink (const juce::Array<juce::var>& args);
 
+    // Startup: the page has its first graph. Repeats after F5 are harmless.
+    juce::var handleFrontendReady();
+
     // Diffed at the existing 30Hz timerCallback cadence (same "push only on
     // change" shape as syncPluginParams/syncPluginCrashState) so the
     // frontend's icon stays correct even when maximise state changes outside

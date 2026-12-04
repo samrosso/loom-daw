@@ -152,6 +152,11 @@ target_sources (Loom PRIVATE
     Source/App/Bridge/LiveStateBridge.h
     Source/App/Bridge/LiveStateBridge.cpp
     Source/App/WebAssetProvider.cpp
+    Source/App/LoomSplash.h
+    Source/App/LoomSplash.cpp
+    Source/App/WoffDecoder.h
+    Source/App/WoffDecoder.cpp
+    Source/App/WoffDecoderTests.cpp
     Source/App/WebView2Runtime.h
     Source/App/WebView2Runtime.cpp
     Source/App/AppSettings.h
@@ -626,6 +631,12 @@ file (GLOB loom_example_projects CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/
 if (NOT loom_example_projects)
     message (FATAL_ERROR "No example projects found in examples/.")
 endif ()
+# The startup splash draws the logo natively, before the WebView exists.
+juce_add_binary_data (LoomBrand
+    NAMESPACE   LoomBrand
+    HEADER_NAME LoomBrand.h
+    SOURCES     "${CMAKE_CURRENT_SOURCE_DIR}/logo.svg")
+
 juce_add_binary_data (LoomExamples
     NAMESPACE   LoomExamples
     HEADER_NAME LoomExamples.h
@@ -649,6 +660,7 @@ set_source_files_properties (Source/Sync/LinkSession.cpp PROPERTIES
 
 target_link_libraries (Loom PRIVATE
     LoomUiData
+    LoomBrand
     LoomExamples
     juce::juce_audio_basics
     juce::juce_audio_devices
@@ -734,6 +746,8 @@ endif ()
 
 # Help > About (WindowBridge). Per file for the same reason: editing the
 # URL recompiles one file.
+set_property (SOURCE Source/App/LoomSplash.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    LOOM_COPYRIGHT="${LOOM_COPYRIGHT}")
 set_property (SOURCE Source/App/Bridge/WindowBridge.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     LOOM_SOURCE_URL="${LOOM_SOURCE_URL}"
     LOOM_COPYRIGHT="${LOOM_COPYRIGHT}")

@@ -141,6 +141,31 @@ WebAssetProvider::operator() (const juce::String& path) const
 }
 
 std::optional<juce::WebBrowserComponent::Resource>
+WebAssetProvider::findAsset (const juce::String& namePrefix, const juce::String& suffix) const
+{
+    const auto matches = [&] (const juce::String& name) { return name.startsWith (namePrefix) && name.endsWith (suffix); };
+
+    if (root.isDirectory())
+    {
+        for (const auto& file : root.getChildFile ("assets").findChildFiles (juce::File::findFiles, false))
+            if (matches (file.getFileName()))
+                return (*this) ("/assets/" + file.getFileName());
+    }
+    else if (embedded != nullptr)
+    {
+        for (int i = 0; i < embedded->getNumEntries(); ++i)
+        {
+            const auto& entryName = embedded->getEntry (i)->filename;
+
+            if (entryName.startsWith ("assets/") && matches (entryName.substring (7)))
+                return (*this) ("/" + entryName);
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::optional<juce::WebBrowserComponent::Resource>
 WebAssetProvider::serveFromDirectory (const juce::String& relative, const juce::String& path) const
 {
     const auto requested = root.getChildFile (relative);

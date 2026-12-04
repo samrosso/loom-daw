@@ -142,6 +142,15 @@ void WindowBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("wrapCursorVertically", this, &WindowBridge::handleWrapCursorVertically);
     r.add ("getAppInfo", this, &WindowBridge::handleGetAppInfo);
     r.add ("openAppLink", this, &WindowBridge::handleOpenAppLink);
+    r.add ("frontendReady", this, &WindowBridge::handleFrontendReady);
+}
+
+juce::var WindowBridge::handleFrontendReady()
+{
+    if (ctx.frontendReady)
+        ctx.frontendReady();
+
+    return juce::var (true);
 }
 
 namespace

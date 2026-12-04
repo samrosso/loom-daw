@@ -30,6 +30,7 @@ MainComponent::MainComponent()
     context.modules = { &pluginBridge, &syncBridge, &transportBridge, &projectBridge, &liveStateBridge, &filesBridge,
                         &midiBridge, &windowBridge, &settingsBridge, &graphBridge, &nodeEditBridge,
                         &recordingBridge };
+    context.frontendReady = [this] { if (onFrontendReady) onFrontendReady(); };
 
     // GUI startup only, never --run-tests: the test runner must not write
     // into the real user preset folder. After the first launch this is one

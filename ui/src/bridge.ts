@@ -1435,6 +1435,9 @@ export const toggleMaximizeWindow = native<[], boolean>("toggleMaximizeWindow");
 /** Bootstrap query for the initial minimise/restore icon on mount — the window starts already maximised. */
 export const isWindowMaximized = native<[], boolean>("isWindowMaximized");
 
+/** The first graph fetch finished: closes the native splash. */
+export const frontendReady = native<[], boolean>("frontendReady");
+
 /** Requests app quit the same way the OS's own close button would (Alt+F4/taskbar still work independently of this). */
 export const closeWindow = native<[], boolean>("closeWindow");
 

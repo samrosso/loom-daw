@@ -116,6 +116,9 @@ struct BridgeContext
     // refused while it is set.
     bool offlineRenderActive = false;
 
+    // The page's first graph fetch finished. Main.cpp closes the splash then.
+    std::function<void()> frontendReady;
+
     TickStats tickStats;
 
     // Every module, in tick order. MainComponent fills it once.

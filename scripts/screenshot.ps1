@@ -79,13 +79,15 @@ Set-LoomRunEnv $run
 try     { $proc = Start-Process -FilePath $run.Exe -PassThru }
 finally { Clear-LoomRunEnv }
 
+# Skips the splash: the main window shows once ready.
 $deadline = (Get-Date).AddSeconds(30)
 $hwnd = [IntPtr]::Zero
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 300
     $proc.Refresh()
     if ($proc.HasExited) { throw "Loom exited early with code $($proc.ExitCode)" }
-    if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and [LoomWin32]::IsWindowVisible($proc.MainWindowHandle)) {
+    $ready = (Test-Path $logPath) -and (Select-String -Path $logPath -Pattern 'Startup: UI ready' -Quiet)
+    if ($ready -and $proc.MainWindowHandle -ne [IntPtr]::Zero -and [LoomWin32]::IsWindowVisible($proc.MainWindowHandle)) {
         $hwnd = $proc.MainWindowHandle
         break
     }

@@ -60,6 +60,9 @@ public:
     // Double-click-to-open, see ProjectBridge::openProjectFileFromShell.
     void openProjectFileFromShell (const juce::File& file, bool coldStart);
 
+    /// Message thread, once the page has its graph.
+    std::function<void()> onFrontendReady;
+
     /** Every way out of Loom lands here: the window's close, Alt+F4, the
         toolbar's close button and a Windows shutdown or logoff. With no
         unsaved changes it calls `quitApp` right away. Otherwise it asks

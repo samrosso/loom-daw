@@ -89,6 +89,7 @@ try {
         $proc.Refresh()
         if ($proc.HasExited) { throw "Loom exited early with code $($proc.ExitCode)" }
         if ($hwnd -eq [IntPtr]::Zero) {
+            if (-not ((Test-Path $run.Log) -and (Select-String -Path $run.Log -Pattern 'Startup: UI ready' -Quiet))) { continue }
             if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and [LoomShotWin32]::IsWindowVisible($proc.MainWindowHandle)) { $hwnd = $proc.MainWindowHandle }
             continue
         }

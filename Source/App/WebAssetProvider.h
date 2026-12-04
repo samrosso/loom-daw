@@ -38,6 +38,10 @@ public:
         surfaces as a 404. */
     std::optional<juce::WebBrowserComponent::Resource> operator() (const juce::String& path) const;
 
+    /// Finds a hashed asset by name prefix and suffix.
+    std::optional<juce::WebBrowserComponent::Resource> findAsset (const juce::String& namePrefix,
+                                                                  const juce::String& suffix) const;
+
     /** The directory being served, or a non-existent File when serving the
         embedded copy (or nothing). */
     [[nodiscard]] const juce::File& getRoot() const noexcept { return root; }

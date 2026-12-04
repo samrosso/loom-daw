@@ -2,6 +2,7 @@
 #include "DebugLogging.h"
 #include "FileAssociation.h"
 #include "LoomAudioEngine.h"
+#include "LoomSplash.h"
 #include "MainComponent.h"
 #include "WebView2Runtime.h"
 #include "../Graph/Render/LoomProcessorGraph.h"
@@ -144,13 +145,39 @@ public:
             return;
         }
 
-        mainWindow = std::make_unique<MainWindow> (getApplicationName());
+        splashStartMs = juce::Time::getMillisecondCounter();
+        splash = std::make_unique<LoomSplash>();
+        splash->setStage ("Starting audio engine", 0.05f);
+
+        mainWindow = std::make_unique<MainWindow> (getApplicationName(), [this] { revealMainWindow(); });
 
         // Double-click on a .loomproj (FileAssociation.h): Explorer launched
         // us as Loom.exe "<path>".
         if (const auto project = fileassoc::findProjectFileArgument (getCommandLineParameterArray());
             project != juce::File{})
+        {
+            splash->setStage ("Opening " + project.getFileNameWithoutExtension(), 0.45f);
             mainWindow->openProjectFile (project, true);
+        }
+
+        splash->setStage ("Loading interface", 0.6f);
+
+        // Shows Loom even if the page never reports ready.
+        juce::Timer::callAfterDelay (20000, [this] { revealMainWindow(); });
+    }
+
+    void revealMainWindow()
+    {
+        if (splash == nullptr)
+            return;
+
+        juce::Logger::writeToLog ("Startup: UI ready after "
+                                  + juce::String (juce::Time::getMillisecondCounter() - splashStartMs) + " ms");
+
+        if (mainWindow != nullptr)
+            mainWindow->reveal();
+
+        splash.reset();
     }
 
     // A second launch while this instance is running (the single-instance
@@ -166,12 +193,15 @@ public:
         if (project == juce::File{})
             return;
 
-        mainWindow->toFront (true);
+        if (splash == nullptr)
+            mainWindow->toFront (true);
+
         mainWindow->openProjectFile (project, false);
     }
 
     void shutdown() override
     {
+        splash.reset();
         mainWindow.reset();
         sandboxWorker.reset();
         juce::Logger::writeToLog ("Loom shutting down");
@@ -500,7 +530,7 @@ private:
     class MainWindow final : public juce::DocumentWindow
     {
     public:
-        explicit MainWindow (const juce::String& name)
+        MainWindow (const juce::String& name, std::function<void()> onFrontendReady)
             // No title bar buttons (0): the window has no native title bar
             // at all (see below). The frontend's header is the only title
             // bar, drawn in ui/src/App.tsx's Toolbar. Background colour is
@@ -510,18 +540,29 @@ private:
         {
             setUsingNativeTitleBar (false);
             setTitleBarHeight (0);   // see constructor comment above
-            setContentOwned (new MainComponent(), true);
+            auto* content = new MainComponent();
+            content->onFrontendReady = std::move (onFrontendReady);
+            setContentOwned (content, true);
             setResizable (true, false);
             centreWithSize (1280, 720);
+            windowedBounds = getBounds();
+            // Off screen until reveal(). A hidden WebView2 loads 3x slower.
+            setTopLeftPosition (juce::Desktop::getInstance().getDisplays().getTotalBounds (true).getRight() + 100, 0);
             setVisible (true);
+           #if JUCE_WINDOWS
+            installSessionEndHook();
+           #endif
+        }
+
+        void reveal()
+        {
+            setBounds (windowedBounds);
             setFullScreen (true);   // start maximised rather than windowed
             // Works around a JUCE bug that leaves a borderless maximised
             // window covering the Windows taskbar. See this function's
             // comment in Bridge/WindowBridge.cpp for the mechanism.
             fixMaximizedWindowBoundsForTaskbar (*this);
-           #if JUCE_WINDOWS
-            installSessionEndHook();
-           #endif
+            toFront (true);
         }
 
         ~MainWindow() override
@@ -658,9 +699,13 @@ private:
            #endif
         }
 
+        juce::Rectangle<int> windowedBounds;
+
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 
+    std::unique_ptr<LoomSplash> splash;
+    juce::uint32 splashStartMs = 0;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<PluginSandboxWorker> sandboxWorker;   // M9, §5.3/§8: only ever set in worker mode
 };

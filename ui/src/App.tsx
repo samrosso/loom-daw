@@ -24,6 +24,7 @@ import {
 } from "@/TransportBar";
 import { useGraphStore, PALETTE_DEFAULT_WIDTH } from "@/store";
 import { PAGE_ZOOM_STEPS } from "@/types";
+import { frontendReady } from "@/bridge";
 
 // The next zoom step up or down from `zoom`, which may sit between steps.
 function stepPageZoom(zoom: number, direction: 1 | -1): number {
@@ -312,7 +313,7 @@ export default function App() {
   const [isExportSongOpen, setIsExportSongOpen] = useState(false);
 
   useEffect(() => {
-    void refresh();
+    void refresh().finally(() => void frontendReady());
     subscribeToBridgeEvents();
     // Needed immediately by the canvas's wire visualizer, not just once
     // Settings is opened (unlike pluginFolders/availablePlugins, which only
