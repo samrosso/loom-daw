@@ -1,8 +1,6 @@
 #pragma once
 
-// Value types of GraphModel's public API, moved out of the class to keep
-// GraphModel.h navigable. The class aliases each one, so GraphModel::X
-// still names them.
+// GraphModel's public value types, aliased inside the class.
 
 #include "AutomationCurve.h"
 #include "GraphTypes.h"
@@ -14,13 +12,7 @@
 namespace loom
 {
 
-// M10 polish, extended for the per-input mute button: the three
-// descriptor pieces GraphModel::addMixerInput mints together for one
-// freshly-added Mixer input pair — a new input port, its Level knob,
-// and its paired Mute button. Kept as one named struct rather than
-// growing the old pair into an unlabeled triple, so the call site
-// (ProjectController::addMixerInput) can mirror each piece into
-// ProjectState by name rather than std::get<N>.
+// What addMixerInput mints: port, Level and Mute.
 struct MixerInputGrowth
 {
     PortDescriptor port;
@@ -28,23 +20,14 @@ struct MixerInputGrowth
     ParamDescriptor muteParam;
 };
 
-// Macro node: the port + param a freshly-added knob mints together —
-// one Control Out port and its own knob, sharing the same 1-based index
-// as both their ids (see MacroProcessor.h). Kept as one named struct for
-// the same reason MixerInputGrowth above is: the call site
-// (ProjectController::addMacroKnob) mirrors each piece into ProjectState
-// by name rather than std::get<N>.
+// New Macro knob: port and param, sharing one index.
 struct MacroKnobGrowth
 {
     PortDescriptor port;
     ParamDescriptor param;
 };
 
-// Button Macro node: the port pair + descriptor entry a freshly-added
-// button mints together — see ButtonMacroButtonProcessor::
-// controlOutPortId/midiOutPortId. Kept as one named struct for the same
-// reason MacroKnobGrowth above is: the call site (ProjectController::
-// addButtonMacroButton) mirrors each piece into ProjectState by name.
+// New Button Macro button: ports and descriptor entry.
 struct ButtonMacroButtonGrowth
 {
     ButtonMacroButton button;
@@ -52,25 +35,12 @@ struct ButtonMacroButtonGrowth
     PortDescriptor midiPort;
 };
 
-// M-MIDI.5: a MIDI Learn mapping's own contribution to the modulation
-// snapshot — a plain, Midi-agnostic shape (GraphModel has no dependency
-// on Source/Midi/, matching MidiMappingManager's own decoupling from
-// Graph/ in the other direction; ProjectController is what translates a
-// real MidiMapping into this on every capture/amount/unipolar edit, via
-// GraphModel::setMidiModulationRoutes). Meaningful only for a route whose
-// target resolves to a CONTINUOUS (non-stepped) param — republishModulationRoutes()
-// silently skips one that doesn't, same "stepped can't be a modulation
-// target" rule setControlTarget already enforces for real Control edges
-// (a stepped/boolean-target mapping keeps M-MIDI.4's original jump-mode
-// delivery entirely outside this system — see ProjectController::
-// updateMidiMappingSourceValue's own comment).
+// A MIDI Learn mapping's modulation route.
+// GraphModel stays independent of Source/Midi.
+// Stepped targets are skipped; those jump instead.
 struct MidiModulationRoute
 {
-    // Mirrors MidiMappingId (Source/Midi/MidiMappingManager.h) in shape
-    // only, deliberately as a plain uint32_t rather than an #include of
-    // that type — see this struct's own comment on why GraphModel stays
-    // free of any Source/Midi/ dependency. 0 is never a real mapping id
-    // (MidiMappingManager's own nextMappingId counter starts at 1).
+    // Mirrors MidiMappingId. 0 is never real.
     uint32_t mappingId = 0;
     NodeId targetNodeId = invalidNodeId;
     uint32_t targetParamId = 0;
@@ -78,12 +48,8 @@ struct MidiModulationRoute
     bool unipolar = false;
 };
 
-// Arrangement automation (the removed spec 2026-11-05-arrangement-automation-design (git history)): one automated param, its flattened curve and
-// whether its lane is attached. ProjectController builds these from the
-// arrangement on every arrangement edit, detach and reattach; the list
-// is cached and folded into every republishModulationRoutes() call, the
-// same "member state" contract setMidiModulationRoutes has. A stepped or
-// unknown target is skipped there.
+// One automated param, its curve and attachment.
+// Cached and applied at every route republish.
 struct AutomationRouteSpec
 {
     NodeId targetNodeId = invalidNodeId;

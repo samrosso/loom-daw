@@ -1,9 +1,6 @@
 #pragma once
 
-// Helpers shared by the GraphModel*.cpp files: port lookup, connection
-// validation, channel ranges, tunnel links and the Tarjan SCC finder.
-// Private to GraphModel. Nothing outside Source/Graph/GraphModel*.cpp
-// should include this.
+// Private helpers for the GraphModel*.cpp files only.
 
 #include "GraphModel.h"
 #include "Render/LoomProcessorGraph.h"
@@ -27,8 +24,8 @@ namespace loom::graphmodel_detail
         return nullptr;
     }
 
-    // Shared by connect() and restoreEdge() so the two can't drift apart.
-    // Returns an empty string on success, or the reason for rejection.
+    // Shared by connect() and restoreEdge().
+    // Returns empty on success, else the reason.
     inline juce::String validateConnection (const NodeDescriptor& fromNode, PortId fromPort,
                                      const NodeDescriptor& toNode, PortId toPort)
     {
@@ -48,27 +45,13 @@ namespace loom::graphmodel_detail
 
     struct AudioChannelRange { int offset = 0; int count = 0; };
 
-    // A logical port maps onto a contiguous range within the processor's
-    // flat channel space, starting after every earlier same-direction audio
-    // port's channels — stable because NodeDescriptor::ports is built once,
-    // in a fixed order, by ProjectController::buildDescriptor. Returns
-    // nullopt for a Midi/Control port: those aren't wired into the audio
-    // graph (M3 has no live implementation for those signal kinds).
+    // Contiguous channel range, in port-array order.
+    // nullopt for Midi/Control ports.
     //
-    // NodeKind::GroupInput/GroupOutput are the one exception to "built
-    // once, in a fixed order": ProjectController::addGroupPort/
-    // removeGroupPort let the user add and remove their ports in arbitrary
-    // order, so a later port's cumulative-sum offset would shift whenever
-    // an earlier one is removed — but GraphModel::setNodePorts only
-    // unwires edges whose OWN port stopped existing, it never refreshes a
-    // still-valid edge's already-live channel numbers. Left as cumulative
-    // summation, that mismatch would silently misroute audio on every port
-    // after the removed one. Instead these two kinds get a channel slot
-    // derived directly from the port's own id — fixed for that port's
-    // whole lifetime, independent of the array's current order/length —
-    // capped at PassthroughProcessor::maxChannels, which is always
-    // allocated regardless (same "wide fixed live bus" trick
-    // MixerProcessor uses).
+    // GroupInput/GroupOutput ports are removed in any order.
+    // setNodePorts never refreshes live channel numbers.
+    // So their slots derive from port id instead.
+    // Capped at PassthroughProcessor::maxChannels, always allocated.
     inline std::optional<AudioChannelRange> audioChannelRangeForPort (const NodeDescriptor& node, PortId portId,
                                                                 PortDirection direction)
     {
@@ -93,22 +76,9 @@ namespace loom::graphmodel_detail
             return std::nullopt;
         }
 
-        // NodeKind::AudioSwitch: same id-derived-not-position-summed
-        // reasoning as GroupInput/GroupOutput above, for a different
-        // motivation — this node, like MidiSwitch, carries Rotation/
-        // Weights/active/queued state that references a PortId directly
-        // and must survive an unrelated input's removal with no remap
-        // pass (see AudioSwitchProcessor.h's own class comment and
-        // GraphModel::removeAudioSwitchInput, which relies on this
-        // returning the SAME channel range for a surviving input's id
-        // regardless of what else was just removed — unlike Mixer's own
-        // cumulative-position scheme just below, which removeMixerInput's
-        // full-renumber dance exists specifically to keep in sync with).
-        // Audio Out (the one fixed, non-removable output port) gets its
-        // own separate {0, 2} channel-range slot — the OUTPUT bus's own
-        // channel space, entirely distinct from the input bus this
-        // function otherwise addresses — rather than an id-derived input
-        // slot, since it isn't one of the growable inputs at all.
+        // AudioSwitch: id-derived too, since state references PortIds.
+        // removeAudioSwitchInput relies on stable ranges.
+        // Audio Out takes output bus slot {0, 2}.
         if (node.kind == NodeKind::AudioSwitch)
         {
             for (const auto& p : node.ports)
@@ -129,10 +99,8 @@ namespace loom::graphmodel_detail
             return std::nullopt;
         }
 
-        // NodeKind::DrumKit: pad ports come and go in any order (a pad's
-        // Output switched to Port and back), the AudioSwitch rule again. The
-        // processor's one wide output bus puts the mix on {0, 2} and pad i
-        // on {2 + 2i, 2}, whichever pads currently have a port.
+        // DrumKit pad ports come in any order.
+        // Mix on {0, 2}, pad i on {2 + 2i, 2}.
         if (node.kind == NodeKind::DrumKit)
         {
             for (const auto& p : node.ports)
@@ -170,7 +138,7 @@ namespace loom::graphmodel_detail
         return std::nullopt;
     }
 
-    // A tunnel's signal kind is its single port's kind.
+    // A tunnel's kind is its port's kind.
     inline std::optional<PortKind> tunnelKindOf (const NodeDescriptor& desc)
     {
         if (! nodeKindIsTunnel (desc.kind) || desc.ports.empty())
@@ -178,18 +146,15 @@ namespace loom::graphmodel_detail
         return desc.ports.front().kind;
     }
 
-    // A hypothetical channel for one tunnel, so a cycle check can ask "what
-    // if this tunnel were on that channel" without copying every descriptor.
+    // Hypothetical channel for what-if cycle checks.
     struct TunnelChannelOverride
     {
         NodeId id = invalidNodeId;
         juce::String channel;
     };
 
-    // Calls fn(inId, outId, kind) for every Tunnel In -> Tunnel Out pair on
-    // the same non-empty channel with the same kind. Control pairs are
-    // included; callers that only care about real graph connections skip
-    // them.
+    // Calls fn for each same-channel, same-kind tunnel pair.
+    // Control pairs included.
     template <typename Fn>
     void forEachTunnelLink (const std::unordered_map<NodeId, NodeDescriptor>& nodes, Fn&& fn,
                             const TunnelChannelOverride& override = {})
@@ -216,35 +181,16 @@ namespace loom::graphmodel_detail
                     fn (in.id, out.id, in.kind);
     }
 
-    // Tarjan's SCC, run over the current node/edge set plus one hypothetical
-    // extra edge (extraFrom -> extraTo) — this is what lets
-    // wouldCreateInvalidCycle answer "if this edge were added, what's the
-    // strongly-connected component it would end up in" without actually
-    // mutating anything. Recursive rather than iterative: Loom's graphs are
-    // authored by hand on a canvas, nowhere near deep enough for stack depth
-    // to matter, and the recursive form is the textbook one — no reason to
-    // trade clarity for headroom nothing here will use.
+    // Tarjan's SCC over edges plus one hypothetical edge.
     //
-    // DESIGN NOTE, the graph it walks is the live render order's, not the
-    // canvas's. Control edges are left out: they never become a graph
-    // connection (ModulationRouter delivers them between passes), so an
-    // Envelope Follower modulating the Gain that feeds it is no cycle. And
-    // every edge touching a cycle-breaking node (nodeKindBreaksFeedbackCycle)
-    // is left out, since its live input and output halves are separate
-    // graph nodes. Every component of size > 1 is then an illegal cycle.
-    // The older rule, "a component holding a FeedbackDelay is legal", let a
-    // second loop that bypasses the FeedbackDelay into the live graph (A ->
-    // B -> FD -> A, then B -> A), and counting Control edges rejected the
-    // follower's audio cable, on connect and again on every project load.
+    // DESIGN NOTE: walks the live render order, not canvas.
+    // Control edges are skipped: never graph connections.
+    // Breaker edges are skipped, so components >1 are illegal.
+    // "Component holds FeedbackDelay" let bypass loops through.
     //
-    // DESIGN NOTE, which edges a breaker actually cuts: FeedbackDelay's
-    // input (capture) and output (tap) are separate live nodes, so every
-    // edge touching it is cut. Resampler is split differently: only Audio
-    // In lands on the capture node; Trigger In and Audio Out both live on
-    // the playback node. Skipping all its edges let Resampler.Audio Out ->
-    // X -> Resampler.Trigger In through as legal, a real live cycle the
-    // render plan then broke by silencing one leg. So for a Resampler only
-    // edges into Audio In are cut; the node's vertex stands for playback.
+    // DESIGN NOTE: Resampler cuts only edges into Audio In.
+    // Trigger In and Out share its playback node.
+    // Cutting all let a real Trigger loop through.
     inline bool edgeCutByCycleBreaker (const std::unordered_map<NodeId, NodeDescriptor>& nodes,
                                        NodeId fromNode, NodeId toNode, PortId toPort)
     {
@@ -277,14 +223,12 @@ namespace loom::graphmodel_detail
                    NodeId extraFrom, NodeId extraTo)
         {
             buildAdjacency (nodes, edges);
-            adjacency[extraFrom].push_back (extraTo);   // callers pass a non-Control edge no breaker cuts
+            adjacency[extraFrom].push_back (extraTo);   // callers pass uncut non-Control edges.
             runTarjan (nodes);
         }
 
-        // Batch form - no hypothetical extra edge, used to validate the
-        // graph exactly as it stands (e.g. after a batch restore has
-        // already inserted every edge) rather than "if this one more edge
-        // were added" - see GraphModel::rejectIllegalCyclesAfterBatchRestore.
+        // Batch form, no hypothetical edge.
+        // See rejectIllegalCyclesAfterBatchRestore.
         SccFinder (const std::unordered_map<NodeId, NodeDescriptor>& nodes,
                    const std::unordered_map<EdgeId, Edge>& edges,
                    const TunnelChannelOverride& tunnelOverride = {})
@@ -293,8 +237,7 @@ namespace loom::graphmodel_detail
             runTarjan (nodes);
         }
 
-        // The set of nodes in the same strongly-connected component as `id`
-        // — size 1 (just itself) if `id` isn't part of any real cycle.
+        // `id`'s component; size 1 if not cyclic.
         [[nodiscard]] const std::vector<NodeId>& sccContaining (NodeId id) const
         {
             static const std::vector<NodeId> empty;
@@ -302,9 +245,7 @@ namespace loom::graphmodel_detail
             return it != sccIndexForNode.end() ? sccs[it->second] : empty;
         }
 
-        // Every strongly-connected component found, including trivial
-        // (size 1) ones - used by the batch validator to scan for illegal
-        // ones directly rather than querying one node at a time.
+        // All components, trivial ones included.
         [[nodiscard]] const std::vector<std::vector<NodeId>>& allComponents() const { return sccs; }
 
     private:
@@ -337,9 +278,7 @@ namespace loom::graphmodel_detail
                 adjacency[edge.fromNode].push_back (edge.toNode);
             }
 
-            // An Audio/MIDI tunnel is a real hidden graph connection In ->
-            // Out (GraphModel::syncTunnelLinks), so it counts exactly like a
-            // cable. A Control tunnel never reaches the graph's render order.
+            // Audio/MIDI tunnels are real connections; count them.
             forEachTunnelLink (nodes, [this] (NodeId inId, NodeId outId, PortKind kind)
             {
                 if (kind != PortKind::Control)

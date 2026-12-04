@@ -10,18 +10,9 @@ namespace loom
 
 namespace
 {
-    // Ports ui/src/lib/knob/Knob.tsx's valueToFraction/fractionToValue/
-    // logFloor exactly (same -30dB floor, same "min if positive, else a
-    // ratio of max" fallback for a range that bottoms out at 0, e.g. a
-    // Gain/Level param) - see that file's own comment for the reasoning.
-    // Needed here, not just in the frontend, because deliverBlock() below
-    // must reproduce the same logarithmic curve the knob visually sweeps in
-    // order for a modulation depth to read as a consistent fraction of that
-    // sweep rather than a consistent fraction of the raw linear range.
-    // 10^(-30dB / 20) - precomputed rather than a runtime std::pow() call, so
-    // no function-local "magic static" lazy-init (which would need a lock on
-    // its very first call, a real risk since deliverBlock() runs on the
-    // audio thread) is ever in the picture.
+    // Mirrors Knob.tsx's log math, -30 dB floor included.
+    // Depth then reads as a fraction of knob sweep.
+    // Precomputed: lazy static init could lock on audio.
     constexpr float logFloorRatio = 0.03162277660168379f;
 
     float logFloor (float min, float max)
@@ -50,37 +41,9 @@ namespace
         return floor * std::pow (max / floor, fraction);
     }
 
-    // See Edge::unipolar's own comment. Remaps a route's raw source sample
-    // to a [0, 1] fraction of `sourceRange` - the source's OWN declared
-    // native range (ModulationRoute::sourceRange, mirroring the source
-    // port's PortDescriptor::controlRangeMin/Max) - so the route only ever
-    // pushes its target away from base in one direction, and does so across
-    // the source's genuine minimum-to-maximum span regardless of which kind
-    // of source is actually wired in.
-    //
-    // Bug this fixes: a first cut of this feature hardcoded the assumption
-    // that every source publishes bipolar [-1, 1] (0.5f + sample * 0.5f) -
-    // correct for Lfo/NoiseModulator, but wrong at the time for Macro, whose
-    // knobs were then unipolar [0, 1]. Run back through that hardcoded
-    // formula, a Macro knob's own [0, 1] output was compressed into
-    // [0.5, 1] - the target never reached true "no modulation" even at the
-    // knob's own literal zero (a spurious offset baked into the
-    // resting/center value), and the knob's full 0..1 travel only ever
-    // swept the top HALF of the edge's allocated depth. Normalizing against
-    // the source's actual declared range instead fixes both: the source's
-    // own minimum now always maps to exactly 0 (no contribution, target at
-    // base) and its own maximum always maps to exactly 1 (full contribution
-    // for the current amount), whatever that source's native scale is - a
-    // guarantee that holds regardless of any one source's current range,
-    // which is exactly why this stayed fixed even after a follow-up Macro
-    // range unification pass made every current source's range identical
-    // again (Macro is bipolar [-1, 1] too now - see MacroProcessor.h's own
-    // DESIGN NOTE) and this function's normalization became a no-op for
-    // every real source in practice.
-    //
-    // The bipolar (unipolar == false) path is deliberately UNCHANGED by any
-    // of this - it never calls this function at all, using the raw source
-    // sample directly exactly as this class always has.
+    // Maps the source's own declared range to [0, 1].
+    // Assuming [-1, 1] broke unipolar sources before.
+    // Bipolar routes never call this.
     float applyUnipolar (float sample, bool unipolar, juce::Range<float> sourceRange)
     {
         if (! unipolar)
@@ -88,22 +51,14 @@ namespace
 
         const float length = sourceRange.getLength();
         if (length <= 0.0f)
-            return 0.0f;   // degenerate/misconfigured range - inert rather than a NaN/divide-by-zero on the audio thread
+            return 0.0f;   // degenerate range: inert, never divide by zero.
 
         return juce::jlimit (0.0f, 1.0f, (sample - sourceRange.getStart()) / length);
     }
 
-    // One-block-ahead linear extrapolation of a route's source signal, so
-    // the route delivers an estimate of what the source WILL be next block
-    // rather than the block-stale value deliverBlock() actually reads (it
-    // runs AFTER graph.processBlock() has computed this block's source
-    // curve, so what it reads only reaches the target on the block after).
-    // Clamped to the source's own declared native range so a sharp corner
-    // (an envelope's attack onset, a curve kink) can't overshoot past
-    // anything the source could really output. Falls back to the raw
-    // current value for a MIDI-mapping route (a doubled CC jump would
-    // overshoot an audibly-mapped target) and for the first block a source
-    // publishes (no history yet).
+    // Predicts the source's next block, since delivery lags.
+    // Clamped to the source range against overshoot.
+    // Raw value for MIDI routes and first blocks.
     float predictedSourceSample (const ModulationRoute& r, int sampleIndex)
     {
         const auto& sv = *r.sourceValue;
@@ -112,12 +67,8 @@ namespace
         if (r.midiHeldValue != nullptr || ! sv.extrapolate || sv.previousNumSamples <= 0 || sv.numSamples <= 0)
             return cur;
 
-        // Only extrapolate a source that is genuinely moving WITHIN this
-        // block. A block that is flat end-to-end is either a static source
-        // (Macro, an idle Envelope) or a sample-and-hold between steps -
-        // linearly extrapolating that step is exactly the one-block
-        // overshoot we want to avoid, and "same value" is the honest
-        // estimate of its next block.
+        // Only extrapolate sources moving within the block.
+        // Holds and steps would overshoot.
         if (sv.samples[0] == sv.samples[(size_t) (sv.numSamples - 1)])
             return cur;
 
@@ -136,17 +87,9 @@ ResolvedParamTarget resolveParamTarget (juce::AudioProcessor& processor, uint32_
     if (paramId < static_cast<uint32_t> (liveParams.size()))
         return { nullptr, 0, liveParams.getUnchecked (static_cast<int> (paramId)) };
 
-    // Diagnostic for the "MIDI mapping/modulation edge onto a plugin param
-    // still shows in the UI after reload but doesn't drive anything" report:
-    // a plugin ParamDescriptor::id is a raw index into getParameters(),
-    // captured once at instantiation time and persisted verbatim (see
-    // ProjectController's plugin-descriptor builder) - never rebuilt against
-    // the live instance on a later reload. If a plugin's own exposed
-    // parameter count/order isn't identical between the original capture and
-    // a reloaded instance (state-dependent parameter lists), the persisted
-    // index silently lands out of range here and the route is dropped with
-    // no other signal anywhere. Message-thread-only call site (see this
-    // function's own header comment), so logging here is safe.
+    // Plugin param ids are persisted indices.
+    // Changed param lists silently drop routes; log it.
+    // Message thread, so logging is safe.
     juce::Logger::writeToLog ("resolveParamTarget: param id " + juce::String (paramId)
                               + " out of range for " + processor.getName()
                               + " (live processor exposes " + juce::String (liveParams.size())
@@ -181,7 +124,7 @@ float paramFractionToValue (float fraction, juce::Range<float> range, bool logar
 float modulationContribution (float sourceSample, float amount, bool unipolar, juce::Range<float> sourceRange,
                               juce::Range<float> targetRange, bool logarithmic) noexcept
 {
-    // See deliverBlock()'s depthScale comment: bipolar halves, unipolar not.
+    // Bipolar halves, unipolar not, see deliverBlock().
     const float depthScale = unipolar ? 1.0f : 0.5f;
     const float normalized = amount * applyUnipolar (sourceSample, unipolar, sourceRange) * depthScale;
     return logarithmic ? normalized : normalized * targetRange.getLength();
@@ -205,28 +148,17 @@ float applyModulationSum (float base, float sum, juce::Range<float> range, bool 
 
 namespace
 {
-    // Below this, a route's source is treated as "flat for this block" and
-    // resolved with a single setParamValue() call (this class's original,
-    // pre-per-sample behaviour) rather than a full per-sample ramp - see
-    // deliverBlock()'s own comment for why this guard exists. Well below
-    // the audible threshold for any bipolar [-1, 1] source (Lfo/
-    // NoiseModulator both publish in that range).
+    // Below this, a source counts as flat this block.
     constexpr float flatnessEpsilon = 1e-4f;
 }
 
 void ModulationRouter::publish (ModulationSnapshot next)
 {
-    // Write into the buffer this thread already exclusively owns - the
-    // reader can't be touching it (see this file's class comment), so a
-    // plain move-assignment is safe here with no synchronization at all.
+    // This thread owns the write buffer, so no sync.
     slots[(size_t) writeSlot] = std::move (next);
 
-    // Atomically swap it for the shared spare, marking it dirty (unread).
-    // Whatever the exchange hands back becomes this thread's buffer to
-    // write into next call - guaranteed to be a slot the reader doesn't
-    // currently own, since the reader only ever gives up a slot it owns
-    // via the mirror-image exchange in deliverBlock(), and there are only
-    // ever 3 slots total split 1/1/1 across write-owned/read-owned/spare.
+    // Swap with the spare, marked unread.
+    // The returned slot is never the reader's.
     const auto newState = (uint8_t) ((writeSlot << indexShift) | dirtyBit);
     const auto oldState = spareSlotState.exchange (newState, std::memory_order_acq_rel);
     writeSlot = oldState >> indexShift;
@@ -234,15 +166,7 @@ void ModulationRouter::publish (ModulationSnapshot next)
 
 void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
 {
-    // Claim the spare if there's unread data in it - same exchange
-    // protocol as publish(), mirrored: give away the buffer this thread
-    // currently owns (marked not-dirty, since a read is about to consume
-    // whatever's in it), take back whatever the exchange returns. Skipped
-    // when nothing's been published since the last call (dirtyBit unset)
-    // purely as a fast path - an unconditional exchange every call would
-    // still be correct, just pointlessly churns the atomic when nothing's
-    // changed (e.g. no LFO/no modulation wired up yet, most blocks in a
-    // typical session).
+    // Claim the spare only if it holds unread data.
     if ((spareSlotState.load (std::memory_order_acquire) & dirtyBit) != 0)
     {
         const auto newState = (uint8_t) (readSlot << indexShift);
@@ -252,34 +176,25 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
 
     const auto& snap = slots[(size_t) readSlot];
 
-    // Stack-only accumulator, bounded by the same maxRoutes the published
-    // snapshot itself is bounded by - no allocation on this thread.
-    // `lastSum`/`srcMin`/`srcMax` are computed from each contributing
-    // route's FINAL sample only, in one pass over `snap.routes` below -
-    // cheap, and enough on their own both to reproduce this class's
-    // original block-final behaviour (the fallback path) and to decide
-    // whether a second, full per-sample pass is even worth doing.
+    // Stack accumulator bounded by maxRoutes. No allocation.
     struct Accum
     {
         ResolvedParamTarget target;
         float base = 0.0f;
-        float lastSum = 0.0f;   // sum of each contributing route's final-sample-only contribution
+        float lastSum = 0.0f;   // final-sample contributions summed.
         juce::Range<float> range;
         bool logarithmic = false;
-        std::atomic<float>* liveValue = nullptr;   // UI-display-only, see ModulationRoute::liveValue
-        int numSamples = 0;     // min across contributing routes' sourceValue->numSamples; 0 = no source has published yet
+        std::atomic<float>* liveValue = nullptr;   // UI-display-only, see ModulationRoute::liveValue.
+        int numSamples = 0;     // min across route sources; 0 = nothing published yet.
         float srcMin = 0.0f;
         float srcMax = 0.0f;
         bool srcRangeSet = false;
-        bool forcePerSample = false;   // any contributing route's source is Quality = High
-        bool hasRoutes = false;        // false for a target only an automation lane drives
+        bool forcePerSample = false;   // a source is Quality = High.
+        bool hasRoutes = false;        // false when only automation drives it.
         const AutomationRoute* automation = nullptr;
 
-        // MIDI Learn routes, kept apart: while the target's automation lane
-        // is attached and the transport plays, a mapped CC is a hand on the
-        // knob and adds nothing (automation record spec, "A mapped CC is a
-        // hand on the knob"). Moving it detaches the lane on the message
-        // thread, and from then on it adds as before.
+        // MIDI routes kept apart: automation playback mutes them.
+        // A mapped CC counts as a hand on the knob.
         float midiLastSum = 0.0f;
         bool hasNonMidiRoutes = false;
         int nonMidiNumSamples = SourceValueBlock::maxSamples;
@@ -297,11 +212,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         if (r.sourceValue == nullptr || r.baseValue == nullptr)
             continue;
 
-        // M-MIDI.5: this route's source is a MIDI Learn mapping, not a real
-        // Control-edge-connected node's processBlock() - refresh its single
-        // sample from the message-thread-written held-value cell here, on
-        // the audio thread, before it's read just below. See
-        // ModulationRoute::midiHeldValue's own comment.
+        // MIDI routes: refresh the sample from the held cell.
         if (r.midiHeldValue != nullptr && r.midiSourceValueBlockForRefresh != nullptr)
         {
             r.midiSourceValueBlockForRefresh->samples[0] = r.midiHeldValue->load (std::memory_order_acquire);
@@ -332,7 +243,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         if (slot < 0)
         {
             if (accumCount >= (int) accum.size())
-                continue;   // unreachable given the published snapshot's own bound - defensive only
+                continue;   // unreachable given the snapshot bound.
 
             slot = accumCount++;
             accum[(size_t) slot] = Accum {};
@@ -355,11 +266,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         }
         a.forcePerSample = a.forcePerSample || r.forcePerSample;
 
-        // Track this source's own min/max across the block - used below to
-        // decide whether the block is "flat enough" to skip full per-sample
-        // resolution. A route contributing amount == 0 still has its raw
-        // source range tracked here (harmless: it would add nothing to the
-        // sum either way, so it can't spuriously trip the per-sample path).
+        // Track min/max to decide whether it's flat.
         for (int s = 0; s < r.sourceValue->numSamples; ++s)
         {
             const float v = r.sourceValue->samples[(size_t) s];
@@ -367,32 +274,17 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
             else { a.srcMin = juce::jmin (a.srcMin, v); a.srcMax = juce::jmax (a.srcMax, v); }
         }
 
-        // Final-sample-only contribution - same formula this class always
-        // used, kept as the fallback/UI-readout value regardless of which
-        // path below actually gets taken.
+        // Final-sample contribution, the fallback and UI value.
         //
-        // depthScale: a bipolar mod is in [-1, 1] - a full swing end-to-end
-        // is a delta of 2 - so it's halved here to make a full amount=1
-        // swing land on exactly +/-1 range-unit (a delta of 1) either side
-        // of base, the "full depth sweeps half the knob's travel" contract.
-        // A unipolar mod is already normalized to [0, 1] by applyUnipolar()
-        // above - a full swing end-to-end is a delta of only 1 to begin
-        // with - so it must NOT be halved again, or a unipolar route could
-        // only ever reach half of its target's actual range even at full
-        // amount and full source excursion (the bug this comment is fixing:
-        // unipolar capped out at +0.5 instead of reaching +1.0/the range's
-        // real top). Bipolar's own scale is completely unchanged.
+        // Bipolar is halved: full depth sweeps half the travel.
+        // Unipolar is already [0, 1], so never halve it.
         const int lastIndex = r.sourceValue->numSamples - 1;
         const float rawLast = lastIndex >= 0 ? predictedSourceSample (r, lastIndex) : 0.0f;
         const float modLast = applyUnipolar (rawLast, r.unipolar, r.sourceRange);
         const float depthScale = r.unipolar ? 1.0f : 0.5f;
         const float liveAmount = r.amountCell != nullptr ? r.amountCell->load (std::memory_order_acquire) : r.amount;
 
-        // Fraction-space contribution - unitless regardless of the target's
-        // own range, unlike `contribution` just below. This is what
-        // contributionCell publishes (see its own doc comment for why a
-        // visualizer needs THIS, not raw target-range units it has no way
-        // to normalize by).
+        // Unitless fraction for contributionCell and visualizers.
         const float normalizedContribution = liveAmount * modLast * depthScale;
         const float contribution = modulationContribution (rawLast, liveAmount, r.unipolar, r.sourceRange,
                                                            r.targetRange, r.logarithmic);
@@ -401,16 +293,12 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         else
             a.lastSum += contribution;
 
-        // Signal Field readout - see ModulationRoute::contributionCell's own
-        // comment. Final-sample-only, same as `contribution` itself; a
-        // visualizer has no need for the expensive per-sample path below.
+        // Signal Field readout, final sample only.
         if (r.contributionCell != nullptr)
             r.contributionCell->store (normalizedContribution, std::memory_order_relaxed);
     }
 
-    // Arrangement automation: join each automated param to the target's
-    // slot (or open one for a param nothing else modulates). The curve is
-    // evaluated per target in the pass below.
+    // Join automated params to their target slots.
     for (int i = 0; i < snap.automationCount; ++i)
     {
         const auto& r = snap.automations[(size_t) i];
@@ -454,11 +342,8 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         accum[(size_t) slot].automation = &r;
     }
 
-    // Scratch per-sample buffers for the "expensive path" below, reused
-    // across targets - stack-only, sized to the largest possible block, no
-    // allocation on this thread. `autoBase` holds an automated target's
-    // per-sample base, in the space the sum happens in: a fraction of the
-    // sweep for a logarithmic target, the value itself otherwise.
+    // Stack scratch for the per-sample path.
+    // autoBase holds knob fractions for log targets.
     std::array<float, SourceValueBlock::maxSamples> perSample;
     std::array<float, SourceValueBlock::maxSamples> autoBase;
 
@@ -466,15 +351,12 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
     {
         auto& a = accum[(size_t) i];
 
-        // Automation: active only while playing and attached. A target
-        // with routes keeps the routes' sample count; one driven by the
-        // lane alone renders the next pass's length.
+        // Active only while playing and attached.
+        // Lane-only targets use the next pass length.
         const bool automationActive = a.automation != nullptr && a.automation->attached && clock.playing
                                       && clock.numSamples > 0;
 
-        // Hand on the knob: an attached lane while playing mutes the
-        // target's MIDI routes. A target left with no other route renders
-        // like one the lane alone drives.
+        // Attached lanes mute the target's MIDI routes.
         const bool muteMidi = a.automation != nullptr && a.automation->attached && clock.playing;
         if (! muteMidi)
             a.lastSum += a.midiLastSum;
@@ -510,29 +392,22 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
             automationVaried = (hi - lo) / span > flatnessEpsilon;
         }
 
-        // The base the cheap path uses, back in value units.
+        // The cheap path's base, in value units.
         if (automationActive && a.numSamples > 0)
             a.base = a.logarithmic ? fractionToValue (automationFirst, a.range.getStart(), a.range.getEnd()) : automationFirst;
 
         const bool sourceGenuinelyVaried = a.numSamples > 0 && a.srcRangeSet
                                               && (a.srcMax - a.srcMin) > flatnessEpsilon;
 
-        // Quality = High on a contributing source forces the per-sample
-        // path even when the source barely moved this block - "update the
-        // target every sample" is the explicit contract of that switch.
+        // Quality = High forces per-sample delivery.
         const bool doPerSample = a.numSamples > 0 && (sourceGenuinelyVaried || a.forcePerSample || automationVaried);
 
         if (! doPerSample)
         {
-            // Cheap path: this class's original one-value-per-block
-            // behaviour, unchanged - either the source hasn't published
-            // real per-sample data yet, or it did but barely moved within
-            // the block (not worth a full per-sample resolve).
+            // Cheap path: one value per block.
             const float value = applyModulationSum (a.base, a.lastSum, a.range, a.logarithmic);
 
-            // A param only a lane drives, sitting on its knob value: write
-            // only on a change, so an idle automated plugin param is not
-            // poked every block while stopped.
+            // Lane-only params write only on change.
             const bool unchanged = ! a.hasRoutes && a.liveValue != nullptr
                                    && a.liveValue->load (std::memory_order_relaxed) == value;
             if (! unchanged)
@@ -544,17 +419,13 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
             continue;
         }
 
-        // Expensive path: the source genuinely varied within the block -
-        // resolve a real per-sample curve so a target whose own DSP loop
-        // is per-sample-hot (FilterProcessor's TPT path, e.g.) can
-        // reproduce the source's actual shape rather than one step per
-        // block - see SourceValueBlock's own comment for why this matters.
+        // Source varied: resolve a real per-sample curve.
         const int numSamples = juce::jmin (a.numSamples, SourceValueBlock::maxSamples);
         const float baseFraction = a.logarithmic ? valueToFraction (a.base, a.range.getStart(), a.range.getEnd()) : 0.0f;
         const bool perSampleBase = automationActive;
 
         for (int s = 0; s < numSamples; ++s)
-            perSample[(size_t) s] = 0.0f;   // per-sample sum accumulator, reset for this target
+            perSample[(size_t) s] = 0.0f;   // per-sample sum, reset per target.
 
         for (int r = 0; r < snap.count; ++r)
         {
@@ -563,11 +434,9 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
 
             const auto& route = snap.routes[(size_t) r];
             if (muteMidi && route.midiHeldValue != nullptr)
-                continue;   // hand on the knob, see above
+                continue;   // hand on the knob, see above.
 
-            // Same depthScale reasoning as the final-sample-only fallback
-            // above - a unipolar route's mod is already [0, 1], so it must
-            // not also be halved the way a bipolar route's [-1, 1] mod is.
+            // Same depthScale rule as the fallback above.
             const float depthScale = route.unipolar ? 1.0f : 0.5f;
             const float liveAmount = route.amountCell != nullptr ? route.amountCell->load (std::memory_order_acquire)
                                                                   : route.amount;
@@ -601,18 +470,14 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         if (a.target.nativeTarget != nullptr)
             a.target.nativeTarget->setParamValueRamp (a.target.nativeParamId, perSample.data(), numSamples);
         else if (a.target.pluginTarget != nullptr)
-            a.target.pluginTarget->setValue (perSample[(size_t) numSamples - 1]);   // plugin per-sample events: not yet wired
+            a.target.pluginTarget->setValue (perSample[(size_t) numSamples - 1]);   // plugin per-sample events not yet wired.
 
         if (a.liveValue != nullptr)
             a.liveValue->store (perSample[(size_t) numSamples - 1], std::memory_order_relaxed);
     }
 
-    // Roll this block's source curves into `previousSamples` so the next
-    // callback can extrapolate one block ahead (see predictedSourceSample).
-    // Deduped by source-cell pointer across routes - a source fanning out to
-    // several edges has one cell, and it must be rolled exactly once, AFTER
-    // every route above has read both the current and previous block. Bounded
-    // by the snapshot's own maxRoutes, so no allocation here.
+    // Keep this block's curves for next callback's extrapolation.
+    // Roll each source cell once, after all reads.
     std::array<const SourceValueBlock*, ModulationSnapshot::maxRoutes> rolled {};
     int rolledCount = 0;
     for (int i = 0; i < snap.count; ++i)

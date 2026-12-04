@@ -39,17 +39,8 @@ namespace
         return d;
     }
 
-    // Like makeGainNode, but with a caller-chosen range and
-    // ParamDescriptor::logarithmic flag on param 1 - runLogarithmicModulationTest
-    // uses this to exercise ModulationRouter's log-fraction math against a
-    // param shaped like a real frequency knob (e.g. FilterProcessor::
-    // cutoffParamId's 20..20000 range) without needing a live FilterProcessor,
-    // since the router's own math never looks at the live processor's type,
-    // only at ParamDescriptor::range/logarithmic. GainProcessor (the real
-    // live processor NodeKind::Gain wires up) clamps whatever value it's
-    // handed to its own [-60, 12] dB range internally - irrelevant here, since
-    // this test reads the router's computed value back via tryGetLiveValue
-    // rather than off the live processor.
+    // makeGainNode with a custom range and log flag.
+    // The router only reads descriptor range and flag.
     NodeDescriptor makeGainNodeWithParam (NodeId id, juce::Range<float> range, bool logarithmic)
     {
         NodeDescriptor d;
@@ -84,8 +75,7 @@ namespace
         return d;
     }
 
-    // Port ids match ProjectController::buildDescriptor's NodeKind::Meter
-    // case exactly.
+    // Port ids match buildDescriptor's Meter case.
     NodeDescriptor makeMeterNode (NodeId id)
     {
         NodeDescriptor d;
@@ -97,8 +87,7 @@ namespace
         return d;
     }
 
-    // Port ids match ProjectController::buildDescriptor's NodeKind::FeedbackDelay
-    // case exactly.
+    // Port ids match buildDescriptor's FeedbackDelay case.
     NodeDescriptor makeFeedbackDelayNode (NodeId id)
     {
         NodeDescriptor d;
@@ -110,8 +99,7 @@ namespace
         return d;
     }
 
-    // Port ids match ProjectController::buildDescriptor's NodeKind::Resampler
-    // case exactly.
+    // Port ids match buildDescriptor's Resampler case.
     NodeDescriptor makeResamplerNode (NodeId id)
     {
         NodeDescriptor d;
@@ -124,8 +112,7 @@ namespace
         return d;
     }
 
-    // Port/param ids match ProjectController::buildDescriptor's NodeKind::Oscillator
-    // case exactly.
+    // Ids match buildDescriptor's Oscillator case.
     NodeDescriptor makeOscillatorNode (NodeId id)
     {
         NodeDescriptor d;
@@ -134,17 +121,12 @@ namespace
         d.canvasPosition = { 100.0f, 100.0f };
         d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });
         d.ports.push_back ({ 2, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-        // sumsWiderSources = true - mirrors ProjectController::buildDescriptor's
-        // real NodeKind::Oscillator case (see PortDescriptor::sumsWiderSources's
-        // own comment): FM In is the one port with an approved "sum L+R"
-        // decision behind it, so runOscillatorFmInSumsStereoSourceTest below
-        // needs this fixture to match production's real descriptor shape.
+        // FM In sums wider sources, as in production.
         d.ports.push_back ({ 3, "FM In", PortKind::Audio, PortDirection::In, 1, /* sumsWiderSources */ true });
         return d;
     }
 
-    // Port/param ids match ProjectController::buildDescriptor's NodeKind::Lfo
-    // case exactly.
+    // Ids match buildDescriptor's Lfo case.
     NodeDescriptor makeLfoNode (NodeId id)
     {
         NodeDescriptor d;
@@ -160,10 +142,7 @@ namespace
         return d;
     }
 
-    // Port/param ids match ProjectController::buildDescriptor's
-    // NodeKind::Envelope case. Only the subset the sub-block modulation
-    // test actually touches is populated: the native unipolar [0,1] Mod Out
-    // port, the MIDI Retrigger in, and the ADSR params it sets.
+    // Envelope subset used by the sub-block test.
     NodeDescriptor makeEnvelopeNode (NodeId id)
     {
         NodeDescriptor d;
@@ -181,9 +160,7 @@ namespace
         return d;
     }
 
-    // makeOscillatorNode (above) sets ports only. This variant also adds
-    // the Coarse Tune param so setControlTarget can land a Control edge on
-    // it - range and default match buildDescriptor's real Oscillator case.
+    // Oscillator with Coarse Tune, for a Control target.
     NodeDescriptor makeOscillatorNodeWithCoarseTune (NodeId id)
     {
         NodeDescriptor d = makeOscillatorNode (id);
@@ -191,15 +168,8 @@ namespace
         return d;
     }
 
-    // Test-only ParameterizedNode that just records whatever
-    // ModulationRouter::deliverBlock() sends it - runPerSampleModulationRampTest
-    // uses this to inspect the router's own resolution directly, without
-    // needing a real live processor or graph: deliverBlock() only ever reads
-    // a ModulationRoute's `target.nativeTarget` as a bare ParameterizedNode*,
-    // so this stands in for one with no AudioProcessor/GraphModel wiring
-    // required at all. setParamValueRamp copies its buffer (only valid for
-    // the duration of the call, per ParameterizedNode.h's own comment)
-    // rather than holding the pointer.
+    // Records what deliverBlock() sends, with no processor.
+    // Ramp buffers are copied: valid only during call.
     class RecordingParamTarget final : public ParameterizedNode
     {
     public:
@@ -214,8 +184,7 @@ namespace
         std::vector<std::vector<float>> rampCalls;
     };
 
-    // Mirrors the calling convention documented on ProjectState: validate and
-    // assign the id via GraphModel, then mirror it into the tree.
+    // ProjectState convention: GraphModel assigns the id first.
     EdgeId connectBoth (GraphModel& model, ProjectState& state,
                         NodeId from, PortId fromPort, NodeId to, PortId toPort)
     {
@@ -225,19 +194,8 @@ namespace
         return id;
     }
 
-    // M10: a minimal juce::AudioPluginInstance stub (same minimal override
-    // set SandboxedPluginNode already establishes) that just records the
-    // pitch of every note-on it receives - stands in for a real hosted
-    // instrument so runPianoRollMidiWiringTest can prove GraphModel::
-    // wireLiveConnection's new Midi branch actually delivers events through
-    // a real AudioProcessorGraph::processBlock(), not just that connect()
-    // records the topology. A second PianoRollProcessor wouldn't do here -
-    // AudioProcessorGraph::isConnectionLegal refuses a Midi connection
-    // unless the destination's acceptsMidi() is true (confirmed by reading
-    // juce_AudioProcessorGraph.cpp), and PianoRollProcessor's is false (it's
-    // a source, not a sink) - so the destination has to be something that
-    // actually declares MIDI acceptance, same as buildPluginDescriptor's
-    // real plugin-node case.
+    // Plugin stub recording note-on pitches.
+    // Needed because Midi connections require acceptsMidi().
     class MidiRecordingPlugin final : public juce::AudioPluginInstance
     {
     public:
@@ -260,11 +218,7 @@ namespace
                 const auto msg = metadata.getMessage();
                 if (msg.isNoteOn())
                     receivedPitches.push_back (msg.getNoteNumber());
-                // MidiSwitch's own wiring test (runMidiSwitchWiringTest)
-                // needs to see forced note-offs too, unlike every earlier
-                // user of this fixture, which only ever cared about
-                // note-ons - additive, doesn't change receivedPitches'
-                // existing meaning for any of those.
+                // MidiSwitch tests need forced note-offs too.
                 else if (msg.isNoteOff())
                     receivedNoteOffPitches.push_back (msg.getNoteNumber());
             }
@@ -285,13 +239,7 @@ namespace
         std::vector<int> receivedNoteOffPitches;
     };
 
-    // Node grouping: minimal AudioPluginInstance fixtures for proving real
-    // audio actually crosses a Group's boundary redirect (GraphModel::
-    // wireLiveConnection's Group case), not just that the topology looks
-    // right — same minimal-override-set precedent as MidiRecordingPlugin
-    // above, for audio instead of MIDI. ConstantAudioSource writes a known
-    // value to every sample so a captured value downstream is unambiguous;
-    // AudioCaptureSink records the last block's first sample per channel.
+    // Audio stubs proving signal crosses Group boundaries.
     class ConstantAudioSource final : public juce::AudioPluginInstance
     {
     public:
@@ -370,19 +318,8 @@ namespace
         std::vector<float> lastSamples;
     };
 
-    // AudioCaptureSink's exact analogue, but with a genuine 1-channel
-    // (mono) input bus instead of stereo -
-    // runMonoAudioInputPortTruncatesWithoutSumsWiderSourcesTest uses this
-    // to prove a plain 1-channel audio input port that does NOT set
-    // PortDescriptor::sumsWiderSources still only
-    // ever carries the source's channel 0 through unchanged (the existing,
-    // pre-this-fix truncation behavior every other 1-channel port in the
-    // graph - e.g. a hosted plugin's mono main bus or an enabled mono
-    // sidechain - must keep). A live 1-channel juce::AudioProcessor bus is
-    // needed here, not just a NodeDescriptor with `channels = 1` - JUCE's
-    // own AudioProcessorGraph::isConnectionLegal checks the LIVE
-    // processor's bus layout too, not just GraphModel's own descriptor-
-    // derived channel-range bookkeeping.
+    // Mono capture sink, checking truncation without sumsWiderSources.
+    // JUCE checks the live bus, so mono is real.
     class MonoAudioCaptureSink final : public juce::AudioPluginInstance
     {
     public:
@@ -573,7 +510,7 @@ private:
         GraphModel model;
         model.addNode (makeGainNode (1, 0, 0));
         model.addNode (makeGainNode (2, 200, 0));
-        const auto edgeId = model.connect (1, 2, 2, 1); // node 1 out -> node 2 in
+        const auto edgeId = model.connect (1, 2, 2, 1); // node 1 out -> node 2 in.
 
         expect (edgeId != invalidEdgeId, "connect should succeed for a valid audio-to-audio edge");
         expect (model.containsEdge (edgeId), "edge should exist before removal");
@@ -607,11 +544,11 @@ private:
         model.addNode (makeGainNode (2));
         model.addNode (makeGainNode (3));
 
-        const auto e1 = model.connect (1, 2, 2, 1); // 1 -> 2
-        const auto e2 = model.connect (2, 2, 3, 1); // 2 -> 3
+        const auto e1 = model.connect (1, 2, 2, 1); // 1 -> 2.
+        const auto e2 = model.connect (2, 2, 3, 1); // 2 -> 3.
         expect (e1 != invalidEdgeId && e2 != invalidEdgeId, "the two non-cyclic edges should connect normally");
 
-        const auto closing = model.connect (3, 2, 1, 1); // 3 -> 1, would close 1->2->3->1
+        const auto closing = model.connect (3, 2, 1, 1); // 3 -> 1, closes the loop.
         expect (closing == invalidEdgeId,
                "closing a cycle with three plain Gain nodes and no FeedbackDelay must be rejected");
 
@@ -627,20 +564,18 @@ private:
         model.addNode (makeGainNode (2));
         model.addNode (makeFeedbackDelayNode (3));
 
-        const auto e1 = model.connect (1, 2, 2, 1); // 1 -> 2
-        const auto e2 = model.connect (2, 2, 3, 1); // 2 -> FeedbackDelay.in
+        const auto e1 = model.connect (1, 2, 2, 1); // 1 -> 2.
+        const auto e2 = model.connect (2, 2, 3, 1); // 2 -> FeedbackDelay.in.
         expect (e1 != invalidEdgeId && e2 != invalidEdgeId, "the two non-cyclic edges should connect normally");
 
-        const auto closing = model.connect (3, 2, 1, 1); // FeedbackDelay.out -> 1
+        const auto closing = model.connect (3, 2, 1, 1); // FeedbackDelay.out -> 1.
         expect (closing != invalidEdgeId,
                "closing the same shape of cycle through a FeedbackDelay node must be accepted");
         expect (model.containsEdge (closing), "the accepted closing edge should be stored");
         expectEquals (model.getAllEdges().size(), (size_t) 3, "all three edges of the loop should now exist");
     }
 
-    // 1 -> 2 -> FD -> 1 is legal, but 2 -> 1 then closes 1 -> 2 -> 1 with no
-    // FeedbackDelay on it. The component {1, 2, FD} holds one, which the old
-    // "component has a FeedbackDelay" rule took as enough.
+    // 2 -> 1 closes a loop bypassing the FeedbackDelay.
     void runCycleBypassingFeedbackDelayRejectedTest()
     {
         GraphModel model;
@@ -671,9 +606,8 @@ private:
         expect (restored.containsEdge (1), "only the closing edge goes: 1 -> 2 stays");
         expect (restored.containsEdge (2) && restored.containsEdge (3), "the FeedbackDelay's own cables stay");
 
-        // Two illegal loops sharing nodes: 1 -> 2 -> 3 -> 1 and 2 -> 3 -> 2.
-        // The last-restored cable of the component goes first (3 -> 2),
-        // then that of what is left (3 -> 1). 1 -> 2 -> 3 survives.
+        // Nested loops: last-restored cables go first.
+        // 1 -> 2 -> 3 survives.
         GraphModel nested;
         nested.addNode (makeGainNode (1));
         nested.addNode (makeGainNode (2));
@@ -689,11 +623,8 @@ private:
         expectEquals (nested.getAllEdges().size(), (size_t) 2, "nothing else is removed");
     }
 
-    // Gain -> Envelope Follower (audio), Follower -> Gain's level (Control):
-    // a sidechain on the follower's own source. The Control edge is
-    // delivered between passes and never becomes a graph connection, so
-    // there is no loop. It used to count as one: the audio cable was refused
-    // when wired second, and dropped from the project on every load.
+    // Follower modulating its own source is no cycle.
+    // Control edges never become graph connections.
     void runControlEdgeIsNoCycleTest()
     {
         const auto makeFollower = [] (NodeId id)
@@ -725,12 +656,7 @@ private:
         expect (model.containsEdge (mod) && model.containsEdge (audio), "the load pass must keep both cables");
     }
 
-    // Resampler node design: one logical node is backed by two real
-    // AudioProcessorGraph nodes (ResamplerCaptureProcessor at the ordinary
-    // id, ResamplerPlaybackProcessor at its own reserved id) - see
-    // GraphModel::addLiveResamplerNode. Verified purely by live node COUNT
-    // deltas (same precedent runEdgeLevelTapLifecycleTest already
-    // establishes), not by reaching into either private id-mapping method.
+    // Resampler has two live nodes; checked by count.
     void runResamplerLiveNodeLifecycleTest()
     {
         GraphModel model;
@@ -758,11 +684,7 @@ private:
         model.addNode (makeGainNode (2));
         model.addNode (makeResamplerNode (3));
 
-        // A native Gain node reports no latency of its own, so the two are
-        // given one here through juce::AudioProcessor's own public setter.
-        // The walk under test reads exactly that number, and a genuinely
-        // latent node (a hosted plugin) would be a far heavier fixture than
-        // what is purely a graph-traversal question needs.
+        // Set latency by hand instead of hosting plugins.
         if (auto* p = model.getLiveProcessor (1)) p->setLatencySamples (128);
         if (auto* p = model.getLiveProcessor (2)) p->setLatencySamples (64);
 
@@ -774,39 +696,15 @@ private:
         expectEquals (model.getUpstreamAudioLatencySamples (2), 128, "one hop upstream reports that hop's own latency");
         expectEquals (model.getUpstreamAudioLatencySamples (3), 192, "two hops sum along the path");
 
-        // Closing the loop back through the Resampler is legal
-        // (nodeKindBreaksFeedbackCycle) - the walk must terminate on it
-        // rather than accumulate around the cycle forever.
+        // Legal Resampler loop: the walk must terminate.
         expect (model.connect (3, 2, 1, 1) != invalidEdgeId, "Resampler.Audio Out -> Gain1.in closes a legal cycle");
         expectEquals (model.getUpstreamAudioLatencySamples (3), 192,
                       "a cycle through the Resampler must not change (or unbound) the figure");
     }
 
-    // Regression test for the gap the oscillator-FM feature's final review
-    // caught: the approved design (the removed spec 2026-08-24-oscillator-fm-design (git history)'s "FM-In is mono, stereo wire summed L+R")
-    // was documented but never actually implemented - wireLiveConnection's
-    // channel-wiring loop used to only ever carry a 2-channel source's
-    // channel 0 through to a 1-channel destination, silently dropping
-    // channel 1 instead of summing it. FM In (Oscillator's "FM In", port id
-    // 3, one channel) is the only port that currently OPTS IN to that
-    // summing - PortDescriptor::sumsWiderSources == true, decided in one
-    // place by GraphTypes.h's portSumsWiderSources(). It is emphatically
-    // NOT the only 1-channel audio input port that can exist: a hosted
-    // plugin declaring a mono main bus (or an enabled mono sidechain) gets
-    // one too, straight from its own live JUCE bus layout, and must keep
-    // truncating - that's exactly what
-    // runMonoAudioInputPortTruncatesWithoutSumsWiderSourcesTest just below
-    // exists to hold in place.
-    //
-    // Uses ConstantAudioSource/AudioCaptureSink's own file (this test only
-    // needs the source half) and getEdgeLevel's own established pattern
-    // (runMeterNodePassthroughTest) for the signal-level half: the level
-    // tap sitting on this edge is a byte-identical pass-through
-    // (LevelTapProcessor's own class comment), so whatever peak it reports
-    // is exactly what reaches the Oscillator's live FM In bus, sample for
-    // sample - a clean way to prove the SUM actually lands on the
-    // destination without needing to reason about the Oscillator's own FM
-    // oversampling/crossfade engine at all.
+    // FM In must sum stereo into its mono input.
+    // Other mono ports still truncate, tested below.
+    // The edge tap's peak shows what arrives.
     void runOscillatorFmInSumsStereoSourceTest()
     {
         GraphModel model;
@@ -815,11 +713,7 @@ private:
         sourceDesc.id = 1;
         sourceDesc.kind = NodeKind::PluginInstance;
         sourceDesc.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::Out, 2 });
-        // Same value on both channels (ConstantAudioSource writes it to
-        // every channel it has) - if the fix is working, the tap should
-        // read 2x this value (0.3 + 0.3), not 1x (which is what channel-0-
-        // only truncation would still produce, since both channels happen
-        // to carry the same value here).
+        // Equal channels: summing reads 2x, truncation 1x.
         constexpr float channelValue = 0.3f;
         model.addPluginNode (sourceDesc, std::make_unique<ConstantAudioSource> (channelValue));
 
@@ -837,15 +731,8 @@ private:
 
         auto& graph = model.getAudioProcessorGraph();
 
-        // Topology check: both of the source's channels should now be
-        // wired out (not just channel 0), both landing on the SAME
-        // destination node/channel - the tap's one mono channel.
-        // GraphModel::toGraphNodeId(NodeId) is a private identity mapping
-        // onto the raw NodeID value (confirmed by reading GraphModel.cpp;
-        // the same equivalence is already relied on elsewhere in this file
-        // for a manually-added node, e.g. the Group-boundary tests'
-        // "groupInputGraphId" comment), so the source's own graph node id
-        // is just NodeID{1} here - no private access needed to check this.
+        // Both source channels wire to the tap's mono channel.
+        // The source's graph node id equals its NodeId.
         const juce::AudioProcessorGraph::NodeID sourceGraphId { 1 };
         std::vector<juce::AudioProcessorGraph::Connection> fromSource;
         for (const auto& c : graph.getConnections())
@@ -876,16 +763,13 @@ private:
         expect (sawChannel0, "source channel 0 (Left) should be wired into the tap");
         expect (sawChannel1, "source channel 1 (Right) should ALSO be wired into the tap, not dropped");
 
-        // Signal-level check: render real audio and confirm the tap's
-        // reported peak reflects both channels summed.
+        // Signal check: the tap peak shows both summed.
         graph.setPlayConfigDetails (0, 2, 44100.0, 512);
         graph.prepareToPlay (44100.0, 512);
 
         juce::AudioBuffer<float> buffer (2, 512);
         juce::MidiBuffer midi;
-        // Several blocks so the tap's own peak-hold/RMS ballistics
-        // (LevelTapProcessor.h, ~300ms release) have time to settle near
-        // the constant source's true summed value, not just a partial rise.
+        // Several blocks let the tap ballistics settle.
         for (int i = 0; i < 40; ++i)
             graph.processBlock (buffer, midi);
 
@@ -1027,7 +911,7 @@ private:
     {
         GraphModel model;
         model.getTransportState().setSampleRate (800.0);
-        model.getTransportState().setTempo (60.0);   // samplesPerBeat=800, block=200=0.25 beat
+        model.getTransportState().setTempo (60.0);   // samplesPerBeat=800, block=200=0.25 beat.
 
         NodeDescriptor sequencer;
         sequencer.id = 1;
@@ -1042,11 +926,8 @@ private:
         triggerSource.kind = NodeKind::PianoRoll;
         triggerSource.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (triggerSource);
-        // One pulse at beat 0.5625 (block 2's own sample 50) - a
-        // deliberately different pitch (1, not 60) to also prove a
-        // trigger's own pitch is irrelevant. Lands well after the
-        // Sequencer's own step-0 note-on (block 0), while it's still
-        // sounding.
+        // Trigger pulse while step 0 still sounds.
+        // Pitch 1 shows trigger pitch is irrelevant.
         model.setPianoRollPattern (2, { { 1, 0.5625, 0.05, 1.0f } }, 8.0);
 
         NodeDescriptor receiverDesc;
@@ -1057,8 +938,8 @@ private:
         auto* receiver = receiverInstance.get();
         model.addPluginNode (receiverDesc, std::move (receiverInstance));
 
-        const auto edgeTrigger = model.connect (2, 1, 1, 2);   // trigger source -> Sequencer's Trigger In
-        const auto edgeOut = model.connect (1, 1, 3, 1);       // Sequencer MIDI Out -> receiver
+        const auto edgeTrigger = model.connect (2, 1, 1, 2);   // trigger source -> Sequencer's Trigger In.
+        const auto edgeOut = model.connect (1, 1, 3, 1);       // Sequencer MIDI Out -> receiver.
         expect (edgeTrigger != invalidEdgeId && edgeOut != invalidEdgeId);
 
         auto& graph = model.getAudioProcessorGraph();
@@ -1076,13 +957,8 @@ private:
             model.getTransportState().advance (200);
         }
 
-        // Block 0 fires the Sequencer's own step-0 note-on; block 2 is
-        // where the PianoRoll's own trigger pulse actually lands and must
-        // be forwarded through as a real Note On into the Sequencer's live
-        // Trigger In port, cutting the still-sounding note and restarting
-        // it - proving GraphModel::connect/wireLiveConnection genuinely
-        // deliver a MIDI edge into this new port, not just that the
-        // descriptor lists it.
+        // The block 2 pulse must retrigger the Sequencer.
+        // That proves the MIDI edge actually delivers.
         expect (receiver->receivedPitches.size() >= 2,
                 "the receiver should see the initial note-on and at least one trigger-restarted note-on");
         expect (! receiver->receivedNoteOffPitches.empty(),
@@ -1094,20 +970,9 @@ private:
         graph.releaseResources();
     }
 
-    // The test that specifically proves MidiSwitch's multi-real-node MIDI
-    // disambiguation actually works end to end, not just that ports
-    // connect: two distinct upstream PianoRoll sources wired to two
-    // different MidiSwitch input ports, a plugin receiver wired to its one
-    // MIDI Out, run across a grid boundary in Manual mode (a queued switch)
-    // — the recorded output must only ever contain one source's notes at a
-    // time, and a forced note-off must appear at the switch point for the
-    // outgoing source's still-sounding note.
-    //
-    // Grid = 1 quarter-beat-of-a-bar (setMidiSwitchState(1, 4, ...) below,
-    // 1/4 = 0.25 beats), tempo/sample-rate chosen the same way every other MIDI-timing
-    // test in this file is (samplesPerBeat = 800 at 800Hz/60bpm) so the
-    // grid boundary lands exactly at the end of block 0 (200 samples = 0.25
-    // beats).
+    // End to end: only one source passes at a time.
+    // A switch forces a note-off for the outgoing note.
+    // samplesPerBeat 800, 1/4-bar grid, block 200 samples.
     void runMidiSwitchWiringTest()
     {
         GraphModel model;
@@ -1119,8 +984,7 @@ private:
         sourceA.kind = NodeKind::PianoRoll;
         sourceA.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (sourceA);
-        // Sounding from beat 0, long enough to still be "on" when the
-        // switch happens - proves the forced-note-off path.
+        // Still sounding at the switch: forced note-off path.
         model.setPianoRollPattern (1, { { 60, 0.0, 4.0, 1.0f } }, 8.0);
 
         NodeDescriptor sourceB;
@@ -1128,11 +992,8 @@ private:
         sourceB.kind = NodeKind::PianoRoll;
         sourceB.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (sourceB);
-        // A distinct pitch (72, not 60) starting right at the grid
-        // boundary the switch lands on (beat 0.5, the start of block 2), so
-        // its note-on is unambiguous evidence input B is the one now
-        // flowing through. A second note at beat 0.25, while A is still
-        // active, must never pass: events route by their own sample.
+        // Pitch 72 at the boundary proves input B flows.
+        // Pitch 70 while A is active must never pass.
         model.setPianoRollPattern (2, { { 70, 0.25, 0.2, 1.0f }, { 72, 0.5, 4.0, 1.0f } }, 8.0);
 
         NodeDescriptor midiSwitch;
@@ -1142,7 +1003,7 @@ private:
         midiSwitch.ports.push_back ({ 2, "MIDI In 2", PortKind::Midi, PortDirection::In, 0 });
         midiSwitch.ports.push_back ({ 3, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (midiSwitch);
-        // 1/4 (of a bar) grid, Manual mode - see this test's own comment.
+        // 1/4 bar grid, Manual mode.
         model.setMidiSwitchState (3, MidiSwitchMode::Manual, 1, 4, {}, {});
 
         NodeDescriptor receiverDesc;
@@ -1153,9 +1014,9 @@ private:
         auto* receiver = receiverInstance.get();
         model.addPluginNode (receiverDesc, std::move (receiverInstance));
 
-        const auto edgeA = model.connect (1, 1, 3, 1);   // source A -> MidiSwitch In 1
-        const auto edgeB = model.connect (2, 1, 3, 2);   // source B -> MidiSwitch In 2
-        const auto edgeOut = model.connect (3, 3, 4, 1); // MidiSwitch Out -> receiver
+        const auto edgeA = model.connect (1, 1, 3, 1);   // source A -> MidiSwitch In 1.
+        const auto edgeB = model.connect (2, 1, 3, 2);   // source B -> MidiSwitch In 2.
+        const auto edgeOut = model.connect (3, 3, 4, 1); // MidiSwitch Out -> receiver.
         expect (edgeA != invalidEdgeId && edgeB != invalidEdgeId && edgeOut != invalidEdgeId,
                "all three edges (two distinct MIDI sources into two different MidiSwitch inputs, "
                "plus its own MIDI Out into a receiver) should connect");
@@ -1166,9 +1027,7 @@ private:
 
         juce::AudioBuffer<float> buffer (0, 200);
 
-        // Block 0: [0, 0.25) beats - source A's note-on should reach the
-        // receiver; source B hasn't started yet (its note-on is exactly at
-        // beat 0.25, the block boundary, so it belongs to block 1).
+        // Block 0: A's note-on arrives; B starts in block 1.
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
         model.getTransportState().advance (200);
 
@@ -1179,8 +1038,7 @@ private:
                 == receiver->receivedPitches.end(),
                "source B's pitch 72 must not appear before the switch - only one input is ever active at a time");
 
-        // Queue a manual switch to input 2 - lands on the next grid
-        // boundary block 1 crosses: beat 0.5, its very end.
+        // The queued switch lands at beat 0.5.
         model.queueMidiSwitchInput (3, 2);
 
         receiver->receivedPitches.clear();
@@ -1210,9 +1068,8 @@ private:
         graph.releaseResources();
     }
 
-    // Melody C# (61) into MIDI In, a D (62) into Key. In C major 61 would
-    // snap to 60; with Key D held it is in D major and passes as 61. The
-    // Key note itself must never reach MIDI Out.
+    // Key D puts C# in D major, so it passes.
+    // The Key note never reaches MIDI Out.
     void runScaleFitKeyWiringTest()
     {
         GraphModel model;
@@ -1226,12 +1083,11 @@ private:
             roll.kind = NodeKind::PianoRoll;
             roll.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
             model.addNode (roll);
-            // From beat 0.25 (block 1), not 0: each new edge's tap sends a
-            // CC 123 flush in block 0, which would also clear the Key note.
+            // From block 1: block 0 carries each edge's CC 123.
             model.setPianoRollPattern (id, { { pitch, 0.25, 4.0, 1.0f } }, 8.0);
         };
-        addRoll (1, 61);   // melody
-        addRoll (2, 62);   // key
+        addRoll (1, 61);   // melody.
+        addRoll (2, 62);   // key.
 
         const auto nodesBefore = model.getAudioProcessorGraph().getNumNodes();
 
@@ -1295,7 +1151,7 @@ private:
         roll.kind = NodeKind::PianoRoll;
         roll.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (roll);
-        // From beat 0.25 (block 1): block 0 carries each new edge's CC 123.
+        // From block 1: block 0 carries each edge's CC 123.
         model.setPianoRollPattern (1, { { 48, 0.25, 1.0, 1.0f }, { 72, 0.25, 1.0, 1.0f } }, 8.0);
 
         const auto nodesBefore = model.getAudioProcessorGraph().getNumNodes();
@@ -1353,16 +1209,8 @@ private:
         expect (graph.getNumNodes() == nodesBefore, "removing the splitter removes its hidden outputs and edge taps too");
     }
 
-    // Reported bug: switching a MidiSwitch's active input while a note was
-    // held could leave that note stuck sounding forever if the user then
-    // tried to fix it by removing the wire feeding that input - disconnect
-    // only ever tore down the edge, it never told MidiSwitchOutputProcessor
-    // its active input's source was gone, and the processor's own
-    // note-tracking only reacts to the active PORT changing, which a bare
-    // disconnect on the still-active port never does. Proves both halves of
-    // the fix: disconnecting the ACTIVE input's edge force-releases its
-    // sounding note, and disconnecting an INACTIVE input's edge does NOT
-    // touch the active input's still-sounding note (no spurious cutoff).
+    // Disconnecting the active input must release its note.
+    // Disconnecting an inactive input must not.
     void runMidiSwitchDisconnectActiveInputForceReleasesTest()
     {
         GraphModel model;
@@ -1374,9 +1222,7 @@ private:
         sourceA.kind = NodeKind::PianoRoll;
         sourceA.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (sourceA);
-        // Long enough (8 beats in an 8-beat loop) to still be "on" for
-        // every block this test runs - standing in for a real MIDI
-        // keyboard's key genuinely still held down when the wire is pulled.
+        // Long note, like a key held while unplugging.
         model.setPianoRollPattern (1, { { 60, 0.0, 8.0, 1.0f } }, 8.0);
 
         NodeDescriptor sourceB;
@@ -1384,8 +1230,7 @@ private:
         sourceB.kind = NodeKind::PianoRoll;
         sourceB.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (sourceB);
-        // Never active in this test - only here to prove disconnecting it
-        // has no effect on input 1's sounding note.
+        // Never active; disconnecting it must do nothing.
 
         NodeDescriptor midiSwitch;
         midiSwitch.id = 3;
@@ -1394,7 +1239,7 @@ private:
         midiSwitch.ports.push_back ({ 2, "MIDI In 2", PortKind::Midi, PortDirection::In, 0 });
         midiSwitch.ports.push_back ({ 3, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (midiSwitch);
-        model.setMidiSwitchState (3, MidiSwitchMode::Manual, 1, 4, {}, {});   // Manual: input 1 stays active throughout
+        model.setMidiSwitchState (3, MidiSwitchMode::Manual, 1, 4, {}, {});   // Manual: input 1 stays active.
 
         NodeDescriptor receiverDesc;
         receiverDesc.id = 4;
@@ -1404,9 +1249,9 @@ private:
         auto* receiver = receiverInstance.get();
         model.addPluginNode (receiverDesc, std::move (receiverInstance));
 
-        const auto edgeA = model.connect (1, 1, 3, 1);   // source A -> MidiSwitch In 1 (active)
-        const auto edgeB = model.connect (2, 1, 3, 2);   // source B -> MidiSwitch In 2 (inactive)
-        const auto edgeOut = model.connect (3, 3, 4, 1); // MidiSwitch Out -> receiver
+        const auto edgeA = model.connect (1, 1, 3, 1);   // source A -> MidiSwitch In 1, active.
+        const auto edgeB = model.connect (2, 1, 3, 2);   // source B -> MidiSwitch In 2, inactive.
+        const auto edgeOut = model.connect (3, 3, 4, 1); // MidiSwitch Out -> receiver.
         expect (edgeA != invalidEdgeId && edgeB != invalidEdgeId && edgeOut != invalidEdgeId,
                "all three edges should connect");
 
@@ -1416,16 +1261,14 @@ private:
 
         juce::AudioBuffer<float> buffer (0, 200);
 
-        // Block 0: input 1's note-on reaches the receiver, and stays
-        // "sounding" as far as MidiSwitchOutputProcessor can tell.
+        // Block 0: input 1's note-on arrives and sustains.
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
         model.getTransportState().advance (200);
         expect (std::find (receiver->receivedPitches.begin(), receiver->receivedPitches.end(), 60)
                 != receiver->receivedPitches.end(),
                "input 1's note-on should reach the receiver");
 
-        // Disconnecting the INACTIVE input (2) must not force any release -
-        // nothing sounding came from it.
+        // Disconnecting inactive input 2 must release nothing.
         model.disconnect (edgeB);
         receiver->receivedNoteOffPitches.clear();
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
@@ -1433,9 +1276,7 @@ private:
         expect (receiver->receivedNoteOffPitches.empty(),
                "disconnecting an inactive input's edge must not force-release the active input's sounding note");
 
-        // Disconnecting the ACTIVE input (1) - its source is now gone and
-        // can never send pitch 60's real note-off itself. This is the bug:
-        // before the fix, nothing here ever released it.
+        // Active input's source is gone; release must happen.
         model.disconnect (edgeA);
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
         model.getTransportState().advance (200);
@@ -1454,28 +1295,14 @@ private:
         graph.releaseResources();
     }
 
-    // Trigger mode pass: proves the dedicated "Trigger In" port
-    // (MidiSwitchOutputProcessor::triggerInPortId) is a real, live-wired
-    // MIDI destination through GraphModel::connect()/wireLiveConnection —
-    // not just that the standalone processor advances when handed events
-    // directly (MidiSwitchProcessorTests.cpp's own Trigger tests already
-    // cover that offline). Two PianoRoll sources feed MidiSwitch's two
-    // numbered inputs, a THIRD PianoRoll feeds its Trigger In with one
-    // note (a pure trigger pulse — its own pitch is never passed through,
-    // only its Note On timing matters), and a receiver plugin is wired to
-    // MidiSwitch's own MIDI Out. A Trigger In Note On only ARMS the next
-    // step — the switch itself commits at the next grid boundary, exactly
-    // like a manual click-to-queue (GraphTypes.h's MidiSwitchMode comment) —
-    // so the trigger pulse fires early in the bar (beat 0.25) while source
-    // B's own note is scheduled to start right at the 1-beat grid boundary
-    // (beat 1.0) where the arm actually commits, same "the newly-active
-    // input's note-on lands in the same block the switch itself happens"
-    // shape runMidiSwitchWiringTest already uses.
+    // Trigger In is live-wired through the real graph.
+    // A trigger only arms; the grid boundary commits.
+    // Pulse at beat 0.25, B starts at beat 1.0.
     void runMidiSwitchTriggerWiringTest()
     {
         GraphModel model;
         model.getTransportState().setSampleRate (800.0);
-        model.getTransportState().setTempo (60.0);   // samplesPerBeat = 800, block = 200 samples = 0.25 beat
+        model.getTransportState().setTempo (60.0);   // samplesPerBeat = 800, block = 200 samples.
 
         NodeDescriptor sourceA;
         sourceA.id = 1;
@@ -1489,9 +1316,7 @@ private:
         sourceB.kind = NodeKind::PianoRoll;
         sourceB.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (sourceB);
-        // Starts at beat 1.0 - the 1-beat grid boundary where the trigger's
-        // arm (below) actually commits, so its own note-on is captured in
-        // the exact block the switch to it happens.
+        // Starts at beat 1.0, where the switch commits.
         model.setPianoRollPattern (2, { { 72, 1.0, 4.0, 1.0f } }, 8.0);
 
         NodeDescriptor triggerSource;
@@ -1499,9 +1324,7 @@ private:
         triggerSource.kind = NodeKind::PianoRoll;
         triggerSource.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (triggerSource);
-        // Pitch is irrelevant, only Note On timing matters to a Trigger In
-        // port. The pulse at beat 0.25 arms the sequence's step 1 (input 2) -
-        // well before the grid boundary at beat 1.0, where it actually commits.
+        // Only timing matters. Arms step 1 early.
         model.setPianoRollPattern (3, { { 1, 0.25, 0.1, 1.0f } }, 8.0);
 
         NodeDescriptor midiSwitch;
@@ -1522,10 +1345,10 @@ private:
         auto* receiver = receiverInstance.get();
         model.addPluginNode (receiverDesc, std::move (receiverInstance));
 
-        const auto edgeA = model.connect (1, 1, 4, 1);                                     // source A -> In 1
-        const auto edgeB = model.connect (2, 1, 4, 2);                                     // source B -> In 2
-        const auto edgeTrigger = model.connect (3, 1, 4, MidiSwitchOutputProcessor::triggerInPortId);   // trigger source -> Trigger In
-        const auto edgeOut = model.connect (4, 3, 5, 1);                                   // MidiSwitch Out -> receiver
+        const auto edgeA = model.connect (1, 1, 4, 1);                                     // source A -> In 1.
+        const auto edgeB = model.connect (2, 1, 4, 2);                                     // source B -> In 2.
+        const auto edgeTrigger = model.connect (3, 1, 4, MidiSwitchOutputProcessor::triggerInPortId);   // trigger source -> Trigger In.
+        const auto edgeOut = model.connect (4, 3, 5, 1);                                   // MidiSwitch Out -> receiver.
         expect (edgeA != invalidEdgeId && edgeB != invalidEdgeId && edgeTrigger != invalidEdgeId && edgeOut != invalidEdgeId,
                "every edge, including the one into the dedicated Trigger In port, should connect");
 
@@ -1535,18 +1358,15 @@ private:
 
         juce::AudioBuffer<float> buffer (0, 200);
 
-        // Block 0: [0, 0.25) - source A's note-on passes through; step 0
-        // (input 1) is active and no trigger has fired yet.
+        // Block 0: A's note passes; no trigger yet.
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
         model.getTransportState().advance (200);
         expect (std::find (receiver->receivedPitches.begin(), receiver->receivedPitches.end(), 60)
                 != receiver->receivedPitches.end(),
                "source A's note should pass through before any trigger fires");
 
-        // Block 1: [0.25, 0.5) - the trigger pulse lands here, ARMING step 1
-        // (input 2) — well before the 1-beat grid boundary at beat 1.0, so
-        // this must NOT switch yet (the reported bug: triggering used to
-        // ignore the grid entirely).
+        // Block 1: the pulse arms step 1 only.
+        // It must not switch before the grid boundary.
         receiver->receivedPitches.clear();
         receiver->receivedNoteOffPitches.clear();
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
@@ -1556,7 +1376,7 @@ private:
         expect (switchProc != nullptr, "the MidiSwitch node should have a live output processor");
         expectEquals (switchProc->getActiveInput(), (PortId) 1, "arming must not switch before the next grid boundary");
 
-        // Blocks 2-3: [0.5, 1.0) - waiting for the grid boundary.
+        // Blocks 2-3: [0.5, 1.0), waiting for the boundary.
         for (int b = 0; b < 2; ++b)
         {
             juce::MidiBuffer midi;
@@ -1564,16 +1384,13 @@ private:
             model.getTransportState().advance (200);
         }
 
-        // Block 3's own boundary crossing (beat 1.0) committed the armed
-        // step, forcing a note-off for input 1's still-sounding pitch 60.
+        // Beat 1.0 committed, forcing pitch 60's note-off.
         expectEquals (switchProc->getActiveInput(), (PortId) 2, "the armed step should commit exactly on the next grid boundary");
         expect (std::find (receiver->receivedNoteOffPitches.begin(), receiver->receivedNoteOffPitches.end(), 60)
                 != receiver->receivedNoteOffPitches.end(),
                "switching away from input 1 must force a note-off for its still-sounding pitch 60");
 
-        // Block 4: [1.0, 1.25) - source B's own note-on (scheduled at beat
-        // 1.0, the exact instant the switch committed) is captured on THIS
-        // block, now that input 2 is active.
+        // Block 4: B's note-on is captured.
         { juce::MidiBuffer midi; graph.processBlock (buffer, midi); }
         model.getTransportState().advance (200);
         expect (std::find (receiver->receivedPitches.begin(), receiver->receivedPitches.end(), 72)
@@ -1583,16 +1400,9 @@ private:
         graph.releaseResources();
     }
 
-    // AudioSwitch's exact analogue of runMidiSwitchWiringTest above, using
-    // ConstantAudioSource/AudioCaptureSink (this file's own audio-domain
-    // fixtures, already used by e.g. runMeterNodePassthroughTest) instead
-    // of MidiRecordingPlugin - proves the live-graph channel-range wiring
-    // (GraphModel::audioChannelRangeForPort's own NodeKind::AudioSwitch
-    // branch) actually works end to end, not just the offline processor
-    // logic AudioSwitchProcessorTests.cpp already covers. AudioCaptureSink
-    // only ever records a block's OWN sample 0, so every check here runs
-    // several blocks after the switch to guarantee the ~6-sample crossfade
-    // (AudioSwitchProcessor::crossfadeSeconds) has long since settled.
+    // AudioSwitch counterpart, proving live channel-range wiring.
+    // The sink records sample 0, so run extra blocks.
+    // That lets the ~6-sample crossfade settle.
     void runAudioSwitchWiringTest()
     {
         GraphModel model;
@@ -1619,8 +1429,7 @@ private:
         audioSwitch.ports.push_back ({ AudioSwitchProcessor::audioOutPortId, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
         audioSwitch.ports.push_back ({ AudioSwitchProcessor::triggerInPortId, "Trigger In", PortKind::Midi, PortDirection::In, 0 });
         model.addNode (audioSwitch);
-        // 1/4 (of a bar) grid, Manual mode - same convention
-        // runMidiSwitchWiringTest's own comment establishes.
+        // 1/4 bar grid, Manual mode.
         model.setAudioSwitchState (3, AudioSwitchMode::Manual, 1, 4, {}, {});
 
         NodeDescriptor sinkDesc;
@@ -1631,9 +1440,9 @@ private:
         auto* sink = sinkInstance.get();
         model.addPluginNode (sinkDesc, std::move (sinkInstance));
 
-        const auto edgeA = model.connect (1, 1, 3, 1);                                        // source A -> AudioSwitch In 1
-        const auto edgeB = model.connect (2, 1, 3, 2);                                        // source B -> AudioSwitch In 2
-        const auto edgeOut = model.connect (3, AudioSwitchProcessor::audioOutPortId, 4, 1);   // AudioSwitch Out -> sink
+        const auto edgeA = model.connect (1, 1, 3, 1);                                        // source A -> AudioSwitch In 1.
+        const auto edgeB = model.connect (2, 1, 3, 2);                                        // source B -> AudioSwitch In 2.
+        const auto edgeOut = model.connect (3, AudioSwitchProcessor::audioOutPortId, 4, 1);   // AudioSwitch Out -> sink.
         expect (edgeA != invalidEdgeId && edgeB != invalidEdgeId && edgeOut != invalidEdgeId,
                "all three edges (two distinct audio sources into two different AudioSwitch inputs, "
                "plus its own Audio Out into a sink) should connect");
@@ -1645,9 +1454,7 @@ private:
         juce::AudioBuffer<float> buffer (2, 200);
         juce::MidiBuffer midi;
 
-        // Block 0: the very first sound is a hard snap onto input 1
-        // (nothing to fade from - see AudioSwitchProcessor::snapRailsTo),
-        // so the sink should already read source A's value cleanly.
+        // First sound snaps to input 1, no fade.
         graph.processBlock (buffer, midi);
         model.getTransportState().advance (200);
         expect (! sink->lastSamples.empty(), "the sink should have received a block");
@@ -1656,8 +1463,7 @@ private:
         expect (std::abs (sink->lastSamples[0] - (-0.3f)) > 0.02f,
                "source B's value must not appear before the switch - only one input is ever active at a time");
 
-        // Queue a manual switch to input 2 - lands on the very next grid
-        // boundary (a quarter-beat grid, so the very next block).
+        // Switch lands on the next block's boundary.
         model.queueAudioSwitchInput (3, 2);
 
         for (int i = 0; i < 4; ++i)
@@ -1672,15 +1478,8 @@ private:
         graph.releaseResources();
     }
 
-    // The main regression risk of routing every live connection through a
-    // per-edge LevelTapProcessor (GraphModel::wireLiveConnection): the tap
-    // is a real extra AudioProcessorGraph node keyed by EdgeId, entirely
-    // separate from the two endpoint nodes' own NodeIDs, so it needs its own
-    // explicit teardown — removeNode()'s pre-existing reliance on
-    // graph.removeNode() cascading connection cleanup only covers the
-    // *node* being removed, not a third node (the tap) that merely touched
-    // it. Correctness of the level math itself is covered directly in
-    // NodeProcessorTests.cpp; this only checks the tap node's lifecycle.
+    // Edge taps are separate nodes needing explicit teardown.
+    // Level math is tested in NodeProcessorTests.cpp.
     void runEdgeLevelTapLifecycleTest()
     {
         GraphModel model;
@@ -1694,7 +1493,7 @@ private:
 
         const auto baselineNodeCount = model.getAudioProcessorGraph().getNumNodes();
 
-        const auto edgeId = model.connect (1, 2, 2, 1); // node 1 out -> node 2 in
+        const auto edgeId = model.connect (1, 2, 2, 1); // node 1 out -> node 2 in.
         expect (edgeId != invalidEdgeId, "connect should succeed");
         expectWithinAbsoluteError (model.getEdgeLevel (edgeId), 0.0f, 1.0e-6f,
                                    "a freshly-wired edge with no audio flowing yet should read 0");
@@ -1724,15 +1523,8 @@ private:
         expect (! model.containsEdge (edgeId2), "the edge touching the removed node should also be gone");
     }
 
-    // NodeKind::Meter's live processor is MeterProcessor as of the design's
-    // Phase 2 (NodeKindTraits::createProcessor) - still audio in == audio
-    // out, bit for bit (MeterProcessorTests.cpp covers its own analysis in
-    // isolation), so this proves the whole chain a real NodeKind::Meter box
-    // in the UI depends on still holds: ProjectController::buildDescriptor's
-    // ports, NodeKindTraits::createProcessor's mapping at a plain 2ch stereo bus
-    // width, and the generic per-edge LevelTapProcessor plumbing feeding the
-    // edge-level assertions below (Output still reads this same tap - only
-    // Meter's own Level view moved to MeterProcessor's readings instead).
+    // Meter passes audio bit for bit.
+    // Checks ports, processor mapping and edge taps together.
     void runMeterNodePassthroughTest()
     {
         GraphModel model;
@@ -1754,8 +1546,8 @@ private:
         auto* sink = sinkInstance.get();
         model.addPluginNode (sinkDesc, std::move (sinkInstance));
 
-        const auto inEdge = model.connect (1, 1, 2, 1);    // source -> Meter.In
-        const auto outEdge = model.connect (2, 2, 3, 1);   // Meter.Out -> sink
+        const auto inEdge = model.connect (1, 1, 2, 1);    // source -> Meter.In.
+        const auto outEdge = model.connect (2, 2, 3, 1);   // Meter.Out -> sink.
         expect (inEdge != invalidEdgeId && outEdge != invalidEdgeId, "both edges should connect");
 
         auto& graph = model.getAudioProcessorGraph();
@@ -1764,10 +1556,7 @@ private:
 
         juce::AudioBuffer<float> buffer (2, 512);
         juce::MidiBuffer midi;
-        // Run several blocks so the level tap's own ballistics (instant
-        // peak attack, ~300ms RMS EMA - see LevelTapProcessor.h) have time
-        // to settle near the constant source's own value, not just its
-        // first-block partial rise.
+        // Several blocks let tap ballistics settle.
         for (int i = 0; i < 40; ++i)
             graph.processBlock (buffer, midi);
 
@@ -1817,9 +1606,7 @@ private:
         expect (! model.setControlTarget (1, 1, false).has_value(),
                 "disabling an already-unmapped param should be rejected, not silently succeed");
 
-        // A stepped param (e.g. Filter's Mode) must never become a
-        // modulation target - continuously modulating a discrete choice is
-        // DSP-unstable, see ParamDescriptor::stepped's own comment.
+        // Stepped params must never become modulation targets.
         auto stepped = makeGainNode (3);
         stepped.params[0].stepped = true;
         model.addNode (stepped);
@@ -1828,21 +1615,15 @@ private:
     }
 
     /**
-        Proves ModulationRouter actually delivers a value into a live
-        processor's parameter every block, not just that connect()/
-        setEdgeAmount() record metadata - same "observe real audio
-        behaviour, don't peek at private state" precedent every DSP test in
-        NodeProcessorTests.cpp already follows. A fast (6Hz) LFO wired into
-        Gain's own param at full depth should sweep a constant-amplitude
-        probe signal's peak over a visible range within a few dozen blocks.
+        The router delivers into a live processor every block.
+        A 6 Hz LFO on Gain must sweep probe peaks.
     */
     void runModulationRoutingTest()
     {
         GraphModel model;
         model.getTransportState().setSampleRate (44100.0);
 
-        // GainProcessor's real dB range, so the sweep is audible on the
-        // live processor.
+        // Real dB range, so the sweep is audible.
         model.addNode (makeGainNodeWithParam (1, { -60.0f, 12.0f }, false));
         model.addNode (makeLfoNode (2));
 
@@ -1857,8 +1638,8 @@ private:
         const auto edgeId = model.connect (2, 1, 1, port->id);
         expect (edgeId != invalidEdgeId, "a Control -> Control edge should connect");
 
-        model.setEdgeAmount (edgeId, 1.0f);   // full depth
-        model.setParam (1, 1, -12.0f);        // base gain = -12 dB
+        model.setEdgeAmount (edgeId, 1.0f);   // full depth.
+        model.setParam (1, 1, -12.0f);        // base gain = -12 dB.
 
         auto& graph = model.getAudioProcessorGraph();
         graph.setPlayConfigDetails (0, 2, 44100.0, 512);
@@ -1872,19 +1653,17 @@ private:
 
         float minPeak = 1.0e9f, maxPeak = -1.0e9f;
 
-        // 40 blocks at 512 samples/44.1kHz is ~465ms - nearly 3 full cycles
-        // of a 6Hz LFO, plenty of time for Gain's 20ms SmoothedValue ramp
-        // to visibly track the modulation rather than merely settle once.
+        // 40 blocks is ~465 ms, nearly 3 LFO cycles.
         for (int i = 0; i < 40; ++i)
         {
             graphBuffer.clear();
-            graph.processBlock (graphBuffer, midi);      // advances the LFO's own phase/output cell
-            model.getModulationRouter().deliverBlock();   // pushes it into Gain's live param
+            graph.processBlock (graphBuffer, midi);      // advances the LFO's output cell.
+            model.getModulationRouter().deliverBlock();   // pushes it into Gain's live param.
 
             juce::AudioBuffer<float> probe (2, 64);
             for (int ch = 0; ch < 2; ++ch)
                 for (int s = 0; s < 64; ++s)
-                    probe.setSample (ch, s, 1.0f);   // constant-amplitude probe signal
+                    probe.setSample (ch, s, 1.0f);   // constant-amplitude probe signal.
 
             juce::MidiBuffer probeMidi;
             gainProcessor->processBlock (probe, probeMidi);
@@ -1898,12 +1677,7 @@ private:
                 "an LFO wired into Gain's param at full depth should sweep its live output over a visible "
                 "range across a few dozen blocks");
 
-        // Modulation system bug-fix pass: the same live value deliverBlock()
-        // just applied to the real processor should also be readable back
-        // via the UI-display-only cell (ModulationRouter::tryGetLiveValue) -
-        // proves the wiring in republishModulationRoutes() (route.liveValue)
-        // actually reaches the cell ProjectController::pollAllNodeState()'s
-        // modulation scan polls, not just that *something* was delivered to the processor.
+        // The UI live-value cell must receive the value too.
         const auto liveValue = model.getModulationRouter().tryGetLiveValue (1, 1);
         expect (liveValue.has_value(), "a param with an active route should have a live value to report");
         if (liveValue.has_value())
@@ -1914,38 +1688,30 @@ private:
                 "a param with no route ever built against it should report no live value, not a stale zero");
     }
 
-    // The spec's actual reproduction: an Envelope with 0ms Attack modulating
-    // an Oscillator's Coarse Tune. Because router.deliverBlock() runs after
-    // graph.processBlock(), the note's own pass renders at the unmodulated
-    // Coarse Tune and the modulated value only lands at that pass's tail.
-    // Sub-dividing the callback shrinks "that pass" from the whole device
-    // buffer to one sub-block. This test measures the transport samples that
-    // elapse between the note and the modulated value landing - which is
-    // exactly the window during which the Oscillator would render at the
-    // stale pitch.
+    // Envelope 0 ms Attack into Coarse Tune.
+    // Delivery runs after processBlock, so one pass lags.
+    // Measures samples until the modulated value lands.
     juce::int64 firstModulatedSampleForSubBlock (int subBlock)
     {
         constexpr double sampleRate = 44100.0;
         constexpr int deviceBuffer = 882;
-        constexpr float coarseThreshold = 12.0f;   // half the +-24 semitone range
+        constexpr float coarseThreshold = 12.0f;   // half the +-24 semitone range.
 
         GraphModel model;
         model.getTransportState().setSampleRate (sampleRate);
-        model.getTransportState().setTempo (60.0);   // 1 beat == 44100 samples
+        model.getTransportState().setTempo (60.0);   // 1 beat == 44100 samples.
 
-        // PianoRoll drives the Note On from inside the graph, based on the
-        // transport position - same approach runLfoRetriggerWiringTest uses
-        // to avoid needing an external midiInputNode.
+        // PianoRoll sends the Note On from inside the graph.
         NodeDescriptor pianoRoll;
         pianoRoll.id = 1;
         pianoRoll.kind = NodeKind::PianoRoll;
         pianoRoll.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
         model.addNode (pianoRoll);
-        model.setPianoRollPattern (1, { { 60, 0.0, 0.5, 1.0f } }, 8.0);   // note starts at beat 0, sample 0
+        model.setPianoRollPattern (1, { { 60, 0.0, 0.5, 1.0f } }, 8.0);   // note at beat 0, sample 0.
 
         model.addNode (makeEnvelopeNode (2));
-        model.setParam (2, EnvelopeProcessor::attackMsParamId, 0.0f);   // instant-on
-        model.setParam (2, EnvelopeProcessor::sustainLevelParamId, 1.0f);   // sits at 1.0 while held
+        model.setParam (2, EnvelopeProcessor::attackMsParamId, 0.0f);   // instant-on.
+        model.setParam (2, EnvelopeProcessor::sustainLevelParamId, 1.0f);   // sits at 1.0 while held.
 
         model.addNode (makeOscillatorNodeWithCoarseTune (3));
 
@@ -1959,10 +1725,10 @@ private:
         model.setEdgeUnipolar (modEdge, true);
         model.setEdgeAmount (modEdge, 1.0f);
 
-        juce::ignoreUnused (model.connect (1, 1, 2, 2));   // PianoRoll MIDI Out -> Envelope Retrigger
-        juce::ignoreUnused (model.connect (1, 1, 3, 1));   // PianoRoll MIDI Out -> Oscillator MIDI In
+        juce::ignoreUnused (model.connect (1, 1, 2, 2));   // PianoRoll MIDI Out -> Envelope Retrigger.
+        juce::ignoreUnused (model.connect (1, 1, 3, 1));   // PianoRoll MIDI Out -> Oscillator MIDI In.
 
-        model.setParam (3, OscillatorProcessor::coarseTuneParamId, 0.0f);   // base
+        model.setParam (3, OscillatorProcessor::coarseTuneParamId, 0.0f);   // base.
 
         auto& graph = model.getAudioProcessorGraph();
         graph.setPlayConfigDetails (0, 2, sampleRate, deviceBuffer);
@@ -2007,48 +1773,8 @@ private:
                 "subdivision is what shrank the stale-render window - not an artifact of the measurement");
     }
 
-    /**
-        Regression guard for the Signal Field background's per-edge Control
-        readout (GraphModel::getEdgeControlValue / ModulationRoute::
-        contributionCell). This is deliberately NOT the same thing as the
-        edge's own `amount` (a static depth setting the user drags a knob
-        to) - the whole reason contributionCell was added rather than just
-        reading back the existing edge-amount cell (ModulationRouter::
-        getOrCreateEdgeAmountCell) is that the amount cell holds that static
-        depth, unmoving even while the source oscillates. Proves the two are
-        genuinely different: with a fast LFO wired in at a FIXED full-depth
-        amount, getEdgeControlValue must swing over time right along with
-        the LFO, exactly like runModulationRoutingTest's own peak-sweep
-        proves for the target's live parameter.
-    */
-    /**
-        The bug this proves fixed: before ModulationRouter::deliverBlock knew
-        about ParamDescriptor::logarithmic, every Control-rate modulation
-        route summed its contribution as a fixed fraction of the target's
-        raw linear range (amount * mod * range/2), regardless of where the
-        base value currently sat. For a param whose knob sweeps
-        logarithmically (a frequency/cutoff, per this codebase's own
-        DAW-standard convention - see ParamDescriptor::logarithmic's own
-        comment), that fixed-Hz swing is a wildly different FRACTION of the
-        knob depending on register - enormous down low, imperceptible up
-        high - which is the "modulation changes speed" symptom an LFO
-        wired into a Filter's Cutoff actually produces. The fix makes
-        deliverBlock() apply a route's depth as a fraction of the
-        LOGARITHMIC sweep instead, which has one clean, directly testable
-        algebraic consequence: for a logarithmic param whose range starts
-        above 0 (so the "floor" is just `min`, no -30dB substitution
-        involved), the modulated value is always `base * k` for some k that
-        depends only on the route's own depth, never on `base` itself - a
-        genuine percentage of wherever the knob currently is, matching what
-        was asked for.
-    */
-    // Macro node: two knobs on ONE node driving two separate targets at two
-    // different depths, through the real live graph and the real router.
-    // The point is the per-(node, port) source cell: before the Macro node,
-    // every source published exactly one value per node, so "two independent
-    // outputs from one node" had no coverage anywhere. Also proves knob
-    // add/remove keeps the live processor's cells correct, which a
-    // descriptor-only test in ProjectControllerTests can't see.
+    // Two knobs on one Macro drive two targets.
+    // Covers per-(node, port) source cells and add/remove.
     void runMacroModulationTest()
     {
         GraphModel model;
@@ -2059,22 +1785,18 @@ private:
         NodeDescriptor macro;
         macro.id = 1;
         macro.kind = NodeKind::Macro;
-        // false = sumsWiderSources: irrelevant for a Control port, spelled
-        // out explicitly since it now sits between `channels` and
-        // controlRangeMin/Max in PortDescriptor's field order.
+        // false is sumsWiderSources, irrelevant for Control.
         macro.ports.push_back ({ MacroProcessor::portIdForKnob (1), "Macro 1", PortKind::Control, PortDirection::Out, 0,
                                   false, -1.0f, 1.0f });
         macro.params.push_back ({ MacroProcessor::paramIdForKnob (1), "Macro 1", 0.0f, { -1.0f, 1.0f }, true });
         model.addNode (macro);
 
-        // Grow a second knob through the real API, so this also covers
-        // addMacroKnob's own live-processor cell wire-up.
+        // Grow via the real API to cover cell wiring.
         const auto grown = model.addMacroKnob (1);
         expect (grown.has_value(), "growing a second knob should succeed");
         expectEquals ((int) grown->port.id, 2, "the grown knob should take port id 2");
 
-        // Two plain linear targets, identical ranges, so any difference
-        // between them can only come from the knobs/depths themselves.
+        // Identical linear targets isolate knob differences.
         model.addNode (makeGainNodeWithParam (2, { 0.0f, 1.0f }, false));
         model.addNode (makeGainNodeWithParam (3, { 0.0f, 1.0f }, false));
 
@@ -2090,14 +1812,11 @@ private:
         model.setEdgeAmount (edgeA, 1.0f);
         model.setEdgeAmount (edgeB, 1.0f);
 
-        // Both targets sit at base 0; each knob's full-range value therefore
-        // shows up directly as the modulated delta.
+        // Base 0, so knob values show as deltas.
         model.setParam (2, 1, 0.0f);
         model.setParam (3, 1, 0.0f);
 
-        // Deliberately different knob values, so a bug that collapsed both
-        // knobs onto one shared cell (the pre-Macro behaviour) would make
-        // the two targets agree and fail the assertion below.
+        // Different values catch a single shared cell.
         model.setParam (1, MacroProcessor::paramIdForKnob (1), 1.0f);
         model.setParam (1, MacroProcessor::paramIdForKnob (2), 0.0f);
 
@@ -2116,8 +1835,7 @@ private:
                 "knob 1 at full and knob 2 at zero must drive their own targets to clearly different values - "
                 "one shared cell per node would make these equal");
 
-        // Swapping the two knobs must swap the two targets, proving the
-        // mapping is genuinely per-knob rather than just "some knob moved."
+        // Swapping knobs must swap targets.
         model.setParam (1, MacroProcessor::paramIdForKnob (1), 0.0f);
         model.setParam (1, MacroProcessor::paramIdForKnob (2), 1.0f);
         model.getAudioProcessorGraph().processBlock (buffer, midi);
@@ -2131,9 +1849,7 @@ private:
 
         expect (*swappedB > *swappedA + 0.2f, "swapping the two knobs' values must swap their targets' values");
 
-        // Removing knob 1 renumbers knob 2 down to 1, which must drop BOTH
-        // edges (one pointed at the removed port, one at a port whose id
-        // shifted) rather than leaving either silently mis-routed.
+        // Removing knob 1 renumbers 2, dropping both edges.
         expect (model.removeMacroKnob (1, 1), "removing knob 1 should succeed");
         expect (! model.containsEdge (edgeA), "the removed knob's own edge must be dropped");
         expect (! model.containsEdge (edgeB), "the renumbered knob's edge must be dropped too, not left mis-routed");
@@ -2147,10 +1863,7 @@ private:
         GraphModel model;
         model.getTransportState().setSampleRate (44100.0);
 
-        // A Cutoff-shaped target (20..20000, matches FilterProcessor::
-        // cutoffParamId exactly) and a second, ordinary linear target with
-        // the same range - proves the new branch is opt-in and leaves the
-        // pre-existing linear behaviour untouched.
+        // Log target plus identical-range linear target.
         model.addNode (makeGainNodeWithParam (1, { 20.0f, 20000.0f }, true));
         model.addNode (makeGainNodeWithParam (2, { 20.0f, 20000.0f }, false));
         model.addNode (makeLfoNode (3));
@@ -2166,22 +1879,13 @@ private:
         model.setEdgeAmount (logEdge, 0.5f);
         model.setEdgeAmount (linEdge, 0.5f);
 
-        // Pin the LFO's own published Control Out value directly rather than
-        // running real audio blocks and waiting for its sine to reach a
-        // known phase - deliverBlock() only ever reads this cell, so this is
-        // the same value a live LFO would eventually publish, just
-        // deterministic. A single-sample "block" (constant, so deliverBlock's
-        // own change-gate guard takes its cheap single-value path, exactly
-        // this test's intent - see SourceValueBlock's own comment for why a
-        // genuinely-varying source instead gets full per-sample resolution).
-        // Message-thread call, same contract getOrCreateSourceValueCell's
-        // own header comment documents.
+        // Pin the LFO's output cell directly, for determinism.
+        // One sample takes deliverBlock's single-value path.
         auto* lfoCell = model.getModulationRouter().getOrCreateSourceValueCell (3, 1);
         lfoCell->samples[0] = 1.0f;
         lfoCell->numSamples = 1;
 
-        // Two very different base values, both comfortably inside
-        // [20, 20000] even after the modulation below is applied.
+        // Two very different bases within range.
         const float baseLow = 100.0f;
         const float baseHigh = 1000.0f;
 
@@ -2202,27 +1906,21 @@ private:
         if (! (logLow.has_value() && logHigh.has_value() && linLow.has_value() && linHigh.has_value()))
             return;
 
-        // The fix's actual invariant: the RATIO of modulated/base is the
-        // same regardless of where base sits, for the logarithmic target.
+        // Log target: modulated/base ratio is base-independent.
         const float logRatioLow = *logLow / baseLow;
         const float logRatioHigh = *logHigh / baseHigh;
         expect (std::abs (logRatioLow - logRatioHigh) < 0.01f,
                 "a logarithmic target's modulated/base ratio should be independent of the base value - "
                 "modulation depth is a consistent percentage of the knob, not a fixed linear amount");
 
-        // Contrast: the unmodified linear target's ADDITIVE delta is what
-        // stays constant instead - proving the two targets really did take
-        // different code paths, not that the ratio assertion above was
-        // just accidentally insensitive to the difference.
+        // Linear target: the additive delta is constant instead.
         const float linDeltaLow = *linLow - baseLow;
         const float linDeltaHigh = *linHigh - baseHigh;
         expect (std::abs (linDeltaLow - linDeltaHigh) < 1.0f,
                 "a non-logarithmic target's modulated-minus-base delta should stay constant across different "
                 "base values, same as before this fix existed");
 
-        // And the logarithmic target's own raw delta should NOT be constant
-        // - this is exactly the bug being fixed (a fixed Hz swing feels huge
-        // low in the range and tiny high in it).
+        // The log target's raw delta must not be constant.
         const float logDeltaLow = *logLow - baseLow;
         const float logDeltaHigh = *logHigh - baseHigh;
         expect (std::abs (logDeltaLow - logDeltaHigh) > 100.0f,
@@ -2231,27 +1929,14 @@ private:
     }
 
     /**
-        Proves ModulationRouter::deliverBlock() itself (not just a downstream
-        node like FilterProcessor) resolves a genuine per-sample curve from a
-        source's real per-sample data, rather than a single block-final
-        scalar or an interpolation between two block-boundary scalars - see
-        ModulationRouter::SourceValueBlock's own comment for why the
-        distinction matters (a naive interpolation would flatten a source
-        that returns to its starting value by the end of the block, even
-        though it swung widely in the middle).
-
-        Uses ModulationRouter directly, with no GraphModel/NodeKind/live
-        AudioProcessor involved at all - deliverBlock() only ever reads a
-        route's target as a bare ParameterizedNode*, so RecordingParamTarget
-        stands in for a live node with zero wiring machinery required.
+        deliverBlock() must resolve a true per-sample curve.
+        Interpolating block ends would flatten mid-block swings.
+        Uses ModulationRouter alone with RecordingParamTarget.
     */
     void runPerSampleModulationRampTest()
     {
-        // Scenario 1: a genuinely-varying source - a half-sine "bump" that
-        // starts and ends the block at 0 but peaks at 1.0 in the middle.
-        // Any implementation that only looked at (or interpolated between)
-        // the block's first/last sample would see a flat, unchanging 0 -
-        // only a real per-sample pass-through reproduces the peak.
+        // Scenario 1: half-sine bump, 0 at both ends.
+        // Only per-sample delivery reproduces the peak.
         {
             ModulationRouter router;
             RecordingParamTarget target;
@@ -2300,10 +1985,7 @@ private:
             }
         }
 
-        // Scenario 2: a flat/constant source (numSamples == 1, same shape
-        // runLogarithmicModulationTest's own pin uses) - deliverBlock()'s
-        // change-gate guard should take the cheap single-value path, this
-        // class's original pre-per-sample behaviour, not the ramp path.
+        // Scenario 2: constant source takes the single-value path.
         {
             ModulationRouter router;
             RecordingParamTarget target;
@@ -2338,15 +2020,12 @@ private:
         }
     }
 
-    // deliverBlock() runs AFTER the source's processBlock, so a route
-    // otherwise delivers the block-stale source value. Extrapolation makes it
-    // deliver an estimate of the source's NEXT block instead - but only from
-    // the second block on (needs one block of history) and only for a source
-    // that is genuinely moving within the block.
+    // Extrapolation estimates the source's next block.
+    // It needs one block of history and movement.
     void runModulationExtrapolationTest()
     {
         constexpr int numSamples = 32;
-        constexpr float slope = 0.001f;   // small, so nothing clips at targetRange { -1, 1 }
+        constexpr float slope = 0.001f;   // small, so nothing clips at targetRange { -1, 1 }.
 
         ModulationRouter router;
         RecordingParamTarget target;
@@ -2364,7 +2043,7 @@ private:
             snap.routes[0].sourceValue = srcCell;
             snap.routes[0].baseValue = baseCell;
             snap.routes[0].amount = 1.0f;
-            snap.routes[0].targetRange = { -1.0f, 1.0f };   // depthScale 0.5 * length 2 == 1, so delivered == predicted
+            snap.routes[0].targetRange = { -1.0f, 1.0f };   // depthScale * length is 1: delivered equals predicted.
             snap.routes[0].sourceRange = { -1.0f, 1.0f };
             router.publish (std::move (snap));
         };
@@ -2376,7 +2055,7 @@ private:
             srcCell->numSamples = numSamples;
         };
 
-        // Block 1: linear ramp starting at 0. No history yet -> delivered raw.
+        // Block 1: ramp from 0. No history, delivered raw.
         fillBlock (0.0f);
         publishRoute();
         router.deliverBlock();
@@ -2389,7 +2068,7 @@ private:
                                        "block 1's last sample is the source's own too - no extrapolation on the first block");
         }
 
-        // Block 2: same slope, continuing from where block 1 ended.
+        // Block 2: same slope, continuing from block 1.
         target.rampCalls.clear();
         const float block2Start = slope * (float) numSamples;
         fillBlock (block2Start);
@@ -2398,8 +2077,7 @@ private:
         expect (target.rampCalls.size() == 1, "block 2 resolves per-sample");
         if (target.rampCalls.size() == 1)
         {
-            // pred[s] = 2*cur[s] - prev[s] = 2*(block2Start + slope*s) - (slope*s)
-            //         = 2*block2Start + slope*s  -> exactly block 3's own first N samples.
+            // `pred[s] = 2*cur[s] - prev[s]`, block 3's samples.
             const float expectedFirst = 2.0f * block2Start;
             const float expectedLast = 2.0f * block2Start + slope * (float) (numSamples - 1);
             expectWithinAbsoluteError (target.rampCalls[0][0], expectedFirst, 1e-4f,
@@ -2408,8 +2086,7 @@ private:
                                        "the whole extrapolated block leads by exactly one block");
         }
 
-        // Block 3: a genuinely FLAT block (constant) - extrapolation must NOT
-        // fire (linearly extrapolating a hold overshoots); delivered == raw.
+        // Block 3: flat. Extrapolating a hold would overshoot.
         target.rampCalls.clear();
         target.scalarCalls.clear();
         for (int s = 0; s < numSamples; ++s)
@@ -2428,10 +2105,7 @@ private:
         GraphModel model;
         model.getTransportState().setSampleRate (44100.0);
 
-        // A continuous Gain-shaped target - no Control edge, no
-        // mappedControlPort at all: a MIDI mapping targets (nodeId,
-        // paramId) directly, bypassing the port/edge layer entirely (see
-        // GraphModel::MidiModulationRoute's own comment).
+        // MIDI mappings target params directly, without ports.
         model.addNode (makeGainNodeWithParam (1, { 0.0f, 5.0f }, false));
 
         constexpr uint32_t mappingId = 42;
@@ -2446,10 +2120,7 @@ private:
         route.unipolar = true;
         model.setMidiModulationRoutes ({ route });
 
-        // Bipolar [-1, 1] source value a real MIDI message would publish
-        // (see ProjectController::updateMidiMappingSourceValue's own
-        // comment) - a full-scale CC value (127/127 -> normalized 1.0 ->
-        // bipolar +1.0).
+        // Full-scale CC as a bipolar +1.0.
         model.getModulationRouter().getOrCreateMidiHeldValueCell (mappingId)->store (1.0f, std::memory_order_release);
         model.getModulationRouter().deliverBlock();
 
@@ -2458,17 +2129,12 @@ private:
         if (! live.has_value())
             return;
 
-        // unipolar remaps [-1,1] source to [0,1] -> modLast = 1.0 for a
-        // +1.0 source; amount=1.0, unipolar depthScale=1.0 -> full range
-        // width (5.0) added on top of base (2.0), clamped to the target's
-        // own range - exactly ModulationRouter::deliverBlock()'s existing,
-        // completely unchanged formula.
+        // Unipolar: base 2 plus 5, clamped to range.
         expectWithinAbsoluteError (*live, 5.0f, 0.01f,
                                    "unipolar amount=1.0 at full-scale MIDI input should push the target to its "
                                    "max, clamped from base(2.0) + 1.0*5.0 = 7.0");
 
-        // Zero-scale MIDI input (CC 0 -> normalized 0.0 -> bipolar -1.0)
-        // remaps to modLast = 0.0 under unipolar - no contribution at all.
+        // CC 0 under unipolar contributes nothing.
         model.getModulationRouter().getOrCreateMidiHeldValueCell (mappingId)->store (-1.0f, std::memory_order_release);
         model.getModulationRouter().deliverBlock();
         const auto liveAtZero = model.getModulationRouter().tryGetLiveValue (1, 1);
@@ -2491,7 +2157,7 @@ private:
         route.mappingId = mappingId;
         route.targetNodeId = 1;
         route.targetParamId = 1;
-        route.amount = 0.0f;   // inert - isolates this test to the base-cell-refresh behaviour, not the amount math
+        route.amount = 0.0f;   // inert: tests base-cell refresh only.
         model.setMidiModulationRoutes ({ route });
 
         model.setParam (1, 1, 1.0f);
@@ -2500,11 +2166,7 @@ private:
         expect (liveAtOne.has_value() && std::abs (*liveAtOne - 1.0f) < 0.01f,
                 "with amount 0, the live value should equal whatever base setParam just set");
 
-        // The regression this test guards: setParam's own base-cell-refresh
-        // gate previously only fired for mappedControlPort/Group-mirror
-        // cases - a MIDI-mapped target (no mappedControlPort at all) would
-        // leave the router's cached base stale the moment the user dragged
-        // the knob via the UI, silently diverging from what's displayed.
+        // MIDI-mapped targets must refresh the base cell too.
         model.setParam (1, 1, 4.0f);
         model.getModulationRouter().deliverBlock();
         const auto liveAtFour = model.getModulationRouter().tryGetLiveValue (1, 1);
@@ -2514,16 +2176,8 @@ private:
     }
 
     /**
-        GraphModel's own edge/descriptor maps are message-thread-only;
-        ModulationRouter::deliverBlock() is the audio-thread-only reader
-        that must never race a concurrent connect/disconnect/
-        setControlTarget/removeNode - see ModulationRouter's class comment
-        for the Node::Ptr/stable-cell design this is meant to prove, not
-        just reason about. Passing (no crash, no hang, no ASan/TSan
-        failure under an instrumented build) is the entire assertion here,
-        same "don't mock what could actually race" philosophy
-        PluginSandboxTests.cpp already applies to this codebase's other
-        cross-thread subsystem.
+        deliverBlock() must never race graph mutations.
+        Passing means no crash, hang or sanitizer failure.
     */
     void runModulationConcurrencyStressTest()
     {
@@ -2577,12 +2231,8 @@ private:
                 "both nodes should still exist and be queryable after concurrent topology churn");
     }
 
-    // Design note 3 (the implementation plan's own name for this): proves
-    // GraphModel::wireLiveConnection's Group-redirect case actually
-    // delivers real signal end-to-end - external(1) -> Group(2)'s exposed
-    // input port -> [redirect] -> GroupInput(3) -> a member Gain(5) ->
-    // GroupOutput(4) -> [redirect] -> Group(2)'s exposed output port ->
-    // external sink(6). Not just that the metadata/topology looks right.
+    // Real signal must cross Group boundaries:
+    // source -> Group -> GroupInput -> Gain -> GroupOutput -> sink.
     void runGroupBoundaryAudioTest()
     {
         GraphModel model;
@@ -2596,9 +2246,7 @@ private:
         NodeDescriptor group;
         group.id = 2;
         group.kind = NodeKind::Group;
-        // Both mirrored boundary ports share id=1 with their respective
-        // child's own port below - distinguished by direction, exactly as
-        // ProjectController::addGroupPort constructs them.
+        // Boundary ports share id 1; direction disambiguates.
         group.ports.push_back ({ 1, "In",  PortKind::Audio, PortDirection::In,  2 });
         group.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::Out, 2 });
         model.addNode (group);
@@ -2617,8 +2265,8 @@ private:
         groupOutput.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::In, 2 });
         model.addNode (groupOutput);
 
-        model.addNode (makeGainNode (5, 0.0f, 0.0f));   // the group's one member
-        model.setParam (5, 1, 0.0f);   // 0 dB, unity - GainProcessor's param is dB
+        model.addNode (makeGainNode (5, 0.0f, 0.0f));   // the group's one member.
+        model.setParam (5, 1, 0.0f);   // 0 dB, unity.
 
         NodeDescriptor sinkDesc;
         sinkDesc.id = 6;
@@ -2628,10 +2276,10 @@ private:
         auto* sink = sinkInstance.get();
         model.addPluginNode (sinkDesc, std::move (sinkInstance));
 
-        const auto e1 = model.connect (1, 1, 2, 1);   // source -> Group.In
-        const auto e2 = model.connect (3, 1, 5, 1);   // GroupInput -> member.in
-        const auto e3 = model.connect (5, 2, 4, 1);   // member.out -> GroupOutput
-        const auto e4 = model.connect (2, 1, 6, 1);   // Group.Out -> sink
+        const auto e1 = model.connect (1, 1, 2, 1);   // source -> Group.In.
+        const auto e2 = model.connect (3, 1, 5, 1);   // GroupInput -> member.in.
+        const auto e3 = model.connect (5, 2, 4, 1);   // member.out -> GroupOutput.
+        const auto e4 = model.connect (2, 1, 6, 1);   // Group.Out -> sink.
 
         expect (e1 != invalidEdgeId && e2 != invalidEdgeId && e3 != invalidEdgeId && e4 != invalidEdgeId,
                "every boundary-crossing and internal edge should connect");
@@ -2656,11 +2304,8 @@ private:
         graph.releaseResources();
     }
 
-    // Design note 5's regression test: the Group-boundary redirect isn't a
-    // real edge in the metadata graph, but a live cycle through it must
-    // still be rejected - every boundary-crossing wire always names the
-    // Group node itself as one endpoint, so Tarjan's ordinary metadata-level
-    // walk already catches this with zero Group-specific code.
+    // A cycle through a Group boundary must be rejected.
+    // Boundary wires name the Group, so Tarjan sees it.
     void runGroupBoundaryCycleRejectedTest()
     {
         GraphModel model;
@@ -2672,12 +2317,12 @@ private:
         group.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::Out, 2 });
         model.addNode (group);
 
-        model.addNode (makeGainNode (2, 0, 0));   // an "external" node
+        model.addNode (makeGainNode (2, 0, 0));   // an "external" node.
 
-        const auto e1 = model.connect (2, 2, 1, 1);   // external.out -> Group.In
+        const auto e1 = model.connect (2, 2, 1, 1);   // external.out -> Group.In.
         expect (e1 != invalidEdgeId, "the first leg should connect fine");
 
-        const auto e2 = model.connect (1, 1, 2, 1);   // Group.Out -> external.in - closes a 2-cycle
+        const auto e2 = model.connect (1, 1, 2, 1);   // Group.Out -> external.in, closing a 2-cycle.
         expect (e2 == invalidEdgeId,
                "wiring the group's output back into the same external node's input should be rejected as a "
                "cycle, exactly like two ordinary nodes would be - the Group-boundary redirect must not create "
@@ -2696,7 +2341,7 @@ private:
         model.addNode (makeGainNode (2, 0, 0));
         model.setNodeParentGroup (2, 1);
 
-        model.addNode (makeGainNode (3, 0, 0));   // never reparented - lives at the root
+        model.addNode (makeGainNode (3, 0, 0));   // never reparented, stays at root.
 
         expect (! model.setGroupParamExposed (999, 1, true).has_value(), "an unknown node should be rejected");
         expect (! model.setGroupParamExposed (2, 999, true).has_value(), "an unknown param should be rejected");
@@ -2736,10 +2381,7 @@ private:
         expectEquals (model.getNodeDescriptor (1)->params[0].defaultValue, 0.6f,
                       "dragging the original knob directly should still forward-sync into the Group's mirror");
 
-        // Nested exposure: the Group's own mirror can itself be re-exposed
-        // to an outer Group one level further up - a free consequence of
-        // setParam()'s redirect recursing, not dedicated code, but worth an
-        // explicit test rather than an assumption.
+        // Nested exposure: re-expose the mirror one level up.
         NodeDescriptor outerGroup;
         outerGroup.id = 4;
         outerGroup.kind = NodeKind::Group;
@@ -2769,13 +2411,8 @@ private:
                "re-disabling an already-un-exposed param should be rejected, not silently succeed twice");
     }
 
-    // Proves a Group's exposed-param mirror (the "grp" button) can itself
-    // become a modulation target, and that a Control edge landing on it
-    // actually delivers through to the real source's live value via
-    // GraphModel::resolveModulationTarget - not just that the metadata
-    // looks right. A Macro knob is the source (real Control-Out cell, no
-    // live processor timing quirks to account for), driving a Gain node's
-    // exposed param through its parent Group's own mirrored knob.
+    // A Control edge onto a Group mirror delivers through.
+    // A Macro knob drives the member Gain.
     void runGroupExposedParamModulationTest()
     {
         GraphModel model;
@@ -2786,9 +2423,7 @@ private:
         NodeDescriptor macro;
         macro.id = 1;
         macro.kind = NodeKind::Macro;
-        // false = sumsWiderSources: irrelevant for a Control port, spelled
-        // out explicitly since it now sits between `channels` and
-        // controlRangeMin/Max in PortDescriptor's field order.
+        // false is sumsWiderSources, irrelevant for Control.
         macro.ports.push_back ({ MacroProcessor::portIdForKnob (1), "Macro 1", PortKind::Control, PortDirection::Out, 0,
                                   false, -1.0f, 1.0f });
         macro.params.push_back ({ MacroProcessor::paramIdForKnob (1), "Macro 1", 0.0f, { -1.0f, 1.0f }, true });
@@ -2805,9 +2440,7 @@ private:
         const auto mirror = model.setGroupParamExposed (3, 1, true);
         expect (mirror.has_value(), "exposing the member's param onto the Group should succeed");
 
-        // The "mod" button on the MIRROR itself (not the source) - mints a
-        // Control-In port on the GROUP's own port list, independent of
-        // whether the real source ever gets its own separate one.
+        // "mod" on the MIRROR mints a port on the Group.
         const auto mirrorPort = model.setControlTarget (2, mirror->id, true);
         expect (mirrorPort.has_value(), "the mirror's own param should accept a Control port, same as any other");
         expect (model.getNodeDescriptor (3)->params[0].mappedControlPort == std::nullopt,
@@ -2817,25 +2450,16 @@ private:
         expect (edge != invalidEdgeId, "the Macro's Control Out should connect straight onto the Group's own mirrored port");
 
         model.setEdgeAmount (edge, 1.0f);
-        model.setParam (3, 1, 0.0f);          // base sits at the range's minimum
-        model.setParam (1, MacroProcessor::paramIdForKnob (1), 1.0f);   // knob at max
+        model.setParam (3, 1, 0.0f);          // base at range minimum.
+        model.setParam (1, MacroProcessor::paramIdForKnob (1), 1.0f);   // knob at max.
 
         juce::AudioBuffer<float> buffer (2, 64);
         juce::MidiBuffer midi;
         model.getAudioProcessorGraph().processBlock (buffer, midi);
         model.getModulationRouter().deliverBlock();
 
-        // The route was built against the Group's edge, but must resolve
-        // and deliver into the REAL source node/param's own live-value
-        // cell - resolveModulationTarget's whole job. Expected at 0.5, not
-        // 1.0: the Macro's bipolar [-1,1] output at full swing (modLast=1)
-        // into a linear [0,1] target applies ModulationRouter.cpp's own
-        // documented bipolar depthScale=0.5 contract ("full depth sweeps
-        // half the knob's travel") - base(0) + amount(1)*modLast(1)*
-        // range(1)*0.5 = 0.5 - completely independent of the Group-mirror
-        // redirect under test here; a plain, non-Group Macro->Gain edge
-        // would land at the exact same 0.5 (see runMacroModulationTest,
-        // which never asserts hitting a literal range boundary either).
+        // The route must reach the REAL node's cell.
+        // Expected 0.5: bipolar depth sweeps half the range.
         const auto live = model.getModulationRouter().tryGetLiveValue (3, 1);
         expect (live.has_value(), "the real source should report a live modulated value");
         if (live.has_value())
@@ -2844,18 +2468,9 @@ private:
                                        "source exactly as far as the same edge would if wired directly onto "
                                        "the source's own Control-In port");
 
-        // Dragging the MIRROR's own knob (not the source directly) must
-        // still refresh the base cell republishModulationRoutes resolves
-        // this route's base against - that cell lives keyed on the REAL
-        // source's (id, paramId), not the mirror's, since the mirror
-        // itself has no live processor. setParam's redirect branch used to
-        // only refresh a base cell when the DIRECTLY-written param's own
-        // mappedControlPort was set, which is never true for a mirror
-        // that's exposed-but-not-itself-a-target and never true for the
-        // real source either once its OWN mappedControlPort is separate
-        // from the mirror's - silently stale base cell otherwise.
-        model.setParam (1, MacroProcessor::paramIdForKnob (1), 0.0f);   // knob back to 0 - base alone should show now
-        model.setParam (2, mirror->id, 0.5f);                            // drag the MIRROR's own knob, not the source
+        // Dragging the mirror must refresh the source's base cell.
+        model.setParam (1, MacroProcessor::paramIdForKnob (1), 0.0f);   // knob to 0, base alone shows.
+        model.setParam (2, mirror->id, 0.5f);                            // drag the MIRROR's knob.
         model.getAudioProcessorGraph().processBlock (buffer, midi);
         model.getModulationRouter().deliverBlock();
 
@@ -2867,10 +2482,7 @@ private:
                                        "the REAL source, not just the mirror's cosmetic defaultValue - otherwise "
                                        "the modulated value would silently keep summing against a stale base");
 
-        // Un-exposing must clean up the mirror's own port/edge, not just
-        // the param entry - otherwise the Group would be left with a
-        // dangling Control-In port and/or a still-wired edge pointing at a
-        // param that no longer exists.
+        // Un-exposing must remove the mirror's port and edge.
         const auto removed = model.setGroupParamExposed (3, 1, false);
         expect (removed.has_value(), "un-exposing should still succeed with the mirror itself mapped");
         expect (! model.containsEdge (edge), "un-exposing should drop the edge wired into the mirror's own port");
@@ -2880,15 +2492,8 @@ private:
         model.getAudioProcessorGraph().releaseResources();
     }
 
-    // Proves a Control-kind boundary port on GroupInput/GroupOutput (the
-    // "Control" option in GroupIONode.tsx's Add Port picker) actually
-    // routes modulation across the group boundary, both directions in one
-    // graph: an external Macro modulates a member's param INSIDE the
-    // group (crossing in through a Group.In Control port), and a second
-    // internal Macro modulates an external Gain node's param OUTSIDE the
-    // group (crossing out through a Group.Out Control port) - proving
-    // resolveModulationTarget and resolveModulationSource both actually
-    // deliver, not just resolve metadata.
+    // Control boundary ports route modulation both ways.
+    // One Macro crosses in, another crosses out.
     void runGroupBoundaryModulationTest()
     {
         GraphModel model;
@@ -2896,14 +2501,11 @@ private:
         model.getAudioProcessorGraph().setPlayConfigDetails (0, 2, 44100.0, 64);
         model.getAudioProcessorGraph().prepareToPlay (44100.0, 64);
 
-        // External Macro (id 1) -> Group.In Control port -> GroupInput ->
-        // member Gain (id 5)'s Control-In.
+        // External Macro 1 -> Group.In -> member Gain 5.
         NodeDescriptor outerMacro;
         outerMacro.id = 1;
         outerMacro.kind = NodeKind::Macro;
-        // false = sumsWiderSources: irrelevant for a Control port, spelled
-        // out explicitly since it now sits between `channels` and
-        // controlRangeMin/Max in PortDescriptor's field order.
+        // false is sumsWiderSources, irrelevant for Control.
         outerMacro.ports.push_back ({ MacroProcessor::portIdForKnob (1), "Macro 1", PortKind::Control, PortDirection::Out, 0,
                                        false, -1.0f, 1.0f });
         outerMacro.params.push_back ({ MacroProcessor::paramIdForKnob (1), "Macro 1", 0.0f, { -1.0f, 1.0f }, true });
@@ -2935,28 +2537,25 @@ private:
         const auto memberPort = model.setControlTarget (5, 1, true);
         expect (memberPort.has_value(), "the member's param should accept a Control port");
 
-        // Internal Macro (id 6) -> GroupOutput -> Group.Out Control port ->
-        // external Gain (id 7)'s Control-In.
+        // Internal Macro 6 -> Group.Out -> external Gain 7.
         NodeDescriptor innerMacro;
         innerMacro.id = 6;
         innerMacro.kind = NodeKind::Macro;
-        // false = sumsWiderSources: irrelevant for a Control port, spelled
-        // out explicitly since it now sits between `channels` and
-        // controlRangeMin/Max in PortDescriptor's field order.
+        // false is sumsWiderSources, irrelevant for Control.
         innerMacro.ports.push_back ({ MacroProcessor::portIdForKnob (1), "Macro 1", PortKind::Control, PortDirection::Out, 0,
                                        false, -1.0f, 1.0f });
         innerMacro.params.push_back ({ MacroProcessor::paramIdForKnob (1), "Macro 1", 0.0f, { -1.0f, 1.0f }, true });
         model.addNode (innerMacro);
         model.setNodeParentGroup (6, 2);
 
-        model.addNode (makeGainNodeWithParam (7, { 0.0f, 1.0f }, false));   // external, root scope
+        model.addNode (makeGainNodeWithParam (7, { 0.0f, 1.0f }, false));   // external, root scope.
         const auto externalPort = model.setControlTarget (7, 1, true);
         expect (externalPort.has_value(), "the external target's param should accept a Control port");
 
-        const auto crossingIn = model.connect (1, MacroProcessor::portIdForKnob (1), 2, 1);   // outer Macro -> Group.In
-        const auto innerLeg = model.connect (3, 1, 5, memberPort->id);                         // GroupInput -> member
-        const auto innerToOut = model.connect (6, MacroProcessor::portIdForKnob (1), 4, 1);    // inner Macro -> GroupOutput
-        const auto crossingOut = model.connect (2, 1, 7, externalPort->id);                    // Group.Out -> external
+        const auto crossingIn = model.connect (1, MacroProcessor::portIdForKnob (1), 2, 1);   // outer Macro -> Group.In.
+        const auto innerLeg = model.connect (3, 1, 5, memberPort->id);                         // GroupInput -> member.
+        const auto innerToOut = model.connect (6, MacroProcessor::portIdForKnob (1), 4, 1);    // inner Macro -> GroupOutput.
+        const auto crossingOut = model.connect (2, 1, 7, externalPort->id);                    // Group.Out -> external.
 
         expect (crossingIn != invalidEdgeId && innerLeg != invalidEdgeId
                     && innerToOut != invalidEdgeId && crossingOut != invalidEdgeId,
@@ -2968,19 +2567,15 @@ private:
         model.setEdgeAmount (crossingOut, 1.0f);
         model.setParam (5, 1, 0.0f);
         model.setParam (7, 1, 0.0f);
-        model.setParam (1, MacroProcessor::paramIdForKnob (1), 1.0f);   // outer knob at max
-        model.setParam (6, MacroProcessor::paramIdForKnob (1), 1.0f);   // inner knob at max
+        model.setParam (1, MacroProcessor::paramIdForKnob (1), 1.0f);   // outer knob at max.
+        model.setParam (6, MacroProcessor::paramIdForKnob (1), 1.0f);   // inner knob at max.
 
         juce::AudioBuffer<float> buffer (2, 64);
         juce::MidiBuffer midi;
         model.getAudioProcessorGraph().processBlock (buffer, midi);
         model.getModulationRouter().deliverBlock();
 
-        // Expected at 0.5, not 1.0 - a bipolar Macro at full swing into a
-        // linear [0,1] target applies ModulationRouter.cpp's own
-        // documented depthScale=0.5 bipolar contract, same as
-        // runGroupExposedParamModulationTest's own identical note above;
-        // nothing about crossing a Group boundary changes that math.
+        // 0.5 as above: bipolar depth sweeps half.
         const auto memberLive = model.getModulationRouter().tryGetLiveValue (5, 1);
         expect (memberLive.has_value(), "the member inside the group should report a live modulated value");
         if (memberLive.has_value())
@@ -2995,22 +2590,11 @@ private:
                                        "an internal source crossing OUT through Group.Out's Control port must "
                                        "reach the external target exactly as if wired directly onto it");
 
-        // A boundary port with nothing wired on its OTHER side is a dead
-        // end, not a crash: disconnecting the inner leg (GroupInput ->
-        // member) must not throw/assert even though the still-live
-        // crossingIn edge now names a Group.In port nothing inside the
-        // group consumes any more - resolveModulationTarget returns
-        // nullopt for it, so republishModulationRoutes silently drops that
-        // edge's route rather than resolving to a dangling/incorrect
-        // target. A live-value cell, once created, is never pruned (see
-        // ModulationRouter's own class comment) so it isn't a usable probe
-        // for "is the route still active" here; disconnect()'s own return
-        // to a graph state with one fewer edge, processed without incident,
-        // is the actual guarantee under test.
+        // A dead-end boundary port must drop, not crash.
         model.disconnect (innerLeg);
         expect (! model.containsEdge (innerLeg), "the inner leg should be gone after disconnect");
         model.getAudioProcessorGraph().processBlock (buffer, midi);
-        model.getModulationRouter().deliverBlock();   // must not assert/crash resolving the now-dangling crossingIn edge
+        model.getModulationRouter().deliverBlock();   // must not crash on dangling crossingIn.
 
         model.getAudioProcessorGraph().releaseResources();
     }

@@ -26,9 +26,7 @@ namespace
         return d;
     }
 
-    // Port/param ids match ProjectController::buildDescriptor's own Gain
-    // case exactly, same precedent GraphModelTests.cpp already established
-    // for testing GraphModel directly without going through ProjectController.
+    // Ids match buildDescriptor's Gain case.
     NodeDescriptor makeGainNode (NodeId id)
     {
         NodeDescriptor d;
@@ -48,11 +46,7 @@ namespace
         d.ports.push_back ({ 1, "Audio In 1", PortKind::Audio, PortDirection::In, 2 });
         d.ports.push_back ({ 3, "Audio In 2", PortKind::Audio, PortDirection::In, 2 });
         d.ports.push_back ({ 2, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-        // dB fader pass: Level is dB now (0 = unity), not a raw 0..1 linear
-        // gain — matches ProjectController::buildDescriptor's real Mixer
-        // descriptor; this synthetic fixture only cares about topology/
-        // timing, not the exact gain applied, but keeping it in sync avoids
-        // a misleading stale range here.
+        // Level is dB, matching buildDescriptor's Mixer.
         d.params.push_back ({ 1, "Level 1", 0.0f, { -60.0f, 3.0f }, true });
         d.params.push_back ({ 2, "Level 2", 0.0f, { -60.0f, 3.0f }, true });
         return d;
@@ -67,10 +61,7 @@ namespace
         return d;
     }
 
-    // Port/param ids match ProjectController::buildDescriptor's NodeKind::Lfo
-    // case exactly - mirrors GraphModelTests.cpp's own makeLfoNode. The two
-    // test files don't share fixtures, so this is a deliberate duplicate,
-    // not drift.
+    // Ids match buildDescriptor's Lfo case.
     NodeDescriptor makeLfoNode (NodeId id)
     {
         NodeDescriptor d;
@@ -87,14 +78,8 @@ namespace
 }
 
 /**
-    M10 (§8 "performance pass"): a deterministic, offline regression guard
-    against an accidental O(n^2) creeping into GraphModel's edge-wiring path
-    or its AudioProcessorGraph usage as a project's graph grows — not a
-    micro-benchmark, and not exercised via manual listening (§2.3's own
-    rule). Builds a genuinely wide/deep synthetic graph — one Input fanning
-    out to ~128 Gain nodes, reduced back down through a binary tree of Mixer
-    nodes into one Output — and asserts rendering it stays comfortably
-    within a generous wall-clock bound.
+    Offline regression guard against O(n^2) wiring.
+    Renders a wide graph within a generous bound.
 */
 class PerformanceTests final : public juce::UnitTest
 {
@@ -119,12 +104,8 @@ public:
 
 private:
     //==========================================================================
-    // Parallel audio graph rendering, Phase 0 (the removed spec 2026-11-09-parallel-audio-graph-design (git history)). Three reference shapes,
-    // built through ProjectController so every node gets its real
-    // descriptor, rendered through LoomAudioEngine::renderGraphPasses (the
-    // device callback's own loop). Each run logs one "PERF" line to
-    // loom.log; the spec records the numbers. Bounds are generous
-    // regression guards, never tight budgets.
+    // Parallel render reference shapes via ProjectController.
+    // Each logs one "PERF" line. Bounds are generous.
 
     static constexpr double perfSampleRate = 48000.0;
     static constexpr int perfBlockSize = 512;
@@ -157,8 +138,7 @@ private:
             sources.push_back ({ gainId, 2 });
         }
 
-        // Binary reduction tree: repeatedly pair up sources through a Mixer
-        // node until exactly one remains.
+        // Pair sources through Mixers until one remains.
         while (sources.size() > 1)
         {
             std::vector<std::pair<NodeId, PortId>> nextLevel;
@@ -209,12 +189,7 @@ private:
 
         graph.releaseResources();
 
-        // Generous on purpose - this is a regression guard against a
-        // pathological blowup, not a tight performance budget that would
-        // make this test flaky on a loaded CI machine. Rendering ~260
-        // trivial nodes should take a tiny fraction of the equivalent audio
-        // duration; failing at 5x that duration means something is
-        // structurally wrong, not just "this machine is a bit slow today".
+        // Generous: catches blowups, not slow machines.
         expect (elapsedMs < audioDurationMs * 5.0,
                "rendering " + juce::String (numBlocks) + " blocks through " + juce::String (totalNodes)
                    + " nodes took " + juce::String (elapsedMs, 1) + "ms, more than 5x the "
@@ -223,21 +198,14 @@ private:
 
     void runIllegalCycleRejectedOnBatchRestoreTest()
     {
-        // A hand-edited/corrupted .loomproj can contain an edge set
-        // GraphModel::connect() would never have allowed - ProjectState::
-        // connect() itself does no cycle validation at all (that gate lives
-        // entirely in GraphModel), so three connect() calls forming a cycle is
-        // exactly the shape a corrupted file's Edge children would take.
-        // loadInto() must still reject them, just via one batch Tarjan pass
-        // instead of one per restored edge (see
-        // GraphModel::rejectIllegalCyclesAfterBatchRestore).
+        // Corrupt files can hold cycles connect() refuses.
+        // loadInto() rejects them in one batch pass.
         ProjectState state;
         state.addNode (makeGainNode (1));
         state.addNode (makeGainNode (2));
         state.addNode (makeGainNode (3));
 
-        // 1 -> 2 -> 3 -> 1: a 3-node cycle with no FeedbackDelay anywhere in
-        // it, illegal per §4.2.
+        // 1 -> 2 -> 3 -> 1, no FeedbackDelay: illegal.
         state.connect (101, 1, 2, 2, 1);
         state.connect (102, 2, 2, 3, 1);
         state.connect (103, 3, 2, 1, 1);
@@ -254,12 +222,7 @@ private:
 
     void runLoadIntoTimingTest()
     {
-        // Regression guard closing a real gap: the wide-graph fixture above
-        // only times steady-state graph.processBlock() rendering -
-        // ProjectState::loadInto() (the exact cost P1 #3 fixed - previously a
-        // full Tarjan rebuild per restored edge, O(E x (V+E))) was entirely
-        // outside any timed region. Reuses this file's own node builders and
-        // topology so both tests describe the same reference shape.
+        // Times loadInto(), once quadratic in edges.
         constexpr int numLeavesForTiming = 128;
 
         ProjectState state;
@@ -311,30 +274,16 @@ private:
         state.loadInto (model);
         const auto elapsedMs = juce::Time::getMillisecondCounterHiRes() - start;
 
-        // Generous on purpose, same philosophy as runWideGraphTest's own bound
-        // - a regression guard against a pathological blowup (e.g. a future
-        // change reintroducing a per-edge Tarjan rebuild), not a tight
-        // performance budget that would make this flaky on a loaded CI machine.
+        // Generous; catches a per-edge Tarjan rebuild.
         expect (elapsedMs < 200.0,
                "loading " + juce::String ((int) model.getAllNodes().size()) + " nodes / "
                    + juce::String ((int) model.getAllEdges().size()) + " edges took "
                    + juce::String (elapsedMs, 1) + "ms - possible O(E x (V+E)) regression in loadInto()'s cycle check");
     }
 
-    // Builds the SAME wide/deep synthetic graph runWideGraphTest builds
-    // (one Input fanned to numLeaves Gain nodes, reduced through a Mixer
-    // binary tree to one Output) PLUS real Control-rate modulation routes
-    // on top: numLfos Lfo nodes, each fanned out to targetsPerLfo Gain
-    // nodes' own Gain param via setControlTarget/connect - the same
-    // pattern GraphModelTests.cpp's own modulation tests use. Without any
-    // live routes ModulationRouter::deliverBlock()'s cost is near zero, so
-    // this is what makes the measurement below mean anything about the
-    // sub-block loop's real per-pass overhead. Wires a real LoomAudioEngine
-    // around the result (same "construct engine, drive
-    // audioDeviceIOCallbackWithContext offline" pattern
-    // Source/App/LoomAudioEngineTests.cpp already establishes) and drives
-    // numCallbacks device callbacks at the given modulationBlockSize,
-    // returning the wall-clock elapsed milliseconds.
+    // Wide graph plus modulation routes, via LoomAudioEngine.
+    // Without routes deliverBlock() costs nearly nothing.
+    // Returns elapsed ms for the callbacks.
     double runEngineCallbacks (double sampleRate, int deviceBufferSize, int numLeaves, int numLfos,
                                int targetsPerLfo, int numCallbacks, int modulationBlockSize)
     {
@@ -386,8 +335,7 @@ private:
         expect (model.connect (sources[0].first, sources[0].second, outputId, 1) != invalidEdgeId,
                "final mixer -> output should connect");
 
-        // Real modulation routes: several Lfo sources, each modulating
-        // several Gain nodes' Gain param - see this method's own comment.
+        // LFOs each modulating several Gain params.
         int gainIndex = 0;
         for (int lfo = 0; lfo < numLfos; ++lfo)
         {
@@ -433,33 +381,18 @@ private:
     }
 
     /**
-        Finding 1 fix from the sub-block-render plan's final whole-branch
-        review: the plan's own "final full-system verification" promised
-        this file would quantify the sub-block render loop's per-pass
-        overhead, but runWideGraphTest above drives graph.processBlock()
-        directly - it structurally never sees LoomAudioEngine's sub-block
-        loop at all. This test drives a real LoomAudioEngine instead (see
-        runEngineCallbacks above), comparing setModulationBlockSize(0)
-        (off - one pass per callback, the pre-plan behaviour) against
-        setModulationBlockSize(128) (the shipped default), on the same
-        wide/deep graph shape runWideGraphTest uses plus real modulation
-        routes so router.deliverBlock() has genuine work to do. Same
-        generous-bound philosophy as runWideGraphTest's own 5x bound above
-        - a regression guard against a pathological blowup, not a tight
-        performance budget that would flake on a loaded CI machine. The
-        128 setting gets a looser bound than the off setting since it
-        genuinely does more work by design (transport.advance()/
-        router.deliverBlock() run once per sub-block instead of once per
-        callback - roughly 7x more often at 882/128).
+        Measures sub-block loop overhead through LoomAudioEngine.
+        Compares block size 0, i.e. off, against 128.
+        128 reruns delivery ~7x more, so looser bound.
     */
     void runSubBlockRenderOverheadTest()
     {
         constexpr double sampleRate = 44100.0;
-        constexpr int deviceBufferSize = 882;   // matches the shipped default's own reference device buffer
+        constexpr int deviceBufferSize = 882;   // the reference device buffer.
         constexpr int numLeaves = 128;
         constexpr int numLfos = 8;
         constexpr int targetsPerLfo = 4;
-        constexpr int numCallbacks = 200;   // matches runWideGraphTest's own numBlocks
+        constexpr int numCallbacks = 200;   // matches runWideGraphTest's numBlocks.
 
         const auto elapsedOffMs = runEngineCallbacks (sampleRate, deviceBufferSize, numLeaves, numLfos, targetsPerLfo,
                                                        numCallbacks, 0);
@@ -475,13 +408,7 @@ private:
                    + juce::String (elapsedOffMs, 1) + "ms, more than 5x the " + juce::String (audioDurationMs, 1)
                    + "ms of audio it represents");
 
-        // Looser bound than the off setting above - sub-blocking at 128
-        // genuinely reruns transport.advance()/router.deliverBlock() up to
-        // ~7x more often per callback by design, not by accident. 15x is
-        // still generous relative to that ~7x, leaving headroom for normal
-        // machine variance while still catching a pathological blowup. The
-        // overhead ratio vs. off is folded into the failure message so a
-        // human can sanity-check it later even without re-running the test.
+        // 15x leaves headroom over the expected ~7x.
         expect (elapsedSubBlockedMs < audioDurationMs * 15.0,
                "modulation block 128: rendering " + juce::String (numCallbacks) + " callbacks took "
                    + juce::String (elapsedSubBlockedMs, 1) + "ms, more than 15x the " + juce::String (audioDurationMs, 1)

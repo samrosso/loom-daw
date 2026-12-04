@@ -9,10 +9,8 @@ namespace loom
 {
 
 /**
-    The tempo/meter map (TempoMap.h) and TransportState on top of it: beat
-    and time conversion through held tempos and ramps, bar lines through
-    meter changes, the clock keeping its beat when the map changes, and
-    passes stopping at tempo points.
+    TempoMap and TransportState: conversions, bar lines,
+    map changes and tempo-point pass stops.
 */
 class TempoMapTests final : public juce::UnitTest
 {
@@ -54,8 +52,7 @@ public:
 
         beginTest ("a ramp glides linearly in beats, with exact time both ways");
         {
-            // 60 -> 120 BPM over 4 beats: slope 15 BPM per beat, so the
-            // ramp takes 60/15 * ln(2) seconds.
+            // 60 -> 120 over 4 beats: 60/15 * ln(2) s.
             const TempoPoint points[] = { { 4.0, 120.0, true } };
             TempoMap map;
             map.build (60.0, points, 1, 4, nullptr, 0);
@@ -102,7 +99,7 @@ public:
 
         beginTest ("odd meters: bars in quarter notes, clicks in the meter's own unit");
         {
-            // 7/8, then 3/2 from bar 2, then 13/16 from bar 3: lines at 0, 3.5, 7, 13, 16.25.
+            // 7/8, 3/2 from bar 2, 13/16 from 3.
             const MeterChange meters[] = { { 2, 3, 2 }, { 3, 13, 16 } };
             TempoMap map;
             map.build (120.0, nullptr, 0, 7, 8, meters, 2);

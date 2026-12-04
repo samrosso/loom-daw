@@ -1,5 +1,4 @@
-// Tunnel In/Out nodes: channel assignment, cycle checks and the
-// hidden links between paired tunnels.
+// Tunnel In/Out channels, cycle checks and hidden links.
 
 #include "GraphModelInternal.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -24,10 +23,7 @@ bool GraphModel::tunnelChannelWouldCreateCycle (NodeId id, const juce::String& c
 
     const SccFinder finder (descriptors, edges, TunnelChannelOverride { id, channel.trim() });
 
-    // The finder leaves Control edges and cycle breakers out (see its
-    // DESIGN NOTE), so any component of size > 1 is an illegal loop. A loop
-    // the move closes runs through this tunnel's own link, so only its
-    // component counts, as connect() only asks about the new edge's.
+    // A new loop must run through this tunnel's link.
     return finder.sccContaining (id).size() > 1;
 }
 
@@ -41,8 +37,7 @@ bool GraphModel::setTunnel (NodeId id, juce::String channel, PortKind kind)
     const auto currentKind = tunnelKindOf (it->second);
     const bool kindChanges = ! currentKind.has_value() || *currentKind != kind;
 
-    // A retype drops every cable on this tunnel, so it cannot close a cycle.
-    // Moving a still-wired tunnel to another channel can.
+    // Retypes drop cables; only channel moves can cycle.
     if (! kindChanges && channel != it->second.tunnelChannel && tunnelChannelWouldCreateCycle (id, channel))
     {
         juce::Logger::writeToLog ("GraphModel::setTunnel: rejected - channel \"" + channel
@@ -74,7 +69,7 @@ void GraphModel::wireTunnelLink (NodeId inId, NodeId outId, PortKind kind)
         return;
     }
 
-    // A tunnel's audio port is its node's only one: channels 0 and 1.
+    // A tunnel's only audio port uses channels 0, 1.
     for (int ch = 0; ch < 2; ++ch)
         graph.addConnection ({ { from, ch }, { to, ch } });
 }

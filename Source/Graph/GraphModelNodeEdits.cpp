@@ -1,5 +1,4 @@
-// Kind-specific content and display state: patterns, curves, samples,
-// devices, plugin buses, names, colors and Note/Meter/Piano Roll sizes.
+// Kind-specific content and display state setters.
 
 #include "GraphModelInternal.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -44,10 +43,8 @@ bool GraphModel::setPianoRollLanes (NodeId id, std::vector<PianoRollLane> lanes)
     auto& desc = it->second;
     desc.pianoRollLanes = std::move (lanes);
 
-    // One violet Control Out per mod lane. Every other port stays as it is;
-    // a mod lane's port keeps its id (portIdForPianoRollLane), so its edges
-    // survive a curve edit, and setNodePorts drops the edges of a lane
-    // that went away.
+    // One violet Control Out per mod lane.
+    // Lane ports keep ids, so edges survive edits.
     std::vector<PortDescriptor> ports;
     for (const auto& p : desc.ports)
         if (! (p.kind == PortKind::Control && p.direction == PortDirection::Out && p.id > portIdForPianoRollLane (0)
@@ -88,10 +85,7 @@ bool GraphModel::setPianoRollLanes (NodeId id, std::vector<PianoRollLane> lanes)
 
 void GraphModel::setMidiRecorderPattern (NodeId id, std::vector<MidiNoteDescriptor> notes, double lengthBeats)
 {
-    // Descriptor-only, unlike setPianoRollPattern above - there's no live
-    // processor push, since NodeKind::MidiRecorder's MIDI Out never plays
-    // this pattern back (see that enum entry's own comment). The pattern
-    // exists purely as data for the docked editor/persistence/export.
+    // Descriptor only: MidiRecorder never plays this pattern.
     const auto it = descriptors.find (id);
     if (it == descriptors.end())
         return;
@@ -195,12 +189,7 @@ void GraphModel::setResamplerSections (NodeId id, std::vector<ResamplerSection> 
     it->second.resamplerSections = std::move (sections);
     it->second.resamplerSelectedSection = selectedSection;
 
-    // The Section stepped param's choice count is rebuilt from the section
-    // list every time it changes (see that ParamDescriptor's own comment
-    // in ProjectController::buildDescriptor) - with zero sections the range
-    // collapses to a single {0, 0} choice ("None"), since a stepped param
-    // with no choices at all has no defined behaviour in the generic knob
-    // machinery.
+    // Rebuild Section choices. Zero sections gives one "None".
     const float maxChoice = (float) juce::jmax (0, (int) it->second.resamplerSections.size() - 1);
     const float selectedValue = juce::jlimit (0.0f, maxChoice, (float) juce::jmax (0, selectedSection));
 
@@ -211,15 +200,8 @@ void GraphModel::setResamplerSections (NodeId id, std::vector<ResamplerSection> 
 
         param.range = { 0.0f, maxChoice };
 
-        // The Section param's own value has to track the real selection,
-        // not just its range: setParam()'s generic path clamps an incoming
-        // value against `range`, so a param left reading 6 after the list
-        // shrank to 3 sections would make the very next MIDI-Learn/knob
-        // write silently land on a different section than the one the user
-        // aimed at. Keeping it in step here (the single place the section
-        // list ever changes) is what makes Prev/Next, the UI list, a
-        // MIDI-mapped knob, and a freshly finalized capture all agree on
-        // what "current" means.
+        // Keep Section's value on the real selection.
+        // Else the next knob/MIDI write hits another section.
         param.defaultValue = selectedValue;
     }
 }
@@ -230,9 +212,7 @@ void GraphModel::setPianoInputDevice (NodeId id, juce::String identifier, juce::
     if (it == descriptors.end() || it->second.kind != NodeKind::PianoInput)
         return;
 
-    // Descriptor-only, exactly like setSamplerSample above: ProjectController
-    // opens/closes the real juce::MidiInput on the live PianoInputProcessor
-    // directly (getLiveProcessor() + setDevice()), not through GraphModel.
+    // Descriptor only; ProjectController drives the real device.
     it->second.midiInputDeviceId = std::move (identifier);
     it->second.midiInputDeviceName = std::move (deviceName);
 }
@@ -243,7 +223,7 @@ void GraphModel::setMidiOutputDevice (NodeId id, juce::String identifier, juce::
     if (it == descriptors.end() || it->second.kind != NodeKind::MidiOutput)
         return;
 
-    // Descriptor-only, same split as setPianoInputDevice just above.
+    // Descriptor only, as in setPianoInputDevice.
     it->second.midiOutputDeviceId = std::move (identifier);
     it->second.midiOutputDeviceName = std::move (deviceName);
 }
@@ -268,10 +248,8 @@ bool GraphModel::setPluginBusEnabled (NodeId id, int busIndex, bool enabled)
     if (bus == nullptr || bus->isMain())
         return false;
 
-    // Suspending just this node (not the whole graph) makes the audio
-    // thread's per-node render op clear silence for it instead of calling
-    // processBlock() while we mutate its bus layout below, which is not
-    // otherwise safe to do concurrently with live processing.
+    // Suspend only this node while changing its buses.
+    // Live processing can't safely run concurrently.
     processor->suspendProcessing (true);
     processor->releaseResources();
 
@@ -279,10 +257,9 @@ bool GraphModel::setPluginBusEnabled (NodeId id, int busIndex, bool enabled)
     if (ok)
         processor->prepareToPlay (processor->getSampleRate(), processor->getBlockSize());
 
-    // Re-derive the render sequence's channel counts either way — harmless
-    // (a no-op in effect) if `ok` is false, and simpler than branching.
+    // Rebuild either way; harmless if `ok` is false.
     graph.rebuild();
-    applyFrozenSuspension (id);   // resumes unless frozen
+    applyFrozenSuspension (id);   // resumes unless frozen.
 
     return ok;
 }

@@ -6,14 +6,12 @@ namespace loom
 {
 
 /**
-    How late the open audio device plays what the graph just rendered, in
-    seconds: the driver's reported output latency, which JUCE's WASAPI and
-    ASIO backends already count the buffer into. 0 while no device runs.
+    Output latency of the open audio device, in seconds.
+    Driver-reported, buffer included. 0 with no device.
 
-    One process-wide value, the HardwareInputBus precedent: Loom opens one
-    audio device per process and a node processor is built from its
-    descriptor alone. LoomAudioEngine writes it on device start and stop;
-    MidiOutputProcessor reads it per block to send in step with the audio.
+    One process-wide value, like HardwareInputBus.
+    LoomAudioEngine writes it on device start and stop.
+    MidiOutputProcessor reads it to send in time.
 */
 class DeviceOutputLatency
 {

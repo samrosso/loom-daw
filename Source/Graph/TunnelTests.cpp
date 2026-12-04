@@ -10,10 +10,7 @@ namespace loom
 
 namespace
 {
-    // Minimal plugin fixtures, the same shape GraphModelTests.cpp's own
-    // ConstantAudioSource/AudioCaptureSink use: a known constant in, the
-    // first sample of each block out, so a value seen downstream in the
-    // very first block proves the tunnel adds no delay.
+    // Stubs showing tunnels add no delay.
     class TunnelTestAudioSource final : public juce::AudioPluginInstance
     {
     public:
@@ -84,7 +81,7 @@ namespace
         float left = 0.0f, right = 0.0f;
     };
 
-    // Sends one note-on (pitch 64) in every block.
+    // Sends a pitch 64 note-on every block.
     class TunnelTestMidiSource final : public juce::AudioPluginInstance
     {
     public:
@@ -273,7 +270,7 @@ private:
         expectWithinAbsoluteError (sinkPtr->left, 0.25f, 1.0e-6f, "left should arrive in the very first block");
         expectWithinAbsoluteError (sinkPtr->right, 0.25f, 1.0e-6f, "right should arrive in the very first block");
 
-        // A second source into a second Tunnel In on the same channel sums.
+        // A second Tunnel In on the channel sums.
         model.addPluginNode (makePluginShell (5, { audioOut }), std::make_unique<TunnelTestAudioSource> (0.5f));
         model.addNode (makeTunnel (6, NodeKind::TunnelIn, "A", PortKind::Audio));
         expect (model.connect (5, 1, 6, 1) != invalidEdgeId);
@@ -324,14 +321,13 @@ private:
         model.getAudioProcessorGraph().processBlock (buffer, midi);
         model.getModulationRouter().deliverBlock();
 
-        // Bipolar source into a linear [0, 1] target: depthScale 0.5, so a
-        // knob at 0.4 lands at 0.2 (see runGroupBoundaryModulationTest).
+        // depthScale 0.5: knob 0.4 lands at 0.2.
         auto live = model.getModulationRouter().tryGetLiveValue (4, 1);
         expect (live.has_value(), "the target should report a live value");
         if (live.has_value())
             expectWithinAbsoluteError (*live, 0.2f, 0.02f, "the Macro should reach the target through the tunnel");
 
-        // A second Macro into a second Tunnel In of the same channel adds.
+        // A second Macro on the channel adds.
         model.addNode (makeMacro (5));
         model.addNode (makeTunnel (6, NodeKind::TunnelIn, "Mod", PortKind::Control));
         expect (model.connect (5, MacroProcessor::portIdForKnob (1), 6, controlPort) != invalidEdgeId);
@@ -361,8 +357,7 @@ private:
         expect (model.connect (4, 2, 1, 1) == invalidEdgeId,
                 "Gain 4 -> Gain 1 closes a loop through the tunnel and must be refused");
 
-        // Gain 4 -> Tunnel In B, Tunnel Out C -> Gain 1: legal while B and C
-        // are separate channels, a loop once C becomes B.
+        // Legal until channel C becomes B, closing a loop.
         model.addNode (makeTunnel (5, NodeKind::TunnelIn, "B", PortKind::Audio));
         model.addNode (makeTunnel (6, NodeKind::TunnelOut, "C", PortKind::Audio));
         expect (model.connect (4, 2, 5, 1) != invalidEdgeId);
@@ -374,7 +369,7 @@ private:
         expect (! hasConnection (model.getAudioProcessorGraph(), 5, 6), "and wires no link");
         expect (! model.tunnelChannelWouldCreateCycle (2, "Z"), "moving to an unused channel is never a cycle");
 
-        // A retype drops the cables, so the same move on another kind is fine.
+        // A retype drops cables, so it can't loop.
         expect (model.setTunnel (6, "B", PortKind::Control), "a retyping move cannot close a cycle");
     }
 
