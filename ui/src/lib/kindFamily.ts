@@ -14,7 +14,7 @@ export const KIND_FAMILY: Record<NodeKind, KindFamily> = {
   mixer: "audio",
   input: "audio",
   output: "audio",
-  plugin: "neutral",
+  plugin: "audio",
   pianoroll: "midi",
   sequencer: "midi",
   pianoInput: "midi",
@@ -87,11 +87,12 @@ export function kindFamilyClass(kind: NodeKind): string {
 }
 
 // Plugins: audio out wins, else MIDI out.
+// Empty or portless plugins take the table's value.
 export function kindFamilyOf(kind: NodeKind, ports: readonly PortDescriptor[] = []): KindFamily {
   // A tunnel's one port sets its kind.
   if (kind === "tunnelIn" || kind === "tunnelOut") return ports[0]?.kind ?? "neutral";
   if (kind !== "plugin") return KIND_FAMILY[kind] ?? "neutral";
   if (ports.some((p) => p.direction === "out" && p.kind === "audio")) return "audio";
   if (ports.some((p) => p.direction === "out" && p.kind === "midi")) return "midi";
-  return "neutral";
+  return KIND_FAMILY.plugin;
 }
