@@ -2765,6 +2765,7 @@ input.device-node__depth-readout {
   flex-shrink: 0;
   text-align: center;
   font-size: var(--loom-font-size-md);
+  background: transparent;
 }
 
 .plugin-device-node__picker-favorite--idle {
@@ -2788,6 +2789,8 @@ input.device-node__depth-readout {
   padding-block: var(--loom-space-xs);
   padding-right: var(--loom-space-md);
   text-align: left;
+  color: inherit;
+  background: transparent;
 }
 
 .plugin-device-node__picker-option-name {

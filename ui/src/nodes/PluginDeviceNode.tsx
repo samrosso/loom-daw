@@ -4,7 +4,7 @@
  * Favorites are sorted first by the backend.
  * So toggling just re-fetches the catalogue.
  */
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import * as Popover from "@radix-ui/react-popover";
 import type { NodeProps } from "@xyflow/react";
@@ -27,6 +27,23 @@ function PluginPicker({ nodeId }: { nodeId: number }) {
   const [sandboxed, setSandboxed] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const pressedOutside = useRef(false);
+
+  // Radix waits for a click. The canvas swallows mousedown.
+  useEffect(() => {
+    if (!open) return;
+    pressedOutside.current = false;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (contentRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
+      pressedOutside.current = true;
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open]);
 
   const filteredPlugins = (() => {
     const q = query.trim().toLowerCase();
@@ -47,6 +64,7 @@ function PluginPicker({ nodeId }: { nodeId: number }) {
     >
       <Popover.Trigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           disabled={isLoading}
           className="nodrag plugin-device-node__picker-trigger"
@@ -56,6 +74,9 @@ function PluginPicker({ nodeId }: { nodeId: number }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={contentRef}
+          // Refocusing the trigger would steal the outside press's focus.
+          onCloseAutoFocus={(e) => pressedOutside.current && e.preventDefault()}
           side="right"
           align="start"
           sideOffset={8}
