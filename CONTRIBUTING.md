@@ -16,19 +16,72 @@ all welcome.
 
 ## Building and testing
 
-[README.md](README.md#building-from-source) covers the prerequisites and
-the build. Loom builds on Windows only.
+[README.md](README.md#building-from-source) covers the prerequisites.
+Loom builds on Windows only.
 
 ```powershell
-.\scripts\build.ps1
+.\scripts\build.ps1                      # Release
+.\scripts\build.ps1 -Config Debug
+.\scripts\build.ps1 -Clean               # wipe build/ and ui/dist first
 .\scripts\test.ps1
 .\scripts\test.ps1 -SkipBuild -Filter "Suite1,Suite2"   # only the suites you touched
-.\scripts\css-audit.ps1                                 # after a CSS or component change
+.\scripts\selftest.ps1                   # scripted sequence through the real UI bridge
+.\scripts\audio-selftest.ps1             # opens a real audio device for about 2s
+.\scripts\screenshot.ps1                 # screenshots the window to build\screenshot.png
+.\scripts\css-audit.ps1                  # after a CSS or component change
 ```
 
-The tests are compiled into `Loom.exe`. A new `*Tests.cpp` file goes in
-`target_sources` in `CMakeLists.txt` next to the others. Close Loom
-before running the tests.
+`build.ps1` installs frontend dependencies, runs the Vite build, imports
+the MSVC environment through `vcvars64.bat`, then builds with CMake. It
+finds `node` and `npm` in `C:\Program Files\nodejs` even when they are
+not on PATH. If you run `cmake` or `npm` by hand, check PATH first.
+
+If the WebView2 SDK is missing, CMake's configure step says so. Install
+it with:
+
+```powershell
+Register-PackageSource -provider NuGet -name nugetRepository -location https://www.nuget.org/api/v2
+Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -Source nugetRepository
+```
+
+The tests are compiled into `Loom.exe`, and `Loom.exe --run-tests` runs
+them headlessly. A new `*Tests.cpp` file goes in `target_sources` in
+`CMakeLists.txt` next to the others. Close Loom before running the
+tests. `loom.log` in `%APPDATA%\Loom\` records startup details and each
+native call.
+
+### Iterating on the UI
+
+A development build serves the source tree's `ui/dist` when it exists,
+so a UI-only change needs only `cd ui; npm run build` and a relaunch.
+For live reload, configure with `-DLOOM_DEV_SERVER=ON` and run
+`npm run dev`. Keep that flag off in release builds.
+
+### Packaging
+
+`.\scripts\package.ps1` builds Release with `-Ship` and writes the
+installer, a portable zip and `SHA256SUMS.txt` to `build\installer`. It
+needs Inno Setup 6.3 or newer. The fixture plugin tests fail in a ship
+build, so run `test.ps1` on a normal build.
+
+## Source layout
+
+```
+Source/App/            Entry point, main window, audio engine, settings, export
+Source/App/Bridge/     The C++ side of the UI bridge, one module per domain
+Source/Graph/          Graph model, transport, tempo map, modulation routing
+Source/Graph/Render/   Parallel graph renderer
+Source/Nodes/          One AudioProcessor per node kind
+Source/Arrangement/    Arrangement timeline and automation
+Source/Persistence/    Project state, undo and redo, save and load
+Source/Midi/           MIDI controller input and MIDI Learn
+Source/PluginHosting/  VST3 and CLAP hosting, scanning, the plugin sandbox
+Source/Sync/           Ableton Link and MIDI clock sync
+ui/src/                React and TypeScript frontend
+ThirdParty/            JUCE, CLAP and Ableton Link submodules, JUCE patches
+TestFixtures/          Small test plugins, built from source
+examples/              Example projects, compiled into Loom.exe
+```
 
 ## Rules the code relies on
 
