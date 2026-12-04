@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.svg" alt="Loom logo" width="128">
+  <img src="logo.png" alt="Loom logo" width="128">
 </p>
 
 # Loom
