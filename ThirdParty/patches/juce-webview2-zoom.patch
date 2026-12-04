@@ -1,0 +1,113 @@
+diff --git a/modules/juce_gui_extra/misc/juce_WebBrowserComponent.cpp b/modules/juce_gui_extra/misc/juce_WebBrowserComponent.cpp
+index 266f41be41..a655ffea2b 100644
+--- a/modules/juce_gui_extra/misc/juce_WebBrowserComponent.cpp
++++ b/modules/juce_gui_extra/misc/juce_WebBrowserComponent.cpp
+@@ -458,6 +458,11 @@ public:
+         platform->refresh();
+     }
+ 
++    void setZoomFactor (double factor)
++    {
++        platform->setZoomFactor (factor);
++    }
++
+     void evaluateJavascript (const String& script, EvaluationCallback callback)
+     {
+         platform->evaluateJavascript (script, std::move (callback));
+@@ -503,6 +508,7 @@ private:
+ 
+         virtual void focusGainedWithDirection (FocusChangeType, FocusChangeDirection) {}
+         virtual void fallbackPaint (Graphics&) {}
++        virtual void setZoomFactor (double) {}
+     };
+ 
+     static void makeFunctionsProviderIfNecessary (std::optional<NativeFunctionsProvider>& provider,
+@@ -679,6 +685,11 @@ void WebBrowserComponent::refresh()
+     impl->refresh();
+ }
+ 
++void WebBrowserComponent::setZoomFactor (double factor)
++{
++    impl->setZoomFactor (factor);
++}
++
+ void WebBrowserComponent::paint (Graphics& g)
+ {
+     impl->fallbackPaint (g);
+diff --git a/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h b/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h
+index c346695990..b75a69e90f 100644
+--- a/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h
++++ b/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h
+@@ -539,6 +539,18 @@ public:
+     /** Refreshes the browser. */
+     void refresh();
+ 
++    /** Sets the page zoom factor, where 1.0 is 100%.
++
++        Only implemented by the WebView2 backend; a no-op everywhere else. Once
++        this has been called, the browser's own Ctrl+wheel and Ctrl+plus/minus
++        zoom is turned off, so the value set here stays the only source of
++        truth. Safe to call before the browser exists: it is applied as soon
++        as the browser is created.
++
++        (Loom patch: ThirdParty/patches/juce-webview2-zoom.patch)
++    */
++    void setZoomFactor (double factor);
++
+     /** Clear cookies that the OS has stored for the WebComponents of this application */
+     static void clearCookies();
+ 
+diff --git a/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp b/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp
+index 9caca3066f..88b864c033 100644
+--- a/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp
++++ b/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp
+@@ -593,6 +593,12 @@ public:
+             webView->Reload();
+     }
+ 
++    void setZoomFactor (double factor) override
++    {
++        zoomFactor = factor;
++        applyZoomFactor();
++    }
++
+     void setWebViewSize (int width, int height) override
+     {
+         setSize (width, height);
+@@ -997,6 +1003,20 @@ private:
+         }
+     }
+ 
++    void applyZoomFactor()
++    {
++        if (! zoomFactor.has_value() || webViewController == nullptr || webView == nullptr)
++            return;
++
++        ComSmartPtr<ICoreWebView2Settings> settings;
++        webView->get_Settings (settings.resetAndGetPointerAddress());
++
++        if (settings != nullptr)
++            settings->put_IsZoomControlEnabled (FALSE);
++
++        webViewController->put_ZoomFactor (*zoomFactor);
++    }
++
+     void setWebViewPreferences()
+     {
+         setControlVisible (owner.isShowing());
+@@ -1125,6 +1145,7 @@ private:
+ 
+                                     weakThis->addEventHandlers();
+                                     weakThis->setWebViewPreferences();
++                                    weakThis->applyZoomFactor();
+                                     weakThis->componentMovedOrResized (true, true);
+ 
+                                     if (weakThis->urlRequest.url.isNotEmpty())
+@@ -1205,6 +1226,7 @@ private:
+     WebViewHandle webViewHandle;
+     ComSmartPtr<ICoreWebView2Controller> webViewController;
+     ComSmartPtr<ICoreWebView2> webView;
++    std::optional<double> zoomFactor;
+ 
+     EventRegistrationToken navigationStartingToken   { 0 },
+                            newWindowRequestedToken   { 0 },

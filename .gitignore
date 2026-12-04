@@ -1,0 +1,42 @@
+# Build output
+build/
+out/
+
+# Frontend
+ui/node_modules/
+ui/dist/
+
+# Local agent tooling and docs, kept out of the public repo
+AGENTS.md
+CLAUDE.md
+docs/agents/
+.claude/
+.superpowers/
+.vscode/cruise/
+
+# Root tooling (repomix, etc.)
+/package.json
+/package-lock.json
+node_modules/
+repomix.config.json
+repomix-output.xml
+repomix-overview.xml
+
+# Captured build and test output
+build_err.txt
+build_out.txt
+test_output.txt
+
+# Visual Studio / MSVC
+.vs/
+*.user
+*.suo
+CMakeUserPresets.json
+
+# Runtime
+loom.log
+*.log
+
+# OS
+Thumbs.db
+.DS_Store

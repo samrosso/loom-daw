@@ -1,0 +1,471 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<LoomProject tempo="120.0">
+  <Node id="1" kind="14" x="0.0" y="0.0" patternLength="4.0">
+    <Port portId="1" portName="MIDI Out" portKind="1" portDirection="1"
+          portChannels="0"/>
+    <Port portId="2" portName="Trigger" portKind="1" portDirection="0"
+          portChannels="0"/>
+    <Param paramId="1" paramName="Key" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="11.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="2" paramName="Octave" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-4.0" paramRangeEnd="4.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="3" paramName="Velocity Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-1.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="4" paramName="Decay Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-2.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="5" paramName="Rate" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="9.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="6" paramName="One-Shot" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="7" paramName="Pitch Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-36.0" paramRangeEnd="36.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="8" paramName="Chance Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-1.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="9" paramName="Seed" paramDefault="7095.0" paramReset="7095.0"
+           paramRangeStart="0.0" paramRangeEnd="9999.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="10" paramName="Swing" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="11" paramName="Direction" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="12" paramName="Scale" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="21.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <MidiNote notePitch="60" noteStart="0.0" noteLength="0.125" noteVelocity="0.787401556968689"/>
+    <MidiNote notePitch="60" noteStart="1.0" noteLength="0.125" noteVelocity="0.787401556968689"/>
+    <MidiNote notePitch="60" noteStart="2.0" noteLength="0.125" noteVelocity="0.787401556968689"/>
+    <MidiNote notePitch="60" noteStart="3.0" noteLength="0.125" noteVelocity="0.787401556968689"/>
+  </Node>
+  <Node id="2" kind="16" x="500.0" y="0.0">
+    <Port portId="1" portName="MIDI In" portKind="1" portDirection="0"
+          portChannels="0"/>
+    <Port portId="2" portName="Audio Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Port portId="3" portName="FM In" portKind="0" portDirection="0" portChannels="1"/>
+    <Port portId="4" portName="Env" portKind="2" portDirection="1" portChannels="0"/>
+    <Port portId="5" portName="Gate" portKind="2" portDirection="1" portChannels="0"/>
+    <Param paramId="1" paramName="Gain" paramDefault="-2.0" paramReset="-2.0"
+           paramRangeStart="-60.0" paramRangeEnd="6.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="2" paramName="Waveform" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="5.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="3" paramName="Coarse Tune" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-24.0" paramRangeEnd="24.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="4" paramName="Fine Tune" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-100.0" paramRangeEnd="100.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="5" paramName="Pulse Width" paramDefault="0.5" paramReset="0.5"
+           paramRangeStart="0.009999999776482582" paramRangeEnd="0.9900000095367432"
+           paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="6" paramName="Unison Voices" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="1.0" paramRangeEnd="7.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="7" paramName="Unison Detune" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="100.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="8" paramName="Attack" paramDefault="5.0" paramReset="5.0"
+           paramRangeStart="0.0" paramRangeEnd="2000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="9" paramName="Decay" paramDefault="100.0" paramReset="100.0"
+           paramRangeStart="0.0" paramRangeEnd="2000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="10" paramName="Sustain" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="11" paramName="Release" paramDefault="80.0" paramReset="80.0"
+           paramRangeStart="0.0" paramRangeEnd="2000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="12" paramName="Pan" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-1.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="13" paramName="FM Amount" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="14" paramName="Phase" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="15" paramName="Reset Phase" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="16" paramName="Always On" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="17" paramName="Voice Mode" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="18" paramName="Glide" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="19" paramName="Glide Mode" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="20" paramName="Voices" paramDefault="8.0" paramReset="8.0"
+           paramRangeStart="1.0" paramRangeEnd="16.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="21" paramName="Velocity" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="22" paramName="Bend Range" paramDefault="2.0" paramReset="2.0"
+           paramRangeStart="0.0" paramRangeEnd="24.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="23" paramName="Spread" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="24" paramName="Blend" paramDefault="0.5" paramReset="0.5"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="25" paramName="Detune Curve" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="26" paramName="Drift" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="27" paramName="B Waveform" paramDefault="3.0" paramReset="3.0"
+           paramRangeStart="0.0" paramRangeEnd="5.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="28" paramName="B Coarse" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-24.0" paramRangeEnd="24.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="29" paramName="B Fine" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-100.0" paramRangeEnd="100.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="30" paramName="A/B Mix" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="31" paramName="Ring" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="32" paramName="Sub Level" paramDefault="-60.0" paramReset="-60.0"
+           paramRangeStart="-60.0" paramRangeEnd="0.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="33" paramName="Sub Shape" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="34" paramName="Sub Octave" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <OscWavePoint curvePointX="0.0" curvePointY="0.0" curvePointTension="0.0"/>
+    <OscWavePoint curvePointX="0.25" curvePointY="1.0" curvePointTension="0.0"/>
+    <OscWavePoint curvePointX="0.5" curvePointY="0.0" curvePointTension="0.0"/>
+    <OscWavePoint curvePointX="0.75" curvePointY="-1.0" curvePointTension="0.0"/>
+  </Node>
+  <Node id="3" kind="6" x="830.0" y="380.0">
+    <Port portId="1" portName="Mod Out" portKind="2" portDirection="1"
+          portChannels="0"/>
+    <Port portId="2" portName="Retrigger" portKind="1" portDirection="0"
+          portChannels="0"/>
+    <Param paramId="1" paramName="Rate" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.009999999776482582" paramRangeEnd="20.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="2" paramName="Waveform" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="3" paramName="Sync" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="4" paramName="Rate" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.25" paramRangeEnd="64.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="5" paramName="Phase" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="6" paramName="Amount" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="-1.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="7" paramName="Offset" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-1.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="500" paramName="Quality" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+  </Node>
+  <Node id="4" kind="17" x="830.0" y="0.0">
+    <Port portId="1" portName="Audio In" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="2" portName="Audio Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Param paramId="1" paramName="Cutoff" paramDefault="1000.0" paramReset="1000.0"
+           paramRangeStart="20.0" paramRangeEnd="20000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0" paramMappedControlPort="3"/>
+    <Param paramId="2" paramName="Resonance" paramDefault="0.707099974155426"
+           paramReset="0.707099974155426" paramRangeStart="0.1000000014901161"
+           paramRangeEnd="10.0" paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="3" paramName="Mode" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="5.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="4" paramName="Gain" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-24.0" paramRangeEnd="24.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="5" paramName="Slope" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="6" paramName="Auto Gain" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Port portId="3" portName="Cutoff Mod" portKind="2" portDirection="0"
+          portChannels="0"/>
+  </Node>
+  <Node id="5" kind="32" x="1100.0" y="0.0">
+    <Port portId="1" portName="Audio In" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="2" portName="Audio Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Param paramId="1" paramName="Sync" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="2" paramName="Link" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="3" paramName="L Time" paramDefault="375.0" paramReset="375.0"
+           paramRangeStart="1.0" paramRangeEnd="5000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="4" paramName="L Division" paramDefault="3.0" paramReset="3.0"
+           paramRangeStart="0.0" paramRangeEnd="9.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="5" paramName="L Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="6" paramName="L Offset" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-50.0" paramRangeEnd="50.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="7" paramName="R Time" paramDefault="375.0" paramReset="375.0"
+           paramRangeStart="1.0" paramRangeEnd="5000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="8" paramName="R Division" paramDefault="3.0" paramReset="3.0"
+           paramRangeStart="0.0" paramRangeEnd="9.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="9" paramName="R Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="10" paramName="R Offset" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-50.0" paramRangeEnd="50.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="11" paramName="Feedback" paramDefault="30.0" paramReset="30.0"
+           paramRangeStart="0.0" paramRangeEnd="95.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="12" paramName="Ping Pong" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="13" paramName="Filter" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="14" paramName="Filter Freq" paramDefault="2000.0" paramReset="2000.0"
+           paramRangeStart="20.0" paramRangeEnd="20000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="15" paramName="Filter Width" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.1000000014901161" paramRangeEnd="10.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="16" paramName="Freeze" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="17" paramName="Mix" paramDefault="0.3499999940395355"
+           paramReset="0.3499999940395355" paramRangeStart="0.0" paramRangeEnd="1.0"
+           paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+  </Node>
+  <Node id="6" kind="21" x="1430.0" y="0.0">
+    <Port portId="1" portName="Audio In" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="2" portName="Audio Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Port portId="3" portName="Sidechain" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="4" portName="Wet Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Param paramId="1" paramName="Room Size" paramDefault="0.5" paramReset="0.5"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="2" paramName="Damping" paramDefault="0.5" paramReset="0.5"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="3" paramName="Mix" paramDefault="0.3300000131130219"
+           paramReset="0.3300000131130219" paramRangeStart="0.0" paramRangeEnd="1.0"
+           paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="4" paramName="Width" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="5" paramName="Pre-Delay" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="200.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="6" paramName="Freeze" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="7" paramName="Decay" paramDefault="2.5" paramReset="2.5"
+           paramRangeStart="0.2000000029802322" paramRangeEnd="20.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="8" paramName="Low Cut Freq" paramDefault="80.0" paramReset="80.0"
+           paramRangeStart="20.0" paramRangeEnd="2000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="9" paramName="High Cut Freq" paramDefault="12000.0"
+           paramReset="12000.0" paramRangeStart="500.0" paramRangeEnd="20000.0"
+           paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="10" paramName="Modulation" paramDefault="0.300000011920929"
+           paramReset="0.300000011920929" paramRangeStart="0.0" paramRangeEnd="1.0"
+           paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="11" paramName="Mode" paramDefault="2.0" paramReset="2.0"
+           paramRangeStart="0.0" paramRangeEnd="4.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="12" paramName="Early" paramDefault="0.4000000059604645"
+           paramReset="0.4000000059604645" paramRangeStart="0.0" paramRangeEnd="1.0"
+           paramExposed="1" paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="13" paramName="Bass Decay" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.5" paramRangeEnd="2.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="14" paramName="Crossover" paramDefault="250.0" paramReset="250.0"
+           paramRangeStart="100.0" paramRangeEnd="1000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="15" paramName="Diffusion" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="16" paramName="Sync" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="17" paramName="Division" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="9.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="18" paramName="Note Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="19" paramName="Duck" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="24.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="20" paramName="Duck Release" paramDefault="250.0" paramReset="250.0"
+           paramRangeStart="20.0" paramRangeEnd="1000.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="21" paramName="Shimmer" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="1" paramStepped="0"
+           paramExposedToGroup="0"/>
+    <Param paramId="22" paramName="Interval" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="1" paramStepped="1"
+           paramExposedToGroup="0"/>
+  </Node>
+  <Node id="7" kind="23" x="1760.0" y="0.0" meterWidth="280.0" meterHeight="364.0">
+    <Port portId="1" portName="Audio In" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="2" portName="Audio Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Param paramId="603" paramName="View" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="4.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="600" paramName="Scale" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="601" paramName="Ballistics" paramDefault="2.0" paramReset="2.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="602" paramName="Target" paramDefault="-18.0" paramReset="-18.0"
+           paramRangeStart="-60.0" paramRangeEnd="3.0" paramExposed="0"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="604" paramName="Spectrum Slope" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="605" paramName="Spectrum Hold" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="606" paramName="Scope Window" paramDefault="30.0" paramReset="30.0"
+           paramRangeStart="5.0" paramRangeEnd="2000.0" paramExposed="0"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="607" paramName="Loudness Target" paramDefault="2.0"
+           paramReset="2.0" paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="0"
+           paramStepped="1" paramExposedToGroup="0"/>
+    <Param paramId="608" paramName="Scope Sync" paramDefault="1.0" paramReset="1.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="609" paramName="Scope Division" paramDefault="3.0" paramReset="3.0"
+           paramRangeStart="0.0" paramRangeEnd="9.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="610" paramName="Scope Mod" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="611" paramName="Scope Quality" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="612" paramName="Spectrum Quality" paramDefault="0.0"
+           paramReset="0.0" paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0"
+           paramStepped="1" paramExposedToGroup="0"/>
+    <Param paramId="613" paramName="Spectrum Shape" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="614" paramName="Reset On Play" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="615" paramName="Channel Mode" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="616" paramName="Spectrum Speed" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="617" paramName="Spectrum Range" paramDefault="2.0" paramReset="2.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+  </Node>
+  <Edge edgeId="1" fromNode="1" fromPort="1" toNode="2" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Edge edgeId="2" fromNode="2" fromPort="2" toNode="4" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Edge edgeId="3" fromNode="4" fromPort="2" toNode="5" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Edge edgeId="4" fromNode="5" fromPort="2" toNode="6" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Edge edgeId="5" fromNode="6" fromPort="2" toNode="7" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Edge edgeId="6" fromNode="3" fromPort="1" toNode="4" toPort="3" edgeAmount="0.4000000059604645"
+        edgeUnipolar="0"/>
+  <Node id="8" kind="3" x="1760.0" y="440.0">
+    <Port portId="1" portName="Audio In 1" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="3" portName="Audio In 2" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Port portId="2" portName="Audio Out" portKind="0" portDirection="1"
+          portChannels="2"/>
+    <Param paramId="1" paramName="Level 1" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-60.0" paramRangeEnd="3.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="2" paramName="Level 2" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="-60.0" paramRangeEnd="3.0" paramExposed="1"
+           paramStepped="0" paramExposedToGroup="0"/>
+    <Param paramId="101" paramName="Mute 1" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="102" paramName="Mute 2" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="201" paramName="Rec 1" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="202" paramName="Rec 2" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="1.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+  </Node>
+  <Node id="9" kind="12" x="2110.0" y="440.0">
+    <Port portId="1" portName="Audio In" portKind="0" portDirection="0"
+          portChannels="2"/>
+    <Param paramId="600" paramName="Scale" paramDefault="0.0" paramReset="0.0"
+           paramRangeStart="0.0" paramRangeEnd="3.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="601" paramName="Ballistics" paramDefault="2.0" paramReset="2.0"
+           paramRangeStart="0.0" paramRangeEnd="2.0" paramExposed="0" paramStepped="1"
+           paramExposedToGroup="0"/>
+    <Param paramId="602" paramName="Target" paramDefault="-18.0" paramReset="-18.0"
+           paramRangeStart="-60.0" paramRangeEnd="3.0" paramExposed="0"
+           paramStepped="0" paramExposedToGroup="0"/>
+  </Node>
+  <Edge edgeId="7" fromNode="6" fromPort="2" toNode="8" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Edge edgeId="8" fromNode="8" fromPort="2" toNode="9" toPort="1" edgeAmount="0.0"
+        edgeUnipolar="0"/>
+  <Node id="10" kind="43" x="0.0" y="330.0" noteText="Welcome to Loom.&#10;&#10;Press Space to play, Space again to stop.&#10;Drag from an output port to an input port to wire two nodes.&#10;Right-click the canvas, or drag from the palette, to add a node.&#10;The purple wire is modulation: the LFO moves the filter cutoff.&#10;&#10;Examples open untitled. Ctrl+S saves your own copy."
+        noteFontSize="13" noteColor="neutral" noteWidth="440.0" noteHeight="170.0"/>
+</LoomProject>

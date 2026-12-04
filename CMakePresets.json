@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 20, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64 (Ninja Multi-Config)",
+      "description": "Default. Requires the MSVC environment — scripts/build.ps1 imports vcvars64.bat for you.",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": {
+        "CMAKE_MAKE_PROGRAM": "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-x64-vs",
+      "displayName": "Windows x64 (Visual Studio 2022)",
+      "description": "Fallback. Self-discovers the toolchain, so it needs no vcvars — slower than Ninja.",
+      "generator": "Visual Studio 17 2022",
+      "architecture": { "value": "x64", "strategy": "set" },
+      "binaryDir": "${sourceDir}/build-vs",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug",      "configurePreset": "windows-x64", "configuration": "Debug" },
+    { "name": "release",    "configurePreset": "windows-x64", "configuration": "Release" },
+    { "name": "vs-debug",   "configurePreset": "windows-x64-vs", "configuration": "Debug" },
+    { "name": "vs-release", "configurePreset": "windows-x64-vs", "configuration": "Release" }
+  ]
+}

@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a new node, a workflow improvement or another idea.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Loom is node-based on purpose. It has no tracks and no mixer view, and those are not planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The music or the workflow, not the solution yet.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you suggest
+      description: How it could work in Loom. A sketch of the nodes and wires helps.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
+      description: Workarounds in Loom, or how another tool handles it.

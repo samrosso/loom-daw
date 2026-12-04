@@ -1,0 +1,26 @@
+# Normalise to LF in the repository; Git checks out native line endings.
+# Keeps diffs stable when the project picks up macOS/Linux targets later.
+* text=auto eol=lf
+
+# Windows-only tooling that some editors expect with CRLF.
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# Never munge binaries.
+*.png  binary
+*.jpg  binary
+*.ico  binary
+*.woff binary
+*.woff2 binary
+*.wav  binary
+*.aiff binary
+*.flac binary
+*.vst3 binary
+*.dll  binary
+*.exe  binary
+
+# Patches against vendored submodules stay byte for byte as written.
+# CMake applies them with --ignore-whitespace, so a submodule checked out
+# with CRLF or LF line endings matches either way.
+*.patch -text

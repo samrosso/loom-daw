@@ -1,0 +1,61 @@
+diff --git a/modules/juce_audio_devices/midi_io/juce_MidiDevices.cpp b/modules/juce_audio_devices/midi_io/juce_MidiDevices.cpp
+index cef3dd12ef..7f21cf31d0 100644
+--- a/modules/juce_audio_devices/midi_io/juce_MidiDevices.cpp
++++ b/modules/juce_audio_devices/midi_io/juce_MidiDevices.cpp
+@@ -373,6 +373,36 @@ std::unique_ptr<MidiOutput> MidiOutput::openDevice (const String& deviceIdentifi
+     return rawToUniquePtr (new MidiOutput (session, std::move (connection), address->group, *info, {}));
+ }
+ 
++std::function<std::unique_ptr<MidiOutput>()> MidiOutput::prepareOpenDevice (const String& deviceIdentifier)
++{
++    const auto address = MidiDeviceListConnectionBroadcaster::get().getEndpointGroupForId (ump::IOKind::dst, deviceIdentifier);
++
++    if (! address.has_value())
++        return {};
++
++    const auto info = MidiDeviceListConnectionBroadcaster::get().getInfoForId (ump::IOKind::dst, deviceIdentifier);
++
++    if (! info.has_value())
++        return {};
++
++    auto session = getLegacySession();
++
++    if (session == nullptr)
++        return {};
++
++    // Loom patch: connectOutput() is the slow part (WinMM's midiOutOpen) and
++    // is thread safe on Windows (DeviceCache locks); the lookups above are not.
++    return [session, endpointId = address->endpointId, group = address->group, deviceInfo = *info]() -> std::unique_ptr<MidiOutput>
++    {
++        auto connection = session->connectOutput (endpointId);
++
++        if (! connection.isAlive())
++            return {};
++
++        return rawToUniquePtr (new MidiOutput (session, std::move (connection), group, deviceInfo, {}));
++    };
++}
++
+ std::unique_ptr<MidiOutput> MidiOutput::createNewDevice (const String& name)
+ {
+     auto session = getLegacySession();
+diff --git a/modules/juce_audio_devices/midi_io/juce_MidiDevices.h b/modules/juce_audio_devices/midi_io/juce_MidiDevices.h
+index 326f786c0c..27c2fca4eb 100644
+--- a/modules/juce_audio_devices/midi_io/juce_MidiDevices.h
++++ b/modules/juce_audio_devices/midi_io/juce_MidiDevices.h
+@@ -342,6 +342,15 @@ public:
+     */
+     static std::unique_ptr<MidiOutput> openDevice (const String& deviceIdentifier);
+ 
++    /** Loom patch: openDevice() split in two, so the slow OS open can leave
++        the message thread. Call this on the message thread: it resolves the
++        identifier and returns a function that does the actual open and may
++        be called once, on any thread. Returns an empty function if the
++        identifier is unknown; the returned function returns nullptr if the
++        open fails.
++    */
++    static std::function<std::unique_ptr<MidiOutput>()> prepareOpenDevice (const String& deviceIdentifier);
++
+     /** This will try to create a new midi output device (only available on Linux, macOS and iOS).
+ 
+         This will attempt to create a new midi output device with the specified name that other

@@ -1,0 +1,10 @@
+[submodule "ThirdParty/JUCE"]
+	path = ThirdParty/JUCE
+	url = https://github.com/juce-framework/JUCE.git
+	ignore = dirty
+[submodule "ThirdParty/clap"]
+	path = ThirdParty/clap
+	url = https://github.com/free-audio/clap.git
+[submodule "ThirdParty/link"]
+	path = ThirdParty/link
+	url = https://github.com/Ableton/link.git

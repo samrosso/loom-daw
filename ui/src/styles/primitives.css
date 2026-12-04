@@ -1,0 +1,999 @@
+/* Vanilla CSS for every ui/src/lib/* shared primitive component, one
+   section per source file, plus a couple of genuinely cross-cutting shared
+   classes (below) used well beyond ui/src/lib/*. Consumes tokens from
+   ./tokens.css. */
+
+/* === No browser focus ring ===
+   WebView2 draws its own white accessibility ring around any focused
+   control (Select triggers, buttons, inputs). Loom never wants it. Zero
+   specificity via :where, so a component's own deliberate :focus-visible
+   style (switch, knob, drum pad) still wins over this reset. */
+:where(*):focus,
+:where(*):focus-visible {
+  outline: none;
+}
+
+/* === Shared popup surface ===
+   Byte-identical floating-box chrome (z-index, border-radius, border,
+   background, box-shadow) that every Radix-portalled menu/dropdown/
+   context-menu across this app shares — Select's/SearchableSelect's/
+   Knob's/LengthField's/NoteLengthMenu's own menus here, DeviceNode's/
+   AudioSwitchNode's/MidiSwitchNode's/ButtonMacroNode's/PluginDeviceNode's/
+   SamplerNode's context menus and picker popovers in nodes.css, MenuBar's
+   and ContextMenu's own menu content in layout.css — found duplicated
+   13 ways (13 surfaces + 9 companion item rows) in the final whole-branch
+   migration review. Each caller's own JSX composes this class alongside
+   its own component-specific class, for whatever position/sizing/padding/
+   font/color genuinely differs (min-width vs. a fixed width, the three
+   "stretch to trigger width" dropdowns' own radius/position/max-height) —
+   same composition pattern as nodes.css's "Shared node shell". */
+.popup-surface {
+  z-index: var(--loom-z-popup);
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  box-shadow: var(--loom-shadow-overlay);
+}
+
+/* A list of commands on a popup surface: every context menu, the menu
+   bar's menus, the Arrangement menus. One padding, one type size. */
+.popup-menu {
+  min-width: 140px;
+  padding: var(--loom-space-xs);
+  font-size: var(--loom-font-size-md);
+  line-height: 1.3333;
+  color: oklch(var(--loom-text));
+}
+
+/* MenuBar's/ContextMenu's own menu content only — wider than every other
+   popup-surface consumer's 140px (or fixed-width) default. */
+.popup-surface--wide {
+  min-width: 190px;
+}
+
+.popup-surface__item {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  border-radius: var(--loom-radius);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+  outline: none;
+}
+
+.popup-surface__item:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* Radix marks a disabled item with data-disabled; a plain button uses
+   :disabled or the --disabled modifier. */
+.popup-surface__item[data-disabled],
+.popup-surface__item:disabled,
+.popup-surface__item--disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.popup-surface__item[data-disabled]:hover,
+.popup-surface__item:disabled:hover,
+.popup-surface__item--disabled:hover {
+  background-color: transparent;
+}
+
+/* === Buttons ===
+   Two shapes, one grammar. A bordered button: .chip-button inside a node
+   or a dense bar (control-h-sm), .panel-button in a dialog, a panel or a
+   dock toolbar (control-h). A ghost button: .ghost-button, no border, for
+   an icon or a quiet text action. All of them share the corner, the
+   transition, the hover fill and the disabled dim below. The "on" or
+   chosen state of any of them is the accent at the .1 tint, .2 on hover. */
+.chip-button,
+.panel-button,
+.ghost-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  background-color: transparent;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.chip-button:disabled,
+.panel-button:disabled,
+.ghost-button:disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.panel-button {
+  height: var(--loom-control-h);
+  border: 1px solid oklch(var(--loom-border));
+  padding-inline: var(--loom-space-md);
+  font-size: var(--loom-font-size-md);
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-text));
+}
+
+.panel-button:hover {
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* Borderless: an icon, a disclosure arrow, a "Reset" link. Muted until
+   hovered. Size comes from the caller or its content; --square makes a
+   control-h-sm square for a lone icon. */
+.ghost-button {
+  border: none;
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.ghost-button:hover {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-strong));
+}
+
+.ghost-button:disabled:hover {
+  background-color: transparent;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.ghost-button--square {
+  width: var(--loom-control-h-sm);
+  height: var(--loom-control-h-sm);
+  padding: 0;
+}
+
+.ghost-button--danger:hover {
+  color: oklch(var(--loom-color-red-400));
+}
+
+/* Toggled on (a toolbar toggle, an open dock tab): the selected chip's
+   tint. Held: Stop while the transport is stopped. Compound selectors so
+   they beat a container's transparent button reset. */
+.ghost-button.ghost-button--on {
+  background-color: oklch(var(--loom-color-accent-500) / .1);
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.ghost-button.ghost-button--on:hover {
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+}
+
+.ghost-button.ghost-button--held {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-strong));
+}
+
+/* The one action a dialog is for (Export, Confirm), in the accent. */
+.panel-button--primary {
+  border-color: oklch(var(--loom-color-accent-500));
+  background-color: oklch(var(--loom-color-accent-500) / .1);
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.panel-button--primary:hover {
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+}
+
+.panel-button--danger {
+  border-color: oklch(var(--loom-color-red-500));
+  background-color: oklch(var(--loom-color-red-500) / .2);
+  color: oklch(var(--loom-color-red-400));
+}
+
+.panel-button--danger:hover {
+  background-color: oklch(var(--loom-color-red-500) / .35);
+}
+
+.panel-button:disabled:hover {
+  border-color: oklch(var(--loom-border));
+  background-color: transparent;
+}
+
+/* === Shared text, field and state classes ===
+   One look per kind of thing, wherever it sits. */
+
+/* One line of text that shrinks and ellipsizes inside a flex row: node
+   titles, port and row names, list labels. */
+.truncate-fill {
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Every bordered text or number field: renames, values, searches. A
+   component rule only adds its own width, font size or alignment. Fields
+   that sit flush in a bar (the toolbar tempo, the palette search, a title
+   being renamed) stay borderless on purpose. */
+.field-input {
+  min-width: 0;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface-sunken));
+  height: var(--loom-control-h);
+  padding: 0 var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-strong));
+  outline: none;
+  transition-property: border-color;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.field-input:hover {
+  border-color: oklch(var(--loom-border-strong));
+}
+
+.field-input:focus {
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+.field-input:disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+/* A message box: an error, a warning, a finished job. --compact inside a
+   node. */
+.status-banner {
+  border-radius: var(--loom-radius);
+  border: 1px solid;
+  padding: var(--loom-space-sm) var(--loom-space-md);
+  font-size: var(--loom-font-size-base);
+  overflow-wrap: anywhere;
+}
+
+.status-banner--compact {
+  font-size: var(--loom-font-size-sm);
+}
+
+.status-banner--ok {
+  border-color: oklch(var(--loom-color-emerald-900));
+  background-color: oklch(var(--loom-color-emerald-500) / .1);
+  color: oklch(var(--loom-color-emerald-400));
+}
+
+.status-banner--warn {
+  border-color: oklch(var(--loom-color-amber-900));
+  background-color: oklch(var(--loom-color-amber-950) / .35);
+  color: oklch(var(--loom-color-amber-400));
+}
+
+.status-banner--error {
+  border-color: oklch(var(--loom-color-red-900));
+  background-color: oklch(var(--loom-color-red-950) / .35);
+  color: oklch(var(--loom-color-red-400));
+}
+
+/* A tab of a panel or dialog tab strip: the palette, the bottom dock,
+   Settings. Underlined in the accent when active. A choice inside a node
+   is a chip group instead (.param-chips, the meter view tabs). */
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-sm);
+  background-color: transparent;
+  padding-inline: var(--loom-space-lg);
+  font-size: var(--loom-font-size-md);
+  font-weight: var(--loom-font-weight-medium);
+  white-space: nowrap;
+  color: oklch(var(--loom-text-subtle));
+  cursor: pointer;
+  transition-property: color, background-color, box-shadow;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.tab:hover {
+  color: oklch(var(--loom-text-soft));
+}
+
+.tab.tab--active,
+.tab[data-state="active"],
+.tab[aria-selected="true"] {
+  font-weight: var(--loom-font-weight-semibold);
+  color: oklch(var(--loom-text-strong));
+  box-shadow: inset 0 -2px 0 oklch(var(--loom-color-accent-500));
+}
+
+/* === buttonStyles.ts === */
+
+/* Shape only; the base is in "Buttons" above. Flat: sits on whatever
+   surface holds it. Variants that want a fill set their own. */
+.chip-button {
+  border-width: 1px;
+  border-style: solid;
+  padding-inline: var(--loom-space-sm);
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-semibold);
+  min-width: var(--loom-control-h-sm);
+  height: var(--loom-control-h-sm);
+}
+
+/* Icon-only chip (ParamKnob's mod and grp toggles): a tight square, no
+   text padding, no border. Compound selector so it beats every variant's
+   border-color, hover included. */
+.chip-button.chip-button--icon,
+.chip-button.chip-button--icon:hover {
+  border-color: transparent;
+}
+
+.chip-button--icon {
+  padding-inline: 0;
+  min-width: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.chip-button--neutral {
+  border-color: oklch(var(--loom-border));
+  color: oklch(var(--loom-text-subtle));
+}
+
+.chip-button--neutral:hover {
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-soft));
+}
+
+.chip-button--active {
+  border-color: oklch(var(--loom-color-purple-500));
+  color: oklch(var(--loom-color-purple-400));
+}
+
+.chip-button--active:hover {
+  border-color: oklch(var(--loom-color-purple-400));
+  background-color: oklch(var(--loom-color-purple-500) / .1);
+}
+
+/* The accent, same as the Knob's own arc. */
+.chip-button--selected {
+  border-color: oklch(var(--loom-color-accent-500));
+  background-color: oklch(var(--loom-color-accent-500) / .1);
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.chip-button--selected:hover {
+  border-color: oklch(var(--loom-color-accent-400));
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+}
+
+.chip-button--danger {
+  border-color: oklch(var(--loom-color-red-500));
+  background-color: oklch(var(--loom-color-red-500) / .2);
+  color: oklch(var(--loom-color-red-400));
+}
+
+.chip-button--danger:hover {
+  background-color: oklch(var(--loom-color-red-500) / .35);
+}
+
+/* MixerNode.tsx's Mute after Ctrl+click: the switch waits for the next
+   bar line. Outlined, unfilled, the same "waiting" reading as
+   .rec-arm--waiting below. */
+.chip-button.mute-waiting {
+  border-color: oklch(var(--loom-color-red-500));
+  background-color: transparent;
+  color: oklch(var(--loom-color-red-400));
+}
+
+.chip-button.mute-waiting:hover {
+  background-color: oklch(var(--loom-color-red-500) / .1);
+}
+
+.chip-button--warn {
+  border-color: oklch(var(--loom-color-yellow-500));
+  color: oklch(var(--loom-color-yellow-400));
+}
+
+.chip-button--warn:hover {
+  border-color: oklch(var(--loom-color-yellow-400));
+  background-color: oklch(var(--loom-color-yellow-500) / .1);
+}
+
+/* === RecordArmButton.tsx ===
+   Shared by Mixer, Recorder, MidiRecorder and Resampler. Builds on
+   .chip-button's shape; the accent family lives in three custom
+   properties so .rec-arm--amber only swaps colors, never shapes. Compound
+   .chip-button.rec-arm--* selectors so state colors win over any variant. */
+
+.rec-arm {
+  --rec-arm-300: var(--loom-color-red-300);
+  --rec-arm-400: var(--loom-color-red-400);
+  --rec-arm-500: var(--loom-color-red-500);
+}
+
+.rec-arm--amber {
+  --rec-arm-300: var(--loom-color-amber-300);
+  --rec-arm-400: var(--loom-color-amber-400);
+  --rec-arm-500: var(--loom-color-amber-500);
+}
+
+.rec-arm--labeled {
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-md);
+}
+
+.rec-arm__dot {
+  flex-shrink: 0;
+  width: .5rem;
+  height: .5rem;
+  border-radius: var(--loom-radius-full);
+  background-color: currentColor;
+}
+
+.chip-button.rec-arm--armed {
+  border-color: oklch(var(--rec-arm-500));
+  background-color: oklch(var(--rec-arm-500) / .2);
+  color: oklch(var(--rec-arm-300));
+}
+
+.chip-button.rec-arm--armed:hover {
+  background-color: oklch(var(--rec-arm-500) / .35);
+}
+
+.chip-button.rec-arm--armed .rec-arm__dot {
+  background-color: oklch(var(--rec-arm-400));
+}
+
+/* Ctrl+click armed, waiting for the next bar line: outlined chip, hollow dot. */
+.chip-button.rec-arm--waiting {
+  border-color: oklch(var(--rec-arm-500));
+  color: oklch(var(--rec-arm-300));
+}
+
+.chip-button.rec-arm--waiting:hover {
+  background-color: oklch(var(--rec-arm-500) / .1);
+}
+
+.chip-button.rec-arm--waiting .rec-arm__dot {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.5px oklch(var(--rec-arm-400));
+}
+
+/* Static on purpose: the user prefers solid color over a pulse. */
+.chip-button.rec-arm--recording {
+  border-color: oklch(var(--rec-arm-500));
+  background-color: oklch(var(--rec-arm-500) / .5);
+  color: oklch(var(--rec-arm-300));
+}
+
+.chip-button.rec-arm--recording:hover {
+  background-color: oklch(var(--rec-arm-500) / .5);
+}
+
+/* Running take time/counter beside a labeled arm button. */
+.rec-elapsed {
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-color-red-300));
+}
+
+.rec-elapsed--amber {
+  color: oklch(var(--loom-color-amber-300));
+}
+
+/* The row holding a labeled arm button and its readout. */
+.rec-arm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-md);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+/* A list's "+ Add ..." footer: a full-width neutral chip. Solid like every
+   other button; dashed is kept for an empty slot, never for an action. */
+.add-row-button {
+  display: flex;
+  width: 100%;
+  height: var(--loom-control-h-sm);
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+  background-color: transparent;
+  padding-inline: var(--loom-space-md);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.add-row-button:hover {
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-soft));
+}
+
+.add-row-button:disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+/* === toolbarBox.ts === */
+
+/* Flat segments, the arrangement panel's look: no box of its own, the
+   full header height, split from its neighbour by one 1px line. */
+.toolbar-box {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-lg);
+}
+
+.toolbar-box:last-child {
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-right-color: oklch(var(--loom-border-subtle));
+}
+
+/* === Switch.tsx === */
+
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 24px;
+  height: 13px;
+  border: 1px solid oklch(var(--loom-border));
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-surface-raised));
+  padding: 0;
+  cursor: pointer;
+  transition: background-color var(--loom-transition-duration) var(--loom-transition-timing);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-neutral-500));
+  transition: left var(--loom-transition-duration) var(--loom-transition-timing);
+}
+
+.switch:hover {
+  border-color: oklch(var(--loom-color-neutral-500));
+}
+
+.switch--on {
+  border-color: oklch(var(--loom-color-accent-500));
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+}
+
+.switch--on::after {
+  left: 13px;
+  background-color: oklch(var(--loom-color-accent-400));
+}
+
+.switch:disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.switch:focus-visible {
+  outline: 1px solid oklch(var(--loom-color-neutral-400));
+  outline-offset: 2px;
+}
+
+/* === Checkbox.tsx === */
+
+.checkbox {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.checkbox--disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.checkbox--checked {
+  cursor: pointer;
+  border-color: var(--checkbox-color, oklch(var(--loom-color-accent-500)));
+  background-color: var(--checkbox-color, oklch(var(--loom-color-accent-500)));
+}
+
+.checkbox__tick {
+  stroke: oklch(var(--loom-surface-sunken));
+}
+
+.checkbox--unchecked {
+  cursor: pointer;
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface));
+}
+
+.checkbox--unchecked:hover {
+  border-color: oklch(var(--loom-color-neutral-400));
+}
+
+.checkbox__icon {
+  pointer-events: none;
+}
+
+/* === Select.tsx === */
+
+/* min-width: 0 lets a select shrink inside a flex row or grid cell, so a
+   long label ellipsizes instead of pushing past the node's edge. */
+.select {
+  position: relative;
+  min-width: 0;
+}
+
+.select__trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  height: var(--loom-control-h);
+  padding-inline: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+  background-color: oklch(var(--loom-surface));
+}
+
+/* Fields and dropdowns share the button heights: control-h beside a
+   panel-button, control-h-sm inside a node, beside its chips. :where keeps
+   the node scope at one class, so a component's own height still wins. */
+:where(.react-flow__node) .field-input,
+:where(.react-flow__node) .select__trigger {
+  height: var(--loom-control-h-sm);
+}
+
+.select__trigger--disabled {
+  cursor: not-allowed;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.select__trigger--enabled {
+  cursor: pointer;
+}
+
+.select__trigger--enabled:hover {
+  border-color: oklch(var(--loom-color-neutral-500));
+}
+
+.select__trigger--open {
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+.select__trigger--closed {
+  border-color: oklch(var(--loom-border));
+}
+
+.select__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select__chevron {
+  flex-shrink: 0;
+  color: oklch(var(--loom-text-subtle));
+  transition-property: transform;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.select__chevron--open {
+  transform: rotate(180deg);
+}
+
+/* A dropdown inside a dense row: a meter footer, a node header, a mapping
+   row. Same control, smaller type and no vertical padding. */
+.select--compact .select__trigger {
+  height: var(--loom-control-h-sm);
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+}
+
+/* === AnchoredPopup.tsx ===
+   Portaled to body; left/top/min-width come from the anchor's client rect. */
+.anchored-popup {
+  position: fixed;
+  /* A Radix modal (Settings) sets pointer-events:none on body; the popup is its child. */
+  pointer-events: auto;
+  max-width: 20rem;
+  overflow-y: auto;
+}
+
+.select__menu {
+  max-height: 16rem;
+  border-radius: var(--loom-radius);
+}
+
+.select__option {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  text-align: left;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+}
+
+.select__option:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.select__option--selected {
+  color: oklch(var(--loom-color-accent-400));
+}
+
+/* === SearchableSelect.tsx === */
+
+.searchable-select {
+  position: relative;
+}
+
+.searchable-select__input {
+  width: 100%;
+}
+
+.searchable-select__empty {
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Options compose .select__option; only the keyboard cursor is extra. */
+.searchable-select__option--active {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* === knob/Knob.tsx === */
+
+.knob {
+  outline: none;
+}
+
+.knob:focus-visible {
+  box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-400));
+}
+
+/* SVG parts. --knob-color is a full color a caller may set (a mod
+   amount knob takes its source's port color); the arc defaults to the accent. */
+.knob__track {
+  stroke: oklch(var(--loom-border));
+}
+
+.knob__value {
+  stroke: var(--knob-color, oklch(var(--loom-color-accent-500)));
+}
+
+.knob__mod-ring {
+  stroke: oklch(var(--loom-color-purple-400));
+}
+
+.knob__cap {
+  fill: oklch(var(--loom-surface));
+}
+
+.knob__mod-dot {
+  stroke: oklch(var(--loom-surface));
+}
+
+.knob--disabled {
+  opacity: var(--loom-disabled-opacity);
+}
+
+.knob--dragging {
+  cursor: grabbing;
+}
+
+.knob--idle {
+  cursor: grab;
+}
+
+.knob__learning-ring {
+  stroke: oklch(var(--loom-color-amber-400));
+  animation: loom-pulse 2s steps(3) infinite;
+}
+
+/* Edits the value text in place, so it keeps the text's height. */
+.knob__value-input {
+  height: auto;
+  padding-block: 0;
+  padding-inline: var(--loom-space-xs);
+  text-align: center;
+}
+
+/* === drag/DragNumberInput.tsx ===
+   Drags vertically until clicked into, then types like any field. */
+
+.drag-number-input--draggable:not(:focus) {
+  cursor: ns-resize;
+  user-select: none;
+  caret-color: transparent;
+}
+
+.drag-number-input--dragging,
+.drag-number-input--dragging:not(:focus) {
+  cursor: grabbing;
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+/* === length/LengthField.tsx === */
+
+.length-field {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  background-color: oklch(var(--loom-surface));
+}
+
+.length-field--disabled {
+  opacity: var(--loom-disabled-opacity);
+}
+
+.length-field--dragging {
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+.length-field--idle {
+  border-color: oklch(var(--loom-border));
+}
+
+.length-field__edit-input {
+  width: 5rem;
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-xs);
+  padding-block: var(--loom-space-2xs);
+  text-align: center;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+  outline: none;
+}
+
+.length-field__segment {
+  display: flex;
+  flex: 1 1 0%;
+  user-select: none;
+  flex-direction: column;
+  align-items: center;
+  padding-inline: var(--loom-space-xs);
+}
+
+.length-field__segment--disabled {
+  cursor: not-allowed;
+}
+
+.length-field__segment--dragging {
+  cursor: grabbing;
+}
+
+.length-field__segment--idle {
+  cursor: ns-resize;
+}
+
+.length-field__segment--divided {
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: oklch(var(--loom-border-subtle));
+}
+
+.length-field__segment-value {
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text));
+}
+
+/* === length/NoteLengthMenu.tsx === */
+
+.note-length-menu {
+  position: relative;
+}
+
+.note-length-menu__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--loom-font-mono);
+}
+
+/* Portaled through AnchoredPopup, which places it and sets min-width to
+   the trigger's. Its own width fits a row's label and N/./T buttons: a
+   one-column ParamCell trigger is narrower than that. Tall enough for all
+   ten rows; AnchoredPopup still caps it to the room it has. */
+.note-length-menu__menu {
+  max-height: 14rem;
+  border-radius: var(--loom-radius);
+}
+
+.note-length-menu__row {
+  display: flex;
+}
+
+.note-length-menu__row--selected {
+  background-color: oklch(var(--loom-surface-raised) / .5);
+}
+
+.note-length-menu__division {
+  flex: 1 1 0%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  text-align: left;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+}
+
+.note-length-menu__division:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.note-length-menu__division--selected {
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.note-length-menu__mod {
+  width: 1.5rem;
+  flex-shrink: 0;
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: oklch(var(--loom-border-subtle));
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.note-length-menu__mod:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.note-length-menu__mod--selected {
+  background-color: oklch(var(--loom-color-neutral-700));
+  color: oklch(var(--loom-color-accent-400));
+}

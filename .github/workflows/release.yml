@@ -1,0 +1,182 @@
+# Builds, tests, signs and packages Loom, then drafts a GitHub release.
+#
+# Push a tag such as v1.0.0 to make a draft release with the installer, the
+# portable zip and SHA256SUMS.txt. Run it by hand (Actions > Release > Run
+# workflow) to get the same files as a workflow artifact, with no release.
+#
+# Signing goes through SignPath Foundation. It turns on when the repository
+# variable SIGNPATH_ORGANIZATION_ID is set; until then the assets are
+# unsigned. Setup is in .github/signpath/README.md.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      skip-tests:
+        description: Skip the unit tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: write      # create the draft release
+  actions: read        # SignPath fetches the uploaded artifacts
+  id-token: write      # build provenance attestation
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # VS 2022 17.14 (MSVC 14.44) is the oldest toolset Loom is verified with.
+    # Set the repository variable LOOM_WINDOWS_RUNNER to try another image,
+    # e.g. windows-2025-vs2026.
+    runs-on: ${{ vars.LOOM_WINDOWS_RUNNER || 'windows-2025' }}
+    timeout-minutes: 180
+    env:
+      SIGNING: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Read the version
+        id: version
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\s*\(\s*Loom\s+VERSION\s+([0-9.]+)') { throw 'No version in CMakeLists.txt' }
+          $version = $Matches[1]
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match the CMakeLists.txt version $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Loom $version"
+
+      - name: Install the WebView2 SDK
+        run: |
+          Register-PackageSource -ProviderName NuGet -Name nugetRepository -Location https://www.nuget.org/api/v2 -Trusted -Force | Out-Null
+          Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -Source nugetRepository -Force | Out-Null
+
+      - name: Build and run the unit tests
+        if: ${{ !inputs.skip-tests }}
+        run: ./scripts/test.ps1
+
+      - name: Build the ship exe
+        run: ./scripts/build.ps1 -Config Release -Ship
+
+      - name: Upload the unsigned exe
+        id: unsigned-exe
+        if: env.SIGNING == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: loom-exe-unsigned
+          path: build/Loom_artefacts/Release/Loom.exe
+          if-no-files-found: error
+
+      - name: Sign Loom.exe
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'loom-daw' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/signed-exe
+
+      - name: Package
+        run: |
+          $exe = if ($env:SIGNING -eq 'true') { 'build/signed-exe/Loom.exe' } else { 'build/Loom_artefacts/Release/Loom.exe' }
+          ./scripts/package.ps1 -ExePath $exe
+
+      - name: Upload the unsigned installer
+        id: unsigned-setup
+        if: env.SIGNING == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: loom-setup-unsigned
+          path: build/installer/Loom-${{ steps.version.outputs.version }}-Setup.exe
+          if-no-files-found: error
+
+      - name: Sign the installer
+        if: env.SIGNING == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'loom-daw' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: build/signed-setup
+
+      - name: Use the signed installer
+        if: env.SIGNING == 'true'
+        run: |
+          $name = "Loom-${{ steps.version.outputs.version }}-Setup.exe"
+          Copy-Item "build/signed-setup/$name" "build/installer/$name" -Force
+          ./scripts/package.ps1 -ChecksumsOnly
+
+      - name: Check the signatures
+        if: env.SIGNING == 'true'
+        run: |
+          $files = @('build/signed-exe/Loom.exe', "build/installer/Loom-${{ steps.version.outputs.version }}-Setup.exe")
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f
+            if ($sig.Status -ne 'Valid') { throw "$f is not validly signed: $($sig.Status)" }
+            Write-Host "$f signed by $($sig.SignerCertificate.Subject)"
+          }
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            build/installer/Loom-${{ steps.version.outputs.version }}-Setup.exe
+            build/installer/Loom-${{ steps.version.outputs.version }}-portable.zip
+
+      - name: Upload the release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: loom-${{ steps.version.outputs.version }}
+          path: |
+            build/installer/Loom-${{ steps.version.outputs.version }}-Setup.exe
+            build/installer/Loom-${{ steps.version.outputs.version }}-portable.zip
+            build/installer/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Draft the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $notes = "docs/releases/$env:TAG.md"
+          $assets = @(
+            "build/installer/Loom-$env:VERSION-Setup.exe",
+            "build/installer/Loom-$env:VERSION-portable.zip",
+            'build/installer/SHA256SUMS.txt'
+          )
+          $notesArgs = if (Test-Path $notes) { @('--notes-file', $notes) } else { @('--generate-notes') }
+          gh release create $env:TAG --draft --verify-tag --title "Loom $env:VERSION" @notesArgs @assets
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }

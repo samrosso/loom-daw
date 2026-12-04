@@ -1,0 +1,328 @@
+#include "GraphStateSerialization.h"
+
+#include "ProjectController.h"
+#include "../Nodes/NodeKindTraits.h"
+
+namespace loom::graphwire
+{
+
+namespace
+{
+    juce::String portKindToString (PortKind k)
+    {
+        switch (k)
+        {
+            case PortKind::Audio:   return "audio";
+            case PortKind::Midi:    return "midi";
+            case PortKind::Control: return "control";
+        }
+        return "audio";
+    }
+
+    juce::String portDirectionToString (PortDirection d)
+    {
+        return d == PortDirection::In ? "in" : "out";
+    }
+}
+
+juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
+{
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty ("id", static_cast<int64_t> (d.id));
+    obj->setProperty ("kind", nodeKindWireName (d.kind));
+    obj->setProperty ("x", static_cast<double> (d.canvasPosition.x));
+    obj->setProperty ("y", static_cast<double> (d.canvasPosition.y));
+
+    // Node grouping: every node has a scope, not just one kind. See
+    // NodeDescriptor::parentGroupId's comment.
+    obj->setProperty ("parentGroupId", static_cast<int64_t> (d.parentGroupId));
+
+    // Generic node rename: every kind, not just Group/Macro. See
+    // NodeDescriptor::name's comment in GraphTypes.h. Only sent when
+    // non-empty, so a node with no custom name falls back to its per-kind
+    // default label on the frontend (ui/src/types.ts's `name?: string`),
+    // matching ProjectState's persistence gate.
+    if (d.name.isNotEmpty())
+        obj->setProperty ("name", d.name);
+
+    // Node background color: any kind, same "only sent when non-empty"
+    // contract as `name` above. Absent means no override; toFlowNode
+    // (store.ts) treats it that way.
+    if (d.nodeColor.isNotEmpty())
+        obj->setProperty ("nodeColor", d.nodeColor);
+
+    // Editor panel view state, same "only sent when non-empty" contract.
+    if (d.editorView.isNotEmpty())
+        obj->setProperty ("editorView", d.editorView);
+
+    // Subgraph freeze: only sent when frozen. `freeze` rides on the target
+    // alone. startBar is 1-based here, as the UI shows it.
+    if (d.isFrozen())
+    {
+        obj->setProperty ("frozenBy", static_cast<int64_t> (d.frozenBy));
+        if (d.isFreezeTarget())
+        {
+            auto* freeze = new juce::DynamicObject();
+            freeze->setProperty ("startBar", d.freezeStartBar + 1);
+            freeze->setProperty ("bars", d.freezeBars);
+            freeze->setProperty ("fileName", juce::File (d.freezeFile).getFileName());
+            freeze->setProperty ("missing", ! juce::File (d.freezeFile).existsAsFile());
+            obj->setProperty ("freeze", juce::var (freeze));
+        }
+    }
+
+    // Overview panel: only sent when true, matching `name`'s "only sent
+    // when meaningful" contract. A node never in the Overview keeps
+    // inOverview?/overviewX?/overviewY? absent rather than round-tripping a
+    // meaningless {0, 0}.
+    if (d.inOverview)
+    {
+        obj->setProperty ("inOverview", true);
+        obj->setProperty ("overviewX", static_cast<double> (d.overviewPosition.x));
+        obj->setProperty ("overviewY", static_cast<double> (d.overviewPosition.y));
+    }
+
+    // Kind-specific fields (plugin identity, notes, curves, sections,
+    // switch schedules, sizes...): the kind's own writeBridgeState hook, see
+    // NodeKindTraits.
+    if (const auto write = nodeKindTraits (d.kind).writeBridgeState)
+        write (d, *obj, crashed);
+
+    juce::Array<juce::var> ports;
+    for (const auto& p : d.ports)
+    {
+        auto* portObj = new juce::DynamicObject();
+        portObj->setProperty ("id", static_cast<int> (p.id));
+        portObj->setProperty ("name", p.name);
+        portObj->setProperty ("kind", portKindToString (p.kind));
+        portObj->setProperty ("direction", portDirectionToString (p.direction));
+        portObj->setProperty ("channels", p.channels);
+        // A Control source's native output range: the knob's modulation
+        // ring (ui Knob.tsx) needs it to draw a [0, 1] source's reach.
+        if (p.kind == PortKind::Control && p.direction == PortDirection::Out)
+        {
+            portObj->setProperty ("controlRangeMin", static_cast<double> (p.controlRangeMin));
+            portObj->setProperty ("controlRangeMax", static_cast<double> (p.controlRangeMax));
+        }
+        ports.add (juce::var (portObj));
+    }
+    obj->setProperty ("ports", ports);
+
+    juce::Array<juce::var> params;
+    for (const auto& p : d.params)
+    {
+        auto* paramObj = new juce::DynamicObject();
+        paramObj->setProperty ("id", static_cast<int> (p.id));
+        paramObj->setProperty ("name", p.name);
+        paramObj->setProperty ("value", static_cast<double> (p.defaultValue));
+        paramObj->setProperty ("resetValue", static_cast<double> (p.resetValue));
+        paramObj->setProperty ("rangeStart", static_cast<double> (p.range.getStart()));
+        paramObj->setProperty ("rangeEnd", static_cast<double> (p.range.getEnd()));
+        paramObj->setProperty ("exposed", p.exposed);
+        paramObj->setProperty ("stepped", p.stepped);
+        paramObj->setProperty ("logarithmic", p.logarithmic);
+
+        // Modulation system: absent (not false/null) when unmapped.
+        // ui/src/types.ts declares this an optional `number`, so omitting
+        // it for the common case matches every other "only present when
+        // meaningful" field here.
+        if (p.mappedControlPort.has_value())
+            paramObj->setProperty ("mappedControlPort", static_cast<int> (*p.mappedControlPort));
+
+        // Node grouping
+        paramObj->setProperty ("exposedToGroup", p.exposedToGroup);
+        if (p.groupExposedFromNode.has_value())
+        {
+            paramObj->setProperty ("groupExposedFromNode", static_cast<int64_t> (*p.groupExposedFromNode));
+            paramObj->setProperty ("groupExposedFromParam", static_cast<int> (*p.groupExposedFromParam));
+        }
+
+        params.add (juce::var (paramObj));
+    }
+    obj->setProperty ("params", params);
+
+    return juce::var (obj);
+}
+
+juce::String nodeKindName (NodeKind kind)
+{
+    return nodeKindWireName (kind);
+}
+
+juce::var edgeToVar (const Edge& e)
+{
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty ("id", static_cast<int64_t> (e.id));
+    obj->setProperty ("fromNode", static_cast<int64_t> (e.fromNode));
+    obj->setProperty ("fromPort", static_cast<int> (e.fromPort));
+    obj->setProperty ("toNode", static_cast<int64_t> (e.toNode));
+    obj->setProperty ("toPort", static_cast<int> (e.toPort));
+    obj->setProperty ("amount", static_cast<double> (e.amount));
+    obj->setProperty ("unipolar", e.unipolar);
+    return juce::var (obj);
+}
+
+juce::var graphStateToVar (const ProjectController& controller)
+{
+    auto* state = new juce::DynamicObject();
+
+    juce::var nodes { juce::Array<juce::var>{} };
+    for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
+        nodes.append (nodeDescriptorToVar (desc, controller.hasPluginCrashed (id)));
+
+    juce::var edges { juce::Array<juce::var>{} };
+    for (const auto& [id, edge] : controller.getGraphModel().getAllEdges())
+        edges.append (edgeToVar (edge));
+
+    state->setProperty ("nodes", nodes);
+    state->setProperty ("edges", edges);
+    state->setProperty ("canUndo", controller.canUndo());
+    state->setProperty ("canRedo", controller.canRedo());
+    state->setProperty ("tempo", controller.getTempo());   // M10
+    state->setProperty ("isPlaying", controller.isPlaying());
+
+    return juce::var (state);
+}
+
+TopologySnapshot snapshotTopology (const ProjectController& controller)
+{
+    TopologySnapshot snap;
+    const auto& graphModel = controller.getGraphModel();
+    for (const auto& [id, desc] : graphModel.getAllNodes())
+        snap.nodeParents[id] = desc.parentGroupId;
+    for (const auto& [id, edge] : graphModel.getAllEdges())
+        snap.edgeIds.insert (id);
+    return snap;
+}
+
+juce::var topologyDeltaToVar (const ProjectController& controller, const TopologySnapshot& before,
+                              const std::vector<NodeId>& updatedNodeIds, const std::vector<EdgeId>& updatedEdgeIds)
+{
+    const auto& graphModel = controller.getGraphModel();
+
+    juce::var addedNodes { juce::Array<juce::var>{} };
+    juce::var reparented { juce::Array<juce::var>{} };
+    for (const auto& [id, desc] : graphModel.getAllNodes())
+    {
+        const auto it = before.nodeParents.find (id);
+        if (it == before.nodeParents.end())
+        {
+            addedNodes.append (nodeDescriptorToVar (desc, controller.hasPluginCrashed (id)));
+        }
+        else if (it->second != desc.parentGroupId)
+        {
+            auto* r = new juce::DynamicObject();
+            r->setProperty ("id", static_cast<int64_t> (id));
+            r->setProperty ("parentGroupId", static_cast<int64_t> (desc.parentGroupId));
+            reparented.append (juce::var (r));
+        }
+    }
+
+    juce::var removedNodeIds { juce::Array<juce::var>{} };
+    for (const auto& [id, parentGroupId] : before.nodeParents)
+        if (graphModel.getNodeDescriptor (id) == nullptr)
+            removedNodeIds.append (juce::var (static_cast<int64_t> (id)));
+
+    juce::var addedEdges { juce::Array<juce::var>{} };
+    for (const auto& [id, edge] : graphModel.getAllEdges())
+        if (before.edgeIds.count (id) == 0)
+            addedEdges.append (edgeToVar (edge));
+
+    juce::var removedEdgeIds { juce::Array<juce::var>{} };
+    for (const auto id : before.edgeIds)
+        if (graphModel.getEdge (id) == nullptr)
+            removedEdgeIds.append (juce::var (static_cast<int64_t> (id)));
+
+    std::unordered_set<EdgeId> replacedSeen;
+    for (const auto id : updatedEdgeIds)
+    {
+        const auto* edge = graphModel.getEdge (id);
+        if (edge == nullptr || before.edgeIds.count (id) == 0 || ! replacedSeen.insert (id).second)
+            continue;
+        removedEdgeIds.append (juce::var (static_cast<int64_t> (id)));
+        addedEdges.append (edgeToVar (*edge));
+    }
+
+    // Survivors only: an added node is already in addedNodes, a removed one
+    // has nothing to send.
+    juce::var updatedNodes { juce::Array<juce::var>{} };
+    std::unordered_set<NodeId> updatedSeen;
+    for (const auto id : updatedNodeIds)
+    {
+        if (before.nodeParents.count (id) == 0 || ! updatedSeen.insert (id).second)
+            continue;
+        if (const auto* desc = graphModel.getNodeDescriptor (id))
+            updatedNodes.append (nodeDescriptorToVar (*desc, controller.hasPluginCrashed (id)));
+    }
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("addedNodes", addedNodes);
+    result->setProperty ("updatedNodes", updatedNodes);
+    result->setProperty ("addedEdges", addedEdges);
+    result->setProperty ("removedNodeIds", removedNodeIds);
+    result->setProperty ("removedEdgeIds", removedEdgeIds);
+    result->setProperty ("reparented", reparented);
+    result->setProperty ("canUndo", controller.canUndo());
+    result->setProperty ("canRedo", controller.canRedo());
+    result->setProperty ("tempo", controller.getTempo());
+    result->setProperty ("isPlaying", controller.isPlaying());
+    return juce::var (result);
+}
+
+std::vector<NodeId> ancestorGroupIds (const ProjectController& controller, NodeId id)
+{
+    std::vector<NodeId> ids;
+    const auto& graphModel = controller.getGraphModel();
+    const auto* desc = graphModel.getNodeDescriptor (id);
+    // Bounded by the node count, so a corrupt parent cycle can't spin forever.
+    const auto maxDepth = graphModel.getAllNodes().size();
+    while (desc != nullptr && desc->parentGroupId != invalidNodeId && ids.size() < maxDepth)
+    {
+        ids.push_back (desc->parentGroupId);
+        desc = graphModel.getNodeDescriptor (desc->parentGroupId);
+    }
+    return ids;
+}
+
+juce::var nodePatchToVar (const ProjectController& controller, NodeId id, const TopologySnapshot& before,
+                          const std::vector<NodeId>& extraNodeIds)
+{
+    const auto& graphModel = controller.getGraphModel();
+    const auto* desc = graphModel.getNodeDescriptor (id);
+    if (desc == nullptr)
+        return juce::var (false);
+
+    std::unordered_set<NodeId> patched { id };
+    juce::var extraNodes { juce::Array<juce::var>{} };
+    for (const auto extraId : extraNodeIds)
+    {
+        if (extraId == id || ! patched.insert (extraId).second)
+            continue;
+        if (const auto* extra = graphModel.getNodeDescriptor (extraId))
+            extraNodes.append (nodeDescriptorToVar (*extra, controller.hasPluginCrashed (extraId)));
+    }
+
+    // Edges only, no param walk: cheap even on a heavy-plugin graph.
+    juce::var edges { juce::Array<juce::var>{} };
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
+        if (patched.count (edge.fromNode) != 0 || patched.count (edge.toNode) != 0)
+            edges.append (edgeToVar (edge));
+
+    juce::var removedEdgeIds { juce::Array<juce::var>{} };
+    for (const auto edgeId : before.edgeIds)
+        if (graphModel.getEdge (edgeId) == nullptr)
+            removedEdgeIds.append (juce::var (static_cast<int64_t> (edgeId)));
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("node", nodeDescriptorToVar (*desc, controller.hasPluginCrashed (id)));
+    result->setProperty ("extraNodes", extraNodes);
+    result->setProperty ("edges", edges);
+    result->setProperty ("removedEdgeIds", removedEdgeIds);
+    result->setProperty ("canUndo", controller.canUndo());
+    result->setProperty ("canRedo", controller.canRedo());
+    result->setProperty ("tempo", controller.getTempo());
+    result->setProperty ("isPlaying", controller.isPlaying());
+    return juce::var (result);
+}
+
+} // namespace loom::graphwire

@@ -1,0 +1,502 @@
+/* === Global === */
+button {
+    background: oklch(var(--loom-surface));
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+/* Vanilla CSS for the app shell/canvas/toolbar layout â€” App.tsx, Canvas.tsx,
+   MenuBar.tsx, TransportBar.tsx, BeatIndicator.tsx, ContextMenu.tsx â€” one
+   section per source file, same convention as nodes.css. */
+
+/* === App.tsx === */
+
+.app-toolbar {
+  display: flex;
+  height: 2.5rem;
+  flex-shrink: 0;
+  user-select: none;
+  align-items: center;
+  gap: var(--loom-space-md);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-lg);
+}
+
+/* The global button rule paints every button the surface color; the flat header
+   wants its buttons on the bar's own color until hovered. */
+.app-toolbar button {
+  background-color: transparent;
+}
+
+.app-toolbar__title {
+  /* Tailwind's named "text-sm" (.875rem = 14px) â€” not one of this app's
+     five --loom-font-size-* micro-type tokens, so kept as a literal value
+     rather than force-fit to the nearest token (per the Conversion
+     Reference's own "where the value is one of this app's five in-use
+     sizes" qualifier). */
+  font-size: var(--loom-font-size-lg);
+  font-weight: var(--loom-font-weight-semibold);
+  color: oklch(var(--loom-text));
+}
+
+.app-toolbar__menu {
+  display: flex;
+  margin-left: var(--loom-space-md);
+  align-items: center;
+}
+
+/* Full height, so each .toolbar-box segment's divider runs top to bottom. */
+.app-toolbar__transport {
+  margin-inline: auto;
+  display: flex;
+  height: 100%;
+  align-items: center;
+}
+
+.app-toolbar__error {
+  max-width: 20rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-color-red-400));
+}
+
+.app-toolbar__window-controls {
+  margin-right: calc(-1 * var(--loom-space-lg));
+  margin-left: var(--loom-space-xs);
+  display: flex;
+  height: 100%;
+  align-items: stretch;
+  padding-left: var(--loom-space-xs);
+}
+
+.app-toolbar__window-button {
+  display: flex;
+  width: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  color: oklch(var(--loom-text-muted));
+}
+
+.app-toolbar__window-button:hover {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-strong));
+}
+
+.app-toolbar__window-button--close:hover {
+  background-color: oklch(var(--loom-color-red-600));
+  color: oklch(var(--loom-color-neutral-50));
+}
+
+.app-root {
+  display: flex;
+  height: 100dvh;
+  width: 100dvw;
+  flex-direction: column;
+  background-color: oklch(var(--loom-surface-sunken));
+  color: oklch(var(--loom-text-strong));
+}
+
+.app-root__body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+}
+
+/* The canvas never goes below 10rem: the bottom dock shrinks first. */
+.app-root__main {
+  display: flex;
+  min-height: 10rem;
+  flex: 1 1 0%;
+}
+
+/* === Canvas.tsx === */
+
+.group-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-text));
+}
+
+.group-breadcrumb__crumb {
+  color: oklch(var(--loom-text-muted));
+}
+
+.group-breadcrumb__crumb:hover {
+  color: oklch(var(--loom-text-strong));
+  text-decoration: underline;
+}
+
+.group-breadcrumb__crumb--current {
+  color: oklch(var(--loom-text-strong));
+}
+
+.group-breadcrumb__item {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+.group-breadcrumb__separator {
+  color: oklch(var(--loom-text-faint));
+}
+
+.canvas {
+  height: 100%;
+  width: 100%;
+}
+
+/* Canvas.tsx's minimap toggle, last of the bottom-left Controls: dimmed
+   while the minimap is hidden. */
+.react-flow__controls-button.canvas-minimap-toggle--off svg {
+  opacity: 0.4;
+}
+
+/* The live overlay (live/overlay/LiveOverlay.ts): every tick-rate visual inside
+   a node, painted on one canvas above the node layer. React Flow's renderer is
+   z-index 4 and its panels (Controls, MiniMap) are 5; this is a later sibling
+   of the renderer, so the same 4 puts it above the nodes and below the panels. */
+.live-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+/* === MenuBar.tsx === */
+
+.menu-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+}
+
+.menu-bar__trigger {
+  border-radius: var(--loom-radius);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-text-soft));
+}
+
+.menu-bar__trigger:hover,
+.menu-bar__trigger[data-state="open"] {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.menu-bar__item {
+  justify-content: space-between;
+}
+
+/* File > Examples: a submenu trigger stays lit while its submenu is open. */
+.menu-bar__sub-trigger[data-state="open"] {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.menu-bar__shortcut {
+  margin-left: var(--loom-space-lg);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.menu-bar__separator {
+  margin-block: var(--loom-space-xs);
+  height: 1px;
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* === TransportBar.tsx === */
+
+/* Every toolbar button is a ghost-button (primitives.css) at the full
+   control height: Play, Stop, Metronome and Snap square, --on while on. */
+.app-toolbar .ghost-button {
+  height: var(--loom-control-h);
+}
+
+.app-toolbar .ghost-button--square {
+  width: var(--loom-control-h);
+}
+
+/* The MIDI, Overview and Arrange dock toggles carry a label. */
+.app-toolbar .ghost-button:not(.ghost-button--square) {
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-md);
+  font-weight: var(--loom-font-weight-semibold);
+}
+
+.toolbar-icon-button__svg {
+  display: block;
+}
+
+/* "BPM" reads like the arrangement header's "Snap" field label. */
+.tempo-field {
+  gap: var(--loom-space-md);
+  cursor: text;
+}
+
+.tempo-field__label {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* 5ch fits three digits plus one decimal, e.g. 120.5. */
+.tempo-field__input {
+  width: 5ch;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-md);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text));
+  outline: none;
+}
+
+.tempo-field__input:focus {
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.transport-controls {
+  gap: var(--loom-space-xs);
+}
+
+/* Automation record: the shared RecordArmButton, sized like its Play/Stop
+   neighbours. States and fills stay RecordArmButton's own; only the border
+   goes, so .chip-button is in the selector to beat the state rules. */
+.transport-controls .rec-arm.chip-button {
+  width: var(--loom-control-h);
+  height: var(--loom-control-h);
+  border-width: 0;
+  padding: 0;
+}
+
+.transport-controls .rec-arm__dot {
+  width: 10px;
+  height: 10px;
+}
+
+.elapsed-time-field {
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-md);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text));
+  /* Own compositor layer: otherwise each tick repaints the whole-window root
+     layer around this small text. */
+  contain: layout style;
+  will-change: transform;
+}
+
+/* The MIDI toggle's controller activity dot. */
+.midi-panel-button__dot {
+  display: block;
+  height: 0.375rem;
+  width: 0.375rem;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-neutral-600));
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--loom-transition-duration-slow);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.midi-panel-button__dot--active {
+  background-color: oklch(var(--loom-color-accent-400));
+}
+
+/* === BeatIndicator.tsx === */
+
+.beat-indicator {
+  gap: var(--loom-space-md);
+  /* Same as .elapsed-time-field. */
+  contain: layout style;
+  will-change: transform;
+}
+
+.beat-indicator__label {
+  width: 2rem;
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.beat-indicator__bars {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+}
+
+.beat-indicator__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+.beat-indicator__dot {
+  display: block;
+  border-radius: var(--loom-radius-full);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+}
+
+.beat-indicator__dot--downbeat {
+  height: 0.375rem;
+  width: 0.375rem;
+}
+
+.beat-indicator__dot--offbeat {
+  height: 0.375rem;
+  width: 0.375rem;
+}
+
+.beat-indicator__dot--amber {
+  background-color: oklch(var(--loom-color-amber-400));
+    border-color: transparent;
+}
+
+.beat-indicator__dot--accent {
+  background-color: oklch(var(--loom-color-accent-400));
+  border-color: transparent;
+}
+
+.beat-indicator__dot--idle {
+  background-color: oklch(var(--loom-color-neutral-500));
+}
+
+.beat-indicator__dot--past {
+  background-color: oklch(var(--loom-color-neutral-600));
+}
+
+.beat-indicator__dot--future {
+  border-color: oklch(var(--loom-border));
+}
+
+/* === ContextMenu.tsx === */
+/* AudioLoop editor Tier 1 Â§4.10/Â§6 step 6: AudioLoopEditor.tsx's own clip/
+   track-header/empty-lane menus compose these same classes via ContextMenu
+   .tsx's exported Content/Item/Separator/Sub/SubTrigger/SubContent â€” nothing
+   editor-specific was needed here, so nodes.css gained no new context-menu
+   rules for that step. */
+
+/* Radix publishes the space left between the menu and the collision
+   boundary; a menu taller than the window scrolls instead of overflowing. */
+.context-menu__content {
+  max-height: var(--radix-context-menu-content-available-height);
+  overflow-y: auto;
+}
+
+.context-menu__content--sub {
+  min-width: 140px;
+}
+
+.context-menu__item {
+  justify-content: space-between;
+}
+
+.context-menu__item--danger {
+  color: oklch(var(--loom-color-red-400));
+}
+
+.context-menu__shortcut {
+  margin-left: var(--loom-space-lg);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.context-menu__separator {
+  margin-block: var(--loom-space-xs);
+  height: 1px;
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.context-menu__sub-trigger {
+  justify-content: space-between;
+}
+
+/* SelectionMenuContent's "N nodes selected" header: not an action. */
+.context-menu__label {
+  padding: var(--loom-space-xs) var(--loom-space-md);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Composes .popup-surface__item's own :hover for the plain hover case;
+   [data-state="open"] (a keyboard-opened submenu with no live :hover) needs
+   its own selector here since popup-surface__item has no concept of it. */
+.context-menu__sub-trigger[data-state="open"] {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* Node background color submenu (ContextMenu.tsx's NodeColorMenu) â€” a
+   packed grid of small square swatches rather than one full-width Item per
+   color, so the whole palette fits without an overlong menu. Each swatch
+   sets its own --swatch-color inline; this only reads whichever value is
+   nearest, same pattern NoteNode.tsx's own --note-color swatches use. */
+.context-menu__color-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--loom-space-xs);
+  padding: var(--loom-space-xs);
+}
+
+.context-menu__color-swatch {
+  height: 1.125rem;
+  width: 1.125rem;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-color-neutral-950) / .35);
+  background-color: var(--swatch-color);
+  cursor: pointer;
+  padding: 0;
+}
+
+.context-menu__color-swatch--active {
+  box-shadow: 0 0 0 2px oklch(var(--loom-color-neutral-100));
+}
+
+/* Visually hidden but still a real, clickable/focusable element â€” a native
+   color <input> opens its OS-level picker on .click() even while offscreen
+   like this, which is what NodeColorMenu's own "Customâ€¦" Item triggers.
+   display:none is deliberately avoided: some engines exclude a display:none
+   element from ever dispatching that click in the first place. */
+.context-menu__color-custom-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The wire layer (live/overlay/LiveWires.ts): the wires' level glow, above the
+   signal field (z-index 0) and below React Flow's renderer (4), which holds the
+   edges and the nodes, so nodes cover it like they cover a wire. */
+.live-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}

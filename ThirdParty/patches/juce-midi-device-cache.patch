@@ -1,0 +1,15 @@
+diff --git a/modules/juce_audio_devices/native/juce_Midi_windows.cpp b/modules/juce_audio_devices/native/juce_Midi_windows.cpp
+index a1570a8115..c4195b4dee 100644
+--- a/modules/juce_audio_devices/native/juce_Midi_windows.cpp
++++ b/modules/juce_audio_devices/native/juce_Midi_windows.cpp
+@@ -2531,7 +2531,9 @@ struct WindowsMidiHelpers
+ 
+                 std::unique_ptr uniqueDevice = openInternal (id);
+                 std::shared_ptr sharedDevice { std::move (uniqueDevice) };
+-                devices.emplace (id, sharedDevice);
++                // Loom patch: emplace keeps an expired entry, so a device closed once
++                // was never shared again and a second open failed as already allocated.
++                devices.insert_or_assign (id, sharedDevice);
+                 return sharedDevice;
+             }
+ 

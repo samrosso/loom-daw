@@ -1,0 +1,5731 @@
+/* Vanilla CSS for every ui/src/nodes/*.tsx component, one section per
+   component. */
+
+/* === Shared node shell ===
+   Byte-identical rules the standard node-box layout (root box, header,
+   grid ports, bordered/padded params or visualizer-wrap section, and the
+   response-curve visualizer look) shares across most components below.
+   Each component's own JSX carries BOTH its component-specific class (for
+   whatever genuinely differs, and for future per-component overrides) AND
+   the matching shared class here — see each component's own section for
+   which shared classes it composes. Tasks 4 and 5 (appending more node
+   sections to this same file) should reuse these too rather than
+   reintroducing the same shell rules per component. */
+
+/* This section must stay FIRST in the file. Several later per-component
+   rules (e.g. .plugin-device-node--empty's border-style, .plugin-device-
+   node__header--empty's color) have EQUAL CSS specificity to the shared
+   rules they override here (.node-box's border-style, .node-box__header's
+   color) — the override only wins because it's declared later in source
+   order. Moving this section to the bottom would silently flip who wins. */
+
+/* --node-user-body-bg/--node-user-header-bg/--node-user-header-text are set
+   inline (lib/nodeColor.ts's nodeColorStyleVars) on the React Flow node
+   wrapper itself, not by any node component, whenever the user has picked a
+   background color for this node (canvas context menu's "Color" submenu) —
+   the var()s here just fall back to this shell's own pre-existing look when
+   absent, so a node with no color renders byte-identical to before.
+
+   Flat look shared with the arrangement panel and the palette: a thin
+   outline, no drop shadow. The header is a band tinted with the node's
+   cable color, with a 1px line of that color on top; the family is never
+   written out. The controls area below sits recessed, darker than the
+   ports. --node-kind-color comes from the node-kind--* class store.ts's
+   toFlowNode puts on the React Flow wrapper (lib/kindFamily.ts picks the
+   family); a node without one gets a neutral band. */
+.node-kind--audio {
+  --node-kind-color: oklch(var(--loom-color-cyan-400));
+}
+
+.node-kind--midi {
+  --node-kind-color: oklch(var(--loom-color-amber-400));
+}
+
+.node-kind--control {
+  --node-kind-color: oklch(var(--loom-color-purple-400));
+}
+
+.node-kind--neutral {
+  --node-kind-color: oklch(var(--loom-color-neutral-500));
+}
+
+.node-box {
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border-subtle));
+  background-color: var(--node-user-body-bg, oklch(var(--loom-surface)));
+}
+
+/* Same accent as a selected arrangement clip or marker. */
+.node-box--selected {
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+.node-box__header {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  border-top-left-radius: var(--loom-radius);
+  border-top-right-radius: var(--loom-radius);
+  border-top: 1px solid var(--node-kind-color, oklch(var(--loom-border)));
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: oklch(var(--loom-border-subtle));
+  background-color: var(
+    --node-user-header-bg,
+    color-mix(in oklch, var(--node-kind-color, oklch(var(--loom-color-neutral-500))) 13%, oklch(var(--loom-color-neutral-900)))
+  );
+  padding-left: var(--loom-space-md);
+  padding-right: var(--loom-space-md);
+  padding-block: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-base);
+  font-weight: var(--loom-font-weight-medium);
+  color: var(--node-user-header-text, oklch(var(--loom-text)));
+}
+
+.node-box__ports {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding-block: var(--loom-space-xs);
+}
+
+/* The recessed controls area. Also reused (see each component's own
+   section) for a visualizer-wrap div, a footer, a picker.
+
+   A grid of --param-cols columns (3 by default, 4 on 16rem nodes, 2 inside
+   a .param-side pair). Every control is a cell (.device-node__param: knob,
+   select, switch, length field); a cell spans 1 column, --span2 two,
+   --full and --row the whole row. Every other child (a group, a
+   visualizer, a hint) takes a full row of its own, in source order.
+   .param-grid is the same grid for a group nested deeper inside a node.
+
+   Every area of a node body that holds controls is such a zone, with the
+   same background, padding and top rule. A zone never draws a bottom rule:
+   the next zone's top rule separates the two. */
+.node-box__params {
+  border-top: 1px solid var(--loom-node-rule);
+  background-color: var(--loom-node-zone-bg);
+  padding-inline: var(--loom-node-pad-x);
+  padding-block: var(--loom-node-pad-y);
+}
+
+/* A zone right under the header: the header's own bottom rule suffices. */
+.node-box__header + .node-box__params {
+  border-top-width: 0;
+}
+
+.node-box__params,
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--param-cols, 3), minmax(0, 1fr));
+  gap: var(--loom-node-gap) var(--loom-node-gap-col);
+}
+
+.node-box__params > :not(.device-node__param, .param-cell),
+.param-grid > :not(.device-node__param, .param-cell),
+.device-node__param--full,
+.device-node__param--row {
+  grid-column: 1 / -1;
+}
+
+.device-node__param--span2 {
+  grid-column: span 2;
+}
+
+/* A choice among a few options as equal-width chips, one per option.
+   Sits in a ParamCell's control line, or on a full row of its own. */
+.param-chips {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 0%;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--loom-node-gap-col);
+}
+
+.param-chips > .chip-button {
+  min-width: 0;
+  justify-content: center;
+  padding-inline: var(--loom-space-2xs);
+}
+
+/* Large nodes get four columns. */
+.oscillator-node,
+.noise-node,
+.envelope-node,
+.delay-node,
+.reverb-node,
+.granular-node,
+.resampler-node,
+.sampler-node,
+.parametric-eq-node,
+.saturation-node {
+  --param-cols: 4;
+}
+
+/* A titled group: title, hairline, optional title chip on the right.
+   The only way to title a set of controls in a node. A group that only
+   shows on demand puts a Show/Hide chip in its title
+   (CollapsibleParamGroup); a group that a param enables puts that param's
+   chip there (ParamGroupToggle). */
+.param-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--loom-node-group-gap);
+}
+
+.param-group__header {
+  display: flex;
+  min-height: 16px;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.param-group__title {
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-semibold);
+  letter-spacing: var(--loom-letter-spacing-caps);
+  text-transform: uppercase;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.param-group__rule {
+  height: 1px;
+  flex: 1 1 0%;
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.param-group__toggle-wrap {
+  display: flex;
+}
+
+.chip-button.param-group__toggle {
+  height: 15px;
+  font-size: var(--loom-font-size-xs);
+}
+
+.param-group--off > .param-grid {
+  opacity: 0.4;
+}
+
+/* Two groups side by side, each two columns wide. */
+.param-side {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--loom-space-lg);
+}
+
+.param-side > * {
+  --param-cols: 2;
+}
+
+/* A list of like rows: Mixer channels, BandSplitter bands, Macro knobs,
+   Math inputs. A soft rule between rows, none around the list: the
+   blocks around it draw the full rules. A plain row pads with
+   .node-list__row; a row that starts with a port puts what follows the
+   port in .node-list__inset. */
+.node-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.node-list > * + * {
+  border-top: 1px solid var(--loom-node-rule-soft);
+}
+
+.node-list__row {
+  position: relative;
+  padding-inline: var(--loom-node-pad-x);
+  padding-block: var(--loom-node-row-pad-y);
+}
+
+.node-list__inset {
+  padding-inline: var(--loom-node-pad-x);
+  padding-bottom: var(--loom-node-group-gap);
+}
+
+.node-box__visualizer {
+  display: block;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border-subtle));
+  background-color: var(--loom-viz-bg);
+}
+
+/* lib/viz/VizCanvas.tsx. Height comes from the component (VIZ_HEIGHT). */
+.viz-canvas {
+  width: 100%;
+}
+
+/* No fixed height: fills a positioned parent (a meter view's plot). */
+.viz-canvas--fill {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+/* MIDI Learn "listening" dot, shared by every node with a learnable row. */
+.midi-learn-dot {
+  height: 0.375rem;
+  width: 0.375rem;
+  flex-shrink: 0;
+  animation: loom-pulse 2s steps(3) infinite;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-amber-400));
+}
+
+/* Every port dot on a node. Its signal color arrives inline as
+   --port-color (PORT_COLORS). Two classes, so it beats React Flow's own
+   .react-flow__handle rule without !important. */
+.react-flow__handle.port-handle {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-width: 2px;
+  border-color: var(--port-color);
+  background-color: var(--port-color);
+}
+
+/* NodeResizer's handles and lines (Meter, Piano Roll, Note). React Flow
+   renders them itself and adds these through handleClassName and
+   lineClassName. Accent by default; a node may set --resize-color. */
+.react-flow__resize-control.handle.node-resize-handle {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--loom-radius);
+  border-color: oklch(var(--resize-color, var(--loom-color-accent-500)));
+  background-color: oklch(var(--resize-color, var(--loom-color-accent-500)));
+}
+
+.react-flow__resize-control.line.node-resize-line {
+  border-color: oklch(var(--resize-color, var(--loom-color-accent-500)) / 0.5);
+}
+
+/* === Shared audio waveform (lib/waveform.ts) ===
+   The SVG waveform look the editor panels and the file browser preview
+   still use. Node visualizers draw on canvas instead (lib/viz/). The box is
+   .node-box__visualizer. Fill and stroke carry their alpha inside the color
+   rather than in fill-opacity. Audio is the audio port's cyan
+   (PORT_COLORS.audio). */
+
+.waveform-path {
+  fill: oklch(var(--loom-color-cyan-400) / .5);
+  stroke: oklch(var(--loom-color-cyan-400) / .85);
+  stroke-width: 1;
+}
+
+.waveform-centerline {
+  stroke: oklch(var(--loom-color-neutral-700));
+  stroke-width: 1;
+}
+
+/* Wraps an SVG the live overlay paints over. The border sits on this
+   wrapper, so the SVG's own rect, which the overlay measures, is exactly
+   the drawing area. Compose with .node-box__visualizer. */
+.waveform-frame {
+  overflow: hidden;
+  line-height: 0;
+}
+
+/* Stands in for a waveform that is loading, missing or not drawn yet. */
+.waveform-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: dashed;
+  border-color: oklch(var(--loom-border));
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === DeviceNode.tsx === */
+
+.device-node {
+  width: var(--loom-node-width-sm);
+}
+
+.device-node__mod-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  font-size: var(--loom-font-size-xs);
+}
+
+.device-node__mod-value {
+  width: 2.5rem;
+  font-family: var(--loom-font-mono);
+}
+
+.device-node__title-input {
+  margin: 0;
+  border: none;
+  /* Looks exactly like the plain title: no box, no padding,
+     same font and color, so renaming never moves or resizes it. */
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  outline: none;
+}
+
+/* Overview panel: the icon-only "reveal in graph" arrow — DeviceNode.tsx's
+   RevealButton. Borderless/flat like App.tsx's own window-control buttons
+   (layout.css's .app-toolbar__window-button), not bordered like the chip
+   buttons (primitives.css's .chip-button) — this sits in a node header
+   already crowded with the title and, for a Plugin/Mixer/etc. node, a
+   format badge or count badge, so it stays visually quiet until hovered. */
+.device-node__reveal-button {
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+}
+
+.device-node__param-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* .device-node__context-menu-item carries no CSS rule of its own — fully
+   absorbed into the shared .popup-surface__item (primitives.css); kept in
+   the JSX as a naming hook. */
+
+
+
+/* ParamKnob's continuous cell: name above, dial, value below, the live
+   modulated value under it. The mod and grp chips sit in the two top corners
+   of the dial row, shown on hover of the cell and always while on. */
+.device-node__param {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.device-node__param .device-node__param-name {
+  max-width: 100%;
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-medium);
+  line-height: 11px;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  text-transform: uppercase;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.device-node__param-dial {
+  position: relative;
+  display: flex;
+}
+
+.device-node__param-value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-family: var(--loom-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-soft));
+}
+
+input.device-node__param-value {
+  width: 4rem;
+}
+
+/* The live post-modulation value, in a pill floating above a modulated
+   knob's cell while it is hovered or dragged. It overlays the cell above,
+   so the layout never moves. Violet: the modulation color. A fixed width,
+   since the overlay paints centered into an empty span with no text to
+   size it by. */
+.device-node__param-live-pill {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  z-index: 3;
+  width: 4rem;
+  height: 13px;
+  transform: translateX(-50%);
+  border: 1px solid oklch(var(--loom-color-purple-400) / .35);
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-sunken));
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 11px;
+  color: oklch(var(--loom-color-purple-400));
+  pointer-events: none;
+}
+
+.device-node__param--row > .device-node__param-live-pill {
+  left: 0;
+  transform: none;
+}
+
+/* Non-knob cells: the control sits on a 28px line, level with a dial. */
+.device-node__param-ctl {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-xs);
+}
+
+.device-node__param-ctl > .select,
+.device-node__param-ctl > .length-field,
+.device-node__param-ctl > .note-length-menu {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.device-node__param--switch .device-node__param-value {
+  color: oklch(var(--loom-text-subtle));
+}
+
+.device-node__param--switch.device-node__param--on .device-node__param-value {
+  color: oklch(var(--loom-color-accent-400));
+}
+
+/* Row knob: 22px dial with name over value beside it. Depth knobs and
+   chips sit at the right end of that line; the trail (a level meter)
+   wraps onto its own full-width line underneath. */
+.device-node__param--row {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--loom-space-xs) var(--loom-space-sm);
+}
+
+.device-node__param-text {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-right: auto;
+}
+
+.device-node__param--row .device-node__param-value {
+  text-align: left;
+}
+
+.device-node__param--row > .device-node__param-trail {
+  order: 1;
+  min-width: 0;
+  flex: 1 0 100%;
+}
+
+.device-node__param--row > .chip-button.device-node__param-corner {
+  position: static;
+}
+
+/* Two sibling switches as a chip pair in one cell. */
+.param-duo {
+  display: inline-flex;
+}
+
+.param-duo__wrap {
+  display: flex;
+}
+
+.param-duo__chip {
+  min-width: 18px;
+  height: 16px;
+  border: 1px solid oklch(var(--loom-border));
+  background: transparent;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+  cursor: pointer;
+}
+
+.param-duo__wrap + .param-duo__wrap .param-duo__chip {
+  border-left-width: 0;
+}
+
+.param-duo__chip:hover {
+  color: oklch(var(--loom-text-soft));
+}
+
+.param-duo__chip--on {
+  border-color: oklch(var(--loom-color-accent-500));
+  background-color: oklch(var(--loom-color-accent-500) / .1);
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.param-duo__wrap + .param-duo__wrap .param-duo__chip--on {
+  border-left-width: 1px;
+  margin-left: -1px;
+}
+
+/* 11px name line + 2px gap: the chips start level with the dial's top. */
+.chip-button.device-node__param-corner {
+  position: absolute;
+  top: 13px;
+  width: 14px;
+  height: 14px;
+  opacity: 0;
+  transition: opacity var(--loom-transition-duration) var(--loom-transition-timing);
+}
+
+.device-node__param-corner--left {
+  left: 0;
+}
+
+.device-node__param-corner--right {
+  right: 0;
+}
+
+.device-node__param:hover > .device-node__param-corner,
+.chip-button.device-node__param-corner--on,
+.chip-button.device-node__param-corner:focus-visible {
+  opacity: 1;
+}
+
+.device-node__param:hover > .chip-button.device-node__param-corner:disabled {
+  opacity: 0.3;
+}
+
+/* Depth row: a param's depth knobs in a line under its dial, or at the end
+   of a row knob's line. Never over the dial. */
+.device-node__depth-row {
+  display: flex;
+  flex: none;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-2xs);
+}
+
+.device-node__depth {
+  position: relative;
+  display: flex;
+}
+
+/* Amount readout: on hover, while dragging, and as the typed-entry field.
+   Above its depth knob on a row knob. In a vertical cell it floats above
+   the cell instead, stacked over the live pill, so it never covers the
+   dial and ring it is shaping (rule below). */
+.device-node__depth-readout {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  z-index: 3;
+  display: none;
+  transform: translateX(-50%);
+  border: 1px solid oklch(var(--loom-border));
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-sunken));
+  padding-inline: var(--loom-space-xs);
+  white-space: nowrap;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.4;
+  color: var(--depth-color);
+  pointer-events: none;
+}
+
+.device-node__depth:hover .device-node__depth-readout,
+.device-node__depth:has(.knob--dragging) .device-node__depth-readout {
+  display: block;
+}
+
+input.device-node__depth-readout {
+  display: block;
+  width: 3.5rem;
+  pointer-events: auto;
+}
+
+/* Vertical cell: the readout anchors to the cell, not the depth knob. 20px
+   is the live pill's 4px offset, its 13px height and a 3px gap. */
+.device-node__param:not(.device-node__param--row) .device-node__depth {
+  position: static;
+}
+
+.device-node__param:not(.device-node__param--row) .device-node__depth-readout {
+  bottom: calc(100% + 20px);
+}
+
+/* "+N": the sources past the row's last slot. */
+.device-node__depth-more {
+  border: 1px solid oklch(var(--loom-border));
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-surface-sunken));
+  padding-inline: var(--loom-space-2xs);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 10px;
+  color: oklch(var(--loom-text-soft));
+}
+
+.device-node__depth-more:hover {
+  border-color: oklch(var(--loom-color-neutral-500));
+  color: oklch(var(--loom-text-strong));
+}
+
+.device-node__depth-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+  padding: var(--loom-space-sm) var(--loom-space-md);
+}
+
+.device-node__port-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.device-node__port-name--out {
+  margin-left: auto;
+}
+
+/* === MixerNode.tsx === */
+
+.mixer-node {
+  width: var(--loom-node-width-md);
+}
+
+.mixer-node__header {
+  gap: var(--loom-space-sm);
+}
+
+/* A mono count, like the palette's category counts. */
+.mixer-node__input-count {
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-normal);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.mixer-node__input-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.mixer-node__input-name-input {
+  min-width: 0;
+  flex: 1 1 0%;
+  padding-inline: var(--loom-space-xs);
+}
+
+.mixer-node__output {
+  border-top: 1px solid var(--loom-node-rule);
+  padding-top: var(--loom-space-xs);
+}
+
+/* === OutputNode.tsx === */
+
+.output-node {
+  width: var(--loom-node-width-xs);
+}
+
+.output-node__ports {
+  padding-block: var(--loom-space-xs);
+}
+
+.output-node__meter {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+/* The xs node width leaves no room for the Meter node's fixed label column
+   and sm gaps: MAX's value ran into CLIP. Labels size to their text here. */
+.output-node .advanced-db-meter__footer-row--max-clip {
+  gap: var(--loom-space-xs);
+}
+
+.output-node .advanced-db-meter__footer-row--max-clip .advanced-db-meter__footer-label {
+  width: auto;
+}
+
+/* === MeterNode.tsx === */
+
+/* width:100%/height:100% (not a fixed 14rem) so the box actually tracks the
+   NodeResizer-driven wrapper size on BOTH axes — same contract .note-node /
+   .piano-roll-node already use. A fixed width here was the bug behind
+   "horizontal resize does nothing": the wrapper grew, this box didn't, and
+   the selection outline (drawn at the wrapper bounds) sat out past the
+   visible node edge. */
+.meter-node {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+/* flex:1 1 auto/min-height:0 let this box actually absorb the resize (the
+   piano-roll-node__grid-scroll precedent above) instead of just shrinking to
+   the meter's own content height regardless of how tall the resizer made the
+   box — that mismatch was the bug: the box resized, the meter inside it
+   didn't. overflow:hidden clips rather than lets content spill past the
+   box's own rounded border once the box is squeezed below the meter's
+   natural content height. */
+.meter-node__meter {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+/* The view tabs (MeterViewTabs.tsx): a .param-chips row under the ports.
+   Below the width the five labels need, the container query swaps the row
+   for one select, so no label is ever cut. */
+.meter-node {
+  container-type: inline-size;
+}
+
+.meter-node__view-bar {
+  flex-shrink: 0;
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+.meter-node__view-select {
+  display: none;
+}
+
+@container (max-width: 16.5rem) {
+  .meter-node__view-tabs {
+    display: none;
+  }
+
+  .meter-node__view-select {
+    display: flex;
+  }
+}
+
+/* MeterStatusStrip.tsx: level, short-term loudness, max and clips on every
+   view but Level. Bars and digits are painted on the live overlay; the
+   value spans are fixed boxes for them. */
+.meter-status {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  font-size: var(--loom-font-size-xs);
+}
+
+.meter-status__bars {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 2rem;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+}
+
+.meter-status__bar {
+  height: 3px;
+  background: oklch(var(--loom-surface-raised));
+}
+
+.meter-status__label {
+  margin-left: var(--loom-space-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.meter-status__value {
+  display: block;
+  width: 3.4em;
+  height: 1lh;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-strong));
+}
+
+.meter-status__value--count {
+  width: 1.8em;
+}
+
+/* The shared view shell: a plot that takes the spare height, then an
+   optional readout row and a control bar, the same for every view. */
+.meter-view {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.meter-view__plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The Spectrum view's hover readout, top right of the plot. */
+.meter-view__pointer {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  padding-inline: var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+  background: oklch(var(--loom-surface-sunken) / .7);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.3;
+  color: oklch(var(--loom-text));
+  pointer-events: none;
+}
+
+.meter-view__readout {
+  display: flex;
+  justify-content: space-around;
+  gap: var(--loom-space-xs);
+  padding-block: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+.meter-view__stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.0625rem;
+}
+
+.meter-view__stat-label {
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* A fixed box, centered: the digits are painted on the live overlay, so the
+   span has no text to size itself by. */
+.meter-view__stat-value {
+  display: block;
+  width: 3.6em;
+  height: 1lh;
+  text-align: center;
+  font-size: var(--loom-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-strong));
+}
+
+/* A readout wide enough for "1.25 kHz". */
+.meter-view__stat-value--wide {
+  width: 5.2em;
+}
+
+.meter-view__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loom-space-sm) var(--loom-space-md);
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+/* The Loudness view's Reset, at the end of its control bar. */
+.meter-view__reset {
+  margin-left: auto;
+}
+
+/* A switch with its name after it, as a control-bar cell. */
+.meter-view__switch {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* "No signal yet", centered in a view's plot. */
+.meter-node__stub-view {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.meter-node__stub-view-note {
+  font-size: var(--loom-font-size-sm);
+}
+
+/* Full-grid legend (SpectrumView.tsx). Lines are drawn inside the stretched
+   bars SVG; labels are this HTML overlay so text never distorts. */
+.spectrum-view__legend {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Inside a graph canvas the legend is painted on the live overlay, above the
+   spectrum data; the spans stay laid out but unseen. Outside one it shows
+   only on hover, like every visualizer's scale. */
+.spectrum-view__legend--painted {
+  visibility: hidden;
+}
+
+.spectrum-view__db-label,
+.spectrum-view__freq-label {
+  position: absolute;
+  padding-inline: var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+  background: oklch(var(--loom-surface-sunken) / .5);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.2;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.spectrum-view__db-label {
+  left: 2px;
+}
+
+.spectrum-view__freq-label {
+  position: absolute;
+  padding-inline: var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+  background: oklch(var(--loom-surface-sunken) / .5);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.2;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.spectrogram-view {
+  position: relative;
+  height: 100%;
+}
+
+.spectrogram-view__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.spectrogram-view__overlay {
+  position: absolute;
+  inset: 0;
+}
+
+/* NoteLengthMenu.tsx's own trigger is sized for a full-width node control
+   elsewhere (DelayNode.tsx) - constrained here to the same footprint the
+   free-running ms input it replaces already had. */
+.scope-view__length-menu {
+  max-width: 5.5rem;
+}
+
+.scope-view__window-input {
+  width: 3.5rem;
+  padding-inline: var(--loom-space-xs);
+}
+
+.scope-view__window-unit {
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Mid/Side: which curve is which, in the curves' own colours. Top centre,
+   clear of the dB labels (left) and the pointer readout (right). */
+.spectrum-view__ms-legend {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--loom-space-sm);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  pointer-events: none;
+}
+
+.spectrum-view__ms-mid {
+  color: oklch(var(--loom-color-cyan-400));
+}
+
+.spectrum-view__ms-side {
+  color: oklch(var(--loom-color-purple-400));
+}
+
+/* The Sono shape's frequency axis, always shown at the left edge. */
+.spectrogram-view__axis {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.spectrogram-view__freq {
+  position: absolute;
+  left: 2px;
+  transform: translateY(50%);
+  padding-inline: var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+  background: oklch(var(--loom-surface-sunken) / .5);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.2;
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === meterShared.tsx === */
+
+.channel-db-meter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+}
+
+.channel-db-meter__track {
+  position: relative;
+  height: 0.875rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* The fills, the in-track graduation lines, the peak-hold tick, the clip LED's
+   colors and the readout digits are painted on the live overlay (see
+   nodes/meterShared.tsx's ChannelDbMeter). The DOM keeps only the boxes they
+   are drawn into. */
+
+.channel-db-meter__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--loom-space-xs);
+}
+
+.channel-db-meter__clip-led {
+  height: 0.5rem;
+  width: 0.5rem;
+  flex-shrink: 0;
+}
+
+/* A fixed box wide enough for "-90.0 dB": the digits are painted on the
+   overlay, so the span has no text to size itself by. */
+.channel-db-meter__held-value {
+  display: inline-block;
+  width: 5.5em;
+  height: 1lh;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Grid, not a column flex stack: row 1 holds the graduation ladder beside
+   the L/R gauges (so a tick's dB position actually lines up with the bar
+   next to it — the whole point of a graduated scale), row 2 the L/R
+   labels (aligned under the gauges column only), row 3 the footer
+   (spanning both columns). A plain flex-direction:column here would stack
+   the graduation as its own full-height block above the gauges instead of
+   beside them, breaking that alignment entirely — caught during Task 8's
+   own manual verification, fixed here rather than deferred.
+
+   Row 1 (graduation + gauges) is `minmax(7.5rem, 1fr)` — 7.5rem/120px is
+   this component's own long-standing default gauge height (formerly the
+   heightPx/GAUGE_HEIGHT_PX prop threaded in from meterShared.tsx, now a
+   pure CSS floor instead of a JS default), so an unstretched host (e.g.
+   OutputNode, which isn't resizable and has no definite height to hand
+   down) renders identically to before; a stretched host with real height to
+   give (MeterNode inside its own resizable, flex-column .meter-node__meter)
+   lets the 1fr grow past that floor to fill it. align-items:stretch (was
+   start) is what lets row 1's own items claim that row's full computed
+   height — rows 2/3 are content-sized (auto) either way, so stretch is a
+   no-op there. */
+.advanced-db-meter {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: minmax(7.5rem, 1fr) auto auto;
+  align-items: stretch;
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-md);
+  height: 100%;
+  min-height: 0;
+}
+
+.advanced-db-meter__gauges {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--loom-space-sm);
+}
+
+/* Grows with the node instead of staying a fixed pixel width (the old
+   GAUGE_COLUMN_WIDTH_PX inline style meterShared.tsx used to set) - flex:1
+   shares the gauges area's own width between the L/R columns, capped so a
+   very wide node doesn't turn the two bars into slabs; once both columns
+   hit the cap, .advanced-db-meter__gauges's own justify-content:center
+   takes over and centers the pair in the remaining space, same as before
+   this became flexible. */
+.advanced-db-meter__column {
+  flex: 1 1 0;
+  max-width: 3.5rem;
+  height: 100%;
+}
+
+.advanced-db-meter__gauge {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+  box-shadow: inset 0 0 0 1px oklch(var(--loom-color-neutral-700) / .5);
+}
+
+/* The RMS and peak fills, the hold mark and the Target rule are painted on the
+   live overlay (see nodes/meterShared.tsx's AdvancedDbMeter). */
+
+/* Full-height, click-through: exists only as the coordinate reference the
+   drag math measures against (layerRef in meterShared.tsx). The visible line
+   and its drag target are the child handle instead of an inset:0 hitbox
+   blanketing the whole gauge area. */
+.advanced-db-meter__target-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The only thing that takes pointer events: a 12px band straddling the
+   target line. The negative margin re-centres the band on its own `bottom`
+   anchor; a translate would cost a paint property node (see the "Paint
+   property budget" rules at the end of this file). */
+.advanced-db-meter__target-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 12px;
+  margin-bottom: calc(-1 * var(--loom-space-sm));
+  cursor: ns-resize;
+  pointer-events: auto;
+}
+
+/* Centred by auto margins, not translateY(-50%). */
+.advanced-db-meter__target-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  height: fit-content;
+  margin-block: auto;
+  padding-inline: var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+  background: oklch(var(--loom-surface-sunken) / .7);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.3;
+  color: oklch(var(--loom-color-amber-400));
+}
+
+.advanced-db-meter__graduation {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  flex-shrink: 0;
+  font-size: var(--loom-font-size-xs);
+  font-family: var(--loom-font-mono);
+  line-height: 1;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.advanced-db-meter__graduation-mark {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--loom-space-2xs);
+  /* Zero height: align-items centres the label and tick on the `bottom`
+     line itself, with no translateY(50%) transform node. */
+  height: 0;
+}
+
+.advanced-db-meter__graduation-mark--bottom {
+  bottom: 0;
+  height: auto;
+}
+
+.advanced-db-meter__graduation-mark--zero {
+  color: oklch(var(--loom-text-soft));
+}
+
+.advanced-db-meter__graduation-tick {
+  width: 4px;
+  height: 1px;
+  background-color: currentColor;
+  opacity: 0.55;
+}
+
+.advanced-db-meter__labels {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  justify-content: center;
+  gap: var(--loom-space-3xl);
+}
+
+.advanced-db-meter__label {
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.advanced-db-meter__footer {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-muted));
+}
+
+.advanced-db-meter__footer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.advanced-db-meter__footer-label {
+  width: 2rem;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Fixed boxes (an empty span would be 0 tall): the digits are painted on the live overlay, so a span has no
+   text to size itself by. The width fits "-90.0" or "99999" at the mono font's 0.6em advance (em, not ch: ch resolves against whichever font was loaded when the style was computed). Captions stay DOM text in the sans: the overlay paints numbers only. */
+.advanced-db-meter__footer-value {
+  display: inline-block;
+  width: 3.1em;
+  height: 1lh;
+  font-family: var(--loom-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.advanced-db-meter__reset-button {
+  margin-left: auto;
+}
+
+.advanced-db-meter__footer-row--selects {
+  justify-content: space-between;
+  margin-top: var(--loom-space-2xs);
+}
+
+/* Explicit 2xs: in the Level footer this label inherits
+   .advanced-db-meter__footer's own 2xs, but the Spectrum / Loudness / Scope
+   view footers set no font-size, so it was falling through to the 16px UA
+   default and rendering huge. */
+.advanced-db-meter__select-label {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === GroupNode.tsx === */
+
+.group-node {
+  width: var(--loom-node-width-sm);
+}
+
+.group-node__header {
+  gap: var(--loom-space-xs);
+}
+
+.group-node__title-input {
+  min-width: 0;
+  flex: 1 1 0%;
+  margin: 0;
+  border: none;
+  /* Looks exactly like the plain title: no box, no padding,
+     same font and color, so renaming never moves or resizes it. */
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  outline: none;
+}
+
+/* Ink follows the header text, so a user-colored header keeps it
+   legible. Uncolored falls back to the neutral chip's own look. */
+.chip-button.group-node__enter-button {
+  color: var(--node-user-header-text, oklch(var(--loom-text-subtle)));
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.chip-button.group-node__enter-button:hover {
+  color: var(--node-user-header-text, oklch(var(--loom-text-soft)));
+  border-color: currentColor;
+  background-color: color-mix(in srgb, currentColor 15%, transparent);
+}
+
+/* === GroupIONode.tsx === */
+
+.group-io-node {
+  width: var(--loom-node-width-md);
+}
+
+.group-io-node__ports {
+  padding-block: var(--loom-space-xs);
+}
+
+.group-io-node__port-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.group-io-node__port-name-input {
+  min-width: 0;
+  flex: 1 1 0%;
+  padding-inline: var(--loom-space-xs);
+}
+
+.group-io-node__port-name--right {
+  text-align: right;
+}
+
+.group-io-node__add-trigger {
+  margin-inline: var(--loom-space-md);
+  margin-block: var(--loom-space-xs);
+  height: var(--loom-control-h-sm);
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+  background-color: transparent;
+  padding-inline: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.group-io-node__add-trigger:hover {
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-soft));
+}
+
+.group-io-node__add-trigger--right {
+  text-align: right;
+}
+
+.group-io-node__add-form {
+  margin-inline: var(--loom-space-md);
+  margin-block: var(--loom-space-xs);
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface-raised) / .5);
+  padding: var(--loom-space-sm);
+}
+
+.group-io-node__add-input {
+  padding-inline: var(--loom-space-xs);
+}
+
+.group-io-node__kind-row {
+  display: flex;
+  gap: var(--loom-space-xs);
+}
+
+.group-io-node__kind-button {
+  flex: 1 1 0%;
+}
+
+.group-io-node__submit-button {
+  flex: 1 1 0%;
+}
+
+.group-io-node__cancel-button {
+  flex: 1 1 0%;
+}
+
+/* === FilterNode.tsx === */
+
+.filter-node {
+  width: var(--loom-node-width-sm);
+}
+
+/* === ParametricEqNode.tsx === */
+
+.parametric-eq-node {
+  width: var(--loom-node-width-lg);
+}
+
+/* The graph is painted on the live overlay; the svg is the pointer surface. */
+.parametric-eq-node__visualizer {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Band 1..8 picker: eight equal chips across the row. */
+.parametric-eq-node__band-picker {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--loom-space-2xs);
+}
+
+.parametric-eq-node__band-chip {
+  padding-inline: 0;
+}
+
+/* A switched-off band stays pickable, just dimmed. */
+.parametric-eq-node__band-chip--off {
+  opacity: 0.5;
+}
+
+/* === CompressorNode.tsx === */
+
+.compressor-node {
+  width: var(--loom-node-width-sm);
+}
+
+.compressor-node__gr-meter {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+.compressor-node__gr-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-md);
+}
+
+.compressor-node__gr-track {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* The fill and the readout digits are painted on the live overlay (see
+   CompressorNode.tsx's GainReductionMeter); the DOM keeps their boxes. */
+
+.compressor-node__gr-readout {
+  display: flex;
+  flex-direction: column;
+}
+
+.compressor-node__gr-value {
+  display: block;
+  width: 5.8em;
+  height: 1lh;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-soft));
+}
+
+.compressor-node__gr-label {
+  font-size: var(--loom-font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--loom-letter-spacing-caps);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === VocoderNode.tsx === */
+
+.vocoder-node {
+  width: var(--loom-node-width-md);
+}
+
+.vocoder-node__display {
+  padding: var(--loom-space-md);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+.vocoder-node__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--loom-space-xs);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-faint));
+}
+
+/* === EnvelopeNode.tsx === */
+
+.envelope-node {
+  width: var(--loom-node-width-lg);
+}
+
+/* The per-stage Curve knob is a grid cell under its stage's time. Its value
+   is secondary, so it reads dimmer than a time. */
+.envelope-node__curve-knob .device-node__param-value {
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === LfoNode.tsx === */
+
+.lfo-node {
+  width: var(--loom-node-width-sm);
+}
+
+/* === BandSplitterNode.tsx === */
+
+.band-splitter-node {
+  width: var(--loom-node-width-md);
+}
+
+/* The crossover knobs are a .node-box__params zone; its top rule
+   separates it from the input port. The bands list below draws its own
+   top rule, since a zone draws none at its bottom. */
+.band-splitter-node__ports {
+  padding-block: var(--loom-space-xs);
+}
+
+.band-splitter-node__bands {
+  border-top: 1px solid var(--loom-node-rule);
+}
+
+/* === DelayNode.tsx === */
+
+.delay-node {
+  width: var(--loom-node-width-lg);
+}
+
+/* === ReverbNode.tsx ===
+   Mode chips and the Tail visualizer on top, then the groups in pairs.
+   Freeze is a green chip like any mode switch; the visualizer flattens and
+   labels itself while it holds. No outline: the accent is selection, sky is a
+   frozen subgraph. */
+
+.reverb-node {
+  width: var(--loom-node-width-lg);
+}
+
+.reverb-node__top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-node-gap);
+}
+
+.reverb-node__modes {
+  flex: 0 0 auto;
+}
+
+.reverb-node__duck-track {
+  width: 2.5rem;
+  height: 0.25rem;
+  flex-shrink: 0;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* === clips/ClipsNodeBody.tsx ===
+   MIDI Clips and Audio Clips share one body. Emerald says "plays": a filled
+   triangle plays now, an outlined one plays next. When the moment is known,
+   the row's bottom border fills up to it (--clips-p, 0 to 1, written per
+   frame from the transport). No pulsing, same as the record controls. */
+
+.clips-node {
+  width: var(--loom-node-width-md);
+  --clips-p: 0;
+}
+
+.clips-node__header {
+  gap: var(--loom-space-sm);
+}
+
+.clips-node__count {
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Whatever follows the controls zone closes it. */
+.clips-node__controls + * {
+  border-top: 1px solid var(--loom-node-rule);
+}
+
+.clips-node__modes {
+  grid-column: 1 / -1;
+}
+
+.clips-node__list {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--loom-space-2xs);
+  border-bottom: 1px solid var(--loom-node-rule-soft);
+}
+
+.clips-node__row {
+  position: relative;
+  display: flex;
+  height: 20px;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  padding-left: var(--loom-space-md);
+  padding-right: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+  cursor: pointer;
+}
+
+.clips-node__row:hover {
+  background-color: oklch(var(--loom-surface-raised) / .5);
+  color: oklch(var(--loom-text));
+}
+
+.clips-node__row--on {
+  background-color: oklch(var(--loom-color-accent-500) / .1);
+  color: oklch(var(--loom-color-accent-300));
+}
+
+.clips-node__row--on:hover {
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+  color: oklch(var(--loom-color-accent-300));
+}
+
+.clips-node__row--next {
+  color: oklch(var(--loom-text));
+}
+
+.clips-node__row--stopped {
+  background-color: oklch(var(--loom-color-neutral-700) / .5);
+  color: oklch(var(--loom-text-strong));
+}
+
+/* The countdown: a faint track, then the fill up to the switch. */
+.clips-node__row--count::before,
+.clips-node__row--count::after,
+.clips-node__live--count::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+}
+
+.clips-node__row--count::before {
+  background-color: oklch(var(--loom-color-accent-400) / .2);
+}
+
+/* A gradient stop, not scaleX: a per-frame transform change makes Chromium
+   re-layerize the whole page (about 25 ms on a large project), while a
+   background change on a fixed box is a cheap repaint. Same for the
+   playhead below. */
+.clips-node__row--count::after,
+.clips-node__live--count::after {
+  background-image: linear-gradient(to right, oklch(var(--loom-color-accent-400)) calc(var(--clips-p) * 100%), transparent 0);
+}
+
+.clips-node__num {
+  width: 7px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-faint));
+}
+
+.clips-node__glyph {
+  flex-shrink: 0;
+  fill: none;
+  stroke: oklch(var(--loom-color-neutral-500));
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.clips-node__glyph--idle {
+  opacity: 0;
+}
+
+.clips-node__row:hover .clips-node__glyph--idle {
+  opacity: 1;
+}
+
+.clips-node__glyph--next {
+  stroke: oklch(var(--loom-color-accent-400));
+  stroke-width: 1.1;
+}
+
+.clips-node__glyph--on {
+  fill: oklch(var(--loom-color-accent-400));
+  stroke: oklch(var(--loom-color-accent-400));
+}
+
+.clips-node__stop-glyph {
+  width: 7px;
+  height: 7px;
+  margin-inline: 0.5px;
+  flex-shrink: 0;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-neutral-500));
+}
+
+.clips-node__row--stopped .clips-node__stop-glyph {
+  background-color: oklch(var(--loom-color-neutral-200));
+}
+
+.clips-node__row--next .clips-node__stop-glyph {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px oklch(var(--loom-color-accent-400));
+}
+
+/* Same footprint as the name it replaces. */
+.clips-node__rename {
+  min-width: 0;
+  flex: 1 1 0%;
+  padding: 0 var(--loom-space-xs);
+  border: 1px solid oklch(var(--loom-border-strong));
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface));
+  color: oklch(var(--loom-text-strong));
+  font-size: inherit;
+}
+
+.clips-node__tag {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  letter-spacing: var(--loom-letter-spacing-caps);
+  text-transform: uppercase;
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.clips-node__mapped {
+  height: 0.375rem;
+  width: 0.375rem;
+  flex-shrink: 0;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-amber-500) / .5);
+}
+
+/* Removing an input is a hover action, also in the row's menu. */
+.clips-node__remove {
+  display: grid;
+  height: 14px;
+  width: 14px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: var(--loom-radius);
+  background: transparent;
+  font-size: var(--loom-font-size-base);
+  line-height: 1;
+  color: oklch(var(--loom-text-subtle));
+  opacity: 0;
+}
+
+.clips-node__row:hover .clips-node__remove,
+.clips-node__remove--shown {
+  opacity: 1;
+}
+
+.clips-node__remove:hover:not(:disabled) {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-color-red-400));
+}
+
+.clips-node__remove:disabled {
+  opacity: var(--loom-disabled-opacity);
+  cursor: not-allowed;
+}
+
+.clips-node__row:hover .clips-node__remove:disabled {
+  opacity: 0.3;
+}
+
+/* Random: the chance of each input, dragged sideways. */
+.clips-node__weight {
+  position: relative;
+  height: 8px;
+  width: 40px;
+  flex-shrink: 0;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.clips-node__weight-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-neutral-500));
+}
+
+.clips-node__row--on .clips-node__weight-fill {
+  background-color: oklch(var(--loom-color-accent-500));
+}
+
+.clips-node__pct {
+  width: 22px;
+  flex-shrink: 0;
+  text-align: right;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-muted));
+}
+
+.clips-node__add {
+  margin: var(--loom-space-2xs) var(--loom-space-md) var(--loom-space-2xs);
+  width: auto;
+}
+
+/* Sequence and Trigger editors. */
+.clips-node__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-sm);
+  padding: var(--loom-node-pad-y) var(--loom-node-pad-x);
+  border-bottom: 1px solid var(--loom-node-rule-soft);
+}
+
+.clips-node__section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.clips-node__total {
+  margin-left: auto;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+}
+
+.chip-button.clips-node__live {
+  position: relative;
+  overflow: hidden;
+  height: 16px;
+}
+
+.clips-node__hint {
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* The strip: one block per step, at its real share of the loop. Blocks
+   touch (a border, not a gap) so the playhead's percentage lines up. */
+.clips-node__strip {
+  position: relative;
+  display: flex;
+  height: 22px;
+}
+
+.clips-node__block {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-basis: 0;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+  overflow: hidden;
+  padding: 0 var(--loom-space-xs) 0 var(--loom-space-xs);
+  border-top: 1px solid oklch(var(--loom-border));
+  border-left: 1px solid oklch(var(--loom-color-neutral-900));
+  background-color: oklch(var(--loom-surface-raised));
+  font-size: var(--loom-font-size-xs);
+  white-space: nowrap;
+  color: oklch(var(--loom-text-soft));
+}
+
+.clips-node__block:first-child {
+  border-left: 0;
+}
+
+.clips-node__block:hover {
+  background-color: oklch(var(--loom-color-neutral-700) / .85);
+}
+
+.clips-node__block--on {
+  border-top-color: oklch(var(--loom-color-accent-400));
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+  color: oklch(var(--loom-color-accent-300));
+}
+
+.clips-node__block--picked {
+  box-shadow: inset 0 0 0 1px oklch(var(--loom-color-neutral-300));
+}
+
+/* Live: the sequence runs on underneath, quieter. */
+.clips-node__strip--live .clips-node__block {
+  opacity: 0.55;
+}
+
+.clips-node__block-num {
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.clips-node__block--on .clips-node__block-num {
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.clips-node__block-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clips-node__resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.clips-node__resize:hover {
+  background-color: oklch(var(--loom-color-neutral-100) / .2);
+}
+
+/* Spans the strip and draws a 1px line at --clips-head (0 to 1) as its
+   background, so moving it is a repaint, not a layout. One pixel wider than
+   the strip: a background percentage resolves against the box width minus
+   the image width, so this lands the line at exactly head * strip width. */
+.clips-node__playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 0;
+  right: -1px;
+  background-image: linear-gradient(oklch(var(--loom-color-neutral-100)), oklch(var(--loom-color-neutral-100)));
+  background-repeat: no-repeat;
+  background-size: 1px 100%;
+  background-position-x: calc(var(--clips-head, 0) * 100%);
+  pointer-events: none;
+}
+
+.clips-node__step-tools {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--loom-space-xs) var(--loom-space-sm);
+}
+
+.clips-node__step-label {
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.clips-node__input-chips {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--loom-space-2xs);
+}
+
+.chip-button.clips-node__input-chip {
+  height: 16px;
+  min-width: 16px;
+  padding-inline: var(--loom-space-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.clips-node__step-length {
+  grid-column: 2 / 4;
+}
+
+.clips-node__add-step {
+  grid-column: 1 / -1;
+}
+
+.clips-node__trigger--dim {
+  opacity: 0.55;
+  border-bottom: 1px solid var(--loom-node-rule-soft);
+}
+
+.clips-node__chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+}
+
+.clips-node__chain-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+}
+
+.clips-node__link {
+  display: inline-flex;
+  height: 18px;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+  padding-inline: var(--loom-space-xs);
+  border: 1px solid oklch(var(--loom-border));
+  border-radius: var(--loom-radius);
+  background: transparent;
+  font-size: var(--loom-font-size-xs);
+  white-space: nowrap;
+  color: oklch(var(--loom-text-muted));
+}
+
+.clips-node__link:hover {
+  border-color: oklch(var(--loom-color-neutral-500));
+  color: oklch(var(--loom-text));
+}
+
+.clips-node__link-remove {
+  display: none;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.clips-node__link:hover .clips-node__link-remove {
+  display: inline;
+}
+
+.clips-node__link-remove:hover {
+  color: oklch(var(--loom-color-red-400));
+}
+
+.clips-node__arrow {
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-faint));
+}
+
+.clips-node__add-link {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  text-align: center;
+}
+
+.clips-node__outputs {
+  padding-block: var(--loom-space-xs);
+}
+
+/* === MacroNode.tsx === */
+
+.macro-node {
+  min-width: var(--loom-node-width-md);
+}
+
+.macro-node__header {
+  gap: var(--loom-space-xs);
+}
+
+.macro-node__title-input {
+  min-width: 0;
+  flex: 1 1 0%;
+  margin: 0;
+  border: none;
+  /* Looks exactly like the plain title: no box, no padding,
+     same font and color, so renaming never moves or resizes it. */
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  outline: none;
+}
+
+.macro-node__knob-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.macro-node__knob-name {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.macro-node__knob-name-input {
+  width: 100%;
+  padding-inline: var(--loom-space-xs);
+}
+
+/* === MathNode.tsx === */
+
+.math-node {
+  min-width: var(--loom-node-width-md);
+}
+
+.math-node__hint {
+  padding-top: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.math-node__footer {
+  display: flex;
+  gap: var(--loom-space-sm);
+}
+
+/* === MidiSplitterNode.tsx === */
+
+.midi-splitter-node {
+  min-width: var(--loom-node-width-md);
+}
+
+.midi-splitter-node__hint {
+  padding-top: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.midi-splitter-node__row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+}
+
+.midi-splitter-node__label {
+  flex-shrink: 0;
+  width: 2.75rem;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-soft));
+}
+
+.midi-splitter-node__control {
+  flex: 1;
+  min-width: 0;
+}
+
+.midi-splitter-node__note {
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === ButtonMacroNode.tsx === */
+
+.button-macro-node {
+  min-width: var(--loom-node-width-md);
+}
+
+.button-macro-node__header {
+  gap: var(--loom-space-xs);
+}
+
+.button-macro-node__button-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.button-macro-node__button-name {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.button-macro-node__rename-input {
+  width: 100%;
+  padding-inline: var(--loom-space-xs);
+}
+
+.button-macro-node__pad {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  font-weight: var(--loom-font-weight-medium);
+  transition-property: color, background-color, border-color;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.button-macro-node__pad--down {
+  border-color: oklch(var(--loom-color-purple-500));
+  background-color: oklch(var(--loom-color-purple-500) / .2);
+  color: oklch(var(--loom-color-purple-200));
+}
+
+.button-macro-node__pad--idle {
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface-raised) / .5);
+  color: oklch(var(--loom-text-soft));
+}
+
+.button-macro-node__pad--idle:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.button-macro-node__pad-label {
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.button-macro-node__midi-mapped-dot {
+  height: 0.375rem;
+  width: 0.375rem;
+  flex-shrink: 0;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-amber-500) / .5);
+}
+
+.button-macro-node__ports {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+  padding-left: var(--loom-space-md);
+  padding-bottom: var(--loom-space-xs);
+}
+
+/* The row reaches the node edge, where its handle centres, and pads the
+   label clear of it. */
+.button-macro-node__port-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--loom-space-xs);
+  padding-right: var(--loom-space-md);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* .button-macro-node__context-menu-item carries no CSS rule of its own —
+   fully absorbed into the shared .popup-surface__item (primitives.css);
+   kept in the JSX as a naming hook. */
+
+/* === CurveLfoNode.tsx ===
+   Ports/visualizer-wrap/params fully absorbed into the shared
+   .node-box__ports/.node-box__params shell (identical shape to
+   FilterNode.tsx's own section) — only the visualizer itself needs one
+   extra property (overflow: hidden) on top of .node-box__visualizer. */
+
+.curve-lfo-node {
+  width: var(--loom-node-width-sm);
+}
+
+.curve-lfo-node__header {
+  gap: var(--loom-space-sm);
+}
+
+.curve-lfo-node__visualizer {
+  overflow: hidden;
+}
+
+/* === NoiseNode.tsx === */
+
+.noise-node {
+  width: var(--loom-node-width-lg);
+}
+
+.noise-node__header {
+  gap: var(--loom-space-sm);
+}
+
+.noise-node__visualizer {
+  overflow: hidden;
+}
+
+/* === EnvelopeFollowerNode.tsx === */
+
+.envelope-follower-node {
+  width: var(--loom-node-width-md);
+}
+
+.envelope-follower-node__visualizer {
+  overflow: hidden;
+}
+
+/* === PitchShifterNode.tsx ===
+   The Live/HQ switch (SamplerNode.tsx's ParamSwitch, mode variant) with
+   HQ's latency beside it, then the shift readout over the interval ruler. */
+
+.pitch-shifter-node {
+  width: var(--loom-node-width-md);
+}
+
+.pitch-shifter-node__top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-node-gap);
+}
+
+.pitch-shifter-node__mode {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+/* Neutral: latency is information, not a state. */
+.pitch-shifter-node__latency {
+  flex-shrink: 0;
+  border: 1px solid oklch(var(--loom-border));
+  border-radius: var(--loom-radius);
+  padding-inline: var(--loom-space-xs);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 14px;
+  color: oklch(var(--loom-text-muted));
+  white-space: nowrap;
+}
+
+/* The shift and ratio on one line, the interval name under them: the
+   longest name ("2 octaves + minor 2nd down") needs the full width. */
+.pitch-shifter-node__readout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+}
+
+/* The shift and ratio are numbers; the interval name under them is not. */
+.pitch-shifter-node__readout-row {
+  font-family: var(--loom-font-mono);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--loom-space-md);
+}
+
+/* PitchTrackerNode.tsx's note readout, a step smaller. */
+.pitch-shifter-node__shift {
+  font-size: var(--loom-font-size-xl);
+  font-weight: 600;
+  line-height: 22px;
+  color: oklch(var(--loom-text));
+}
+
+.pitch-shifter-node__ratio {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.pitch-shifter-node__interval {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--loom-font-size-xs);
+  line-height: 12px;
+  color: oklch(var(--loom-text-muted));
+}
+
+/* === StereoUtilityNode.tsx === */
+
+.stereo-utility-node {
+  width: var(--loom-node-width-sm);
+}
+
+.stereo-utility-node__visualizer {
+  overflow: hidden;
+}
+
+/* === ScaleFitNode.tsx === */
+
+/* One-octave keyboard strip for the Custom scale: 12 keys, offset 0..11
+   from the root, tap to include/exclude a semitone from the scale. */
+.scale-fit-node {
+  width: var(--loom-node-width-md);
+}
+
+.scale-fit-node__keys {
+  display: flex;
+  gap: var(--loom-space-2xs);
+  margin-top: var(--loom-space-xs);
+}
+
+.scale-fit-node__key {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding-block: var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--loom-transition-duration-slow), border-color var(--loom-transition-duration-slow), color var(--loom-transition-duration-slow);
+}
+
+.scale-fit-node__key--white {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-soft));
+}
+
+.scale-fit-node__key--black {
+  background-color: oklch(var(--loom-surface));
+  color: oklch(var(--loom-text-subtle));
+}
+
+.scale-fit-node__key--in {
+  background-color: oklch(var(--loom-color-accent-600));
+  border-color: oklch(var(--loom-color-accent-400));
+  color: oklch(var(--loom-color-neutral-950));
+}
+
+.scale-fit-node__key--root {
+  border-color: oklch(var(--loom-color-accent-300));
+}
+
+/* === MidiTransposeNode.tsx === */
+
+/* Two keyboard rows (In, Out) joined by the shift band, on the canvas. */
+.midi-transpose-node {
+  width: var(--loom-node-width-md);
+}
+
+.midi-transpose-node__keys {
+  overflow: hidden;
+}
+
+/* === MidiVelocityNode.tsx === */
+
+/* Input to output velocity transfer curve, on the canvas. */
+.midi-velocity-node {
+  width: var(--loom-node-width-md);
+}
+
+.midi-velocity-node__curve {
+  overflow: hidden;
+}
+
+/* === ArpeggiatorNode.tsx === */
+
+.arpeggiator-node {
+  width: var(--loom-node-width-lg);
+}
+
+/* The live step strip: an empty placeholder box the overlay paints into
+   (ArpeggiatorNode's StepStrip slot). Its font is what the cell labels use. */
+.arpeggiator-node__steps {
+  height: 26px;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface-sunken));
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-soft));
+}
+
+/* Chip rows are the shared .param-chips. Mode wraps on four columns. */
+.arpeggiator-node__chips--mode {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.arpeggiator-node__row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.arpeggiator-node__latch {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+/* === MidiClockNode.tsx === */
+
+/* Header pulse LED. Painted on the live overlay, so the box only gives it
+   a size and pushes it to the header's right edge. */
+.midi-clock-node__led {
+  height: 0.5rem;
+  width: 0.5rem;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* === MidiToControlNode.tsx === */
+
+.midi-to-control-node {
+  width: var(--loom-node-width-md);
+}
+
+/* MIDI In takes only the room it needs; the outputs carry value bars. */
+.midi-to-control-node__ports {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* Bars in one column, labels in another sized to the widest, so every bar
+   ends at the same x whatever its port's name. Each row is display:
+   contents: its bar and port row are the grid's own cells. */
+.midi-to-control-node__outs {
+  display: grid;
+  grid-template-columns: minmax(1.5rem, 1fr) auto;
+  align-items: center;
+}
+
+.midi-to-control-node__out-row {
+  display: contents;
+}
+
+/* The fill is painted on the live overlay (MidiToControlNode.tsx's
+   ValueBars); the DOM keeps the track. */
+.midi-to-control-node__bar {
+  height: 0.375rem;
+  margin-left: var(--loom-space-lg);
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* Bend fills from the centre, so its track marks the centre. */
+.midi-to-control-node__bar--bipolar {
+  background-image: linear-gradient(oklch(var(--loom-color-neutral-600)), oklch(var(--loom-color-neutral-600)));
+  background-size: 1px 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* === PitchTrackerNode.tsx === */
+
+.pitch-tracker-node {
+  width: var(--loom-node-width-lg);
+}
+
+.pitch-tracker-node__display {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+}
+
+/* Every box below is an empty placeholder the live overlay paints into;
+   its font is the one the overlay draws its text with. */
+.pitch-tracker-node__readout {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+}
+
+.pitch-tracker-node__note {
+  width: 3.25rem;
+  height: 28px;
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xl);
+  font-weight: 600;
+  text-align: center;
+  color: oklch(var(--loom-text-soft));
+}
+
+.pitch-tracker-node__readout-side {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+}
+
+.pitch-tracker-node__detail {
+  height: 14px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-soft));
+}
+
+.pitch-tracker-node__confidence {
+  height: 6px;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+.pitch-tracker-node__trail {
+  height: 96px;
+  font-size: var(--loom-font-size-xs);
+}
+
+/* === CurveLfoEditor.tsx === */
+
+.curve-lfo-editor {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  color: oklch(var(--loom-text-strong));
+}
+
+.curve-lfo-editor__canvas-wrap {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+.curve-lfo-editor__canvas {
+  display: block;
+  touch-action: none;
+  overflow: hidden;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+/* Line, area, points and bend handles follow the arrangement automation
+   lanes' own look (panels.css .automation-curve__*), in the Control port
+   color. */
+.curve-lfo-editor__area {
+  fill: oklch(var(--loom-color-purple-400) / .2);
+  pointer-events: none;
+}
+
+.curve-lfo-editor__line {
+  fill: none;
+  stroke: oklch(var(--loom-color-purple-400));
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.curve-lfo-editor__point {
+  cursor: move;
+  fill: oklch(var(--loom-color-neutral-100));
+  stroke: oklch(var(--loom-color-purple-400));
+  stroke-width: 1.75;
+}
+
+.curve-lfo-editor__point:hover {
+  fill: oklch(var(--loom-color-purple-400));
+}
+
+/* Accent, not purple: selection is not modulation. */
+.curve-lfo-editor__point--selected {
+  stroke: oklch(var(--loom-color-accent-300));
+  stroke-width: 2.5;
+}
+
+.curve-lfo-editor__handle {
+  cursor: ns-resize;
+  fill: oklch(var(--loom-color-neutral-950));
+  stroke: oklch(var(--loom-color-purple-400) / .85);
+  stroke-width: 1.25;
+}
+
+.curve-lfo-editor__handle:hover {
+  fill: oklch(var(--loom-color-purple-400));
+}
+
+/* Paint mode: the whole canvas is the brush, points and handles let the
+   stroke through. */
+.curve-lfo-editor__canvas--paint {
+  cursor: crosshair;
+}
+
+.curve-lfo-editor__canvas--paint .curve-lfo-editor__point,
+.curve-lfo-editor__canvas--paint .curve-lfo-editor__handle {
+  pointer-events: none;
+}
+
+.curve-lfo-editor__readout {
+  position: absolute;
+  z-index: 2;
+  transform: translateX(-50%);
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-sunken) / .85);
+  padding-inline: var(--loom-space-xs);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-strong));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.curve-lfo-editor__marquee {
+  fill: oklch(var(--loom-color-purple-400) / .1);
+  stroke: oklch(var(--loom-color-purple-400));
+  stroke-width: 1;
+}
+
+/* Delay/Rise overlay (CurveLfoEnvelopeOverlay.tsx): neutral, under the
+   curve, so it reads as context rather than a second editable line. */
+.curve-lfo-editor__delay-band {
+  fill: oklch(var(--loom-color-neutral-500) / .1);
+}
+
+.curve-lfo-editor__envelope-line {
+  fill: none;
+  stroke: oklch(var(--loom-color-neutral-300) / .85);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.curve-lfo-editor__envelope-caption {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.375rem;
+  z-index: 1;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-muted));
+  pointer-events: none;
+}
+
+/* The Curves dropdown (CurveLfoEditorMenus.tsx). A DropdownMenu publishes
+   its own available-height variable, not the context menu's. */
+.curve-lfo-editor__presets-menu {
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  min-width: 13rem;
+}
+
+.curve-lfo-editor__preset-save {
+  display: flex;
+  gap: var(--loom-space-xs);
+  padding: var(--loom-space-xs);
+}
+
+.curve-lfo-editor__preset-name {
+  min-width: 0;
+  flex: 1 1 0%;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-xs);
+  padding-block: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-text-strong));
+}
+
+.curve-lfo-editor__preset-error {
+  color: oklch(var(--loom-color-red-400));
+}
+
+.curve-lfo-editor__value-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-md);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-text-soft));
+}
+
+.curve-lfo-editor__value-input {
+  width: 4rem;
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-md);
+}
+
+
+/* === PluginDeviceNode.tsx ===
+   Ports/params sections reuse .node-box__ports/.node-box__params outright
+   (identical shape to DeviceNode.tsx's own — see that section), same
+   composition pattern as every other component in this file. */
+
+.plugin-device-node {
+  width: var(--loom-node-width-md);
+}
+
+.plugin-device-node--empty {
+  border-style: dashed;
+}
+
+.plugin-device-node--crashed {
+  border-color: oklch(var(--loom-color-red-500));
+}
+
+.plugin-device-node__header {
+  gap: var(--loom-space-sm);
+}
+
+.plugin-device-node__header--empty {
+  color: oklch(var(--loom-text-muted));
+}
+
+.plugin-device-node__empty-body {
+  padding: var(--loom-space-md);
+}
+
+.plugin-device-node__picker-trigger {
+  width: 100%;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: dashed;
+  border-color: oklch(var(--loom-border-strong));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text-soft));
+}
+
+.plugin-device-node__picker-trigger:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.plugin-device-node__picker-trigger:disabled {
+  cursor: wait;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.plugin-device-node__picker-popover {
+  width: 14rem;
+  padding: var(--loom-space-sm);
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-text));
+}
+
+.plugin-device-node__picker-search {
+  margin-bottom: var(--loom-space-sm);
+  width: 100%;
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-base);
+}
+
+.plugin-device-node__picker-list {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.plugin-device-node__picker-empty {
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.plugin-device-node__picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+}
+
+.plugin-device-node__picker-row:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.plugin-device-node__picker-favorite {
+  width: 1.25rem;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: var(--loom-font-size-md);
+}
+
+.plugin-device-node__picker-favorite--idle {
+  color: oklch(var(--loom-text-faint));
+}
+
+.plugin-device-node__picker-favorite--idle:hover {
+  color: oklch(var(--loom-text-soft));
+}
+
+.plugin-device-node__picker-favorite--active {
+  color: oklch(var(--loom-color-amber-400));
+}
+
+.plugin-device-node__picker-option {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-block: var(--loom-space-xs);
+  padding-right: var(--loom-space-md);
+  text-align: left;
+}
+
+.plugin-device-node__picker-option-name {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-device-node__picker-option-meta {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.plugin-device-node__picker-sandbox-row {
+  margin-top: var(--loom-space-xs);
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-top: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.plugin-device-node__map-row {
+  display: flex;
+  gap: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+.plugin-device-node__map-select {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+
+.plugin-device-node__buses {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+.plugin-device-node__buses > * + * {
+  margin-top: var(--loom-space-xs);
+}
+
+.plugin-device-node__bus-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.plugin-device-node__title-wrap {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.plugin-device-node__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--loom-font-size-md);
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-text));
+}
+
+.plugin-device-node__vendor {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.plugin-device-node__format-badge {
+  flex-shrink: 0;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border-strong));
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-semibold);
+  color: oklch(var(--loom-text-muted));
+}
+
+.plugin-device-node__sandboxed-badge {
+  flex-shrink: 0;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-color-sky-700));
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-semibold);
+  color: oklch(var(--loom-color-sky-400));
+}
+
+.plugin-device-node__crash-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-sm);
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: oklch(var(--loom-color-red-900));
+  background-color: oklch(var(--loom-color-red-950) / .35);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+}
+
+.plugin-device-node__crash-text {
+  font-size: var(--loom-font-size-sm);
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-color-red-400));
+}
+
+
+.plugin-device-node__restart-button:disabled {
+  cursor: wait;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.plugin-device-node__simulate-crash-row {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  text-align: right;
+}
+
+.plugin-device-node__simulate-crash-button {
+  font-size: var(--loom-font-size-xs);
+}
+
+/* A grid cell (.param-cell) wrapping the knob; the remove button shows in
+   the top-right corner on hover, above the knob's own corner chips. */
+.plugin-device-node__param-row {
+  position: relative;
+  min-width: 0;
+}
+
+.chip-button.plugin-device-node__param-remove-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  opacity: 0;
+}
+
+.plugin-device-node__param-row:hover > .chip-button.plugin-device-node__param-remove-button,
+.chip-button.plugin-device-node__param-remove-button:focus-visible {
+  opacity: 1;
+}
+
+/* The wrapper takes the span of the cell it holds. */
+.plugin-device-node__param-row:has(.device-node__param--span2) {
+  grid-column: span 2;
+}
+
+.plugin-device-node__param-row:has(.device-node__param--full) {
+  grid-column: 1 / -1;
+}
+
+/* === Take history (RecorderNode.tsx, MidiRecorderNode.tsx) ===
+   One list look for both recorders' past takes. */
+
+.take-history {
+  max-height: 7rem;
+  overflow-y: auto;
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+}
+
+.take-history > * + * {
+  margin-top: var(--loom-space-2xs);
+}
+
+.take-history__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.take-history__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.take-history__actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+.take-history__duration {
+  font-family: var(--loom-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === RecorderNode.tsx ===
+   Header/ports/footer sections reuse .node-box__header/.node-box__ports/
+   .node-box__params outright — this component's own shapes for those match
+   exactly. */
+
+.recorder-node {
+  width: var(--loom-node-width-md);
+}
+
+/* Same -500 shade as the arm button's own border. */
+.recorder-node--recording {
+  border-color: oklch(var(--loom-color-red-500));
+}
+
+.recorder-node__meter {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+.recorder-node__meter-inner {
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-md);
+}
+
+.recorder-node__bit-depth-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+.recorder-node__waveform {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+/* === LooperNode.tsx ===
+   Header/ports reuse .node-box__header/.node-box__ports. The transport is
+   the shared .rec-arm-row with the shared RecordArmButton, and its three
+   action chips are a .param-chips row. Everything else sits in one
+   .node-box__params zone: Mode and Length are ParamCell chip rows, Level,
+   Feedback and Thru are ParamKnob cells. The play head fill is painted on
+   the live overlay into .looper-node__position. */
+
+.looper-node {
+  width: var(--loom-node-width-md);
+}
+
+/* Same -500 shade as the record button's own border. */
+.looper-node--recording {
+  border-color: oklch(var(--loom-color-red-500));
+}
+
+/* Each button sits in a MidiLearnMenu wrapper, which also holds the
+   learn dot, pinned to the button's corner. */
+.looper-node__action {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.looper-node__action > .midi-learn-dot {
+  position: absolute;
+  top: -0.125rem;
+  right: -0.125rem;
+}
+
+/* The wrappers are the grid cells, so .param-chips' own chip rule does
+   not reach the chips: same fill and centering, one level down. */
+.looper-node__actions > .looper-node__action > .chip-button {
+  min-width: 0;
+  flex: 1 1 0%;
+  justify-content: center;
+  padding-inline: var(--loom-space-2xs);
+}
+
+.looper-node__status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+}
+
+.looper-node__position {
+  height: 0.5rem;
+}
+
+.looper-node__status-text {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--loom-font-size-sm);
+  line-height: 1;
+  color: oklch(var(--loom-text-muted));
+}
+
+.looper-node__length {
+  display: inline-block;
+  height: 1lh;
+  text-align: right;
+  font-family: var(--loom-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-soft));
+}
+
+/* Sync Length: a .param-chips row, so the Auto chip and the Bars.Beat.16th
+   field line up under the Free and Sync chips. */
+.looper-node__length-row > .length-field {
+  min-width: 0;
+  align-self: stretch;
+}
+
+/* Auto is on: the field shows the fixed length Auto off would restore. */
+.looper-node__length-field--auto {
+  opacity: 0.5;
+}
+
+/* === MidiRecorderNode.tsx ===
+   The arm button, its row and the counter are the shared RecordArmButton
+   (primitives.css). The take list uses the shared .take-history classes
+   above, same as RecorderNode. */
+
+.midi-recorder-node {
+  width: var(--loom-node-width-md);
+}
+
+/* Same -500 shade as the arm button's own border. */
+.midi-recorder-node--recording {
+  border-color: oklch(var(--loom-color-red-500));
+}
+
+.midi-recorder-node__header {
+  gap: var(--loom-space-sm);
+}
+
+/* Pushes the chip to the header's right edge. */
+.midi-recorder-node__overflow-banner {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-color-amber-400));
+}
+
+.midi-recorder-node__pattern-wrap {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+.midi-recorder-node__pattern-preview {
+  overflow: hidden;
+}
+
+/* === ResamplerNode.tsx ===
+   The arm button, its row and the readout are the shared RecordArmButton
+   (primitives.css) with its amber accent: feedback-safe capture reads as
+   a distinct workflow from a plain Recorder take, but shapes and states
+   match every other record surface. */
+
+.resampler-node {
+  width: var(--loom-node-width-lg);
+}
+
+.resampler-node--capturing {
+  border-color: oklch(var(--loom-color-amber-500));
+}
+
+.resampler-node__overrun {
+  font-size: var(--loom-font-size-sm);
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-color-red-400));
+}
+
+.resampler-node__meter {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+}
+
+.resampler-node__meter-inner {
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-md);
+}
+
+
+/* Countdown/elapsed beside the Arm toggle while a capture is in flight.
+   Font and color come from the shared .rec-elapsed (primitives.css). */
+.resampler-node__elapsed {
+  flex: 1 1 0%;
+  text-align: right;
+}
+
+.resampler-node__waveform {
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+.resampler-node__waveform-svg--draggable {
+  cursor: ew-resize;
+}
+
+.resampler-node__section-strip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+.resampler-node__section-strip--empty {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.resampler-node__section-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-md);
+}
+
+
+.resampler-node__section-label {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  align-items: baseline;
+  gap: var(--loom-space-sm);
+  border-radius: var(--loom-radius);
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-soft));
+}
+
+.resampler-node__section-label:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.resampler-node__section-index {
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.resampler-node__section-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Jump straight to any section without stepping through with Prev/Next.
+   Absolutely positioned so opening it never resizes the node underneath. */
+.resampler-node__section-list {
+  position: absolute;
+  inset-inline: 0.5rem;
+  top: 2rem;
+  z-index: var(--loom-z-dropdown);
+  max-height: 9rem;
+  overflow-y: auto;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface-sunken));
+  box-shadow: var(--loom-shadow-overlay);
+}
+
+.resampler-node__section-list-item {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+  text-align: left;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-soft));
+}
+
+.resampler-node__section-list-item:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.resampler-node__section-list-item--active {
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+  color: oklch(var(--loom-color-accent-300));
+}
+
+.resampler-node__section-list-index {
+  flex-shrink: 0;
+  width: 1.25rem;
+  font-family: var(--loom-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.resampler-node__section-list-meta {
+  flex-shrink: 0;
+  font-family: var(--loom-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.resampler-node__section-meta {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.resampler-node__section-rename-input {
+  width: 6rem;
+}
+
+.resampler-node__section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--loom-space-xs);
+}
+
+/* Start Offset's knob and its Auto button share one row — Auto is a one-shot
+   action, not a param, so it can't ride the generic knob list. */
+.resampler-node__transport-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+.resampler-node__transport-row .resampler-node__trigger {
+  flex: 1 1 0%;
+  justify-content: center;
+}
+
+/* === SequencerNode.tsx === */
+
+.sequencer-node {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.sequencer-node__header {
+  flex-shrink: 0;
+  gap: var(--loom-space-md);
+}
+
+.sequencer-node__select-field {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.sequencer-node__rate-select {
+  width: 3.25rem;
+}
+
+.sequencer-node__length-field {
+  flex-shrink: 0;
+}
+
+.sequencer-node__ports {
+  flex-shrink: 0;
+}
+
+/* One bar wide (width set inline). A longer pattern scrolls sideways from
+   script under a drawn bar; see StepWindow in SequencerNode.tsx for why it is
+   not a native scroller. A pattern that fits does not clip at all. */
+.sequencer-node__step-area {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sequencer-node__step-area--scrolls {
+  overflow: hidden;
+}
+
+/* Same footprint as the native horizontal scrollbar it replaces. */
+.sequencer-node__step-bar {
+  position: relative;
+  flex-shrink: 0;
+  height: 10px;
+}
+
+.sequencer-node__step-thumb {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  height: 6px;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-neutral-600));
+}
+
+.sequencer-node__step-thumb:hover {
+  background-color: oklch(var(--loom-color-neutral-500));
+}
+
+.sequencer-node__step-grid {
+  position: relative;
+  display: flex;
+}
+
+/* One step: its gate cell over its value cell. The lane draws from these,
+   so a beat line runs through both. */
+.sequencer-node__step-column {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  border-right: 1px solid oklch(var(--loom-border-subtle));
+}
+
+.sequencer-node__step-column--beat-boundary {
+  border-left: 1px solid oklch(var(--loom-border-strong));
+}
+
+.sequencer-node__step-column--hover {
+  background-color: oklch(var(--loom-surface-raised) / .5);
+}
+
+.sequencer-node__select-field input.sequencer-node__seed {
+  width: 3.25rem;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding: 0.0625rem var(--loom-space-xs);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+  -moz-appearance: textfield;
+}
+
+/* Footer: three full-width rows, selects, knobs, playback. A
+   .node-box__params zone with its own layout instead of the shared grid. */
+.sequencer-node__footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-md);
+  box-sizing: border-box;
+}
+
+/* Key and Octave are short, Scale and Direction hold longer labels. */
+.sequencer-node__selects {
+  display: grid;
+  grid-template-columns: 3.5rem 3.5rem minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--loom-space-md);
+}
+
+.sequencer-node__cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+}
+
+.sequencer-node__cell-label {
+  font-size: var(--loom-font-size-xs);
+  letter-spacing: var(--loom-letter-spacing-caps);
+  text-transform: uppercase;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.sequencer-node__cell > .select {
+  width: 100%;
+}
+
+/* Swing and the four Mod offsets, evenly spread. */
+.sequencer-node__knobs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+  justify-items: center;
+}
+
+.sequencer-node__playback-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--loom-space-lg);
+}
+
+.sequencer-node__playback-row > .sequencer-node__select-field {
+  min-width: 0;
+}
+
+.sequencer-node__playback-row input.sequencer-node__seed {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* === SequencerLane.tsx ===
+   Lens tabs over the step window. Each row's colour comes from tokens.css's
+   --loom-seq-* set, shared with the editor. */
+
+.sequencer-lane {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--loom-node-rule);
+}
+
+.sequencer-lane__tabs {
+  display: flex;
+  align-items: stretch;
+  gap: var(--loom-space-2xs);
+  padding-inline: var(--loom-space-xs);
+  border-bottom: 1px solid oklch(var(--loom-border-subtle));
+}
+
+.sequencer-lane__tab {
+  --lens: var(--loom-color-neutral-400);
+  position: relative;
+  background: transparent;
+  padding: var(--loom-space-xs) var(--loom-space-xs) var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.sequencer-lane__tab:hover {
+  color: oklch(var(--loom-text));
+}
+
+.sequencer-lane__tab--on {
+  color: oklch(var(--lens));
+}
+
+.sequencer-lane__tab--on:hover {
+  color: oklch(var(--lens));
+}
+
+.sequencer-lane__tab--on::after {
+  position: absolute;
+  right: 0.25rem;
+  bottom: -1px;
+  left: 0.25rem;
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--lens));
+  content: "";
+}
+
+.sequencer-lane__tab--velocity { --lens: var(--loom-seq-velocity); }
+.sequencer-lane__tab--decay { --lens: var(--loom-seq-decay); }
+.sequencer-lane__tab--pitch { --lens: var(--loom-seq-pitch); }
+.sequencer-lane__tab--chance { --lens: var(--loom-seq-chance); }
+.sequencer-lane__tab--ratchet { --lens: var(--loom-seq-ratchet); }
+.sequencer-lane__tab--condition { --lens: var(--loom-seq-condition); }
+
+.sequencer-lane__readout {
+  margin-left: auto;
+  align-self: center;
+  padding-left: var(--loom-space-md);
+  white-space: pre;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-muted));
+}
+
+.sequencer-lane__grid {
+  position: relative;
+  display: flex;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.sequencer-lane__gate-cell {
+  position: relative;
+  flex-shrink: 0;
+  border-bottom: 1px solid oklch(var(--loom-border-subtle));
+  cursor: pointer;
+}
+
+.sequencer-lane__gate {
+  position: absolute;
+  inset: 4px 5px;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+}
+
+.sequencer-lane__gate--on {
+  border-color: oklch(var(--loom-seq-gate));
+  background-color: oklch(var(--loom-seq-gate) / .7);
+}
+
+/* A tie: a bridge from this step's pill across the seam into the next. */
+.sequencer-lane__tie {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: calc(100% - 7px);
+  width: 14px;
+  height: 4px;
+  margin-top: calc(-1 * var(--loom-space-2xs));
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-seq-gate));
+  pointer-events: none;
+}
+
+/* Tied into a step that is off, or past the end: the note still holds to
+   the next step's start, so the tie stays visible as a stub to the seam. */
+.sequencer-lane__tie--open {
+  width: 7px;
+  opacity: 0.6;
+}
+
+.sequencer-lane__value-cell {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.sequencer-lane__bar {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  border-radius: var(--loom-radius);
+  pointer-events: none;
+}
+
+.sequencer-lane__bar--velocity { background-color: oklch(var(--loom-seq-velocity) / .85); }
+.sequencer-lane__bar--decay { background-color: oklch(var(--loom-seq-decay) / .85); }
+.sequencer-lane__bar--pitch { background-color: oklch(var(--loom-seq-pitch) / .85); }
+.sequencer-lane__bar--chance { background-color: oklch(var(--loom-seq-chance) / .85); }
+
+/* Pitch with a Scale on: the raw value, behind the snapped bar. */
+.sequencer-lane__bar--ghost {
+  background-color: transparent;
+  outline: 1px dashed oklch(var(--loom-seq-pitch) / .5);
+  outline-offset: -1px;
+}
+
+/* Ratchet: one segment per hit, stacked from the floor. */
+.sequencer-lane__segments {
+  position: absolute;
+  inset: 4px 5px 3px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--loom-space-2xs);
+}
+
+.sequencer-lane__segment {
+  height: calc((100% - 6px) / 4);
+  border-radius: var(--loom-radius);
+}
+
+.sequencer-lane__segment--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
+
+/* Condition: a short label, nothing for Always. */
+.sequencer-lane__label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  pointer-events: none;
+}
+
+.sequencer-lane__label--condition { color: oklch(var(--loom-color-neutral-200)); }
+
+.sequencer-lane__always {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin: calc(-1 * var(--loom-space-2xs)) 0 0 calc(-1 * var(--loom-space-2xs));
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-seq-condition) / .5);
+}
+
+/* An inactive step: a short tick on the floor, so the lane still shows
+   where the steps are. */
+.sequencer-lane__rest {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 6px;
+  height: 1px;
+  margin-left: calc(-1 * var(--loom-space-2xs));
+  background-color: oklch(var(--loom-color-neutral-700));
+}
+
+/* Pitch's zero line, across every step. */
+.sequencer-lane__zero {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 0;
+  border-top: 1px dashed oklch(var(--loom-border-strong));
+  pointer-events: none;
+}
+
+.sequencer-lane__edit {
+  position: absolute;
+  z-index: 3;
+}
+
+.sequencer-lane__edit .knob__value-input {
+  width: 2.75rem;
+}
+
+/* === SequencerEditor.tsx ===
+   The Sequencer's docked advanced editor. Root reuses the
+   .curve-lfo-editor shell; bars are dock/DockControls.tsx's. The grid
+   wears the Piano Roll editor's frame: a 52px label column (sticky while
+   the steps scroll sideways), a 20px ruler with bar numbers and beat
+   ticks, and its step, beat and bar lines, beside one strip of
+   fixed-width cells per row. Colours match PianoRollEditor.tsx's painters. */
+
+.sequencer-editor:focus {
+  outline: none;
+}
+
+/* The target row in the sub-bar: its name in its own colour. */
+.sequencer-editor__target {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-base);
+  white-space: nowrap;
+}
+
+.sequencer-editor__target .dock-field-label {
+  margin-inline: 0 var(--loom-space-2xs);
+  font-family: var(--loom-font-sans);
+}
+
+.sequencer-editor__swatch {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--loom-radius);
+}
+
+.sequencer-editor__grid {
+  position: relative;
+  user-select: none;
+}
+
+.sequencer-editor__row {
+  display: flex;
+  border-bottom: 1px solid oklch(var(--loom-border-subtle));
+}
+
+/* Like a Piano Roll lane label: mono, small, top left. */
+.sequencer-editor__label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  overflow: hidden;
+  border-right: 1px solid oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding: var(--loom-space-xs) var(--loom-space-xs) 0 var(--loom-space-sm);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  white-space: nowrap;
+  color: oklch(var(--loom-text-muted));
+  text-align: left;
+}
+
+button.sequencer-editor__label:hover {
+  color: oklch(var(--loom-text));
+}
+
+/* Each row label carries its row's colour, shown when it is the target. */
+.sequencer-editor__label--gate { --row: var(--loom-seq-gate); }
+.sequencer-editor__label--velocity { --row: var(--loom-seq-velocity); }
+.sequencer-editor__label--decay { --row: var(--loom-seq-decay); }
+.sequencer-editor__label--pitch { --row: var(--loom-seq-pitch); }
+.sequencer-editor__label--chance { --row: var(--loom-seq-chance); }
+.sequencer-editor__label--ratchet { --row: var(--loom-seq-ratchet); }
+.sequencer-editor__label--condition { --row: var(--loom-seq-condition); }
+
+.sequencer-editor__label--target,
+button.sequencer-editor__label--target:hover {
+  box-shadow: inset 2px 0 0 oklch(var(--row));
+  color: oklch(var(--row));
+}
+
+.sequencer-editor__row--ruler {
+  background-color: oklch(var(--loom-surface));
+}
+
+.sequencer-editor__strip {
+  position: relative;
+  display: flex;
+  cursor: crosshair;
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+.sequencer-editor__ruler {
+  cursor: col-resize;
+  background-color: oklch(var(--loom-surface));
+}
+
+/* Ruler: a bar number on each bar line, a tick on each beat. */
+.sequencer-editor__tick {
+  position: relative;
+  flex-shrink: 0;
+  height: 100%;
+  padding-left: var(--loom-space-xs);
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  line-height: 19px;
+  color: oklch(var(--loom-text-muted));
+}
+
+.sequencer-editor__tick--bar {
+  box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-600));
+}
+
+.sequencer-editor__tick--beat::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 5px;
+  background-color: oklch(var(--loom-color-neutral-700));
+}
+
+.sequencer-editor__cell {
+  position: relative;
+  flex-shrink: 0;
+  height: 100%;
+  box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-800) / .85);
+}
+
+.sequencer-editor__cell--beat {
+  box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-700));
+}
+
+.sequencer-editor__cell--bar {
+  box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-500) / .85);
+}
+
+.sequencer-editor__gate {
+  position: absolute;
+  inset: 5px 4px;
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border-subtle));
+}
+
+.sequencer-editor__gate--on {
+  border-color: oklch(var(--loom-seq-gate));
+  background-color: oklch(var(--loom-seq-gate) / .7);
+}
+
+/* Tied into the next step: the pill reaches across the seam. */
+.sequencer-editor__gate--tied {
+  right: -5px;
+  z-index: 1;
+}
+
+.sequencer-editor__bar {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  border-radius: var(--loom-radius);
+  pointer-events: none;
+}
+
+.sequencer-editor__bar--velocity { background-color: oklch(var(--loom-seq-velocity) / .85); }
+.sequencer-editor__bar--decay { background-color: oklch(var(--loom-seq-decay) / .85); }
+.sequencer-editor__bar--pitch { background-color: oklch(var(--loom-seq-pitch) / .85); }
+.sequencer-editor__bar--chance { background-color: oklch(var(--loom-seq-chance) / .85); }
+.sequencer-editor__bar--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
+
+.sequencer-editor__cell-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text));
+  pointer-events: none;
+}
+
+/* Randomize's Min/Max on the target row, over the selected range. */
+.sequencer-editor__guide {
+  position: absolute;
+  height: 0;
+  border-top: 1px dashed oklch(var(--loom-color-amber-400) / .85);
+  pointer-events: none;
+}
+
+/* Same green as the Piano Roll's selection box. */
+.sequencer-editor__selection-band {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  border-inline: 1px solid oklch(var(--loom-color-accent-500) / .7);
+  background-color: oklch(var(--loom-color-accent-500) / .1);
+  pointer-events: none;
+}
+
+/* === PianoRollNode.tsx ===
+   Fixed-size-but-resizable (NodeResizer), unlike most other node-box shapes
+   — root/header/ports still reuse the shared shell, but height:100%/
+   width:100% replace node-box's implicit shrink-to-content sizing. */
+
+.piano-roll-node {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  flex-direction: column;
+}
+
+.piano-roll-node__header {
+  flex-shrink: 0;
+  gap: var(--loom-space-sm);
+}
+
+.piano-roll-node__length-field {
+  flex-shrink: 0;
+}
+
+.piano-roll-node__ports {
+  flex-shrink: 0;
+}
+
+.piano-roll-node__grid-scroll {
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow: auto;
+}
+
+/* Sized to the whole pattern, so the scrollbars and the playhead's column
+   keep their geometry. The canvas covers only the visible window and is
+   moved and redrawn on scroll (PianoRollNode.tsx's paintNodeGrid). */
+.piano-roll-node__grid {
+  position: relative;
+}
+
+.piano-roll-node__canvas {
+  position: absolute;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  cursor: cell;
+}
+/* === pianoRollShared.tsx === */
+
+.piano-roll-playhead {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  background-color: oklch(var(--loom-color-amber-400) / .2);
+}
+
+/* Inside a graph canvas the column is painted on the live overlay; this box is
+   only its placeholder. */
+.piano-roll-playhead--slot {
+  background-color: transparent;
+}
+
+/* === PianoInputNode.tsx ===
+   Root/header/ports/body reuse the shared node-box shell (body is
+   .node-box__params — the bordered/padded shape, see that class's own
+   comment). A device select across the grid, the Timing select, then a
+   couple of hint/error lines. */
+
+.piano-input-node {
+  width: var(--loom-node-width-md);
+}
+
+.piano-input-node__hint {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.piano-input-node__reconnecting {
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-color-amber-900));
+  background-color: oklch(var(--loom-color-amber-950) / .35);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-color-amber-400));
+}
+
+/* === HardwareInputNode.tsx === */
+
+.hardware-input-node {
+  width: var(--loom-node-width-md);
+}
+
+.hardware-input-node__hint {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === MidiOutputNode.tsx ===
+   Same shell as HardwareInputNode.tsx: a device select across the grid,
+   then the three param cells, then hint lines. */
+
+.midi-output-node {
+  width: var(--loom-node-width-md);
+}
+
+.midi-output-node__hint {
+  grid-column: 1 / -1;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.midi-output-node__reconnecting {
+  grid-column: 1 / -1;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-color-amber-400));
+}
+
+.midi-output-node__error {
+  grid-column: 1 / -1;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-color-red-400));
+}
+
+/* === TunnelNode.tsx ===
+   Root/header/ports/body reuse the shared node-box shell. The body holds a
+   Channel row (dropdown + rename), a Type row (chips on Tunnel In, a plain
+   readout on Tunnel Out), a link status line and an error line. A tunnel
+   whose partner is selected gets a dashed outline in its own cable color
+   (--node-kind-color, set by the node-kind--* wrapper class). */
+
+.tunnel-node {
+  width: var(--loom-node-width-md);
+}
+
+.tunnel-node--linked {
+  outline: 1px dashed var(--node-kind-color, oklch(var(--loom-color-neutral-500)));
+  outline-offset: 3px;
+}
+
+.tunnel-node__row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.tunnel-node__label {
+  flex: none;
+  width: 3.25rem;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.tunnel-node__select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tunnel-node__rename {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tunnel-node__rename-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tunnel-node__kinds {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--loom-space-xs);
+}
+
+.tunnel-node__kind {
+  flex: 1 1 0;
+}
+
+.tunnel-node__kind-readout {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+}
+
+.tunnel-node__status {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.tunnel-node__status--alone {
+  color: oklch(var(--loom-color-amber-400));
+}
+
+/* === SamplerNode.tsx ===
+   Root/header/ports/params reuse the shared node-box shell; the
+   picker-wrap/waveform-wrap sections also reuse .node-box__params
+   directly (see that class's own comment — the bordered/padded shape is
+   the same whether it wraps a param list or a single child). The
+   waveform SVG itself reuses .node-box__visualizer. */
+
+.sampler-node {
+  width: var(--loom-node-width-lg);
+}
+
+/* Previous/next sample in the loaded sample's folder, either side of the
+   picker trigger. */
+.sampler-node__picker-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--loom-space-xs);
+}
+
+.sampler-node__picker-step {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  border-radius: var(--loom-radius);
+  color: oklch(var(--loom-text-muted));
+}
+
+.sampler-node__picker-step:hover:not(:disabled) {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text));
+}
+
+.sampler-node__picker-step:disabled {
+  cursor: default;
+  opacity: var(--loom-disabled-opacity);
+}
+
+.sampler-node__picker-trigger {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: dashed;
+  border-color: oklch(var(--loom-border-strong));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text-soft));
+}
+
+.sampler-node__picker-trigger:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.sampler-node__picker-trigger:disabled {
+  cursor: wait;
+  opacity: var(--loom-disabled-opacity);
+}
+
+/* SamplePicker.tsx: the sidebar's Files tree (panels.css .palette__tree*)
+   in a popover. Edge-to-edge rows, so no padding of its own; the tree has
+   a fixed height so the popover doesn't jump as folders list in. */
+.sample-picker {
+  display: flex;
+  width: 20rem;
+  /* Radix's room beside the trigger, so the preview strip and footer
+     always stay on screen. */
+  max-height: min(32rem, var(--radix-popover-content-available-height, 32rem));
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text));
+}
+
+/* Two classes: panels.css's .palette__tree flex rule must not win. */
+.sample-picker .sample-picker__tree {
+  height: 20rem;
+  min-height: 6rem;
+  flex: 0 1 auto;
+}
+
+/* The keyboard cursor on a root header: the row's green, as a tint. */
+.sample-picker__root--cursor,
+.sample-picker__root--cursor:hover {
+  background-color: oklch(var(--loom-color-accent-500) / .2);
+  color: oklch(var(--loom-text));
+}
+
+.sample-picker__row--loaded .palette__entry-label {
+  color: oklch(var(--loom-color-accent-300));
+}
+
+.sample-picker__loaded-tag {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.sample-picker__footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--loom-space-md);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-lg);
+  padding-block: var(--loom-space-sm);
+}
+
+.sample-picker__browse {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.sample-picker__browse:hover {
+  color: oklch(var(--loom-text));
+}
+
+.sample-picker__hint {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.sampler-node__waveform-times {
+  margin-top: var(--loom-space-2xs);
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Start, End and the loop points are dragged straight on the waveform. */
+.sampler-node__waveform-svg {
+  display: block;
+  touch-action: none;
+}
+
+/* Only near a marker: a press anywhere else does nothing. */
+.sampler-node__waveform-svg--grab,
+.sampler-node__waveform-svg--dragging {
+  cursor: ew-resize;
+}
+
+/* Params are grouped by function (Sample, Play, then Envelope + Loop in
+   Classic or Fades in One-Shot, then Output). The mode switch swaps whole groups
+   rather than greying controls out. The groups are the shared .param-group
+   (DeviceNode.tsx's ParamGroup), chips such as Loop/X-Fade in its title. */
+
+/* MidiLearnMenu's context-menu target around a chip or chip row. */
+.sampler-node__learn-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+/* A two-choice segmented switch (mode, Trigger/Gate): the chips butt
+   together into one control with a shared outer radius. */
+.sampler-node__switch {
+  display: flex;
+}
+
+.sampler-node__switch .chip-button + .chip-button {
+  margin-left: -1px;
+}
+
+.sampler-node__switch .chip-button:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.sampler-node__switch .chip-button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* The selected chip draws above its neighbour so its green border wins the
+   shared 1px seam. */
+.sampler-node__switch .chip-button--selected {
+  position: relative;
+  z-index: 1;
+}
+
+/* The node-level Classic/One-Shot switch: full width, taller. */
+.sampler-node__learn-wrap:has(> .sampler-node__switch--mode) {
+  width: 100%;
+}
+
+.sampler-node__switch--mode {
+  flex: 1 1 0%;
+}
+
+.sampler-node__switch--mode .chip-button {
+  flex: 1 1 0%;
+  height: 24px;
+  font-size: var(--loom-font-size-sm);
+  letter-spacing: 0.02em;
+}
+
+/* === AudioLoopNode.tsx === */
+
+.audio-loop-node {
+  width: var(--loom-node-width-md);
+}
+
+.audio-loop-node__header {
+  gap: var(--loom-space-sm);
+}
+
+.audio-loop-node__length-field {
+  flex-shrink: 0;
+}
+
+.audio-loop-node__ports {
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: oklch(var(--loom-border-subtle));
+}
+
+.audio-loop-node__tracks-wrap {
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+}
+
+.audio-loop-node__tracks-grid {
+  position: relative;
+}
+
+.audio-loop-node__empty-message {
+  padding-block: var(--loom-space-md);
+  text-align: center;
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* A full-width placeholder box; the visible 1.5px line is painted on the live
+   overlay at the live position along it (see AudioLoopPlayhead). */
+.audio-loop-node__playhead {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+/* Arrangement mode: the badge and one line in place of the two selects. */
+.audio-loop-node__modes--song {
+  display: flex;
+  align-items: center;
+}
+
+.audio-loop-node__song-badge {
+  padding-inline: var(--loom-space-sm);
+  font-size: var(--loom-font-size-xs);
+  cursor: default;
+}
+
+.audio-loop-node__song-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-loop-node__modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--loom-space-xs);
+  border-top-width: 1px;
+  border-top-style: solid;
+  border-top-color: oklch(var(--loom-border-subtle));
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+}
+
+.audio-loop-node__mode-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+}
+
+/* === Shared node-editor chrome ===
+   What the docked editors still share: a "label + control" pair and the
+   scrollable frame. Their headers live in the bottom dock (panels.css's
+   dock/BottomDock.tsx section). Named node-editor-chrome, not
+   editor-panel-chrome: panels.css's .editor-panel is the dock tab that
+   hosts them, a different component. */
+
+.node-editor-chrome__field-label {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-md);
+  color: oklch(var(--loom-text-muted));
+}
+
+.node-editor-chrome__scroll-frame {
+  margin-top: var(--loom-space-lg);
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow: auto;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border-subtle));
+}
+
+/* Same green as .chip-button--selected. */
+/* === AudioLoopEditor.tsx ===
+   Docked (EditorPanel.tsx) it is a small Arrangement panel: it reuses the
+   panel's own classes (.arrangement-panel__header, .arrangement-timeline,
+   .arrangement-ruler, .arrangement-lane__label, .arrangement-clip) and only
+   adds what an Audio Loop needs on top. Embedded (AudioLoopLane.tsx) only
+   the track rows render. */
+
+.audio-loop-editor {
+  position: relative;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  color: oklch(var(--loom-text-strong));
+  outline: none;
+}
+
+/* A refusal (a track's clip limit): floats over the tracks, clears itself. */
+.audio-loop-editor__status-message {
+  position: absolute;
+  top: 2.5rem;
+  left: 50%;
+  z-index: 6;
+  transform: translateX(-50%);
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-color-red-900));
+  background-color: oklch(var(--loom-color-red-950) / .85);
+  padding-inline: var(--loom-space-md);
+  padding-block: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-color-red-400));
+  pointer-events: none;
+}
+
+.audio-loop-editor--embed .audio-loop-editor__status-message {
+  top: 2px;
+}
+
+/* AudioLoopClipInspector.tsx: the clip inspector shared by the docked
+   editor's selection row (--row) and the Arrangement panel's header
+   (--header). Chips and selects reuse primitives.css; only the layout and
+   the small value readouts are its own. */
+.audio-loop-inspector {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loom-space-md);
+}
+
+.audio-loop-inspector--header {
+  gap: var(--loom-space-sm) var(--loom-space-md);
+}
+
+.audio-loop-inspector__empty {
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.audio-loop-inspector__count {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-color-accent-400));
+  white-space: nowrap;
+}
+
+.audio-loop-inspector__field,
+.audio-loop-inspector__group {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+/* A thin rule between groups, as between the header's own controls. */
+.audio-loop-inspector__group {
+  border-left-width: 1px;
+  border-left-style: solid;
+  border-left-color: oklch(var(--loom-border-subtle));
+  padding-left: var(--loom-space-md);
+}
+
+.audio-loop-inspector__label {
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+  white-space: nowrap;
+}
+
+.audio-loop-inspector__value {
+  width: 3.5rem;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-soft));
+  white-space: nowrap;
+}
+
+.audio-loop-inspector__value--curve {
+  width: 2.75rem;
+}
+
+.audio-loop-inspector__value--pitch {
+  width: 4rem;
+}
+
+.audio-loop-inspector__select {
+  max-width: 7.5rem;
+}
+
+.audio-loop-inspector__bpm {
+  width: 3.5rem;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-2xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+}
+
+.audio-loop-inspector__toggle {
+  padding-inline: var(--loom-space-md);
+  font-size: var(--loom-font-size-sm);
+}
+
+.audio-loop-editor__song-badge {
+  cursor: default;
+}
+
+/* The track rows: a sticky label column, then the lanes. The labels sit at
+   the Arrangement labels' z-index, so a playhead (z-index 2) runs under
+   them; the lane area is isolated so its clips and marquee stay below. */
+.audio-loop-editor__body-row {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.audio-loop-editor--embed {
+  position: relative;
+  height: auto;
+}
+
+.audio-loop-editor__track-labels {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  background-color: oklch(var(--loom-surface));
+}
+
+/* An Arrangement lane label (.arrangement-timeline__label with
+   .arrangement-lane__label's colour stripe), stacked in the sticky column
+   rather than sticky itself. Tracks don't reorder: no grab cursor. Scoped
+   to the column so it wins over panels.css, which loads after this file. */
+.audio-loop-editor__track-labels .audio-loop-editor__track-label-row {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  overflow: hidden;
+  cursor: default;
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-right-color: oklch(var(--loom-border-subtle));
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-md);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-muted));
+  white-space: nowrap;
+}
+
+.audio-loop-editor__track-label-row--muted .arrangement-lane__name {
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* M and S: the size of a lane label's LIVE and Resume chips. */
+.audio-loop-editor__track-chip {
+  flex-shrink: 0;
+  padding-inline: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+}
+
+.audio-loop-editor__lane-area {
+  position: relative;
+  isolation: isolate;
+}
+
+/* No fill of its own, like an Arrangement lane: the time grid behind and
+   the row border carry the structure. */
+.audio-loop-editor__track-lane {
+  position: relative;
+  cursor: crosshair;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: oklch(var(--loom-border-subtle));
+}
+
+.audio-loop-editor__ghost-overlay {
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+  z-index: 2;
+}
+
+/* The docked pair of .arrangement-timeline__playhead lines: no loop bar
+   above the ruler here, so they start at the top. Hidden until drawn. */
+.arrangement-timeline__playhead.audio-loop-editor__playhead {
+  top: 0;
+  visibility: hidden;
+}
+
+/* The overlay ignores the pointer; its rename field takes it back.
+   Scoped so it wins over .arrangement-clip__name--overlay (panels.css). */
+.arrangement-clip .audio-loop-editor__clip-rename {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  left: 4px;
+  z-index: 3;
+  pointer-events: auto;
+}
+
+.arrangement-clip .audio-loop-editor__clip-rename .arrangement-rename {
+  padding-block: 0;
+  font-size: var(--loom-font-size-xs);
+}
+
+.audio-loop-editor__clip-waveform-svg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+}
+
+/* A fade wedge, over the waveform. Its <svg> ignores the pointer, the
+   drawn wedge takes it back: grabbing it bends the fade's curve. */
+.audio-loop-editor__clip-fade-wedge {
+  pointer-events: auto;
+  cursor: ns-resize;
+  fill: oklch(var(--loom-color-neutral-950) / .35);
+  transition-property: fill;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.audio-loop-editor__clip-fade-wedge:hover {
+  fill: oklch(var(--loom-color-neutral-950) / .5);
+}
+
+/* The fade length handles: corner nubs inside the clip's box (it clips its
+   overflow), above the .arrangement-clip__edge strips where they meet.
+   Their left/right offset is the fade's length, set inline. */
+.audio-loop-editor__fade-handle {
+  position: absolute;
+  top: 0;
+  z-index: 5;
+  height: 8px;
+  width: 8px;
+  cursor: ew-resize;
+  border-radius: var(--loom-radius-full);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-color-neutral-950) / .5);
+  background-color: oklch(var(--loom-color-neutral-100) / .85);
+  transition-property: background-color, transform;
+  transition-duration: var(--loom-transition-duration);
+  transition-timing-function: var(--loom-transition-timing);
+}
+
+.audio-loop-editor__fade-handle:hover {
+  transform: scale(1.25);
+  background-color: oklch(var(--loom-color-accent-300));
+}
+
+/* === PianoRollEditor.tsx ===
+   The docked editor. Grid, keys, ruler and notes are one canvas; a
+   transparent scroller on top owns the scrollbars and every pointer event. */
+
+.piano-roll-editor {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  outline: none;
+  color: oklch(var(--loom-text-strong));
+}
+
+/* A MIDI file dragged in from outside the app, about to replace the pattern. */
+.piano-roll-editor--drop {
+  outline: 1px solid oklch(var(--loom-color-cyan-400));
+  outline-offset: -1px;
+}
+
+.piano-roll-editor__subbar {
+  gap: var(--loom-space-sm);
+}
+
+/* The selection fields, folded into the scope chip on a narrow dock. */
+.piano-roll-editor__fields-pop {
+  display: grid;
+  justify-items: start;
+  gap: var(--loom-space-sm);
+}
+
+.piano-roll-editor__readout {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-base);
+  white-space: nowrap;
+  color: oklch(var(--loom-text));
+}
+
+/* + Lane, under the last lane. */
+.piano-roll-editor__lane-foot {
+  display: flex;
+  height: 1.625rem;
+  flex-shrink: 0;
+  align-items: center;
+  border-top: 1px solid oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-xs);
+}
+
+.piano-roll-editor__stage {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow: hidden;
+}
+
+.piano-roll-editor__canvas,
+.piano-roll-editor__lane-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.piano-roll-editor__lane-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.piano-roll-editor__scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+/* The lane stack under the notes (Phase 4). Each lane is a canvas with its
+   name and tools over the keyboard column, and a grip on its top edge. */
+.piano-roll-editor__lanes {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.piano-roll-editor__lane {
+  position: relative;
+  overflow: hidden;
+}
+
+.piano-roll-editor__lane-canvas {
+  cursor: crosshair;
+}
+
+.piano-roll-editor__lane-head {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: 52px;
+  height: 100%;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--loom-space-xs) var(--loom-space-xs) var(--loom-space-2xs) var(--loom-space-sm);
+}
+
+.piano-roll-editor__lane-label {
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--loom-font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: oklch(var(--loom-text-muted));
+}
+
+.piano-roll-editor__lane--mod .piano-roll-editor__lane-label {
+  color: oklch(var(--loom-color-purple-400));
+}
+
+.piano-roll-editor__lane-tools {
+  pointer-events: auto;
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity var(--loom-transition-duration) var(--loom-transition-timing);
+}
+
+.piano-roll-editor__lane:hover .piano-roll-editor__lane-tools {
+  opacity: 1;
+}
+
+.piano-roll-editor__lane-tools button {
+  display: grid;
+  width: 0.875rem;
+  height: 0.875rem;
+  place-items: center;
+  border-radius: var(--loom-radius);
+  font-size: var(--loom-font-size-sm);
+  line-height: 1;
+  color: oklch(var(--loom-text-muted));
+}
+
+.piano-roll-editor__lane-tools button:hover:not(:disabled) {
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-strong));
+}
+
+.piano-roll-editor__lane-tools button:disabled {
+  opacity: var(--loom-disabled-opacity);
+}
+
+.piano-roll-editor__lane-grip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 4px;
+  cursor: ns-resize;
+}
+
+.piano-roll-editor__lane-grip:hover {
+  background-color: oklch(var(--loom-color-neutral-600) / .5);
+}
+
+/* Moved by transform from the live transport, never re-rendered. */
+.piano-roll-editor__playhead {
+  pointer-events: none;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  visibility: hidden;
+  background-color: oklch(var(--loom-color-amber-300) / .85);
+}
+
+/* === GranularNode.tsx ===
+   Root/header/ports/params reuse the shared node-box shell; the waveform SVG
+   reuses .node-box__visualizer and the live overlay paints grains over it.
+   The Sample/Live switch, sample picker and Drone chip are SamplerNode.tsx's
+   own components and bring their own .sampler-node__ classes. Groups mirror
+   SamplerNode's label + 2-column knob grid, kept as their own rule set per
+   this file's "one section per component" convention. */
+
+.granular-node {
+  width: var(--loom-node-width-lg);
+}
+
+.granular-node__waveform-svg {
+  display: block;
+}
+
+.granular-node__times {
+  margin-top: var(--loom-space-2xs);
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
+  color: oklch(var(--loom-text-subtle));
+}
+
+.granular-node__params {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-sm);
+}
+
+/* MidiLearnMenu's context-menu target around the Window chip row. */
+.granular-node__learn-wrap {
+  display: flex;
+}
+
+/* Joined chips for a stepped param, the seam rules SamplerNode's
+   two-choice switch uses, for any number of choices. */
+.granular-node__choices {
+  display: flex;
+}
+
+.granular-node__choices .chip-button + .chip-button {
+  margin-left: -1px;
+}
+
+.granular-node__choices .chip-button:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.granular-node__choices .chip-button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.granular-node__choices .chip-button--selected {
+  position: relative;
+  z-index: 1;
+}
+
+/* === OscillatorNode.tsx ===
+   Root/header/ports/params reuse the shared node-box shell. 14 always-on
+   params (more than any other plain-device node) grouped by usage (Tone/
+   Tune/Envelope/Output) instead of DeviceNode's flat one-per-row list —
+   .oscillator-node__group/-label/-knobs mirror SamplerNode.tsx's own
+   Mix/Playback/Envelope grouping (same label + 2-column knob grid shape),
+   kept as a separate rule set per this file's own "one section per
+   component" convention rather than sharing SamplerNode's prefixed
+   classes. */
+
+.oscillator-node {
+  width: var(--loom-node-width-lg);
+}
+
+/* Custom-waveform preview + "Edit Waveform" button, shown only when the
+   Waveform select is on "Custom" — mirrors CurveLfoNode.tsx's own
+   visualizer-then-button stack. */
+.oscillator-node__custom-waveform {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--loom-space-sm);
+  margin-top: var(--loom-space-md);
+}
+
+/* === NoteNode.tsx ===
+   Deliberately does NOT compose the shared .node-box shell above. A Note
+   has no ports row and no params row, and the entire point of this node is
+   that it reads as a colored sticky note rather than a device when the
+   canvas is zoomed out. Same "genuinely different shape is a legitimate
+   reason to opt out" case .band-splitter-node__ports's own comment already
+   documents.
+
+   NoteNode.tsx sets one inline --note-color custom property (naming a real
+   --loom-color-* token from tokens.css, never a literal value) on both the
+   root element and each color swatch button. Every rule below that wants
+   the note's own color just reads --note-color, so a ninth color later is a
+   one-line map change in NoteNode.tsx with no new CSS here. */
+
+.note-node {
+  position: relative;
+  display: flex;
+  height: 100%;
+  width: 100%;
+  flex-direction: column;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--note-color));
+  background-color: oklch(var(--note-color) / .1);
+  box-shadow: var(--loom-shadow-overlay);
+}
+
+.note-node__accent {
+  flex-shrink: 0;
+  height: 0.1875rem;
+  border-top-left-radius: var(--loom-radius);
+  border-top-right-radius: var(--loom-radius);
+  background-color: oklch(var(--note-color));
+}
+
+.note-node__body {
+  flex: 1 1 0%;
+  overflow: auto;
+  padding: var(--loom-space-md);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: oklch(var(--loom-text-strong));
+}
+
+.note-node__placeholder {
+  color: oklch(var(--loom-text-subtle));
+  font-style: italic;
+}
+
+/* Absolutely positioned above the box rather than laid out inside it, so it
+   never competes with the textarea for space while editing. .note-node has
+   no overflow:hidden (its own top corners are clipped by .note-node__accent
+   matching its border-radius instead, not by hiding overflow), so this is
+   free to render outside the box's own bounds without being cut off. */
+.note-node__toolbar {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: var(--loom-space-xs);
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+}
+
+.note-node__swatches {
+  display: flex;
+  gap: var(--loom-space-xs);
+}
+
+/* Each swatch button sets its OWN --note-color inline (NoteNode.tsx); this
+   rule just reads whichever value is nearest, the root's or the swatch's
+   own. */
+.note-node__swatch {
+  height: 0.875rem;
+  width: 0.875rem;
+  border-radius: var(--loom-radius);
+  border-width: 1px;
+  border-style: solid;
+  border-color: oklch(var(--loom-color-neutral-950) / .35);
+  background-color: oklch(var(--note-color));
+}
+
+.note-node__swatch--active {
+  box-shadow: 0 0 0 2px oklch(var(--loom-color-neutral-100));
+}
+
+.note-node__textarea {
+  flex: 1 1 0%;
+  resize: none;
+  border-width: 0;
+  background-color: transparent;
+  padding: var(--loom-space-md);
+  color: oklch(var(--loom-text-strong));
+  font-family: var(--loom-font-sans);
+}
+
+.note-node__textarea:focus {
+  outline: none;
+}
+
+/* The resize handles take this note's own color. */
+.note-node__resize-handle,
+.note-node__resize-line {
+  --resize-color: var(--note-color);
+}
+
+/* A node being dragged moves by transform alone, so give it its own layer
+   and the drag does not repaint its tile. Only the dragged node, never all. */
+.react-flow__node.dragging {
+  will-change: transform;
+}
+
+/* === Paint property budget ===
+   Every transform, clip and SVG viewport inside a node is a paint property
+   node. Chromium re-layerizes all of them on every pan, zoom or node-drag
+   frame, so on a 98-node graph they cost more than the drawing itself
+   (pan went from 28 to 60 fps once they were cut). These rules draw the same
+   pixels with fewer nodes. Prefer margins and flex alignment over translate()
+   for static centring inside nodes. fitClip.ts does the same for ellipsis
+   text. */
+
+/* SVG viewports clip to the viewBox by default. Node icons stay inside their
+   viewBox, so the clip only added a node per icon. It also cut the
+   Checkbox tick inside a box narrower than its icon. */
+.react-flow__node svg {
+  overflow: visible;
+}
+
+/* Centre side handles on the node edge with auto margins rather than React
+   Flow's translate(-50%, -50%). The 100px inset box around the edge is wider
+   than any handle, so the margins centre it whatever its size. */
+.react-flow__node .react-flow__handle-left,
+.react-flow__node .react-flow__handle-right {
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  transform: none;
+}
+
+.react-flow__node .react-flow__handle-left {
+  left: -50px;
+  right: calc(100% - 50px);
+  margin-inline: auto;
+}
+
+.react-flow__node .react-flow__handle-right {
+  left: calc(100% - 50px);
+  right: -50px;
+  margin-inline: auto;
+}
+
+/* Text that fits drops its overflow clip (fitClip.ts sets the attribute).
+   Text that overflows keeps the clip and its ellipsis. */
+.react-flow__node [data-fits] {
+  overflow: visible;
+}
+
+.react-flow__node [data-fits~="w"] {
+  min-width: 0;
+}
+
+.react-flow__node [data-fits~="h"] {
+  min-height: 0;
+}
+
+/* === SaturationNode.tsx ===
+   Root/header/ports/params reuse the shared node-box shell. Mode A / Morph /
+   Mode B on one row, the transfer display between its in and out meters,
+   then the main knobs and the collapsible groups (CollapsibleParamGroup),
+   all on the shared 4-column grid of a 16rem node. The
+   meter fills, the peak dot and the Auto Gain digits are painted on the
+   live overlay; the DOM keeps their boxes. */
+
+.saturation-node {
+  width: var(--loom-node-width-lg);
+}
+
+.saturation-node__modes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.saturation-node__modes--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.saturation-node__transfer {
+  display: flex;
+  align-items: stretch;
+  gap: var(--loom-space-sm);
+}
+
+.saturation-node__vis-column {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.saturation-node__meter {
+  width: 6px;
+  flex-shrink: 0;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* Sits in the display's top-left corner instead of its own line. */
+.saturation-node__auto-gain {
+  position: absolute;
+  top: 0.125rem;
+  left: 0.25rem;
+  right: 0.25rem;
+  height: 1lh;
+  pointer-events: none;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.saturation-node__edit-button {
+  align-self: stretch;
+}
+
+.saturation-node__latency {
+  grid-column: span 2;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* --- Subgraph freeze ---------------------------------------------------
+   node--frozen / node--freeze-target are wrapper classes store.ts's
+   nodeFamilyClass adds from NodeDescriptor.frozenBy. A frozen node is
+   locked until its set is unfrozen (the backend refuses the edits too), so
+   everything below the header ignores the pointer: a press falls through
+   to the wrapper, which still drags and opens the context menu. The
+   target's output handles stay live, since its outputs remain wirable.
+   Sky, not purple: purple is control and modulation. */
+.react-flow__node.node--frozen .node-box {
+  border-style: dashed;
+}
+
+/* Selection keeps its accent border. */
+.react-flow__node.node--frozen .node-box:not(.node-box--selected) {
+  border-color: oklch(var(--loom-color-sky-700));
+}
+
+.react-flow__node.node--frozen .node-box > :not(.node-box__header) {
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+.react-flow__node.node--freeze-target .react-flow__handle.source {
+  pointer-events: auto;
+}
+
+.react-flow__node.node--freeze-target::after {
+  content: var(--freeze-label, "Frozen");
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: var(--loom-space-2xs);
+  padding: 0 var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-sky-700) / .35);
+  color: oklch(var(--loom-color-sky-300));
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-medium);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* === DrumKitNode.tsx === */
+
+.drum-kit-node {
+  width: 260px;
+}
+
+.drum-kit-node__title {
+  flex: 1;
+}
+
+/* MIDI In is short; a pad's own port is named after its sample, so the
+   outputs take the rest of the row and truncate. */
+.drum-kit-node__ports {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.drum-kit-node__ports .device-node__port-row > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drum-kit-node__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--loom-space-xs);
+  padding: var(--loom-space-sm) var(--loom-space-md);
+}
+
+/* align-items overrides the global button rule's center, which let a long
+   name grow past the pad. */
+.drum-kit-node__pad {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  height: 44px;
+  min-width: 0;
+  padding: var(--loom-space-2xs) var(--loom-space-xs);
+  border-radius: var(--loom-radius);
+  border: 1px solid oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text));
+  text-align: left;
+  cursor: pointer;
+}
+
+.drum-kit-node__pad:hover {
+  border-color: oklch(var(--loom-color-neutral-500));
+}
+
+.drum-kit-node__pad:focus-visible {
+  outline: 1px solid oklch(var(--loom-color-neutral-400));
+  outline-offset: 1px;
+}
+
+/* Same dashed look as .waveform-placeholder. */
+.drum-kit-node__pad--empty {
+  border-style: dashed;
+  background-color: transparent;
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Accent "selected", never purple: purple is control and modulation. */
+.drum-kit-node__pad--selected {
+  border-color: oklch(var(--loom-color-accent-500));
+  box-shadow: inset 0 0 0 1px oklch(var(--loom-color-accent-500));
+}
+
+.drum-kit-node__pad--drop {
+  border-color: oklch(var(--loom-color-cyan-400));
+  border-style: solid;
+}
+
+.drum-kit-node__pad--missing .drum-kit-node__pad-name {
+  color: oklch(var(--loom-color-red-400));
+  text-decoration: line-through;
+}
+
+/* Two lines at most, broken anywhere: sample names are often one long
+   underscored word. The full name is in the pad's tooltip. */
+.drum-kit-node__pad-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--loom-font-size-xs);
+  line-height: 1.2;
+}
+
+.drum-kit-node__pad-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.drum-kit-node__pad-choke {
+  padding: 0 var(--loom-space-2xs);
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-neutral-700));
+  color: oklch(var(--loom-text));
+}
+
+/* Cyan, the audio port colour: this pad has its own output port. */
+.drum-kit-node__pad-port {
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-cyan-400));
+}
+
+.drum-kit-node__pad-rename {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: 0 var(--loom-space-2xs);
+  font-size: var(--loom-font-size-xs);
+}
+
+.drum-kit-node__editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-sm);
+}
+
+.drum-kit-node__editor-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--loom-space-sm);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text));
+}
+
+.drum-kit-node__editor-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drum-kit-node__editor-note {
+  flex: none;
+  color: oklch(var(--loom-text-subtle));
+  font-size: var(--loom-font-size-xs);
+}
+
+.drum-kit-node__waveform {
+  display: block;
+  width: 100%;
+  cursor: ew-resize;
+}
+
+.drum-kit-node__waveform--missing {
+  color: oklch(var(--loom-color-red-400));
+}
+
+.drum-kit-node__knobs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--loom-space-xs);
+}
+
+.drum-kit-node__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+.drum-kit-node__choke {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-muted));
+}
+
+.drum-kit-node__choke-select {
+  min-width: 3.5rem;
+}
+
+/* === DrumPatternNode.tsx === */
+
+.drum-pattern-node {
+  min-width: 220px;
+}
+
+.drum-pattern-node__header {
+  gap: var(--loom-space-sm);
+}
+
+.drum-pattern-node__title {
+  flex: 1;
+}
+
+.drum-pattern-node__field {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-muted));
+}
+
+.drum-pattern-node__rate-select {
+  min-width: 3.5rem;
+}
+
+.drum-pattern-node__length-field {
+  width: 4.5rem;
+}
+
+.drum-pattern-node__grid-scroll {
+  max-width: 600px;
+  overflow-x: auto;
+  padding: var(--loom-space-xs) var(--loom-space-sm);
+}
+
+.drum-pattern-node__grid {
+  position: relative;
+}
+
+.drum-pattern-node__lane {
+  display: flex;
+}
+
+.drum-pattern-node__lane-label {
+  flex: none;
+  overflow: hidden;
+  padding-right: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  line-height: 14px;
+  color: oklch(var(--loom-text-muted));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drum-pattern-node__cell {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 14px;
+  border-right: 1px solid oklch(var(--loom-border-subtle));
+  border-bottom: 1px solid oklch(var(--loom-border-subtle));
+  background-color: oklch(var(--loom-surface));
+  cursor: pointer;
+}
+
+.drum-pattern-node__cell:hover {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+/* A beat boundary every 4 steps. */
+.drum-pattern-node__cell--beat {
+  border-left: 1px solid oklch(var(--loom-border-strong));
+}
+
+/* Emerald, the Sequencer's velocity colour; opacity carries the velocity. */
+.drum-pattern-node__hit {
+  position: absolute;
+  inset: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-accent-500));
+  pointer-events: none;
+}
+
+.drum-pattern-node__footer {
+  display: flex;
+  gap: var(--loom-space-md);
+}

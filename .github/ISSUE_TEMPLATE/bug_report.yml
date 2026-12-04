@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in Loom does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Search the existing issues first. For a security problem, use the private report described in SECURITY.md instead.
+  - type: input
+    id: version
+    attributes:
+      label: Loom version
+      description: Help > About Loom shows it.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run Loom
+      options:
+        - Installer
+        - Portable zip
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Run `winver` to see it.
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: input
+    id: audio
+    attributes:
+      label: Audio setup
+      description: Driver type, device, sample rate and buffer size, from Settings > Audio.
+      placeholder: "WASAPI, Focusrite Scarlett 2i2, 48 kHz, 256 samples"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from File > New Project or from an attached project.
+      placeholder: |
+        1. Add an Oscillator and a Filter
+        2. Wire the Oscillator into the Filter
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Include any error message. Screenshots and recordings help.
+    validations:
+      required: true
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Plugins involved
+      description: Name, version and format (VST3 or CLAP) of any plugin in the project, and whether it runs in a separate process.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Attach `%APPDATA%\Loom\loom.log`, or paste the lines around the problem. Attach the `.loomproj` too if you can.

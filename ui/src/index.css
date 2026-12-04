@@ -1,0 +1,73 @@
+@import "./styles/tokens.css";
+@import "./styles/primitives.css";
+@import "./styles/nodes.css";
+@import "./styles/layout.css";
+@import "./styles/panels.css";
+
+/* Every component under styles/ was written assuming Tailwind's preflight
+   border-box reset, which no longer exists now that Tailwind is gone (see
+   d49eaf1's commit message: "what's left to remove here was just its fixed
+   preflight/theme-token layer"). Without it, any element that pairs an
+   explicit width/height with padding/border (step grids, piano-roll cells,
+   the playhead overlay's own position math in pianoRollShared.tsx) renders
+   wider/taller than its JS sizing math assumes, since content-box adds
+   padding/border on top of the given size instead of including it. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* The webview fills a native window, so the document should never scroll or
+   show a selection caret the way a normal web page would. */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--loom-font-sans);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The UA sheet gives form controls the system font and <kbd> monospace.
+   Every control speaks the app's sans unless a rule asks for mono. */
+button,
+input,
+select,
+textarea,
+kbd {
+  font-family: inherit;
+}
+
+/* Themed scrollbar on the app's own neutral scale. WebView2 is
+   Chromium-based, so the standard ::-webkit-scrollbar pseudo-elements
+   apply — reaches every scrollable container (the Piano Roll grid, the
+   plugin picker's list, ...) since this is unscoped. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: oklch(var(--loom-border));
+  border-radius: var(--loom-radius-full);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: oklch(var(--loom-border-strong));
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
