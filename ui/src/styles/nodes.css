@@ -519,6 +519,17 @@ input.device-node__param-value {
   right: 0;
 }
 
+/* Hug the 28px dial, whatever the cell width. */
+.device-node__param:has(> .device-node__param-dial) > .device-node__param-corner--left {
+  right: calc(50% + 14px);
+  left: auto;
+}
+
+.device-node__param:has(> .device-node__param-dial) > .device-node__param-corner--right {
+  right: auto;
+  left: calc(50% + 14px);
+}
+
 .device-node__param:hover > .device-node__param-corner,
 .chip-button.device-node__param-corner--on,
 .chip-button.device-node__param-corner:focus-visible {
