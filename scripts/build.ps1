@@ -211,6 +211,11 @@ if ($Generator -eq 'ninja') {
     # vcvars prepends its own node-less PATH; re-assert ours.
     if ($env:PATH -notlike "*$nodeDir*") { $env:PATH = "$nodeDir;$env:PATH" }
 
+    # Use the Ninja that ships with this Visual Studio install, so the preset
+    # holds no machine-specific path. Fall back to a ninja on PATH.
+    $vsNinja = Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
+    $ninjaArgs = if (Test-Path $vsNinja) { @("-DCMAKE_MAKE_PROGRAM=$($vsNinja -replace '\\', '/')") } else { @() }
+
     $configurePreset = 'windows-x64'
     $buildPreset     = $Config.ToLower()
 } else {
@@ -282,7 +287,7 @@ try {
     if ($shipChanged -and $configured) { Write-Info "LOOM_SHIP $haveShip -> $wantShip" }
 
     if ($Clean -or $Reconfigure -or $depsMigration -or $shipChanged -or -not $configured) {
-        Invoke-Native 'cmake' @('--preset', $configurePreset, "-DLOOM_SHIP=$wantShip") 'cmake configure'
+        Invoke-Native 'cmake' (@('--preset', $configurePreset, "-DLOOM_SHIP=$wantShip") + $ninjaArgs) 'cmake configure'
         if ($depsMigration) {
             Push-Location $buildDir
             try { Invoke-Native $ninjaExe @('-f', "build-$Config.ninja", '-t', 'clean') 'ninja clean' }
