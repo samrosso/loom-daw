@@ -1,30 +1,9 @@
-/* Vanilla CSS for every ui/src panel/dialog component not covered by
-   layout.css — Palette.tsx, Settings.tsx, MidiPanel.tsx, Shortcuts.tsx,
-   EditorPanel.tsx, SelfTestPanel.tsx — one section per source file, same
-   convention as nodes.css/layout.css. */
+/* Panel and dialog styles, one section per source file. */
 
 /* === Shared panel chrome ===
-   Byte-identical rules a Radix Dialog's own overlay/content/title/
-   description/footer chrome share between Settings.tsx and Shortcuts.tsx
-   (both copy the exact same Radix Dialog structure/styling —
-   Shortcuts.tsx's own top comment says so verbatim). Each caller's own
-   JSX carries the shared class here plus, where the shape needs one extra
-   property (Dialog.Content's width, which differs 460px vs 420px), a
-   small per-file modifier class — same composition pattern as nodes.css's
-   "Shared node shell" section.
+   Shared by dialogs. Modifier classes set the width. */
 
-   The plain bordered "secondary" button that used to live in this section
-   too (shared with MidiPanel.tsx's "+ Learn new mapping" trigger) moved to
-   primitives.css's own ".panel-button" during the final
-   whole-branch migration review, once it turned out byte-identical to
-   nodes.css's PianoRollEditor.tsx/AudioLoopEditor.tsx toolbar button as
-   well — a genuinely cross-cutting class belongs in primitives.css, not
-   pinned to whichever file happened to define it first. Class name is
-   unchanged, so no consumer here needed an edit. */
-
-/* Dialogs sit above every docked panel (the Arrangement panel's sticky
-   header, the palette dock) but below .popup-surface (50), so a Select or
-   context menu opened inside a dialog still shows on top of it. */
+/* Above docked panels, below popups at 50. */
 .panel-dialog__overlay {
   position: fixed;
   inset: 0;
@@ -49,10 +28,7 @@
 }
 
 .panel-dialog__title {
-  /* Tailwind's bare "text-sm" (0.875rem) — not one of this app's five
-     --loom-font-size-* micro-type tokens, kept literal per the Conversion
-     Reference's own qualifier (same precedent as layout.css's
-     .app-toolbar__title). */
+  /* Not a type token, so kept literal. */
   font-size: var(--loom-font-size-lg);
   font-weight: var(--loom-font-weight-semibold);
 }
@@ -83,25 +59,15 @@
   gap: var(--loom-space-md);
 }
 
-/* === Palette.tsx ===
-   One flat .palette__ prefix covers every helper component this file
-   renders (PaletteEntry, GroupPaletteEntry, PluginEntry, PresetRow,
-   PresetList, DisclosureButton, the three tab bodies) — same "one prefix
-   per source file" convention nodes.css already established (e.g.
-   DeviceNode.tsx's PortRow becoming .device-node__port-row rather than its
-   own .port-row). */
+/* === Palette.tsx === */
 
-/* Flat, row-based look borrowed from the arrangement panel: edge-to-edge
-   rows split by 1px lines, a color stripe on each row's left edge, small
-   chevrons for anything that folds, mono for counts and tags. No boxed
-   cards. --palette-kind-color is set per row block by the palette--audio/
-   midi/control/neutral classes and feeds the stripe, the glyph and the
-   preset blocks, like --arrangement-lane-color does for a lane. */
+/* Flat rows with a color stripe, like the arrangement.
+   --palette-kind-color feeds stripe, glyph and preset blocks. */
 
 .palette {
   display: flex;
   min-height: 0;
-  /* Set inline by App.tsx's PaletteDock from store.paletteWidth. */
+  /* Set inline from store.paletteWidth. */
   width: var(--palette-width, 15rem);
   flex-shrink: 0;
   flex-direction: column;
@@ -127,15 +93,12 @@
   --palette-kind-color: oklch(var(--loom-color-neutral-500));
 }
 
-/* The Files tab's .loomproj rows: no cable color, a project has no port.
-   Brighter than a folder's stripe, since it unfolds into something usable. */
+/* Projects have no port, so no cable color. */
 .palette--project {
   --palette-kind-color: oklch(var(--loom-color-neutral-200));
 }
 
-/* App.tsx's PaletteDock: the palette plus its collapse tab. The tab hangs
-   off the dock's right edge over the canvas, so it stays reachable at the
-   window's left edge once the palette itself is hidden. */
+/* The collapse tab stays reachable when the palette hides. */
 .palette-dock {
   position: relative;
   z-index: var(--loom-z-dock);
@@ -177,8 +140,7 @@
   color: oklch(var(--loom-text));
 }
 
-/* Drag strip over the palette's right border. Sits under the collapse tab,
-   which is a later sibling, so the tab stays clickable. */
+/* Under the collapse tab, so the tab stays clickable. */
 .palette-dock__resize-handle {
   position: absolute;
   top: 0;
@@ -193,15 +155,12 @@
   background-color: oklch(var(--loom-color-accent-500) / .35);
 }
 
-/* While dragging, keep the cursor and stop text selection everywhere. */
 body.palette-dock--resizing {
   cursor: col-resize;
   user-select: none;
 }
 
-/* Header row, same height and rule as .arrangement-panel__header. The
-   active tab reads like the panel title; a 2px green underline marks it
-   (accent, not purple: purple is control and modulation). */
+/* Accent underline, since purple means modulation. */
 .palette__tabs {
   display: flex;
   flex-shrink: 0;
@@ -223,8 +182,7 @@ body.palette-dock--resizing {
   flex-direction: column;
 }
 
-/* The search field is a row, not a box: no border of its own, just the
-   row line, which turns green while focused. */
+/* A row, not a box. */
 .palette__search {
   position: relative;
   flex-shrink: 0;
@@ -297,7 +255,7 @@ body.palette-dock--resizing {
   color: var(--palette-kind-color);
 }
 
-/* Same 8px chevron and rotation as .arrangement-lane__chevron. */
+/* Matches .arrangement-lane__chevron. */
 .palette__chevron {
   flex-shrink: 0;
   transition-property: transform;
@@ -309,7 +267,7 @@ body.palette-dock--resizing {
   transform: rotate(-90deg);
 }
 
-/* Presets disclosure: hidden until the row is hovered, kept once open. */
+/* Hidden until row hover, kept once open. */
 .palette__disclosure-button {
   height: 16px;
   width: 16px;
@@ -323,9 +281,7 @@ body.palette-dock--resizing {
   opacity: 1;
 }
 
-/* One list row. The stripe is the lane label's own inset shadow. Shared
-   by PaletteEntry, GroupPaletteEntry and PluginEntry;
-   .palette__entry--fill stretches it across its row. */
+/* --fill stretches an entry across its row. */
 .palette__entry {
   display: flex;
   min-height: 26px;
@@ -375,8 +331,7 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Presets: small blocks in the row's own color, the arrangement clip
-   shape, stacked under the row they belong to. */
+/* Blocks in the row color, like arrangement clips. */
 .palette__preset-list {
   display: flex;
   flex-direction: column;
@@ -451,7 +406,7 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Shared muted line: "No matches", "Loading…", empty states. */
+/* Shared muted line for empty states. */
 .palette__empty-message {
   padding-inline: var(--loom-space-lg);
   padding-block: var(--loom-space-md);
@@ -468,7 +423,6 @@ body.palette-dock--resizing {
   overflow-y: auto;
 }
 
-/* Category header: the arrangement's "Markers" label row, foldable. */
 .palette__category-header {
   display: flex;
   width: 100%;
@@ -535,9 +489,7 @@ body.palette-dock--resizing {
   animation: loom-pulse 2s steps(3) infinite;
 }
 
-/* Files tab (FileBrowser.tsx): the Nodes tab's flat rows, folded into a tree.
-   Roots are its category headers, everything under them one row shape,
-   indented by --tree-depth over a faint guide line per level. */
+/* Files tab tree, indented by --tree-depth. */
 .palette__files-tab {
   display: flex;
   min-height: 0;
@@ -589,7 +541,7 @@ body.palette-dock--resizing {
   background-repeat: no-repeat;
   box-shadow: inset 3px 0 0 var(--palette-kind-color, transparent);
   cursor: pointer;
-  /* A library can list thousands of rows: skip the ones scrolled away. */
+  /* Libraries can list thousands of rows. */
   content-visibility: auto;
   contain-intrinsic-size: auto 26px;
   transition-property: color, background-color;
@@ -610,7 +562,7 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-strong));
 }
 
-/* Accent, not purple: purple is control and modulation. */
+/* Accent, not purple: purple means modulation. */
 .palette__tree-row--selected,
 .palette__tree-row--selected:hover {
   background-color: oklch(var(--loom-color-accent-500) / .2);
@@ -638,10 +590,7 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Hover-only, like the presets disclosure, so a long list stays quiet. A
-   star already set and a preview playing stay visible. A hidden action takes
-   no width, so the name gets the whole row. Collapsed rather than display:
-   none, so Tab still reaches it. */
+/* Collapsed, not display: none, so Tab reaches it. */
 .palette__tree-action {
   transition-property: opacity, color, background-color;
   transition-duration: var(--loom-transition-duration);
@@ -667,8 +616,7 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-faint));
 }
 
-/* The count badge a multi-node drag carries. Off-screen: setDragImage only
-   needs it to exist while the browser takes its picture. */
+/* Offscreen: setDragImage only needs it to exist. */
 .palette__drag-ghost {
   position: fixed;
   top: -100px;
@@ -695,7 +643,7 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-color-accent-400));
 }
 
-/* Under the tree, FileBrowser.tsx's SamplePreviewStrip. */
+/* SamplePreviewStrip. */
 .palette__preview-strip {
   flex-shrink: 0;
   border-top-width: 1px;
@@ -748,7 +696,7 @@ body.palette-dock--resizing {
   width: 100%;
 }
 
-/* The viewBox stretches to the strip, the strokes must not. */
+/* The viewBox stretches, the strokes must not. */
 .palette__preview-wave svg > * {
   vector-effect: non-scaling-stroke;
 }
@@ -767,9 +715,7 @@ body.palette-dock--resizing {
   display: none;
 }
 
-/* Same star toggle as PluginDeviceNode.tsx's picker
-   (.plugin-device-node__picker-favorite) — one shared class since the
-   Palette's Plugins and Files tabs both reuse it. */
+/* Shared by the Plugins and Files tabs. */
 .palette__favorite {
   display: flex;
   height: 16px;
@@ -793,11 +739,7 @@ body.palette-dock--resizing {
 }
 
 /* === Settings.tsx ===
-   One flat .settings-dialog__ prefix for every rule shared across two or
-   more of GeneralTab/AudioTab/MidiTab/PluginsTab/SamplesTab/FolderList
-   (all defined in this one file) — per-tab one-off rules get their own
-   more specific tab prefix instead (.audio-tab__*, .midi-tab__*,
-   .plugins-tab__*). */
+   Shared rules use .settings-dialog__, tab rules their own prefix. */
 
 .settings-dialog__content {
   width: 460px;
@@ -820,8 +762,7 @@ body.palette-dock--resizing {
 
 .settings-dialog__tab-content {
   margin-top: var(--loom-space-lg);
-  /* Grow with the window; scroll only when the dialog would not fit. The
-     16rem covers the dialog's title, tabs, footer and a margin. */
+  /* 16rem covers title, tabs, footer and margin. */
   max-height: calc(100vh - 16rem);
   overflow-y: auto;
   padding-right: var(--loom-space-2xs);
@@ -880,16 +821,14 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Chromium gives range inputs a 2px side margin; with width 100% that
-   overflows the tab content and shows a horizontal scrollbar. */
+/* Chromium's range margin would cause horizontal scrolling. */
 .settings-dialog__range {
   margin: var(--loom-space-xs) 0 0;
   width: 100%;
   accent-color: oklch(var(--loom-color-accent-500));
 }
 
-/* Settings > Visual's accent: preset swatches, then a hue slider over the
-   whole spectrum at the accent's own lightness and chroma. */
+/* Accent preset swatches and hue slider. */
 .accent-picker {
   display: flex;
   flex-wrap: wrap;
@@ -954,8 +893,7 @@ body.palette-dock--resizing {
   margin-top: var(--loom-space-md);
 }
 
-/* General tab's time signature: two dropdowns around a slash, each just
-   wide enough for "32" or "16". */
+/* Each dropdown just fits "32" or "16". */
 .settings-dialog__meter {
   display: flex;
   align-items: center;
@@ -1135,7 +1073,7 @@ body.palette-dock--resizing {
   text-transform: uppercase;
 }
 
-/* Edge to edge like every dock tab: the first column carries the gutter. */
+/* The first column carries the gutter. */
 .midi-panel__table th:first-child,
 .midi-panel__table td:first-child {
   padding-left: var(--loom-space-lg);
@@ -1195,11 +1133,6 @@ body.palette-dock--resizing {
 .midi-panel__relearn-button:hover {
   color: oklch(var(--loom-color-amber-400));
 }
-
-/* MidiTakeoverControls — a helper component defined in this same file, so
-   it stays under the .midi-panel__ prefix (same "one prefix per source
-   file" convention as the rest of this section) rather than getting its
-   own root class. */
 
 .midi-panel__takeover {
   display: flex;
@@ -1334,11 +1267,8 @@ body.palette-dock--resizing {
 }
 
 /* === dock/BottomDock.tsx ===
-   One area under the canvas for every bottom panel. Header: tabs, the
-   showing tab's readouts (meta) and tools, then the dock's fixed icons.
-   Body: the tab, edge to edge. Footer: the hint bar. Panel chips are the
-   node chips one size up (22px, 11px): readable at arm's length, same
-   shapes and states. */
+   Header, body and hint bar.
+   Chips are node chips one size up, for readability. */
 
 .bottom-dock {
   position: relative;
@@ -1350,7 +1280,7 @@ body.palette-dock--resizing {
   background-color: oklch(var(--loom-surface));
 }
 
-/* Fills .app-root__body; the rule below hides the canvas and palette. */
+/* The rule below hides canvas and palette. */
 .bottom-dock--fullscreen {
   flex: 1 1 auto;
   border-top: 0;
@@ -1360,7 +1290,6 @@ body.palette-dock--resizing {
   display: none;
 }
 
-/* A 9px strip over the top border, with a grip that always shows. */
 .bottom-dock__grip {
   position: absolute;
   top: -5px;
@@ -1409,7 +1338,6 @@ body.bottom-dock-resizing {
   align-items: stretch;
 }
 
-/* A shared .tab with a divider; a hovered tab lifts like a dock button. */
 .bottom-dock__tab {
   border-right: 1px solid oklch(var(--loom-border-subtle));
 }
@@ -1422,7 +1350,7 @@ body.bottom-dock-resizing {
   padding-right: var(--loom-space-sm);
 }
 
-/* The edited node's signal color: MIDI amber, audio cyan, control purple. */
+/* MIDI amber, audio cyan, control purple. */
 .bottom-dock__signal {
   width: 7px;
   height: 7px;
@@ -1464,7 +1392,7 @@ body.bottom-dock-resizing {
   stroke-linecap: round;
 }
 
-/* Readouts, mono. Shrinks first when the header runs out of room. */
+/* Shrinks first when the header runs out of room. */
 .bottom-dock__meta {
   display: flex;
   min-width: 0;
@@ -1538,7 +1466,7 @@ body.bottom-dock-resizing {
   overflow: hidden;
 }
 
-/* Gestures for what is under the pointer (dock/hints.ts). */
+/* Gestures for what is under the pointer. */
 .bottom-dock__hints {
   display: flex;
   height: 1.25rem;
@@ -1569,7 +1497,6 @@ body.bottom-dock-resizing {
   margin-left: var(--loom-space-2xs);
 }
 
-/* Number fields and mono readouts in a sub-bar match the panel chips. */
 .dock-subbar input[type="number"] {
   height: 1.375rem;
   font-size: var(--loom-font-size-base);
@@ -1580,7 +1507,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Row and selection tools of a tab, under the header (Sequencer, MIDI). */
+/* Row and selection tools of a tab. */
 .dock-subbar {
   height: 1.875rem;
   flex-shrink: 0;
@@ -1606,7 +1533,7 @@ body.bottom-dock-resizing {
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* Panel chips: the node chip, one size up. */
+/* The node chip, one size up. */
 .bottom-dock .chip-button {
   height: 1.375rem;
   padding-inline: var(--loom-space-md);
@@ -1625,7 +1552,7 @@ body.bottom-dock-resizing {
   font-size: var(--loom-font-size-base);
 }
 
-/* Joined chips for one choice among several. */
+/* Joined chips for one choice. */
 .dock-segment {
   display: inline-flex;
 }
@@ -1650,11 +1577,9 @@ body.bottom-dock-resizing {
 }
 
 /* === dock/DockControls.tsx ===
-   Menu chips, their popovers, the dock's one text field and the scope
-   readout. Popovers are portaled to <body>, so their chips repeat the
-   panel-chip size here instead of inheriting .bottom-dock's. */
+   Popovers portal to body, so they repeat chip sizing. */
 
-/* A long choice wraps onto a second row; overlapping borders stay single. */
+/* Overlapping borders stay single when wrapped. */
 .dock-segment--wrap {
   flex-wrap: wrap;
   padding: 1px 0 0 1px;
@@ -1667,7 +1592,7 @@ body.bottom-dock-resizing {
   border-radius: 0;
 }
 
-/* Menu: grey label, white value, caret. */
+/* Grey label, white value, caret. */
 .dock-menu {
   gap: var(--loom-space-xs);
 }
@@ -1693,7 +1618,7 @@ body.bottom-dock-resizing {
   transform: rotate(45deg);
 }
 
-/* The ⋯ menu says what it is without a caret. */
+/* No caret needed. */
 .dock-menu--more::after {
   display: none;
 }
@@ -1756,7 +1681,6 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* A command row: label left, shortcut right. */
 .dock-menu-item {
   display: flex;
   align-items: center;
@@ -1815,7 +1739,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-color-accent-400));
 }
 
-/* Scale roots: sky, the in-key colour of the piano-roll keyboard. */
+/* Sky, matching in-key piano roll keys. */
 .dock-root-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1843,7 +1767,6 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-color-sky-400));
 }
 
-/* The one text field. */
 .dock-field {
   display: inline-flex;
   flex-shrink: 0;
@@ -1867,7 +1790,7 @@ body.bottom-dock-resizing {
   margin-left: 0;
 }
 
-/* What the sub-bar's actions act on: a selection (green) or everything. */
+/* What actions affect: a selection or everything. */
 .dock-scope {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -1892,7 +1815,6 @@ body.bottom-dock-resizing {
   flex: 1 1 0%;
 }
 
-/* The clear-selection cross next to the scope. */
 .dock-clear {
   width: 1.375rem;
   padding-inline: 0;
@@ -1909,7 +1831,7 @@ body.bottom-dock-resizing {
   stroke-linecap: round;
 }
 
-/* One empty state for every tab: title, one line, maybe one action. */
+/* One empty state for every tab. */
 .dock-empty {
   display: flex;
   height: 100%;
@@ -1934,9 +1856,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* === EditorPanel.tsx ===
-   The dock's editor tab. Every editor fills it edge to edge; its tools are
-   in the dock header (dockSlots.tsx). */
+/* === EditorPanel.tsx === */
 
 .editor-panel {
   display: flex;
@@ -1949,10 +1869,8 @@ body.bottom-dock-resizing {
   flex: 1 1 0%;
 }
 
-/* Past the pattern's end: hatched, like past the song end in the
-   Arrangement. The grids paint their own opaque ground over it. The Piano
-   Roll editor draws the same hatch on its canvas (PianoRollEditor.tsx's
-   paintHatch). */
+/* Hatched past pattern end, like the Arrangement.
+   PianoRollEditor.tsx's paintHatch matches it on canvas. */
 .editor-panel .sequencer-editor__scroll {
   background:
     repeating-linear-gradient(135deg, transparent 0 6px, oklch(var(--loom-color-neutral-800) / .5) 6px 7px),
@@ -1963,7 +1881,7 @@ body.bottom-dock-resizing {
   background-color: oklch(var(--loom-surface-sunken));
 }
 
-/* Every surface runs edge to edge in the dock: no frame, no margin. */
+/* Edge to edge in the dock. */
 .editor-panel .node-editor-chrome__scroll-frame,
 .editor-panel .curve-lfo-editor__canvas {
   margin-top: 0;
@@ -1983,10 +1901,7 @@ body.bottom-dock-resizing {
 }
 
 /* === ArrangementPanel.tsx and ui/src/arrangement/ ===
-   The shell copies .overview-panel's own shape. The timeline is one
-   scrolling box; the label column is sticky on the left so lane names stay
-   in view while the bars scroll under them. Row geometry is in px because
-   ArrangementTimeline.tsx positions blocks in px from the same zoom. */
+   Geometry is px, since the timeline positions blocks in px. */
 
 .arrangement-panel {
   display: flex;
@@ -1994,7 +1909,7 @@ body.bottom-dock-resizing {
   flex-direction: column;
 }
 
-/* Written imperatively at ~30Hz; a fixed width keeps the header still. */
+/* Fixed width, since it updates at 30Hz. */
 .arrangement-panel__position {
   min-width: 9.5rem;
   font-family: var(--loom-font-mono);
@@ -2003,9 +1918,7 @@ body.bottom-dock-resizing {
   white-space: pre;
 }
 
-/* The Audio Loop clip inspector's slot (ArrangementTimeline portals it in
-   while Audio Loop clips are selected). Empty, it takes no room; filled,
-   it shrinks before the actions and wraps its own controls when narrow. */
+/* Takes no room when empty, shrinks before the actions. */
 .arrangement-panel__inspector {
   display: flex;
   min-width: 0;
@@ -2027,8 +1940,7 @@ body.bottom-dock-resizing {
   overflow: hidden;
 }
 
-/* Live switch on: the lanes stay editable, dimmed because they don't
-   drive playback. */
+/* Dimmed since lanes don't drive playback. */
 .arrangement-panel__body--live {
   opacity: 0.55;
 }
@@ -2041,7 +1953,7 @@ body.bottom-dock-resizing {
   user-select: none;
 }
 
-/* A column so the last fill row can stretch to the bottom. */
+/* Lets the last fill row stretch to the bottom. */
 .arrangement-timeline__inner {
   position: relative;
   display: flex;
@@ -2049,9 +1961,7 @@ body.bottom-dock-resizing {
   flex-direction: column;
 }
 
-/* Loop bar, ruler and markers: always visible at the top. Above every
-   lane (labels included) so lanes scroll under it, and opaque so nothing
-   shows through. Its own playhead copy stands in for the lanes' one. */
+/* Above all lanes and opaque. Has its own playhead. */
 .arrangement-timeline__header {
   position: sticky;
   top: 0;
@@ -2060,8 +1970,7 @@ body.bottom-dock-resizing {
   background-color: oklch(var(--loom-surface));
 }
 
-/* The time grid: one layer behind every lane, so all lane kinds share it.
-   Its lines come from gridLevels (arrangementMath.ts), which follows the zoom. */
+/* One grid layer behind every lane. */
 .arrangement-timeline__grid {
   pointer-events: none;
   position: absolute;
@@ -2069,8 +1978,7 @@ body.bottom-dock-resizing {
   bottom: 0;
 }
 
-/* Ctrl+drag, or a plain drag on an Audio Loop track: the zone. Under the
-   labels and the header, which stay readable over it. */
+/* Under labels and header, which stay readable. */
 .arrangement-timeline__marquee {
   pointer-events: none;
   position: absolute;
@@ -2097,7 +2005,7 @@ body.bottom-dock-resizing {
   border-bottom-style: none;
 }
 
-/* Two lines: bar numbers in the top 18px, minutes:seconds below. */
+/* Bar numbers on top, minutes:seconds below. */
 .arrangement-timeline__row--ruler {
   height: 30px;
 }
@@ -2115,9 +2023,7 @@ body.bottom-dock-resizing {
   border-right-width: 1px;
   border-right-style: solid;
   border-right-color: oklch(var(--loom-border-subtle));
-  /* The label also covers its row's 1px bottom border and draws that line
-     itself, so the sidebar is opaque from top to bottom: the playhead never
-     shows between lane names. */
+  /* The label draws the row border, hiding the playhead. */
   margin-bottom: -1px;
   border-bottom-width: 1px;
   border-bottom-style: solid;
@@ -2134,7 +2040,6 @@ body.bottom-dock-resizing {
   border-bottom-color: transparent;
 }
 
-/* The empty space under the last lane. */
 .arrangement-timeline__row--fill {
   flex: 1 0 auto;
   height: auto;
@@ -2147,7 +2052,7 @@ body.bottom-dock-resizing {
   border-right-color: oklch(var(--loom-border-subtle));
 }
 
-/* A full-height 1px line; only its transform moves, set per frame. */
+/* Only its transform moves, per frame. */
 .arrangement-timeline__playhead {
   position: absolute;
   top: 12px;
@@ -2159,8 +2064,7 @@ body.bottom-dock-resizing {
   pointer-events: none;
 }
 
-/* Inside the header: the same line over the ruler and markers, still under
-   the header's own labels (z-index 3). */
+/* Still under the header labels at z-index 3. */
 .arrangement-timeline__playhead--header {
   top: 12px;
   bottom: 0;
@@ -2184,7 +2088,7 @@ body.bottom-dock-resizing {
   background-color: oklch(var(--loom-color-neutral-600) / .5);
 }
 
-/* Same green as .chip-button--selected: the loop is a plain on/off choice. */
+/* Green: a plain on/off choice. */
 .arrangement-loop__region--on {
   background-color: oklch(var(--loom-color-accent-500) / .5);
 }
@@ -2231,7 +2135,6 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* The minutes:seconds line: short ticks rising from the ruler's bottom. */
 .arrangement-ruler__clock-tick {
   position: absolute;
   bottom: 0;
@@ -2251,7 +2154,6 @@ body.bottom-dock-resizing {
   white-space: nowrap;
 }
 
-/* The song end marker: a draggable line with an "End" flag. */
 .arrangement-ruler__song-end {
   position: absolute;
   top: 0;
@@ -2275,7 +2177,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-color-neutral-950));
 }
 
-/* Dims everything past the song end, across every lane: never played. */
+/* Past the song end is never played. */
 .arrangement-timeline__after-end {
   position: absolute;
   right: 0;
@@ -2298,9 +2200,7 @@ body.bottom-dock-resizing {
   height: 22px;
 }
 
-/* --arrangement-item-color and --arrangement-lane-color are "#rrggbb"
-   colors (the node color palette or a custom pick), so translucent fills
-   use relative color syntax rather than oklch(var(...) / a). */
+/* Colors are "#rrggbb", hence relative color syntax. */
 .arrangement-marker {
   position: absolute;
   top: 2px;
@@ -2329,7 +2229,6 @@ body.bottom-dock-resizing {
   white-space: nowrap;
 }
 
-/* Time signature row: a chip at bar 1 and at every change. */
 .arrangement-timeline__row--meter {
   height: 20px;
 }
@@ -2367,7 +2266,6 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-soft));
 }
 
-/* Tempo lane: the project tempo at beat 0, then held steps and ramps. */
 .arrangement-timeline__row--tempo {
   height: 44px;
 }
@@ -2419,7 +2317,7 @@ body.bottom-dock-resizing {
   width: 4.5rem;
 }
 
-/* No song, or Live: the transport plays the project tempo, not the lane. */
+/* Without a song, the project tempo plays. */
 .arrangement-tempo--inactive .arrangement-tempo__line,
 .arrangement-tempo--inactive .arrangement-tempo__point {
   opacity: 0.4;
@@ -2431,7 +2329,6 @@ body.bottom-dock-resizing {
   padding-inline: var(--loom-space-xs);
 }
 
-/* The lane's own color: a stripe on the left edge of its label. */
 .arrangement-lane__label {
   cursor: grab;
   box-shadow: inset 3px 0 0 var(--arrangement-lane-color);
@@ -2465,10 +2362,7 @@ body.bottom-dock-resizing {
   border-bottom-style: none;
 }
 
-/* Automation record (RecordingTakeOverlay.tsx): the REC badge in place of
-   LIVE, an open take drawn live in red over its lane, and the provisional
-   row a take with no lane yet shows until its commit. Red is the record
-   red RecordArmButton uses; never purple, which control and modulation own. */
+/* Record red, never purple. */
 .arrangement-lane__rec {
   padding-inline: var(--loom-space-xs);
   font-size: var(--loom-font-size-xs);
@@ -2508,10 +2402,9 @@ body.bottom-dock-resizing {
   cursor: default;
 }
 
-/* Lane height is an inline style from laneHeight() in arrangementMath.ts:
-   automation lanes default taller, the clip holds an editable curve. */
+/* Lane height comes from laneHeight in arrangementMath.ts. */
 
-/* The collapse chevron, before the tag. Points right when collapsed. */
+/* Points right when collapsed. */
 .arrangement-lane__collapse {
   display: flex;
   flex-shrink: 0;
@@ -2543,8 +2436,7 @@ body.bottom-dock-resizing {
   transform: rotate(-90deg);
 }
 
-/* Resize grip on the label's bottom edge, the line between two lanes.
-   Only in the sidebar: the cells keep their own drag gestures. */
+/* Sidebar only. Cells keep their own drag gestures. */
 .arrangement-lane__resize {
   position: absolute;
   right: 0;
@@ -2572,7 +2464,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-muted));
 }
 
-/* No padding or flex: the curve fills the clip edge to edge. */
+/* The curve fills the clip edge to edge. */
 .arrangement-clip--automation {
   display: block;
   padding: 0;
@@ -2604,8 +2496,7 @@ body.bottom-dock-resizing {
   pointer-events: auto;
 }
 
-/* Paint mode: the surface takes the whole clip, points and handles let
-   the stroke through. */
+/* Points let the stroke through. */
 .automation-curve--paint circle {
   pointer-events: none;
 }
@@ -2637,21 +2528,18 @@ body.bottom-dock-resizing {
   fill: var(--arrangement-item-color);
 }
 
-/* A selected point (Ctrl+drag zone or Ctrl+click): green, the app's
-   "selected" color. */
 .automation-curve__point--selected {
   fill: oklch(var(--loom-color-accent-400));
   stroke: oklch(var(--loom-color-accent-400));
 }
 
-/* Shift held: the hovered point (or clip, below) is what a click deletes. */
+/* Shift+click deletes the hovered point or clip. */
 .arrangement-timeline--shift .automation-curve__point:hover {
   cursor: pointer;
   fill: oklch(var(--loom-color-red-500));
   stroke: oklch(var(--loom-color-red-400));
 }
 
-/* The point zone being dragged out, same look as the timeline marquee. */
 .automation-curve__marquee {
   pointer-events: none;
   fill: oklch(var(--loom-color-accent-400) / .1);
@@ -2684,7 +2572,7 @@ body.bottom-dock-resizing {
   pointer-events: none;
 }
 
-/* Hatched while a live pick has detached the lane. */
+/* Detached by a live pick. */
 .arrangement-lane--detached .arrangement-lane__cells {
   background-image: repeating-linear-gradient(
     135deg,
@@ -2697,8 +2585,7 @@ body.bottom-dock-resizing {
   cursor: crosshair;
 }
 
-/* Alt over a clip: where a click splits it, at the snapped beat. The
-   clip's own left border is 1px, so `left` is shifted by it in the TSX. */
+/* The TSX offsets `left` for the 1px border. */
 .arrangement-clip__split-cursor {
   pointer-events: none;
   position: absolute;
@@ -2714,8 +2601,7 @@ body.bottom-dock-resizing {
   cursor: col-resize;
 }
 
-/* Shift over a clip: a click deletes it, so it reads as the hovered red
-   automation point does. */
+/* Matches the hovered red automation point. */
 .arrangement-timeline--shift .arrangement-clip:hover {
   cursor: pointer;
   outline: 1px solid oklch(var(--loom-color-red-400));
@@ -2742,13 +2628,11 @@ body.bottom-dock-resizing {
   white-space: nowrap;
 }
 
-/* border-box never shrinks below padding + border, so padding here would
-   floor a clip at 14px and push it over its neighbours when zoomed out. */
+/* Padding would floor width at 14px when zoomed out. */
 .arrangement-clip--narrow {
   padding-inline: 0;
 }
 
-/* Off: the clip's color stays on the border, the body is dark and hatched. */
 .arrangement-clip--off {
   background-color: oklch(var(--loom-surface-sunken));
   background-image: repeating-linear-gradient(
@@ -2767,9 +2651,7 @@ body.bottom-dock-resizing {
   box-shadow: inset 0 0 0 1px oklch(var(--loom-color-accent-400));
 }
 
-/* Being moved or resized: floats over the other clips, on a solid body so
-   their labels do not show through. Above a neighbour's curve controls,
-   under the lane labels. */
+/* Above neighbour curve controls, under lane labels. */
 .arrangement-clip--lifted {
   z-index: 2;
   cursor: grabbing;
@@ -2779,8 +2661,7 @@ body.bottom-dock-resizing {
   background-color: oklch(from var(--arrangement-item-color) calc(l * 0.45) c h);
 }
 
-/* The clip in effect while playing: a slight lift plus a thin top bar
-   in its own color. No white frame, so a long clip never reads as selected. */
+/* No white frame, so it never looks selected. */
 .arrangement-clip--current {
   filter: brightness(1.2);
 }
@@ -2810,7 +2691,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-muted));
 }
 
-/* The percentage leaves a narrow clip a middle to grab and move. */
+/* Leaves narrow clips a middle to grab. */
 .arrangement-clip__edge {
   position: absolute;
   top: 0;
@@ -2831,9 +2712,7 @@ body.bottom-dock-resizing {
   background-color: oklch(var(--loom-color-neutral-100) / .35);
 }
 
-/* An Audio Loop clip (AudioLoopEditor.tsx's ClipBody): an .arrangement-clip
-   whose body is the waveform, the name laid over it as on an automation
-   clip. Muted takes the Off look with the waveform dimmed. */
+/* The body is the waveform. */
 .arrangement-clip--audio {
   display: block;
   padding: 0;
@@ -2857,9 +2736,7 @@ body.bottom-dock-resizing {
   font-weight: var(--loom-font-weight-normal);
 }
 
-/* Audio Loop lanes (arrangement/AudioLoopLane.tsx): a header row, then the
-   node's tracks as the embedded Audio Loop editor's own rows. The header's
-   cells hold an overview of every clip, one band per track. */
+/* Header cells show every clip, one band per track. */
 .arrangement-audio-loop__header {
   background-color: oklch(var(--loom-surface) / .5);
 }
@@ -2892,9 +2769,7 @@ body.bottom-dock-resizing {
   opacity: 0.35;
 }
 
-/* Piano Roll lanes (arrangement/PianoRollLane.tsx): the Audio Loop lane's
-   header, then one note grid. Notes take the lane color, their fill
-   strength follows velocity. */
+/* Note fill strength follows velocity. */
 .arrangement-piano-roll__overview-note {
   position: absolute;
   height: 2px;
@@ -2970,7 +2845,7 @@ body.bottom-dock-resizing {
   font-size: var(--loom-font-size-xs);
 }
 
-/* ArrangementMenu.tsx: portaled, fixed at the pointer. */
+/* ArrangementMenu.tsx, fixed at the pointer. */
 .arrangement-menu {
   position: fixed;
   min-width: 170px;
@@ -2986,15 +2861,14 @@ body.bottom-dock-resizing {
   left: 100%;
 }
 
-/* A long flat list (a meter's 32 numerators) as columns, not one tall strip. */
+/* Long lists as columns. */
 .arrangement-menu--grid {
   display: grid;
   grid-template-columns: repeat(4, auto);
   min-width: 0;
 }
 
-/* A real <button>, so the UA's own button color/background/border/font
-   must be reset to inherit the menu's light text like the canvas menu. */
+/* A real button, so reset UA styles. */
 .arrangement-menu__item {
   width: 100%;
   gap: var(--loom-space-sm);
@@ -3096,18 +2970,12 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-muted));
 }
 
-/* ============================================================================
-   Debug info overlay (DebugOverlay.tsx) — Settings > General's "Debug info".
-   Lives in the same bottom-right corner as React Flow's minimap, stacked
-   directly above it: the minimap is 200x150 with the standard 15px panel
-   margin, so the offset below is that height plus a gap. Right-aligned to
-   the same edge, and the same 200px width, so the two read as one column.
-   ========================================================================= */
+/* === DebugOverlay.tsx ===
+   Stacked above the minimap, with the same width. */
 .debug-overlay {
-  /* React Flow's own .react-flow__panel margin is 15px on every side; only
-     the bottom one changes here, to clear the minimap underneath. */
+  /* Clears the 150px minimap and its margin. */
   margin-bottom: calc(15px + 150px + 0.5rem) !important;
-  /* Its readouts change often, so keep them off the whole-window root layer. */
+  /* Frequent updates, so keep it off the root layer. */
   will-change: transform;
   width: 200px;
   border-radius: var(--loom-radius);
@@ -3117,12 +2985,12 @@ body.bottom-dock-resizing {
   font-family: var(--loom-font-mono);
   font-size: var(--loom-font-size-sm);
   line-height: 1.45;
-  /* Purely a readout: never eat a click meant for the canvas underneath. */
+  /* Never eats canvas clicks. */
   pointer-events: none;
   user-select: none;
 }
 
-/* Minimap hidden (Canvas.tsx's toggle): take the corner's own margin. */
+/* Minimap hidden: take the corner. */
 .debug-overlay--no-minimap {
   margin-bottom: var(--loom-space-lg) !important;
 }
@@ -3164,9 +3032,7 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-color-amber-400));
 }
 
-/* === ExportSong.tsx ===
-   One flat .song-export__ prefix. Fields are label-left rows; choices are
-   the shared green "selected" chips (buttonStyles.ts). */
+/* === ExportSong.tsx === */
 
 .song-export__content {
   width: 460px;
