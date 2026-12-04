@@ -1,15 +1,8 @@
 /**
- * Edge-path geometry for the Signal Field background (SignalField.tsx).
- *
- * Reuses `getBezierPath` — the exact function LevelEdge.tsx's own wire
- * glow calls — so the field's flow lines trace the SAME curve the real
- * SVG wire renders, not an approximation. `getBezierPath` only returns an
- * SVG path string though (built for `<path d=... />`, not a WebGL vertex
- * buffer), so `bezierControlPointsFromPath` parses the four control
- * points back out of it, and `sampleCubicBezier` re-samples that cubic
- * into the handful of straight-line segments the shader actually wants
- * (see shader.ts's own comment on why per-pixel distance-to-segment needs
- * segments, not a curve).
+ * Edge geometry for the Signal Field.
+ * Uses getBezierPath so it traces LevelEdge's exact curve.
+ * Control points are parsed from the SVG path.
+ * They are resampled into chords for the shader.
  */
 import { getBezierPath, type Position } from "@xyflow/react";
 
@@ -43,15 +36,9 @@ export function bezierControlPointsFromPath(
   ];
 }
 
-// Chord count per edge. Was 6, bumped to 14: the fluid-dye shader
-// (shader.ts) now keeps only the nearest chord per edge (per-edge dedup,
-// added to stop long wires beading), so the plume centerline is the chord
-// POLYLINE, not the true bezier. At 6 chords the secants cut visibly
-// inside a bend and the dye sat off-centre from the rendered SVG wire; 14
-// hugs the curve within ~1px at typical zoom. Chord-deviation falls as
-// ~1/n^2, and a far chord costs only one distance test + reject in the
-// shader loop, so the extra chords are cheap - see shader.ts's cost note
-// and MAX_SEGMENTS (raised to 2048 to keep the per-edge headroom).
+// Chords per edge. The shader draws the chord polyline.
+// At 6 chords the dye visibly cut inside bends.
+// 14 stays within about 1px. Extra chords are cheap.
 export const BEZIER_SAMPLE_STEPS = 14;
 
 export function sampleCubicBezier(p0: Point, p1: Point, p2: Point, p3: Point, steps: number): Point[] {
@@ -71,15 +58,8 @@ export function sampleCubicBezier(p0: Point, p1: Point, p2: Point, p3: Point, st
   return points;
 }
 
-// Running arc-length at each sampled point, measured from the curve's own
-// start (index 0 is always 0). The shader's traveling-brightness wave needs
-// this rather than each chord's own local 0..length range - without it, the
-// wave's phase resets at every one of the handful of chords sampled per
-// edge, so a short edge (short chords) barely completes one cycle per chord
-// while a long edge (long chords) completes several, making the same
-// FLOW_SPATIAL_FREQUENCY look like a different packet spacing depending on
-// edge length. Feeding the shader a true cumulative distance instead keeps
-// the spacing between packets constant regardless of edge or chord length.
+// Cumulative arc length at each point.
+// Keeps wave spacing constant across chord and edge lengths.
 export function cumulativeArcLengths(points: Point[]): number[] {
   const result: number[] = [0];
   for (let i = 1; i < points.length; i++) {

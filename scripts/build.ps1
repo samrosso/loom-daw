@@ -1,42 +1,34 @@
 <#
 .SYNOPSIS
-    Builds Loom end to end: frontend (Vite) then backend (CMake/MSVC).
+    Builds Loom: Vite frontend, then CMake/MSVC backend.
 
 .DESCRIPTION
-    Self-contained. Resolves node/npm and the MSVC toolchain by absolute path
-    rather than relying on PATH, because on this machine neither node, npm, nor
-    ninja is on PATH in any scope (process, User, or Machine).
+    Resolves node, npm and MSVC by absolute path.
+    None are on PATH on this machine.
 
 .PARAMETER Config
     Debug or Release. Default Release.
 
 .PARAMETER Generator
-    ninja (default) or vs. The vs path needs no MSVC environment import but is
-    slower; use it if the vcvars import fails.
+    ninja by default, or vs. vs is slower.
+    Use it if the vcvars import fails.
 
 .PARAMETER SkipFrontend
-    Skip the Vite build. Without it, the Vite build still runs only when a
-    file under ui/ is newer than ui/dist/index.html.
+    Skip Vite. Otherwise it runs only when ui/ changed.
 
 .PARAMETER Clean
-    Delete the build directory (and ui/dist) first.
+    Delete the build directory and ui/dist first.
 
 .PARAMETER Only
-    Compile just these .cpp files (paths relative to the repo root), with
-    no frontend build and no link. The quick "does my edit compile" check:
-    one object takes 10 to 30 s, a full incremental build several minutes
-    once a widely included header changed. Needs the ninja generator.
+    Compile just these .cpp files, repo-relative.
+    No frontend, no link. Needs ninja.
 
 .PARAMETER Reconfigure
-    Run the CMake configure step even though build\ is already configured.
-    Not needed after editing CMakeLists.txt: ninja reruns CMake by itself
-    when a CMake input changes.
+    Force CMake configure. CMakeLists.txt edits don't need it.
 
 .PARAMETER Ship
-    Build for distribution (CMake LOOM_SHIP=ON): the exe serves only its
-    embedded UI and holds no path from this machine. scripts/package.ps1
-    passes it. The setting is cached, so every run sets it to match this
-    switch; flipping it recompiles about ten files and relinks.
+    Distribution build, LOOM_SHIP=ON: embedded UI only.
+    package.ps1 passes it. Flipping it recompiles and relinks.
 
 .EXAMPLE
     .\scripts\build.ps1
@@ -61,13 +53,9 @@ $uiDir    = Join-Path $repoRoot 'ui'
 function Write-Step($msg) { Write-Host "`n=== $msg ===" -ForegroundColor Cyan }
 function Write-Info($msg) { Write-Host "    $msg" -ForegroundColor DarkGray }
 
-# Runs a native executable and fails on its exit code rather than its stderr.
-#
-# Windows PowerShell 5.1 wraps every stderr line from a native command in an
-# ErrorRecord, so with $ErrorActionPreference = 'Stop' a tool that merely warns
-# (npm and cmake both do) aborts the script despite exiting 0. Scope the
-# preference down for the call and judge success by $LASTEXITCODE, which is
-# what actually indicates failure.
+# Fails on exit code, not stderr.
+# PowerShell 5.1 turns native stderr into terminating errors.
+# npm and cmake warn on stderr despite exiting 0.
 function Invoke-Native {
     param(
         [Parameter(Mandatory)] [string]   $Exe,
@@ -85,7 +73,7 @@ function Invoke-Native {
 }
 
 # --- Locate node/npm -------------------------------------------------------
-# Prefer PATH if it happens to be set up; fall back to the standard install.
+# Prefer PATH, else the standard install.
 function Resolve-Tool($name, [string[]] $candidates) {
     $onPath = Get-Command $name -ErrorAction SilentlyContinue
     if ($onPath) { return $onPath.Source }
@@ -102,8 +90,7 @@ $nodeExe = Resolve-Tool 'node' @(
     "$env:LOCALAPPDATA\Programs\nodejs\node.exe"
 )
 
-# Vite spawns `node` as a child, so the directory must be on PATH for the
-# duration of this script even though we invoke npm by absolute path.
+# Vite spawns `node`, so its directory must be on PATH.
 $nodeDir = Split-Path -Parent $nodeExe
 if ($env:PATH -notlike "*$nodeDir*") { $env:PATH = "$nodeDir;$env:PATH" }
 
@@ -118,8 +105,7 @@ if (-not $vsRoot) { throw 'No Visual Studio installation with the C++ x64 toolse
 Write-Info "MSVC   $vsRoot"
 
 # --- Build lock ------------------------------------------------------------
-# Other agents share this build directory. Wait for theirs to finish instead
-# of running two ninja/vite builds into the same outputs (scripts/lib/LoomRun.ps1).
+# Waits for other agents' builds in this shared directory.
 . (Join-Path $PSScriptRoot 'lib\LoomRun.ps1')
 $buildLock = Enter-LoomLock -Name Build
 try {
@@ -135,8 +121,7 @@ if ($Clean) {
 }
 
 # --- -Only: object targets ---------------------------------------------------
-# Ninja names each object after its source path, under the target's
-# per-config folder: Source/App/X.cpp -> CMakeFiles/Loom.dir/Release/Source/App/X.cpp.obj.
+# Ninja object: CMakeFiles/Loom.dir/<Config>/<source path>.obj.
 $onlyTargets = @()
 if ($Only.Count -gt 0) {
     if ($Generator -ne 'ninja') { throw '-Only needs the ninja generator.' }
@@ -151,7 +136,7 @@ if ($Only.Count -gt 0) {
 }
 
 # --- Frontend --------------------------------------------------------------
-# Vite only reruns when something under ui/ is newer than the last output.
+# Vite reruns only when ui/ is newer than output.
 $distIndex = Join-Path $uiDir 'dist\index.html'
 if (-not $SkipFrontend -and -not $Clean -and (Test-Path $distIndex)) {
     $inputs = @(Get-ChildItem -Path $uiDir -File -ErrorAction SilentlyContinue)
@@ -171,7 +156,7 @@ if (-not $SkipFrontend) {
 
     Push-Location $uiDir
     try {
-        # `npm ci` needs a lockfile; on a fresh clone there isn't one yet.
+        # `npm ci` needs a lockfile. Fresh clones lack one.
         $lockFile   = Join-Path $uiDir 'package-lock.json'
         $nodeModules = Join-Path $uiDir 'node_modules'
 
@@ -194,8 +179,7 @@ if (-not $SkipFrontend) {
 Write-Step "Building backend ($Config, $Generator)"
 
 if ($Generator -eq 'ninja') {
-    # Ninja needs the MSVC environment. vcvars64.bat only exports into a cmd
-    # session, so run it and re-import the resulting environment here.
+    # vcvars64.bat only exports into cmd. Re-import its environment.
     $vcvars = Join-Path $vsRoot 'VC\Auxiliary\Build\vcvars64.bat'
     if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
 
@@ -211,8 +195,7 @@ if ($Generator -eq 'ninja') {
     # vcvars prepends its own node-less PATH; re-assert ours.
     if ($env:PATH -notlike "*$nodeDir*") { $env:PATH = "$nodeDir;$env:PATH" }
 
-    # Use the Ninja that ships with this Visual Studio install, so the preset
-    # holds no machine-specific path. Fall back to a ninja on PATH.
+    # Prefer this Visual Studio's Ninja. No machine-specific paths.
     $vsNinja = Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe'
     $ninjaArgs = if (Test-Path $vsNinja) { @("-DCMAKE_MAKE_PROGRAM=$($vsNinja -replace '\\', '/')") } else { @() }
 
@@ -225,22 +208,16 @@ if ($Generator -eq 'ninja') {
 
 Push-Location $repoRoot
 try {
-    # Configure only when build\ has never been configured, or on request.
-    # Ninja itself reruns CMake whenever CMakeLists.txt or another CMake
-    # input changes, so the unconditional configure only cost time.
+    # Configure only when needed. Ninja reruns CMake itself.
     $configured = (Test-Path (Join-Path $buildDir 'CMakeCache.txt')) -and
                   (($Generator -ne 'ninja') -or (Test-Path (Join-Path $buildDir 'build.ninja')))
 
-    # Header dependency tracking self-check. This machine's Build Tools are
-    # French: cl /showIncludes prints "Remarque : inclusion du fichier :" with
-    # a UTF-8 non-breaking space (C2 A0). The tree's first configure cached
-    # that prefix with a lone cp850 byte (FF) instead, so ninja's
-    # msvc_deps_prefix never matched and it recorded zero header deps for
-    # every object (found 2026-12-01): a header edit left stale objects
-    # behind. VSLANG=1033 does not help, no English cl resources are
-    # installed. If any Loom object holds zero recorded deps, drop CMake's
-    # cached compiler detection so it re-reads the prefix, reconfigure, and
-    # clean this config so every object is rebuilt and its deps recorded.
+    # Header dependency self-check.
+    # French cl prints /showIncludes with a UTF-8 non-breaking space.
+    # CMake once cached a cp850 byte for that prefix.
+    # Ninja then recorded no header deps, leaving stale objects.
+    # VSLANG=1033 does not help: no English resources installed.
+    # On zero deps: re-detect compiler, reconfigure and clean.
     $ninjaExe = $null
     if ($Generator -eq 'ninja' -and $configured) {
         $cacheLine = Select-String -Path (Join-Path $buildDir 'CMakeCache.txt') -Pattern '^CMAKE_MAKE_PROGRAM:\w+=(.+)$' |
@@ -255,10 +232,8 @@ try {
         try {
             $previous = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
-            # Collect the whole dump before filtering: stopping the pipe early
-            # leaves $LASTEXITCODE at -1, which callers read as a failed build.
-            # Only Source/ objects: JUCE's juce_core_CompilationTime.cpp
-            # legitimately includes nothing.
+            # Collect fully first: stopping the pipe sets exit code -1.
+            # Source/ only: some JUCE objects include nothing.
             $dump = & $ninjaExe -f "build-$Config.ninja" -t deps 2>$null
             $zero = $dump | Where-Object { $_ -match '^CMakeFiles/Loom\.dir/[^/]+/Source/.*\.obj: #deps 0, .*\(VALID\)' } |
                     Select-Object -First 1
@@ -274,8 +249,7 @@ try {
             Where-Object { $_.Name -match '^\d+\.\d+' } | Remove-Item -Recurse -Force
     }
 
-    # LOOM_SHIP is cached: reconfigure whenever the cache disagrees with -Ship,
-    # so a dev build after scripts/package.ps1 gets the overrides back.
+    # LOOM_SHIP is cached: reconfigure when it disagrees with -Ship.
     $wantShip = if ($Ship) { 'ON' } else { 'OFF' }
     $haveShip = 'OFF'
     if ($configured) {
@@ -297,14 +271,9 @@ try {
         Write-Info 'already configured, skipping cmake configure (-Reconfigure forces it)'
     }
 
-    # A ninja killed mid-write (an agent's tool timeout, most likely) can
-    # leave .ninja_deps damaged. Seen on 2026-11-30: ninja 1.13 printed
-    # "premature end of file; recovering" on every build, yet the damage
-    # stayed, so every record appended after it was unreadable. Each object
-    # recorded since then looked out of date, and every build recompiled
-    # ~250 objects, JUCE modules included, whatever had changed.
-    # -t recompact rewrites the log from its readable records, which healed
-    # it; on a healthy log it costs well under a second.
+    # A killed ninja can leave .ninja_deps damaged.
+    # Every build then recompiles about 250 objects.
+    # recompact heals it and is cheap on healthy logs.
     if ($Generator -eq 'ninja' -and (Test-Path (Join-Path $buildDir '.ninja_deps'))) {
         $cacheLine = Select-String -Path (Join-Path $buildDir 'CMakeCache.txt') -Pattern '^CMAKE_MAKE_PROGRAM:\w+=(.+)$' |
                      Select-Object -First 1

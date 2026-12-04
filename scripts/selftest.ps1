@@ -1,21 +1,11 @@
 <#
 .SYNOPSIS
-    Drives the frontend self-test (ui/src/SelfTestPanel.tsx) and reports pass/fail.
+    Runs the frontend self-test and reports pass/fail.
 
 .DESCRIPTION
-    Sets LOOM_SELFTEST=1, which MainComponent.cpp turns into a ?selftest=1 URL
-    flag; the frontend then runs a scripted sequence of real bridge calls
-    (addNode, connectEdge, setParam, duplicateNode, moveNode, undo, redo,
-    disconnectEdge, removeNode) and reports each step's result both on-screen
-    and via the logMessage native function, so this script can verify by
-    grepping loom.log rather than reading a screenshot.
-
-    This exercises the actual JS -> native function -> ProjectController ->
-    GraphModel/ProjectState -> response -> store -> React path — the same
-    code a real drag/connect/delete gesture drives — not a bypass of it.
-    What it does NOT cover: literal mouse drag-and-drop from the palette and
-    keyboard-driven delete, which rely on React Flow's own tested onDrop/
-    deleteKeyCode handling rather than custom code of ours.
+    LOOM_SELFTEST=1 runs ui/src/SelfTestPanel.tsx's bridge call sequence.
+    Results are grepped from loom.log.
+    Not covered: palette drag-and-drop and keyboard delete.
 
 .PARAMETER Config
     Debug or Release. Default Release.
@@ -32,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-# This run's own log, so a parallel agent's Loom can't interleave lines.
+# Own log, so parallel Looms can't interleave.
 $logPath = Join-Path $env:TEMP "LoomRuns\selftest-$PID.log"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $logPath) | Out-Null
 if (Test-Path $logPath) { Remove-Item $logPath -Force }

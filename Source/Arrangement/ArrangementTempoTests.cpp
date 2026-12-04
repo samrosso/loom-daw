@@ -7,11 +7,7 @@
 namespace loom
 {
 
-/**
-    The arrangement's tempo lane and time signature changes: normalization,
-    the bar helpers every bar-measured default goes through, the bridge
-    shape and the saved shape.
-*/
+/** Tempo lane and time signature changes. */
 class ArrangementTempoTests final : public juce::UnitTest
 {
 public:

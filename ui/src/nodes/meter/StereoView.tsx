@@ -1,15 +1,8 @@
 /**
- * The Meter's Stereo view: the goniometer on top, Correlation and Width bars
- * under it. Replaces the separate Correlation and Gonio views, and draws
- * with the Stereo Utility node's own code (meter/stereoDraw.ts), so the two
- * read the same way.
- *
- * Correlation and width are pushed on every tick whatever the view
- * (StereoAnalyzer runs them always); the goniometer points only while this
- * view is active. The eight-frame goniometer trail lives here, the
- * correlation hold in the node's session, which keeps stepping while this
- * view is hidden. Bar names and values are always drawn; only the
- * goniometer's axis letters wait for hover, like every visualizer's scale.
+ * Stereo view: goniometer over Correlation and Width bars.
+ * Shares drawing with the Stereo Utility node.
+ * Goniometer points arrive only while this view is active.
+ * Correlation hold lives in the session.
  */
 import { useLayoutEffect, useRef } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -33,7 +26,7 @@ export function StereoView({ nodeId, session }: { nodeId: number; session: Meter
     kind: "meter.stereo",
     sources: [{ channel: "meterNodeState", key: nodeId }],
     parts: () => [canvasRef.current],
-    // Every tick's frame goes into the trail even when frames drop.
+    // Trail gets every frame, even when draws drop.
     onData() {
       const m = liveStore.get("meterNodeState", nodeId);
       const x = m?.gonioX;
@@ -48,7 +41,7 @@ export function StereoView({ nodeId, session }: { nodeId: number; session: Meter
       if (box.w <= 0 || box.h <= 0 || m === undefined) return;
       const r = columnRegions(box);
 
-      // A loud or wide signal reaches past the plot; keep it off the bars.
+      // Keep loud or wide signals off the bars.
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.gonio.x, r.gonio.y, r.gonio.w, r.gonio.h);

@@ -1,21 +1,15 @@
 <#
 .SYNOPSIS
-    Screenshots every node family, node editor, dock tab and dialog.
+    Screenshots every node family, editor, dock tab and dialog.
 
 .DESCRIPTION
-    Launches Loom with LOOM_SHOT=1, which mounts ui/src/ShotDirector.tsx.
-    The director steps through the scenes and logs "SHOT <name> x y w h"
-    per scene. This script tails the run's loom.log, captures the window on
-    each cue (PrintWindow, as screenshot.ps1 does) and crops to the rect.
-
-    Output: build\shots\<name>.png, plus build\shots\sheet-nodes-NN.png
-    contact sheets of the node crops, six per sheet.
-
-    The run starts a new, empty project in the launched snapshot. It never
-    touches the user's open Loom or project files.
+    LOOM_SHOT=1 mounts ui/src/ShotDirector.tsx, which logs scene cues.
+    This script tails loom.log, captures and crops each.
+    Output: build\shots\<name>.png plus sheet-nodes-NN.png contact sheets.
+    Uses a new empty project. Never touches user files.
 
 .PARAMETER Out
-    Output folder. Default: <repo>\build\shots (gitignored).
+    Output folder. Default <repo>\build\shots.
 
 .EXAMPLE
     .\scripts\shots.ps1
@@ -25,9 +19,7 @@ param(
     [ValidateSet('Debug', 'Release')] [string] $Config = 'Release',
     [string] $Out,
     [int] $TimeoutSec = 300,
-    # Which scenes: "1" for all, or one named set ("timesig": odd time
-    # signatures on the Arrangement panel, its menu and Settings; "meter": the Meter node's
-    # views with synthetic data).
+    # "1" for all, or a set: "timesig" or "meter".
     [string] $Set = '1',
     # Rebuild the contact sheets from the crops already in $Out.
     [switch] $SheetsOnly
@@ -132,7 +124,7 @@ finally {
 }
 }
 
-# Contact sheets: six node crops per sheet, 3 x 2 cells of 700 x 560.
+# Contact sheets: six crops each, 3 x 2 cells.
 $cellW = 700; $cellH = 560; $font = New-Object System.Drawing.Font 'Segoe UI', 14, ([System.Drawing.GraphicsUnit]::Pixel)
 $nodes = @(Get-ChildItem $Out -Filter 'node-*.png' | Sort-Object Name)
 for ($s = 0; $s * 6 -lt $nodes.Count; $s++) {

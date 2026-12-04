@@ -1,11 +1,6 @@
 /**
- * Minimal, hand-rolled WebGL2 plumbing for the Signal Field background —
- * compile/link, the one fullscreen-triangle vertex buffer every frame
- * reuses, and the segment data texture. Deliberately not pixi.js or any
- * other rendering library: a single full-viewport shader pass needs
- * nothing a general-purpose scene-graph renderer provides (batching,
- * sprites, filters) — see this feature's design doc for why raw WebGL2
- * was chosen over pixi.js.
+ * Hand-rolled WebGL2 plumbing for the Signal Field.
+ * One fullscreen pass needs no rendering library.
  */
 import { FIELD_LIST_WIDTH, MAX_SEGMENTS, SEGMENT_TEXTURE_ROWS } from "@/signalField/constants";
 
@@ -40,8 +35,7 @@ export function createProgram(
   gl.attachShader(program, fragmentShader);
   gl.linkProgram(program);
 
-  // Shaders are refcounted by the program once attached - safe (and
-  // conventional) to delete the standalone objects right away.
+  // The program holds references, so deleting is safe.
   gl.deleteShader(vertexShader);
   gl.deleteShader(fragmentShader);
 
@@ -54,8 +48,7 @@ export function createProgram(
   return program;
 }
 
-// One oversized triangle covering clip space - see shader.ts's own
-// comment on why this beats a two-triangle quad here.
+// One oversized triangle covering clip space.
 const FULLSCREEN_TRIANGLE_VERTICES = new Float32Array([-1, -1, 3, -1, -1, 3]);
 
 export function createFullscreenTriangleBuffer(gl: WebGL2RenderingContext): WebGLBuffer {
@@ -67,11 +60,8 @@ export function createFullscreenTriangleBuffer(gl: WebGL2RenderingContext): WebG
   return buffer;
 }
 
-// RGBA32F so a flow-space coordinate (which can legitimately run into the
-// thousands at typical node spacing) round-trips exactly - a normalized
-// 8-bit format would quantize positions visibly. texelFetch (used in
-// shader.ts) ignores filtering entirely, but NEAREST + CLAMP_TO_EDGE keeps
-// the texture "complete" for drivers that check filter state regardless.
+// RGBA32F: 8-bit would visibly quantize flow coordinates.
+// NEAREST and CLAMP keep the texture complete on strict drivers.
 export function createSegmentDataTexture(gl: WebGL2RenderingContext): WebGLTexture {
   const texture = gl.createTexture();
   if (!texture) throw new Error("Signal Field: gl.createTexture returned null");
@@ -96,18 +86,15 @@ export function createSegmentDataTexture(gl: WebGL2RenderingContext): WebGLTextu
   return texture;
 }
 
-// `data` must be exactly MAX_SEGMENTS * SEGMENT_TEXTURE_ROWS * 4 floats,
-// row-major (all of row 0, then all of row 1, then row 2) - see
-// SignalField.tsx's buildSegmentTextureData, the only caller.
+// `data` is exactly MAX_SEGMENTS * SEGMENT_TEXTURE_ROWS * 4 floats.
+// Rows are stored one after another.
 export function uploadSegmentData(gl: WebGL2RenderingContext, texture: WebGLTexture, data: Float32Array): void {
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_SEGMENTS, SEGMENT_TEXTURE_ROWS, gl.RGBA, gl.FLOAT, data);
 }
 
-// An integer texture for the tile bins: R32UI for the per-tile header, R16UI
-// for the flat segment index list. Integer textures are core WebGL2 (no
-// extension) but cannot be filtered, so NEAREST is mandatory. Read with
-// texelFetch only.
+// Integer textures for tile bins. They cannot be filtered.
+// NEAREST is mandatory. Read with texelFetch only.
 export function createIntegerTexture(gl: WebGL2RenderingContext, internalFormat: number, width: number, height: number): WebGLTexture {
   const texture = gl.createTexture();
   if (!texture) throw new Error("Signal Field: gl.createTexture returned null");
@@ -122,8 +109,7 @@ export function createIntegerTexture(gl: WebGL2RenderingContext, internalFormat:
   return texture;
 }
 
-// Uploads the tile header (one uint32 per tile) and the used rows of the index
-// list. `listRows` can be 0 on a frame with no live segment.
+// `listRows` is 0 on frames with no live segment.
 export function uploadTileBins(
   gl: WebGL2RenderingContext,
   headerTexture: WebGLTexture,

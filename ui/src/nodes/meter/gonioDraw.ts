@@ -1,24 +1,19 @@
 /**
- * Goniometer drawing shared by the Meter node's Goniometer view and the
- * Stereo Utility node. Points come from StereoAnalyzer
- * (Source/Nodes/Analysis/StereoAnalyzer.h), already rotated 45 degrees so a
- * mono signal draws a vertical line. The backend publishes one block's
- * points per tick; the fading trail of the last FRAME_HISTORY frames is
- * kept by the caller (pushGonioFrame).
+ * Goniometer drawing shared with the Stereo Utility node.
+ * Points arrive pre-rotated 45 degrees: mono is vertical.
+ * Callers keep the fading trail via pushGonioFrame.
  */
 import { screenPx, vizHLine, vizLabel, vizVLine, type VizBox } from "@/lib/viz/vizDraw";
 import { vizColor, vizPalette } from "@/lib/viz/vizStyle";
 
 export const GONIO_FRAME_HISTORY = 8;
 const VIS_SIZE = 100;
-// L/R in [-1, 1] rotated by 1/sqrt(2) gives a combined radius up to ~1.0 for
-// in-phase/anti-phase content - this leaves headroom inside the plot
-// without needing a hard clamp on the points themselves.
+// Rotated points reach radius 1.0. This leaves headroom.
 const SCALE = VIS_SIZE * 0.35;
 
 export type GonioFrame = { x: readonly number[]; y: readonly number[] };
 
-/** Appends a frame to the trail, dropping the oldest past GONIO_FRAME_HISTORY. */
+/** Appends a frame, dropping the oldest past the limit. */
 export function pushGonioFrame(history: GonioFrame[], frame: GonioFrame): void {
   history.push(frame);
   if (history.length > GONIO_FRAME_HISTORY) history.shift();
@@ -29,7 +24,7 @@ function diagonalReach(box: VizBox): number {
   return (Math.min(box.w, box.h) / VIS_SIZE) * SCALE * 1.2;
 }
 
-/** Mid (mono) vertical, Side horizontal, L and R on the diagonals. Static, under the trail. */
+/** Static grid: Mid vertical, Side horizontal, L/R diagonals. */
 export function drawGonioGrid(ctx: CanvasRenderingContext2D, box: VizBox): void {
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
@@ -71,7 +66,7 @@ export function drawGonioTrail(ctx: CanvasRenderingContext2D, box: VizBox, histo
   ctx.restore();
 }
 
-/** Hover labels: M on the vertical, L and R on the diagonals, S on the horizontal. */
+/** Hover labels for M, S, L and R axes. */
 export function gonioLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;

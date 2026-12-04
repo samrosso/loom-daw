@@ -45,8 +45,8 @@ namespace
 }
 
 /**
-    Automation record (the removed spec 2026-11-07-automation-record-design (git history)), the router and controller halves. The pure take writing is
-    in ArrangementRecordingTests.cpp.
+    Automation record: router and controller halves.
+    Pure part: ArrangementRecordingTests.cpp.
 */
 class AutomationRecordTests final : public juce::UnitTest
 {
@@ -63,10 +63,10 @@ public:
     }
 
 private:
-    // 120 bpm at 44.1kHz (TransportState's defaults): one beat.
+    // One beat at TransportState's defaults: 120 bpm, 44.1kHz.
     static constexpr int64_t samplesPerBeat = 22050;
 
-    // Advances a playing transport to `beats`, the way the audio engine does.
+    // Advances the playing transport to `beats`, like the engine.
     static void advanceTo (ProjectController& c, double beats)
     {
         auto& t = c.getTransportState();
@@ -224,7 +224,7 @@ private:
 
     }
 
-    // Renders the live Clips processor block by block up to `beats`.
+    // Renders the live Clips processor up to `beats`.
     static void renderTo (ProjectController& c, juce::AudioProcessor& live, double beats)
     {
         auto& t = c.getTransportState();
@@ -434,7 +434,7 @@ private:
                 advanceTo (c, 6.0);
                 c.stop();
 
-                // What the router delivers for knob + this CC when no lane drives it.
+                // Router output for knob plus CC, without a lane.
                 const float bipolar = 2.0f * 0.85f - 1.0f;
                 const float heard = applyModulationSum (
                     k.value, modulationContribution (bipolar, m.amount, m.unipolar, { -1.0f, 1.0f }, k.range, k.log), k.range, k.log);
@@ -500,7 +500,7 @@ private:
             expectWithinAbsoluteError (live(), applyModulationSum (knob, midi, range, log), 1.0e-4f, "detached: knob plus CC");
             controller.stop();
 
-            // A Control edge from a Macro still adds on top of the curve.
+            // Macro Control edges still add on top.
             const auto macro = controller.addNode (NodeKind::Macro, { 200.0f, 0.0f });
             PortId macroOut = 0;
             if (const auto* md = controller.getGraphModel().getNodeDescriptor (macro))

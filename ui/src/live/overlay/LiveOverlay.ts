@@ -1,33 +1,19 @@
 /**
- * LiveOverlay: one canvas per React Flow instance that draws every tick-rate
- * visual inside the graph's nodes, so the DOM under the nodes stays still
- * during playback.
+ * One canvas per React Flow instance for tick-rate node visuals.
+ * Keeps node DOM static, avoiding tile re-rasterizing during playback.
  *
- * Why: with ticks costing zero React renders (step 1b), the remaining playback
- * cost was the browser re-rasterizing every node tile that contained a moving
- * bar, digit or playhead. A static DOM is cheap; a changing DOM is not (see
- * the removed spec 2026-10-31-ui-perf-step2-live-overlay-design (git history) for
- * the measurements). A node keeps its static markup (tracks, labels, ticks)
- * and registers a SLOT: the moving parts are painted here instead.
+ * A SLOT is placeholder elements in a node plus draw().
+ * draw() works in node-local layout pixels, unaware of zoom.
  *
- * A slot is a set of placeholder elements (its "parts") inside one node, plus a
- * draw function. The overlay measures each part once relative to its node,
- * then per frame places the node from React Flow's own store (position, z,
- * size, viewport transform) and calls `draw` in NODE-LOCAL layout pixels, i.e.
- * the same coordinates the DOM was laid out in, so a draw function never sees
- * the zoom or the device pixel ratio.
- *
- * Occlusion: the canvas sits above every node, so a slot must not paint where
- * a higher node covers it. Each part is clipped to its rect minus the rects of
- * all nodes above its own (React Flow's z order), as a union of disjoint rects.
- *
- * Framework-free like liveStore: the React bindings are in LiveOverlayReact.tsx.
+ * The canvas sits above all nodes.
+ * So parts are clipped against higher nodes' rects.
+ * Framework-free. React bindings: LiveOverlayReact.tsx.
  */
 import { liveStore, type LiveChannel } from "@/live/liveStore";
 import { BEAT_OVERLAY, cancelBeat, markBeatDrew, requestBeat } from "@/live/frameBeat";
 import { perfFlags } from "@/live/overlay/slotStyle";
 
-/** A part's box in node-local layout pixels (what the DOM laid out, unzoomed). */
+/** A part's box in unzoomed node-local layout pixels. */
 export interface PartRect {
   x: number;
   y: number;
@@ -42,35 +28,27 @@ export interface LiveSlotSpec {
   kind: string;
   /** Live keys whose change marks the slot dirty. A key of undefined watches nothing. */
   sources: ReadonlyArray<{ channel: LiveChannel; key: string | number | undefined }>;
-  /** The placeholder elements to draw into. Evaluated at measure time; a null part has an empty rect. */
+  /** Placeholder elements, read at measure time. Null means empty rect. */
   parts(): ReadonlyArray<Element | null>;
   /**
-   * Paints the slot. `ctx` is already positioned at the node's top-left, scaled
-   * to layout pixels and clipped to the parts' visible area. Reads liveStore
-   * itself and keeps ballistics and hold state in its own closure.
+   * `ctx` is at the node's origin, scaled and clipped.
+   * Reads liveStore itself and keeps its own state.
    */
   draw(ctx: CanvasRenderingContext2D, parts: readonly PartRect[]): void;
-  /**
-   * Layout pixels the slot may paint outside its parts' boxes (a glow, a ring).
-   * Widens each part's clip, and with it the occlusion test. Default 0.
-   */
+  /** Layout pixels drawn outside parts, e.g. glow. Default 0. */
   bleed?: number;
-  /** Runs synchronously on every change of a source, for state that must see every tick. */
+  /** Runs synchronously on every source change, missing no tick. */
   onData?(): void;
-  /**
-   * Asked on every change of a source, after onData: false means this change
-   * would not alter what the slot draws, so the slot is not marked dirty. For a
-   * readout that changes a few times a second while its source ticks at 30Hz.
-   */
+  /** After onData: false skips dirtying for unchanged output. */
   shouldDraw?(): boolean;
   /** The last value this slot drew, for the debug API. */
   debug?(): unknown;
 }
 
 export interface LiveSlotHandle {
-  /** Draw this slot again on the next frame (a prop it depends on changed). */
+  /** Redraw next frame, after a prop change. */
   invalidate(): void;
-  /** Measure the parts again (the component's structure changed). */
+  /** Re-measure after the component's structure changed. */
   remeasure(): void;
   dispose(): void;
 }
@@ -128,16 +106,13 @@ export const OVERLAY_DPR_CAP = Infinity;
 
 const NODE_SELECTOR = ".react-flow__node";
 
-/** Above this many nodes moved in one frame, a full frame is cheaper than the damage bookkeeping. */
+/** Beyond this many moved nodes, redraw the full frame. */
 const MAX_MOVED_PARTIAL = 8;
 
 /**
- * Below this canvas zoom the overlay draws nothing: node text is under 4px
- * tall there and the moving parts are a few pixels wide. On a 91-node
- * project at its fit view (zoom 0.16, playing) the overlay cost about 40%
- * of the main thread's time and 75% of the GPU process's. A user choice
- * (2026-11-30): off, not throttled. The static node markup stays.
- * Settings > Visual can turn this off (stillWhenZoomedOut), via setStillWhenZoomedOut.
+ * Below this zoom the overlay draws nothing.
+ * At zoom 0.16 it cost 40% main thread, 75% GPU.
+ * User choice: off, not throttled. Settings > Visual overrides.
  */
 export const STILL_BELOW_ZOOM = 0.35;
 
@@ -182,33 +157,30 @@ export class LiveOverlay {
   private unsubFlow: (() => void) | null = null;
   private canvasObserver: ResizeObserver | null = null;
   private partObserver: ResizeObserver | null = null;
-  // Element -> slots that measure it, so one observer serves every slot.
+  // Element to measuring slots. One observer serves all.
   private observedBy = new Map<Element, Set<Slot>>();
   private slots = new Set<Slot>();
-  // Elements (open in-node menus) that cover everything, nodes included.
+  // Open in-node menus. They cover everything.
   private occluders = new Set<Element>();
   // True while a frameBeat request for this overlay is pending.
   private queued = false;
   private needFull = true;
   private dprCap = OVERLAY_DPR_CAP;
-  // Clip every slot to its parts even when nothing covers it (off by default: the
-  // draw functions stay inside their own boxes). Tunable for the perf experiments.
+  // Clips uncovered slots too. Only for perf experiments.
   private clipUncovered = false;
   private cssW = 0;
   private cssH = 0;
   private dpr = 1;
 
-  // Geometry cache of the last pass, so a frame can tell whether anything that
-  // affects placement or occlusion moved. Flat: x, y, w, h, z per node.
+  // Last geometry, flat: x, y, w, h, z per node.
   private geom = new Float64Array(0);
   private geomCount = 0;
   private lastTransform: [number, number, number] = [NaN, NaN, NaN];
-  // Nodes whose box or z changed in the last readGeometry, when that was the
-  // only change (same viewport, same node count). Null for any other change.
+  // Nodes moved, if that was the only change. Else null.
   private movedIds: string[] | null = null;
   private boxes = new Map<string, NodeBox>();
   private ranked: Array<{ id: string } & Rect> = [];
-  // Occluder rects of the last pass, in canvas CSS pixels (see readOccluders).
+  // Last pass's occluder rects, canvas CSS px.
   private occRects: Rect[] = [];
 
   private frames = 0;
@@ -257,7 +229,7 @@ export class LiveOverlay {
     this.partObserver = null;
   }
 
-  // Slot kind prefixes that are not drawn (experiments only).
+  // Slot kind prefixes not drawn. Experiments only.
   private skipKinds: string[] = [];
 
   private stillZoom = STILL_BELOW_ZOOM;
@@ -281,7 +253,7 @@ export class LiveOverlay {
     this.drawNow();
   }
 
-  /** Overrides the device-pixel cap at runtime (the perf harness compares caps). */
+  /** Runtime device-pixel cap, for perf comparisons. */
   setDprCap(cap: number): void {
     this.dprCap = cap > 0 ? cap : Infinity;
     this.resizeCanvas();
@@ -307,9 +279,8 @@ export class LiveOverlay {
   // -- Occluders -------------------------------------------------------------
 
   /**
-   * An element that must not be painted over while it exists: an in-node popup
-   * (a dropdown) that is not portaled out of the node. It counts as above every
-   * node. Returns the remover.
+   * Never paint over `el`, e.g. an unportaled dropdown.
+   * Returns the remover.
    */
   addOccluder(el: Element): () => void {
     this.occluders.add(el);
@@ -378,7 +349,7 @@ export class LiveOverlay {
     this.schedule();
   }
 
-  // Watches each part and the node box, so a resize or reflow re-measures the slot.
+  // Re-measures the slot on part or node resize.
   private observeParts(slot: Slot): void {
     if (this.partObserver === null) {
       this.partObserver = new ResizeObserver((entries) => {
@@ -452,7 +423,7 @@ export class LiveOverlay {
     const nodeRects = new Map<Element, DOMRect>();
     for (const slot of slots) {
       const parts = slot.spec.parts();
-      // A part list that changed shape (a conditional part) re-resolves the node.
+      // A conditional part changes shape: re-resolve the node.
       const first = parts.find((p) => p !== null) ?? null;
       const nodeEl = first?.closest(NODE_SELECTOR) ?? null;
       if (nodeEl !== slot.nodeEl) this.observeParts(slot);
@@ -475,11 +446,7 @@ export class LiveOverlay {
     }
   }
 
-  /**
-   * Reads the viewport and every node's placement from React Flow's store.
-   * Returns true when anything that affects where or whether a slot paints
-   * changed since the last pass.
-   */
+  /** True when anything affecting slot placement or painting changed. */
   private readGeometry(): boolean {
     const flow = this.flow;
     if (flow === null) return false;
@@ -519,11 +486,7 @@ export class LiveOverlay {
     return structural || moved.length > 0;
   }
 
-  /**
-   * Reads every occluder's rect (relative to the canvas, snapped to device
-   * pixels) into occRects. Returns true when the set or any rect changed since
-   * the last read, which makes the frame a full one so stale pixels clear.
-   */
+  /** Updates occRects. True on change, forcing a full frame. */
   private readOccluders(): boolean {
     const next: Rect[] = [];
     if (this.occluders.size > 0 && this.canvas !== null) {
@@ -548,7 +511,7 @@ export class LiveOverlay {
     return false;
   }
 
-  /** Node boxes in screen CSS pixels, snapped to device pixels, plus the bottom-to-top order. */
+  /** Screen-space node boxes, device-snapped, in paint order. */
   private buildBoxes(): void {
     const flow = this.flow;
     if (flow === null) return;
@@ -571,9 +534,8 @@ export class LiveOverlay {
     }
     // Same z: the later node paints above, as in the DOM.
     list.sort((a, b) => a.z - b.z || a.order - b.order);
-    // Open menus sit above every node. Their rects were read from the DOM by
-    // readOccluders (they are not nodes), so a partial frame reuses these boxes
-    // and a moved or resized menu forces a full frame instead.
+    // Menus sit above every node. Cached rects stay valid.
+    // A moved menu forces a full frame.
     for (const r of this.occRects) list.push({ id: "", z: Infinity, order: ++order, x: r.x, y: r.y, w: r.w, h: r.h });
     this.boxes.clear();
     this.ranked = list;
@@ -613,12 +575,10 @@ export class LiveOverlay {
     for (const slot of this.slots) if (slot.needsMeasure) stale.push(slot);
     if (stale.length > 0) this.measure(stale, zoom);
 
-    // Open menus no longer force a full frame: their rects are cached with the
-    // boxes, and only a change to the set or a rect does.
+    // Only occluder changes force a full frame, not open menus.
     const occludersChanged = this.readOccluders();
     const moved = this.movedIds;
-    // A node drag moves one node (or a few) and nothing else: repaint only
-    // where they were and where they are, not all 90 nodes' slots.
+    // Node drags repaint only old and new areas.
     const moveOnly =
       perfFlags.movePartial &&
       geometryChanged &&
@@ -634,8 +594,7 @@ export class LiveOverlay {
     if (!full) {
       for (const slot of this.slots) {
         if (!slot.dirty) continue;
-        // A dirty slot fully outside the viewport neither draws nor clears. Its
-        // pixels are not on the canvas, and panning back in is a full frame.
+        // Offscreen slots skip. Panning back forces a full frame.
         if (!this.slotNearViewport(slot, bounds, zoom)) {
           slot.dirty = false;
           slot.visible = false;
@@ -667,9 +626,7 @@ export class LiveOverlay {
     }
 
     if (damage.length > 0) {
-      // Clear the damage and repaint every slot that reaches into it, clipped
-      // to it: outside the clip the old pixels are still right, and a
-      // translucent slot painted twice there would build up.
+      // Clip to damage: translucent slots painted twice build up.
       ctx.save();
       ctx.beginPath();
       for (const r of damage) ctx.rect(r.x, r.y, r.w, r.h);
@@ -688,14 +645,11 @@ export class LiveOverlay {
   }
 
   /**
-   * The screen rects a move-only frame must repaint: everything each moved
-   * node and its slots covered before the move and cover after it, snapped
-   * outward to device pixels so the clear and the clip share exact edges.
-   * Rebuilds the node boxes, so call it before anything reads them.
+   * Rects a move-only frame must repaint, before and after.
+   * Rebuilds node boxes, so call before reading them.
    */
   private moveDamage(moved: readonly string[], zoom: number, bounds: Rect): Rect[] {
-    // Each moved node's slot extent, in layout px from the node's origin: a
-    // part (plus its bleed) may reach past the node's own box.
+    // Slot extents may reach past their node's box.
     const extent = new Map<string, { x0: number; y0: number; x1: number; y1: number }>();
     for (const id of moved) extent.set(id, { x0: 0, y0: 0, x1: 0, y1: 0 });
     for (const slot of this.slots) {
@@ -712,7 +666,7 @@ export class LiveOverlay {
     }
     const dpr = this.dpr;
     const out: Rect[] = [];
-    // One CSS px of slack covers the box origin's device-pixel snapping.
+    // 1px slack covers device-pixel snapping.
     const add = (id: string) => {
       const box = this.boxes.get(id);
       const e = extent.get(id);
@@ -730,7 +684,7 @@ export class LiveOverlay {
     return out;
   }
 
-  /** False when the slot's node box (plus its bleed) lies fully outside the viewport, or the slot has no box. */
+  /** False when the slot is offscreen or has no box. */
   private slotNearViewport(slot: Slot, bounds: Rect, zoom: number): boolean {
     if (slot.nodeId === null) return false;
     const box = this.boxes.get(slot.nodeId);
@@ -800,10 +754,8 @@ export class LiveOverlay {
       if (r.x + r.w > maxX) maxX = r.x + r.w;
       if (r.y + r.h > maxY) maxY = r.y + r.h;
     }
-    // A clip is a path op the GPU pays for on every slot of every frame, so it is
-    // only set where a higher node actually covers part of the slot (or when the
-    // experiment switch asks for it). Unoccluded, the slot's own draw stays inside
-    // its parts, and the clear below is a plain rect.
+    // Clips cost GPU per slot per frame.
+    // Only set where a higher node covers the slot.
     if (covered || this.clipUncovered) {
       ctx.beginPath();
       for (const r of pieces) ctx.rect(r.x, r.y, r.w, r.h);

@@ -1,33 +1,13 @@
 <#
 .SYNOPSIS
-    Checks the UI stylesheets and components against the CSS conventions.
+    Checks UI styles and components against CSS conventions.
 
 .DESCRIPTION
-    Fails (exit 1) on anything that bypasses the design tokens or the shared
-    primitives (docs/agents/conventions.md, "CSS conventions"):
-
-      - a hex, rgb() or rgba() color in a stylesheet other than tokens.css
-      - a literal font-size, or a z-index of 10 and up, outside tokens.css
-      - !important anywhere but the documented minimap overrides
-      - a native <select> or checkbox in a component outside ui/src/lib/
-      - a hex color literal in a component, outside the three palette files
-        (portColors.ts, nodeColor.ts, trackColors.ts) and a color input's
-        default value
-
-    And against the flat look (conventions.md, "Flat look"):
-
-      - a gap, padding or margin of 2-40px not on the --loom-space-* scale
-      - a border-radius other than --loom-radius, --loom-radius-full or 0
-      - a color alpha off the steps .1 .2 .35 .5 .7 .85
-      - a box-shadow that blurs: only inset lines, 0 0 0 Npx rings and
-        --loom-shadow-overlay are allowed
-      - text-shadow, drop-shadow() or backdrop-filter in a stylesheet
-      - a gradient or a dashed border outside the selectors listed below
-      - a retired token (radius-sm/md/lg/xs, font-size-2xs/2xl,
-        shadow-popup/dialog/dropdown) anywhere in ui/src
-
-    Also prints counts of the shared classes in use, so a drift shows up in
-    a diff of the output. Plain text parsing, no node or build needed.
+    Exits 1 on anything bypassing tokens or shared primitives.
+    Also enforces the flat look: spacing, radius, alpha, shadows.
+    Rules live in docs/agents/conventions.md.
+    Prints shared class counts, so drift shows in diffs.
+    Plain text parsing. No node or build needed.
 
 .EXAMPLE
     .\scripts\css-audit.ps1
@@ -102,8 +82,7 @@ foreach ($m in Select-String -Path $sheets.FullName -Pattern 'text-shadow|drop-s
     Add-Failure 'glow or blur' $m
 }
 
-# Functional only: a progress fill, a 1px line drawn as an image, a hatch
-# for an off or detached clip, the tree guide lines, the hue slider.
+# Functional gradients only: progress, 1px lines, hatches, guides, hue.
 $gradientOk = '.clips-node__live--count::after', '.clips-node__playhead', '.midi-to-control-node__bar--bipolar',
     '.palette__tree-row', '.editor-panel .sequencer-editor__scroll', '.arrangement-lane--detached .arrangement-lane__cells',
     '.arrangement-clip--off'
@@ -111,8 +90,7 @@ foreach ($m in Select-String -Path $sheets.FullName -Pattern '^\s*(?![/*])[^/]*g
     if ($m.Line -match '^\s*(/\*|\*)') { continue }
     if ($gradientOk -notcontains (Get-Selector $m)) { Add-Failure 'gradient' $m }
 }
-# Dashed means empty or not real yet: an empty slot or picker, a
-# placeholder, a ghost or guide line, a linked or frozen node. Never a button.
+# Dashed means empty or not real yet. Never a button.
 $dashedOk = '.waveform-placeholder', '.plugin-device-node--empty', '.plugin-device-node__picker-trigger',
     '.sequencer-lane__bar--ghost', '.sequencer-lane__zero', '.sequencer-editor__guide', '.tunnel-node--linked',
     '.sampler-node__picker-trigger', '.react-flow__node.node--frozen .node-box', '.drum-kit-node__pad:focus-visible',
@@ -126,11 +104,9 @@ foreach ($m in Select-String -Path $allUi.FullName -Pattern '--loom-(radius-(xs|
     Add-Failure 'retired token' $m
 }
 
-# Canvas painting follows the same steps: a literal alpha in tokenColor(),
-# globalAlpha or an *ALPHA/*Alpha constant, and a literal px size in a
-# ctx.font. Dynamic alphas (0.3 + 0.7 * level) are not literals of this
-# shape; the wire glows (LiveWires.ts, LevelEdge.tsx) are exempt, as is the
-# arrangement grid's zoom fade ladder (lowercase alpha: keys).
+# Canvas literals follow the same alpha and px steps.
+# Dynamic alphas don't match. Wire glows are exempt.
+# So is the arrangement grid's zoom fade ladder.
 $canvasFiles = @(Get-ChildItem $src -Recurse -Include *.ts, *.tsx | Where-Object Name -notmatch '^(SelfTestPanel|ShotDirector\.tsx|LiveWires\.ts|LevelEdge\.tsx)')
 foreach ($m in Select-String -CaseSensitive -Path $canvasFiles.FullName -Pattern 'tokenColor\([^()]*,\s*(0?\.\d+)\)|globalAlpha\s*=\s*(0?\.\d+);|(?:ALPHA|[a-z]Alpha)\s*[=:]\s*(0?\.\d+)\s*[;,}]' -AllMatches) {
     if ($m.Line -match '^\s*(//|\*)') { continue }
@@ -155,7 +131,7 @@ $paletteFiles = 'portColors.ts', 'nodeColor.ts', 'trackColors.ts'
 foreach ($m in Select-String -Path $components.FullName -Pattern '"#[0-9a-fA-F]{3,8}"') {
     if ($paletteFiles -contains (Split-Path $m.Path -Leaf)) { continue }
     if ($m.Line -match '^\s*(//|\*)') { continue }
-    # A color <input> needs a hex default, and a palette filter compares one.
+    # Color inputs need hex defaults. Palette filters compare one.
     if ($m.Line -match 'defaultValue=|value=\{currentColor|NODE_COLOR_PALETTE\.filter') { continue }
     Add-Failure 'hex in component' $m
 }

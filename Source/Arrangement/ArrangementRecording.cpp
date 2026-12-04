@@ -21,9 +21,8 @@ namespace
         return nullptr;
     }
 
-    // A clip's curve value at clip-relative `offset`, the same evaluation
-    // AutomationCurve uses on the audio side. Also returns the tension of
-    // the segment `offset` falls in, so a cut keeps its bend direction.
+    // Curve value and tension at clip-relative `offset`.
+    // Matches AutomationCurve. Tension preserves bend through cuts.
     std::pair<float, float> curveAt (const std::vector<ArrangementAutomationPoint>& pts, double offset)
     {
         if (pts.empty())
@@ -49,7 +48,7 @@ namespace
         return { pts.back().value, 0.0f };
     }
 
-    // The part of `c` before song position `cut`, its curve kept in place.
+    // `c` before song position `cut`, curve kept in place.
     ArrangementClip leftOf (const ArrangementClip& c, double cut, bool automation)
     {
         ArrangementClip left = c;
@@ -68,7 +67,7 @@ namespace
         return left;
     }
 
-    // The part of `c` from song position `cut` on, its curve kept in place.
+    // `c` from song position `cut` on, curve kept in place.
     ArrangementClip rightOf (const ArrangementClip& c, double cut, bool automation, ArrangementItemId newId)
     {
         ArrangementClip right = c;
@@ -88,9 +87,8 @@ namespace
         return right;
     }
 
-    // Cuts every clip of `lane` overlapping [start, end) at both edges and
-    // removes the parts inside, then inserts `take`. False when the lane
-    // would pass the clip limit; `lane` is then unchanged.
+    // Cuts [start, end) out of `lane`, then inserts `take`.
+    // False at the clip limit, leaving `lane` unchanged.
     bool cutAndInsert (ArrangementLane& lane, ArrangementState& state, double start, double end,
                        std::vector<ArrangementClip> takes)
     {
@@ -130,7 +128,7 @@ namespace
         return true;
     }
 
-    // Vertical distance of `p` from the straight line a-b, in value units.
+    // Vertical distance of `p` from line a-b.
     float verticalDistance (const AutomationTakePoint& p, const AutomationTakePoint& a, const AutomationTakePoint& b)
     {
         const double span = b.first - a.first;
@@ -269,8 +267,7 @@ ArrangementTakeResult applySwitchTake (ArrangementState& state, NodeId nodeId, d
     std::stable_sort (sorted.begin(), sorted.end(),
                       [] (const SwitchTakeChange& a, const SwitchTakeChange& b) { return a.first < b.first; });
 
-    // Each input runs until the next change or the close. Equal neighbours
-    // merge; a Stop leaves a gap, which a switch lane plays as Off.
+    // Equal neighbors merge. Stop leaves a gap, played Off.
     std::vector<ArrangementClip> clips;
     for (size_t i = 0; i < sorted.size(); ++i)
     {

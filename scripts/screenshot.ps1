@@ -1,30 +1,22 @@
 <#
 .SYNOPSIS
-    Launches Loom, screenshots its window, prints the log, and closes it.
+    Launches Loom, screenshots it, prints the log, closes.
 
 .DESCRIPTION
-    Non-interactive visual check for milestones whose acceptance criteria are
-    "look at the window" — M0's bridge round trip, and later the node canvas
-    and plugin device UI.
-
-    Capture goes through PrintWindow(PW_RENDERFULLCONTENT), which asks the
-    window to render itself into our device context. Graphics.CopyFromScreen
-    would read whatever pixels are physically on top instead: a background
-    process cannot reliably raise a window, so an occluding window ends up in
-    the shot rather than Loom.
+    Captures with PrintWindow, not CopyFromScreen.
+    Occluding windows would otherwise appear in the shot.
 
 .PARAMETER Config
     Debug or Release. Default Release.
 
 .PARAMETER Out
-    Output PNG path. Default: <repo>/build/screenshot.png (gitignored).
+    Output PNG. Default <repo>/build/screenshot.png.
 
 .PARAMETER SettleMs
-    How long to wait after the window appears, so the WebView can load the
-    bundle and settle. Default 7000.
+    Wait after the window appears. Default 7000.
 
 .PARAMETER KeepOpen
-    Leave the app running instead of closing it.
+    Leave the app running.
 
 .EXAMPLE
     .\scripts\screenshot.ps1
@@ -46,9 +38,8 @@ $buildDir = if ($Generator -eq 'ninja') { Join-Path $repoRoot 'build' } else { J
 
 if (-not $Out) { $Out = Join-Path $buildDir 'screenshot.png' }
 
-# Launch a snapshot copy as an allowed second instance, with its own log and
-# WebView2 profile. A Loom GUI already open (the user's or another agent's)
-# no longer swallows this launch (scripts/lib/LoomRun.ps1).
+# Snapshot copy with own log and WebView2 profile.
+# An already open Loom cannot swallow this launch.
 . (Join-Path $PSScriptRoot 'lib\LoomRun.ps1')
 $run = Invoke-LoomBuildAndSnapshot -Config $Config -Generator $Generator -SkipBuild -Tag 'shot'
 if ($LogFile) { $run.Log = $LogFile }
@@ -110,9 +101,7 @@ $gfx.ReleaseHdc($hdc)
 $gfx.Dispose()
 if (-not $ok) { Write-Warning 'PrintWindow reported failure; the image may be blank.' }
 
-# A single flat colour across the sample grid means the capture failed, not
-# that the page is empty. Worth saying out loud, since a blank PNG is easy to
-# mistake for a broken app.
+# One flat color means capture failed. Warn about it.
 $colours = @{}
 for ($x = 10; $x -lt $w - 10; $x += [Math]::Max(1, [int]($w / 24))) {
     for ($y = 10; $y -lt $h - 10; $y += [Math]::Max(1, [int]($h / 24))) {

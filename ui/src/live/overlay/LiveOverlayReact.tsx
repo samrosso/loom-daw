@@ -1,13 +1,12 @@
 /**
  * React bindings for LiveOverlay.
  *
- *   <LiveOverlayProvider name="canvas">   above <ReactFlow>, so every node sees it
- *     <ReactFlow> ... <LiveOverlayCanvas /> </ReactFlow>   the canvas, inside
+ *   <LiveOverlayProvider name="canvas">   above <ReactFlow>
+ *     <ReactFlow> ... <LiveOverlayCanvas /> </ReactFlow>
  *
- * A node component then calls `useLiveSlot(spec)` (see LiveOverlay.ts for the
- * spec) with refs to its placeholder elements. Outside a provider (an editor
- * panel) the hook reports `active: false`, and a component that is also used
- * there keeps its DOM write path for that case.
+ * Nodes call useLiveSlot(spec) with placeholder refs.
+ * Outside a provider it reports `active: false`.
+ * Components then keep their DOM write path.
  */
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useStoreApi } from "@xyflow/react";
@@ -16,7 +15,7 @@ import { LiveWires, type WireSpec } from "@/live/overlay/LiveWires";
 import { perfFlags } from "@/live/overlay/slotStyle";
 import { useGraphStore } from "@/store";
 
-/** One overlay (node visuals, above the nodes) and one wire layer (under them) per React Flow instance. */
+/** Per React Flow instance: node overlay above, wire layer below. */
 interface LiveOverlayHost {
   overlay: LiveOverlay;
   wires: LiveWires;
@@ -32,7 +31,7 @@ declare global {
     __loomLiveOverlay?: {
       stats(): unknown[];
       wireStats(): unknown[];
-      /** Caps the node overlay's device pixel ratio; 0 removes the cap. */
+      /** Caps node overlay pixel ratio. 0 removes it. */
       setDprCap(cap: number): void;
       /** Same, for the wire layer. */
       setWireDprCap(cap: number): void;
@@ -84,9 +83,8 @@ export function LiveOverlayProvider({ name, children }: { name: string; children
 }
 
 /**
- * The overlay's canvas. Render it as a child of <ReactFlow> so it sits above
- * the node layer (the renderer is z-index 4; this is a later sibling at the
- * same level) and below React Flow's panels (z-index 5).
+ * Render inside <ReactFlow>.
+ * Sits above nodes at z-index 4, below panels at 5.
  */
 export function LiveOverlayCanvas() {
   const overlay = useContext(LiveOverlayContext)?.overlay ?? null;
@@ -102,11 +100,10 @@ export function LiveOverlayCanvas() {
 }
 
 /**
- * Registers a slot for the component's lifetime. `spec` may be a fresh object
- * every render: only the content of `sources` decides what is subscribed, and
- * the latest `parts`/`draw`/`onData` closures are always the ones called.
- * `active` is false outside an overlay. `enabled` false registers nothing (a knob
- * with no modulation source) but keeps the hook order.
+ * Registers a slot for the component's lifetime.
+ * `spec` may be fresh each render: `sources` content drives subscriptions.
+ * Latest closures are always called.
+ * `enabled` false registers nothing but keeps hook order.
  */
 export function useLiveSlot(spec: LiveSlotSpec, enabled = true): { active: boolean; invalidate: () => void; remeasure: () => void } {
   const overlay = useContext(LiveOverlayContext)?.overlay ?? null;
@@ -133,7 +130,7 @@ export function useLiveSlot(spec: LiveSlotSpec, enabled = true): { active: boole
       handle.dispose();
       handleRef.current = null;
     };
-    // `sources` content is what `sourcesKey` stands for; the closures are read through the ref.
+    // `sourcesKey` stands for `sources`. Closures come through the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlay, sourcesKey, spec.kind, enabled]);
 
@@ -142,11 +139,7 @@ export function useLiveSlot(spec: LiveSlotSpec, enabled = true): { active: boole
   return { active: overlay !== null, invalidate, remeasure };
 }
 
-/**
- * The wire layer's canvas, a child of <ReactFlow> like LiveOverlayCanvas but
- * BELOW the renderer (z-index 1), so nodes cover a wire's glow as they cover
- * the wire.
- */
+/** Wire canvas, BELOW the renderer so nodes cover glows. */
 export function LiveWiresCanvas() {
   const wires = useContext(LiveOverlayContext)?.wires ?? null;
   const flow = useStoreApi() as unknown as FlowStoreLike;
@@ -160,12 +153,11 @@ export function LiveWiresCanvas() {
   return <canvas ref={ref} className="live-wires" />;
 }
 
-/** Registers one wire's level glow with the wire layer for the component's lifetime. */
+/** Registers one wire's glow for the component's lifetime. */
 export function useLiveWire(spec: WireSpec): void {
   const wires = useContext(LiveOverlayContext)?.wires ?? null;
   const handleRef = useRef<ReturnType<LiveWires["register"]> | null>(null);
-  // Registered once per edge; every later render of the wire (it moved, its color or
-  // the intensity changed) goes through update().
+  // Registered once per edge. Later changes use update().
   useLayoutEffect(() => {
     if (wires === null) return undefined;
     const handle = wires.register(spec);
@@ -174,7 +166,7 @@ export function useLiveWire(spec: WireSpec): void {
       handle.dispose();
       handleRef.current = null;
     };
-    // `spec` is re-sent by the effect below; only the edge identity re-registers.
+    // The effect below re-sends `spec`. Only edge identity re-registers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wires, spec.edgeId]);
   useLayoutEffect(() => {
@@ -183,10 +175,8 @@ export function useLiveWire(spec: WireSpec): void {
 }
 
 /**
- * A ref callback for an in-node popup that is not portaled out of its node (a
- * dropdown list, an inline menu). While the element is mounted the overlay
- * will not paint over it. A no-op outside a graph canvas. Pass it as the
- * popup's `ref`.
+ * Ref for an unportaled popup the overlay must not cover.
+ * No-op outside a graph canvas.
  */
 export function useOccluderRef(): (el: HTMLElement | null) => void {
   const overlay = useContext(LiveOverlayContext)?.overlay ?? null;

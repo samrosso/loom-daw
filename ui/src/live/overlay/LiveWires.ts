@@ -1,21 +1,9 @@
 /**
- * LiveWires: the level glow of every wire, painted on one canvas that sits
- * UNDER the node layer.
- *
- * A wire used to change its stroke width and a `drop-shadow` filter at the
- * live level, which meant a DOM write, a render surface and a blur pass per
- * wire per tick (step 2 measured it: with every node visual static, hiding the
- * wires alone took the playing graph from 17 to 60 fps). The wire's SVG paths
- * now stay static (the base stroke, the hit-test path, selection and the
- * splice/pending-delete previews are all unchanged DOM); this canvas paints
- * the level-dependent extra thickness and halo beneath them. The static path
- * is drawn on top in the same color, so the two read as one wire that swells.
- *
- * Wires go through nodes' own z-order for free: this canvas is below React
- * Flow's renderer (which holds the edges and the nodes), so a node covers a
- * wire's glow exactly as it covers the wire.
- *
- * Framework-free, like LiveOverlay.
+ * Wire level glow on one canvas UNDER the nodes.
+ * Per-wire stroke and drop-shadow writes cost 17 versus 60 fps.
+ * SVG paths stay static and draw on top.
+ * Same color, so they read as one swelling wire.
+ * Nodes cover glows naturally. Framework-free.
  */
 import { liveStore } from "@/live/liveStore";
 import { BEAT_WIRES, cancelBeat, markBeatDrew, requestBeat } from "@/live/frameBeat";
@@ -25,27 +13,22 @@ const BASE_STROKE_WIDTH = 2;
 const MAX_EXTRA_STROKE_WIDTH = 4;
 const MAX_GLOW_BLUR = 6;
 const MAX_GLOW_OPACITY = 0.5;
-// 16 steps: one step is a quarter of a flow unit of stroke width, below what the
-// eye follows on a moving level, and half as many level changes trigger a redraw
-// as at 32.
+// Fewer steps, fewer redraws. 16 looks smooth.
 const LEVEL_QUANTIZE_STEPS = 16;
 const GLOW_MIN_LEVEL = 0.12;
-// Each halo layer is a full stroke of the wire's path, and the GPU pays for the
-// path every time, so the halo is two layers: 6 cost 1.6s of GPU per 5s on the
-// 98 node graph, 3 cost 0.5s and still read as a smooth glow. Two was tried (with
-// the per-layer alpha raised to match) and showed distinct bands on a zoomed wire.
+// Each layer is a full GPU path stroke.
+// Per 5s: 6 layers cost 1.6s GPU, 3 cost 0.5s.
+// 2 showed visible bands.
 const HALO_LAYERS = 3;
 const HALO_LAYER_ALPHA = 0.25;
-// The farthest a wire's paint reaches from its centerline, in flow units: half the
-// widest halo stroke, plus one for antialiasing.
+// Farthest paint from the centerline, in flow units.
 const MAX_PAINT_REACH = (BASE_STROKE_WIDTH + MAX_EXTRA_STROKE_WIDTH + 2 * MAX_GLOW_BLUR) / 2 + 1;
-// A partial redraw that would clear more than this share of the canvas is a full one.
+// Partial redraws clearing more than this become full.
 const PARTIAL_MAX_AREA_SHARE = 0.5;
 
 /**
- * Device-pixel cap for the wire canvas. Infinity means the real devicePixelRatio.
- * Left alone on purpose: a lower cap while the view is still would resize the
- * canvas (a reallocation, and a clear) every time a pan or zoom starts or stops.
+ * Not lowered while still: resizing clears the canvas.
+ * It would reallocate on every pan or zoom.
  */
 export const WIRES_DPR_CAP = Infinity;
 
@@ -57,11 +40,11 @@ export interface WireSpec {
   color: string;
   /** Settings' wire visualizer intensity multiplier. */
   intensity: number;
-  /** True while the splice or pending-delete preview owns the wire's look. */
+  /** True while splice or delete preview owns the look. */
   suppressed: boolean;
 }
 
-/** An axis-aligned box. Flow units for a wire's bounds, CSS pixels for a screen region. */
+/** Axis-aligned box: flow units or CSS pixels. */
 interface Box {
   x0: number;
   y0: number;
@@ -73,7 +56,7 @@ interface Wire {
   spec: WireSpec;
   path: Path2D;
   pathD: string;
-  /** The path's control-point box in flow units, cached with the path. */
+  /** Control-point box in flow units, cached with path. */
   bounds: Box;
   raw: number;
   level: number;
@@ -83,9 +66,8 @@ interface Wire {
 const UNBOUNDED: Box = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity };
 
 /**
- * The box of a path's endpoints and control points. A bezier stays inside the hull
- * of its control points, so this bounds the curve without flattening it. A path
- * that is not plain absolute M/C/L/Z data is unbounded: always drawn, never culled.
+ * Bounds from control points, which contain the curve.
+ * Non-M/C/L/Z paths are unbounded and never culled.
  */
 function pathBounds(d: string): Box {
   if (/[^MCLZ\d\s.,eE+-]/.test(d)) return UNBOUNDED;
@@ -103,7 +85,7 @@ function pathBounds(d: string): Box {
   return Number.isFinite(box.x0 + box.y0 + box.x1 + box.y1) ? box : UNBOUNDED;
 }
 
-/** True when the wire's paint, padded for the widest stroke and halo, meets `r` (screen px). */
+/** True when the wire's widest paint meets screen rect `r`. */
 function wireTouches(wire: Wire, tr: [number, number, number], r: Box): boolean {
   const z = tr[2];
   const reach = MAX_PAINT_REACH * z;
@@ -141,11 +123,9 @@ export class LiveWires {
   private wires = new Map<number, Wire>();
   // True while a frameBeat request for this canvas is pending.
   private queued = false;
-  // True when only a full redraw is right: first paint, resize, a wire added,
-  // removed or restyled.
+  // Full redraw needed: first paint, resize, wire changes.
   private dirty = true;
-  // Wires whose quantized level moved since the last draw and nothing else did,
-  // so a still view can repaint just their area.
+  // Level-only changes allow a partial repaint.
   private changed = new Set<Wire>();
   private dprCap = WIRES_DPR_CAP;
   private cssW = 0;
@@ -153,7 +133,7 @@ export class LiveWires {
   private dpr = 1;
   private lastTransform: [number, number, number] = [NaN, NaN, NaN];
   private frames = 0;
-  // Tunable at runtime from the debug API, for the perf experiments.
+  // Runtime-tunable for perf experiments.
   private haloLayers = HALO_LAYERS;
   private steps = LEVEL_QUANTIZE_STEPS;
 
@@ -232,7 +212,7 @@ export class LiveWires {
     wire.unsub = liveStore.subscribe("edgeLevels", spec.edgeId, () => {
       wire.raw = liveStore.get("edgeLevels", spec.edgeId) ?? 0;
       const level = quantize(wire.raw, wire.spec.intensity, this.steps);
-      // A wire whose quantized level did not move paints nothing new.
+      // Same quantized level: nothing new to paint.
       if (level === wire.level) return;
       wire.level = level;
       this.changed.add(wire);
@@ -294,7 +274,7 @@ export class LiveWires {
     if (!moved && !this.dirty && this.changed.size === 0) return;
     this.lastTransform = [tr[0], tr[1], tr[2]];
 
-    // A still view with only level changes repaints just the area those wires cover.
+    // Level-only changes repaint just those wires' area.
     let region: Box | null = null;
     if (!moved && !this.dirty) {
       const r = this.changedRegion(tr);
@@ -314,8 +294,7 @@ export class LiveWires {
     const area = region ?? view;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (region !== null) {
-      // Clip as well as clear, so the redraw of the wires that cross the region
-      // cannot paint outside it and double up what is already there.
+      // Clip too, or crossing wires double up outside.
       ctx.save();
       ctx.beginPath();
       ctx.rect(region.x0, region.y0, region.x1 - region.x0, region.y1 - region.y0);
@@ -337,9 +316,7 @@ export class LiveWires {
       const color = wire.spec.color;
       const width = BASE_STROKE_WIDTH + level * MAX_EXTRA_STROKE_WIDTH;
       if (level >= GLOW_MIN_LEVEL) {
-        // drop-shadow(0 0 blur color): a halo that fades out over `blur` px. A stack
-        // of widening, faint strokes stands in for the gaussian, so the falloff
-        // reads as a gradient and not as bands.
+        // Stacked faint strokes imitate a gaussian halo without banding.
         const blur = level * MAX_GLOW_BLUR;
         const alpha = level * MAX_GLOW_OPACITY;
         ctx.strokeStyle = hexToRgba(color, alpha * HALO_LAYER_ALPHA);
@@ -356,9 +333,8 @@ export class LiveWires {
   }
 
   /**
-   * The screen area (CSS px, snapped outward to whole device pixels) the changed
-   * wires' old and new paint can cover. "none" when every changed wire is off the
-   * viewport, "full" when the area is more than half the canvas.
+   * Screen area covering changed wires' old and new paint.
+   * "full" when over half the canvas.
    */
   private changedRegion(tr: [number, number, number]): Box | "none" | "full" {
     const canvas = this.canvas;
@@ -380,7 +356,7 @@ export class LiveWires {
       y1 = Math.max(y1, b.y1 * z + tr[1] + reach);
     }
     if (x0 > x1) return "none";
-    // Snap outward to device pixels, so the clip and the clear have no soft edge.
+    // Snap to device pixels, avoiding soft edges.
     const region: Box = {
       x0: Math.max(view.x0, Math.floor(x0 * dpr) / dpr),
       y0: Math.max(view.y0, Math.floor(y0 * dpr) / dpr),

@@ -1,19 +1,10 @@
-// Pointer-to-canvas latency harness for Loom's WebView2 (pan or node drag).
-// Launch Loom with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222
-// first (run-perf.ps1 -Drag does that and enforces the wall-clock budget).
-//
+// Pointer-to-canvas latency harness, pan or node drag.
+// Needs port 9222. run-perf.ps1 -Drag sets it up.
 // Usage: node drag-latency.mjs <pan|node> <playing 0|1> <outDir> [chains=12] [doneFile]
-//
-// Env: LOOM_DRAG_SECONDS (gesture length, default 2), LOOM_PROFILE=1 (add a CPU profile,
-// opt-in: it costs ~0.8s of the 10s run budget and perturbs timing), LOOM_NO_TRACE=1
-// (skip the CDP trace), LOOM_REACT=1 (React commit/fiber counters, one extra reload),
-// LOOM_DRAG_CADENCE_MS (input spacing, default 8), and the A/B toggles applied
-// before the gesture: LOOM_NO_FIELD (WebGL drawArrays no-op), LOOM_NO_WIRES_CANVAS
-// (.live-wires), LOOM_NO_OVERLAY (.live-overlay), LOOM_NO_BG (.react-flow__background),
-// LOOM_NO_MINIMAP (.react-flow__minimap), LOOM_NO_EDGES (.react-flow__edges).
-//
-// doneFile is written the moment the last CDP call is finished, so the caller can
-// kill Loom then; trace parsing, source-map lookups and printing happen afterwards.
+// Env: LOOM_DRAG_SECONDS, LOOM_DRAG_CADENCE_MS, LOOM_PROFILE=1, LOOM_NO_TRACE=1,
+// LOOM_REACT=1, and LOOM_NO_{FIELD,WIRES_CANVAS,OVERLAY,BG,MINIMAP,EDGES}.
+// doneFile is written after the last CDP call.
+// The caller can then kill Loom.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -28,7 +19,7 @@ const CHAINS = Number(process.argv[5] ?? 12);
 const DONE_FILE = process.argv[6] ?? "";
 const SECONDS = Number(process.env.LOOM_DRAG_SECONDS ?? 2);
 const CADENCE = Number(process.env.LOOM_DRAG_CADENCE_MS ?? 8);
-const DO_PROFILE = process.env.LOOM_PROFILE === "1"; // 1ms-interval profile costs ~0.8s of the 10s budget, so it is opt-in
+const DO_PROFILE = process.env.LOOM_PROFILE === "1"; // Opt-in: costs 0.8s of 10s budget.
 const REACT_ON = process.env.LOOM_REACT === "1";
 const DO_TRACE = !process.env.LOOM_NO_TRACE;
 const TOGGLES = Object.keys(process.env).filter((k) => /^LOOM_NO_(FIELD|WIRES_CANVAS|OVERLAY|BG|MINIMAP|EDGES)$/.test(k) && process.env[k] === "1");
@@ -64,7 +55,7 @@ await send("Profiler.enable");
 await send("Page.enable");
 await send("Page.addScriptToEvaluateOnNewDocument", { source: REACT_HOOK });
 
-// ---- graph build, all inside the page (one CDP round trip) -------------------
+// ---- graph build, in page, one CDP round trip --------------------------------
 const KINDS = ["oscillator", "filter", "gain", "pan", "stereoutility", "compressor", "meter"];
 const BUILD = `(async () => {
   let nextId = 3e9; const waiting = new Map();
@@ -101,11 +92,9 @@ const BUILD = `(async () => {
   const s = await call("getGraphState");
   return { nodes: s.nodes.length, edges: s.edges.length, ids: s.nodes.map((n) => String(n.id)) };
 })()`;
-// The store only learns about backend changes it made itself, so a graph built through
-// raw native calls needs a refetch. Reloading costs 1.5s+ of the 10s budget, so the store's
-// own refresh() is called instead (see REFRESH below). LOOM_REACT=1 reloads once, on the
-// still-empty app, before the build, so the React render-count hook is in place; that
-// costs about 0.7s more.
+// Raw native calls bypass the store, so refetch.
+// Reload costs 1.5s, so call refresh() instead.
+// LOOM_REACT=1 reloads once, to install the hook.
 const domCounts = () => evaluate(`[document.querySelectorAll('.react-flow__node').length, document.querySelectorAll('.react-flow__edge').length]`);
 const key = (k) => evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, ctrlKey: true, bubbles: true }))`);
 if (process.env.LOOM_REACT === "1") {
@@ -120,9 +109,7 @@ if (process.env.LOOM_REACT === "1") {
 const base = (await domCounts())[0];
 const size = await evaluate(BUILD);
 stage("graph-built");
-// App.tsx subscribes to the store's `refresh` action, so a React hook slot on the App fiber
-// holds that very function. Finding it there and calling it is the app's own full refetch,
-// without a reload.
+// Finds the store's refresh in App's React hooks.
 const REFRESH = `(async () => {
   const root = document.getElementById("root") || document.body.firstElementChild;
   const k = Object.keys(root).find((k) => k.startsWith("__reactContainer$"));
@@ -187,7 +174,7 @@ if (hideCss) await evaluate(`(() => { const s = document.createElement("style");
 if (TOGGLES.includes("LOOM_NO_FIELD")) await evaluate(`(() => { const P = WebGL2RenderingContext.prototype; P.__origDraw ??= P.drawArrays; P.drawArrays = function () {}; })()`);
 if (TOGGLES.length || hideCss) await sleep(150);
 
-// ---- pick the gesture start point and verify it hits the right element ----------
+// ---- pick and verify the gesture start point ----------
 const PICK = `(() => {
   const mode = ${JSON.stringify(SCENARIO)};
   const known = new Set(${JSON.stringify(size.ids)});
@@ -228,19 +215,16 @@ function recorderMain(mode, nodeId) {
   const vp = document.querySelector(".react-flow__viewport");
   let nodeEl = null;
   if (mode === "node") for (const n of document.querySelectorAll(".react-flow__node")) if (n.getAttribute("data-id") === nodeId) nodeEl = n;
-  // getBoundingClientRect is the ground truth for where the DOM is on screen (zoom and
-  // viewport included); it forces a layout if one is pending, which the frame needs anyway.
+  // getBoundingClientRect is ground truth. It may force layout.
   void T; void S;
   const readDom = () => {
     const r = (mode === "pan" ? vp : nodeEl).getBoundingClientRect();
     return [r.left, r.top];
   };
   const R = { ev: [], pev: [], frames: [], q: [], down: null, done: false };
-  // d3-drag / d3-zoom stop the event at window capture (stopImmediatePropagation), so a
-  // bubble-phase listener never runs and cannot bracket the handlers. Instead a
-  // MessageChannel message posted from the capture listener reports when the next task
-  // starts: capture-to-next-task = every synchronous handler plus anything queued ahead.
-  // The exact per-handler time (EventDispatch durations) comes from the trace.
+  // d3-drag and d3-zoom stop events at window capture.
+  // So a MessageChannel task measures handler time instead.
+  // Exact per-handler time comes from the trace.
   const mc = new MessageChannel();
   mc.port1.onmessage = (m) => {
     const [which, i] = m.data;
@@ -322,9 +306,8 @@ if (DO_TRACE) {
     transferMode: "ReportEvents",
     traceConfig: {
       recordMode: "recordAsMuchAsPossible",
-      // LOOM_TRACE_HEAVY=1 adds cc, gpu and disabled-by-default-devtools.timeline (RasterTask,
-      // every function call): measured, the flush at Tracing.end then exceeds 2.6s, which
-      // does not fit the 10s run budget. LOOM_TRACE_CATS=a,b,c replaces the list outright.
+      // LOOM_TRACE_HEAVY=1 adds categories that overrun the budget.
+      // LOOM_TRACE_CATS=a,b,c replaces the list.
       includedCategories: process.env.LOOM_TRACE_CATS
         ? process.env.LOOM_TRACE_CATS.split(",")
         : ["latencyInfo", "input", "benchmark", "viz", "devtools.timeline", "toplevel", "latency", ...(process.env.LOOM_TRACE_HEAVY === "1" ? ["cc", "gpu", "disabled-by-default-devtools.timeline"] : [])],
@@ -473,7 +456,7 @@ function analyzeTrace(evs) {
   const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
   const out = { eventCount: evs.length, counts: {}, eventLatency: {}, eventLatencyPresented: {}, stages: {}, mainPerFrame: {}, eventDispatch: {}, threads: {}, gpuTop: [] };
 
-  // ---- EventLatency: nested async b/e (or complete events), grouped by event_type ----
+  // ---- EventLatency, grouped by event_type ----
   const ae = evs.filter((e) => e.ph === "b" || e.ph === "e").sort((a, b) => a.ts - b.ts);
   const stacks = new Map();
   const roots = [];
@@ -504,7 +487,7 @@ function analyzeTrace(evs) {
   }
   const sumRow = (m) => Object.fromEntries([...m.entries()].map(([k, v]) => [k, { n: v.length, p50: pct(v, 0.5), p95: pct(v, 0.95), max: Math.max(...v) }]));
   out.eventLatency = sumRow(lat);
-  out.eventLatencyPresented = sumRow(latP); // events whose own latency is >2ms: coalesced events are reported with ~0
+  out.eventLatencyPresented = sumRow(latP); // Coalesced events report about 0, so require >2ms.
   out.stages = sumRow(stg);
   if (!roots.length) {
     const names = new Map();
@@ -512,7 +495,7 @@ function analyzeTrace(evs) {
     out.noEventLatencyAsyncNames = [...names.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
   }
 
-  // ---- gesture window: first MOUSE_PRESSED to last MOUSE_RELEASED (event generation times) ----
+  // ---- gesture window: first press to last release ----
   const pressed = roots.filter((r) => /PRESSED/.test(r.type)).map((r) => r.ts), released = roots.filter((r) => /RELEASED/.test(r.type)).map((r) => r.ts);
   const allTs = roots.map((r) => r.ts);
   const w0 = pressed.length ? Math.min(...pressed) : allTs.length ? Math.min(...allTs) : Math.min(...X.map((e) => e.ts));
@@ -560,13 +543,13 @@ function analyzeTrace(evs) {
     }
     const raster = X.filter((e) => e.pid === mainPid && inWin(e) && e.name === "RasterTask");
     if (raster.length) out.mainPerFrame.RasterTaskMsPerFrame_allThreads = raster.reduce((a, e) => a + e.dur, 0) / 1000 / nf;
-    // per-type input handler time (the real synchronous cost of the handlers, from EventDispatch)
+    // Per-type handler time, from EventDispatch.
     const ed = new Map();
     for (const e of mx) if (e.name === "EventDispatch") push(ed, e.args?.data?.type ?? "?", e.dur / 1000);
     out.eventDispatch = Object.fromEntries([...ed.entries()].filter(([, v]) => v.length >= 3).sort((a, b) => b[1].length - a[1].length).slice(0, 5).map(([k, v]) => [k, { n: v.length, p50: pct(v, 0.5), p95: pct(v, 0.95), max: Math.max(...v) }]));
   }
 
-  // ---- thread busy (any RunTask flavour present) and GPU ----
+  // ---- thread busy and GPU ----
   const busyBy = new Map();
   for (const e of X) if (inWin(e) && isRun(e)) {
     const nm = `${(pname.get(e.pid) ?? e.pid)}/${tname.get(key(e)) ?? e.tid}`;

@@ -1,13 +1,7 @@
-// Visual parity screenshots of the Signal Field on the playing heavy graph, over CDP.
+// Signal Field parity screenshots. Needs port 9222.
 // Usage: node shots-field.mjs <outDir> <prefix> [scales]
-// Launch Loom with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222
-// first (run-perf.ps1 -FieldShots does that). Unlike shots.mjs the field draws
-// here. Builds the same light 98-node graph, plays it, then for every entry of
-// `scales` (comma-separated field resolution scales applied through
-// window.__loomSignalField.tune; "-" leaves the build as is, for a build that
-// predates the tune API) writes <prefix>[-s<scale>]-fit.png, -zoom1.png (mid
-// zoom), -zoom2.png (zoomed in) and -wire.png (a close-up of one wire's plume).
-// Prints the field's stats after each set.
+// Writes: fit, zoom1, zoom2 and wire PNGs per scale.
+// Scale "-" keeps the build's default.
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -89,7 +83,7 @@ for (const scale of SCALES) {
   console.log("zoom2", await zoomOf());
   await shot(`${tag}-zoom2`);
 
-  // Close-up: the first audio wire at the largest zoom, plume and all.
+  // Close-up of the first audio wire, max zoom.
   await fit();
   const wire = await evaluate(`(() => {
     const e = [...document.querySelectorAll('.react-flow__edge')].find((el) => el.querySelector('path'));

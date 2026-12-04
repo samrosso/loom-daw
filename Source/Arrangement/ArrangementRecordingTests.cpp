@@ -58,7 +58,7 @@ namespace
         return s;
     }
 
-    // The value a lane's flattened curve gives at `ppq`, as the audio side reads it.
+    // Flattened curve value at `ppq`, as audio reads it.
     float laneValueAt (const ArrangementState& s, NodeId node, uint32_t param, double ppq)
     {
         const auto* lane = findArrangementAutomationLane (s, node, param);
@@ -67,9 +67,8 @@ namespace
 }
 
 /**
-    Automation record, the pure half: writing a closed take into a lane
-    (ArrangementRecording). The ProjectController half lives in
-    AutomationRecordTests.cpp.
+    Pure take writing: ArrangementRecording.
+    Controller half: AutomationRecordTests.cpp.
 */
 class ArrangementRecordingTests final : public juce::UnitTest
 {
@@ -120,7 +119,7 @@ private:
 
         beginTest ("automation take: neighbours are cut with their curves kept in place");
         {
-            // A ramp 0..1 over [0, 16), a take over [4, 8).
+            // Ramp 0..1 over 0 to 16. Take over 4 to 8.
             auto s = recSong (32.0, { recAutomationLane (node, param, { recCurveClip (1, 0.0, 16.0,
                                          { { 0.0, 0.0f, 0.0f }, { 16.0, 1.0f, 0.0f } }) }) });
             const auto before2 = laneValueAt (s, node, param, 2.0);
@@ -182,7 +181,8 @@ private:
             expect (lane != nullptr);
             if (lane == nullptr)
                 return;
-            // Auto [0,4), In1 [4,8), In2 [8,10), gap [10,12), In3 [12,16), Auto [16,32)
+            // Starts: Auto 0, In1 4, In2 8.
+            // Gap 10, In3 12, Auto 16.
             expectEquals ((int) lane->clips.size(), 5);
             if (lane->clips.size() != 5)
                 return;

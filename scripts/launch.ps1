@@ -1,24 +1,19 @@
 <#
 .SYNOPSIS
-    Launches an isolated Loom GUI for an agent to drive over CDP.
+    Launches an isolated Loom GUI to drive over CDP.
 
 .DESCRIPTION
-    Runs a snapshot copy of Loom.exe (scripts/lib/LoomRun.ps1) as an allowed
-    second instance, with its own loom.log, its own WebView2 profile and a
-    free remote-debugging port. Several agents can each run one, next to the
-    user's own Loom, and build\ stays free to relink.
-
-    Prints PID, CDP port and log path, then returns. Drive it with a node
-    script importing scripts/perf/cdp.mjs, with LOOM_CDP_PORT set to the
-    printed port. Stop it with Stop-Process -Id <pid> when done.
+    Runs a snapshot copy with own log and WebView2 profile.
+    Prints PID, CDP port and log path, then returns.
+    Drive it via scripts/perf/cdp.mjs with LOOM_CDP_PORT set.
+    Stop with Stop-Process -Id <pid>.
 
 .PARAMETER Uncapped
-    Disables vsync and the frame-rate limit, for frame-time benchmarks
-    that need numbers above the display refresh.
+    Disables vsync and frame limit, for benchmarks.
 
 .PARAMETER Project
-    Optional .loomproj to open at launch. Must live under plain %TEMP%,
-    not the Claude scratchpad, which Loom.exe cannot read or write.
+    .loomproj to open. Must be under plain %TEMP%.
+    Loom.exe cannot access the Claude scratchpad.
 
 .EXAMPLE
     .\scripts\launch.ps1
@@ -30,8 +25,7 @@ param(
     [ValidateSet('ninja', 'vs')]      [string] $Generator = 'ninja',
     [switch] $Build,
     [string] $Project,
-    # Lift vsync and the frame-rate limit, so perf runs can measure above
-    # the display refresh. Benchmarks only: it burns GPU for nothing.
+    # No vsync or frame limit. Benchmarks only: burns GPU.
     [switch] $Uncapped
 )
 
@@ -40,7 +34,7 @@ $ErrorActionPreference = 'Stop'
 
 $run = Invoke-LoomBuildAndSnapshot -Config $Config -Generator $Generator -SkipBuild:(-not $Build) -Tag 'gui'
 
-# Ask the OS for a free port, then hand it to WebView2.
+# Take a free OS port for WebView2.
 $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
 $listener.Start()
 $port = $listener.LocalEndpoint.Port

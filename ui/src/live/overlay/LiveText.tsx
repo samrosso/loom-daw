@@ -1,9 +1,6 @@
 /**
- * A text readout that changes at tick rate, painted on the live overlay.
- * Renders an empty span of a fixed size (the span keeps its class, so font,
- * color and alignment come from the stylesheet) and draws `text()` into it.
- * `widthEm` must fit the longest string the readout can show: an empty span has
- * no text to size itself by.
+ * Tick-rate text painted on the live overlay.
+ * The span is empty. `widthEm` must fit the longest string.
  */
 import { useRef } from "react";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -24,7 +21,7 @@ export function LiveText({
   /** The string to show, from the live store. Called on every draw. */
   text: () => string;
   widthEm: number;
-  /** The class already sizes the span's width (a flex item): do not set one. */
+  /** Class already sizes the width: do not set one. */
   flexible?: boolean;
 }) {
   const ref = useRef<HTMLSpanElement>(null);

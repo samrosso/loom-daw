@@ -1,15 +1,7 @@
 /**
- * The Spectrogram view (the removed spec 2026-08-30-meter-node-views-design (git history)'s Phase 3, "Spectrum family") — the one 2D-canvas exception in
- * this UI (see conventions.md's "2D canvas vs. SVG" note and the design
- * spec's own "Why SVG, and the one exception" section: 96 rows x ~200
- * columns as SVG `<rect>`s would be ~19,000 elements rebuilt at 30Hz, not a
- * real option; a canvas scroll is O(1) regardless of history length).
- *
- * Consumes the exact same `bands` array SpectrumView.tsx does. The
- * scrolling bitmap lives in the node's session (meter/meterSession.ts): one
- * column per push, low frequency at the bottom, painted whether this view is
- * mounted or not. This view only copies it, so neither a tab switch nor a
- * resize clears the history.
+ * Spectrogram view, a canvas on purpose.
+ * SVG would need about 19,000 rects at 30Hz.
+ * The bitmap lives in meterSession.ts, surviving tab switches.
  */
 import { useEffect, useRef } from "react";
 import { useLiveFrame, useLiveSelector } from "@/live/useLive";
@@ -24,8 +16,7 @@ export function SpectrogramView({ nodeId, session }: { nodeId: number; session: 
   const hasBands = useLiveSelector("meterNodeState", nodeId, (m) => (m?.bands?.length ?? 0) > 0);
   const copied = useRef(-1);
 
-  // Copies the session's off-screen bitmap onto this canvas. The session
-  // paints one column per push whether this view is mounted or not.
+  // Copies the session's off-screen bitmap onto this canvas.
   const copy = () => {
     const canvas = canvasRef.current;
     const src = session.spectrogram;
@@ -37,9 +28,7 @@ export function SpectrogramView({ nodeId, session }: { nodeId: number; session: 
     copied.current = session.spectrogramColumns;
   };
 
-  // Keep the canvas's backing pixel buffer matched to its rendered CSS size,
-  // and the session's bitmap matched to it. The session scales its history
-  // into the new size, so a resize no longer clears it.
+  // Matches canvas and session bitmap to CSS size.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;

@@ -69,11 +69,7 @@ namespace
     }
 }
 
-/**
-    Arrangement panel: the pure model (normalization, flattening, JSON) and
-    its ProjectController / ProjectState integration (one undo step per
-    edit, persistence round trip, detach on a live pick).
-*/
+/** Arrangement model, JSON, and controller and persistence integration. */
 class ArrangementTests final : public juce::UnitTest
 {
 public:
@@ -350,8 +346,7 @@ private:
             expect (controller.isArrangementLive(), "undo keeps Live");
             expect (! transport.isSongEndEnabled(), "and the rebuilt arrangement stays ignored");
 
-            // Song export renders the arrangement even while Live is on,
-            // and hands Live back afterwards without ever changing it.
+            // Export renders the arrangement even with Live on.
             controller.stop();
             controller.beginSongExportArrangement();
             expect (controller.isArrangementLive(), "export keeps the saved Live state");
@@ -437,7 +432,7 @@ private:
 
         beginTest ("automation curve: the binary-search lookup matches a linear walk across a full painted clip of steps");
         {
-            // 256 painted steps, two points each, the most a clip may hold.
+            // 256 painted steps at two points each: the clip maximum.
             std::vector<AutomationCurvePoint> pts;
             for (int s = 0; s < arrangementLimits::maxPointsPerClip / 2; ++s)
             {
@@ -560,7 +555,7 @@ private:
             const auto range = param->range;
             const float knob = param->defaultValue;
 
-            // Full sweep over bar 1, silent gap over bar 2, song of 2 bars.
+            // Sweep in bar 1, silent gap in bar 2.
             expect (controller.setArrangement (song (8.0, { automationLane (gain, paramId, { curveClip (1, 0.0, 4.0,
                                                     { { 0.0, 1.0f, 0.0f }, { 4.0, 1.0f, 0.0f } }) }) })));
 
@@ -657,7 +652,7 @@ private:
                 return;
             expect (! live->isArrangementMode());
 
-            // A clip ending at beat 42 needs 11 bars, more than the default 8.
+            // Ends at beat 42: needs 11 bars, not 8.
             AudioLoopTrackDescriptor track;
             AudioLoopClipDescriptor c;
             c.startBeat = 40.0;
@@ -750,7 +745,7 @@ private:
                 return;
             expect (! live->isArrangementMode());
 
-            // A note ending at beat 42 needs 11 bars, more than the default 8.
+            // Ends at beat 42: needs 11 bars, not 8.
             controller.setPianoRollNotes (roll, { { 60, 40.0, 2.0, 1.0f } }, 8.0);
 
             expect (controller.setNodeInArrangement (roll, true));

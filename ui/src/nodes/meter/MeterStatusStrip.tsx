@@ -1,13 +1,7 @@
 /**
- * One thin row under the Meter's tabs, on every view except Level (which
- * already shows all of it): L/R peak bars, short-term loudness, the max peak
- * since the last reset and the clip count. So a Spectrum or Scope reading
- * never hides that the signal is clipping.
- *
- * Reads the node's session (meter/meterSession.ts), which steps the same
- * ballistics, max latch and clip baseline the Level view shows, so the
- * numbers here and there always agree. Labels are DOM; the bars and digits
- * are painted on the live overlay.
+ * Status row on every Meter view except Level.
+ * Keeps clipping visible: peaks, short-term, max, clip count.
+ * Reads meterSession.ts, so numbers match the Level view.
  */
 import { useRef } from "react";
 import { liveStore } from "@/live/liveStore";

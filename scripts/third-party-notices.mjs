@@ -1,12 +1,9 @@
-// Writes THIRD_PARTY_NOTICES.txt: the licence text of every third-party
-// component compiled into Loom.exe. MIT, BSD, ISC, zlib and OFL all require
-// their notice to travel with a binary, so package.ps1 runs this and the
-// installer ships the result next to Loom.exe.
+// Writes THIRD_PARTY_NOTICES.txt for everything inside Loom.exe.
+// Those licences require notices to travel with binaries.
+// Fails if any licence text is missing.
 //
 // Usage: node scripts/third-party-notices.mjs [outFile]
-// Default outFile: build/THIRD_PARTY_NOTICES.txt
-//
-// Fails, rather than writing a partial file, if any licence text is missing.
+// Default: build/THIRD_PARTY_NOTICES.txt
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,11 +14,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const outFile = path.resolve(process.argv[2] ?? path.join(repoRoot, 'build', 'THIRD_PARTY_NOTICES.txt'));
 const juceModules = path.join(repoRoot, 'ThirdParty', 'JUCE', 'modules');
 
-// Native code linked into Loom.exe. JUCE deps listed are the ones reachable
-// from the modules in CMakeLists.txt's target_link_libraries, with the
-// formats Loom enables (VST3, ASIO). Ableton Link and its bundled asio are
-// header-only, compiled into Source/Sync/LinkSession.cpp. juce_javascript, juce_opengl, the LV2
-// host and the AAX/AU plugin client are not linked.
+// Native code linked into Loom.exe.
+// JUCE deps follow CMakeLists.txt modules and enabled formats.
+// Link and asio are header-only.
 const native = [
   { name: 'JUCE', licence: 'AGPLv3 (Loom uses JUCE under the AGPLv3 option)', file: path.join(repoRoot, 'ThirdParty', 'JUCE', 'LICENSE.md') },
   { name: 'FLAC (via JUCE)', licence: 'BSD', file: path.join(juceModules, 'juce_audio_formats', 'codecs', 'flac', 'Flac Licence.txt') },
@@ -42,7 +37,7 @@ const native = [
   { name: 'Microsoft WebView2 SDK loader (static)', licence: 'BSD-3-Clause', file: findWebView2Licence() },
 ];
 
-// JUCE's own CMake globs these two NuGet folders for the WebView2 package.
+// JUCE's CMake globs these NuGet folders for WebView2.
 function findWebView2Licence() {
   const roots = [
     path.join(process.env.LOCALAPPDATA ?? '', 'PackageManagement', 'NuGet', 'Packages'),
@@ -59,8 +54,7 @@ function findWebView2Licence() {
   return null;
 }
 
-// npm packages bundled into ui/dist (embedded in Loom.exe): every non-dev
-// entry of the lockfile. juce-framework-frontend is part of JUCE, above.
+// npm: every non-dev lockfile entry. JUCE frontend is above.
 function npmComponents() {
   const uiDir = path.join(repoRoot, 'ui');
   const lock = JSON.parse(fs.readFileSync(path.join(uiDir, 'package-lock.json'), 'utf8'));
@@ -80,8 +74,7 @@ function npmComponents() {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// A few MIT packages publish no LICENSE file. Rebuild the standard text
-// from package.json's author, which is what the licence field asserts.
+// Some MIT packages ship no LICENSE. Rebuild from author.
 function mitText(dir) {
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   const author = typeof pkg.author === 'string' ? pkg.author : pkg.author?.name;

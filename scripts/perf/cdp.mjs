@@ -1,9 +1,7 @@
-// Minimal CDP helper for the perf scripts that attach to a running Loom
-// (WebView2 remote debugging on port 9222, as run-perf.ps1 sets up).
+// Minimal CDP helper. Port defaults to 9222.
 import { setTimeout as sleep } from "node:timers/promises";
 
-// scripts/launch.ps1 picks a free port per run and exports LOOM_CDP_PORT,
-// so agents driving their own Loom never attach to each other's.
+// launch.ps1 sets a per-run port, so agents never cross.
 const PORT = process.env.LOOM_CDP_PORT || "9222";
 
 async function target() {
@@ -18,8 +16,7 @@ async function target() {
   throw new Error("no CDP target");
 }
 
-// A WebView2 process from a previous run can still answer /json briefly
-// after Loom exits, so retry until a socket actually opens.
+// Stale WebView2 may answer /json. Retry until connected.
 export async function open() {
   let ws = null;
   for (let i = 0; i < 60 && ws === null; i++) {
@@ -60,7 +57,7 @@ export async function open() {
     if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
     return r.result.value;
   };
-  // Calls a JUCE native function directly, with promise ids far above the app's own.
+  // Calls native functions with promise ids above the app's.
   const call = (name, ...params) =>
     evaluate(`new Promise((r) => {
       const id = 2e9 + Math.floor(Math.random() * 1e6);

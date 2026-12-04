@@ -1,19 +1,10 @@
 /**
- * CPU tile binning for the Signal Field shader. Each frame SignalField.tsx
- * hands every emitting segment to a TileBinner, which lists it in every
- * screen-space tile (FIELD_TILE_SIZE field-buffer pixels square) its own reach
- * overlaps. The shader then finds its tile from gl_FragCoord and loops over
- * that tile's few segments only, instead of testing every live segment.
- *
- * Two outputs are uploaded as integer textures (see glUtils.ts):
- *  - `header`, one uint32 per tile: (offset << 8) | count.
- *  - `list`, the flat segment indices, FIELD_LIST_WIDTH per row.
- * Indices inside a tile stay in ascending segment order, so one edge's chords
- * stay contiguous and the shader's strongest-segment-per-edge logic keeps
- * working unchanged.
- *
- * All arrays are allocated once (list) or on resize (per-tile scratch); a frame
- * allocates nothing. Tile coordinates run bottom-up, matching gl_FragCoord.
+ * CPU tile binning for the Signal Field shader.
+ * Each segment is listed in every tile it reaches.
+ * `header`: one uint32 per tile, offset << 8 | count.
+ * `list` holds segment indices, FIELD_LIST_WIDTH per row.
+ * Indices stay ascending, keeping one edge's chords contiguous.
+ * A frame allocates nothing. Tile rows run bottom-up.
  */
 import {
   FIELD_LIST_WIDTH,
@@ -29,14 +20,14 @@ export interface TileBinStats {
   nonEmptyTiles: number;
   // Most segments any one tile lists.
   maxPerTile: number;
-  // Segment-in-tile placements dropped by the per-tile cap or the list capacity.
+  // Placements dropped by tile cap or list capacity.
   overflow: number;
 }
 
 export class TileBinner {
   tilesX = 0;
   tilesY = 0;
-  // Packed (offset << 8) | count per tile, row-major from the bottom-left tile.
+  // offset << 8 | count per tile, bottom-left first.
   header = new Uint32Array(0);
   // Flat segment indices, `listRows` rows of FIELD_LIST_WIDTH used this frame.
   readonly list = new Uint16Array(FIELD_MAX_LIST_ENTRIES);
@@ -64,9 +55,8 @@ export class TileBinner {
     this.stats.overflow = 0;
   }
 
-  // Lists segment `index` (also its slot in the segment texture) in every tile
-  // within `reach` field-buffer pixels of the chord (x0,y0)-(x1,y1), all in
-  // buffer pixels with y up. Indices must be added in ascending order.
+  // `reach` and coordinates are buffer pixels, y up.
+  // Indices must be added in ascending order.
   add(index: number, x0: number, y0: number, x1: number, y1: number, reach: number, emission: number): void {
     const tx0 = Math.max(0, Math.floor((Math.min(x0, x1) - reach) / FIELD_TILE_SIZE));
     const tx1 = Math.min(this.tilesX - 1, Math.floor((Math.max(x0, x1) + reach) / FIELD_TILE_SIZE));
@@ -86,9 +76,8 @@ export class TileBinner {
           counts[tile] = count + 1;
           continue;
         }
-        // Full: drop the weakest of the listed segments and this one. An
-        // eviction shifts the tail down and appends, so the order stays
-        // ascending; a tie keeps the earlier segment.
+        // Full: drop the weakest. Order stays ascending.
+        // Ties keep the earlier segment.
         this.stats.overflow++;
         let weakest = 0;
         let weakestEmission = this.emissions[scratch[base]];

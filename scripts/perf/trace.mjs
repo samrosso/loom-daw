@@ -1,5 +1,4 @@
-// Records a devtools timeline trace + CPU profile of the already-loaded heavy
-// graph while playing, and summarizes where main-thread time goes.
+// Devtools trace plus CPU profile of the playing graph.
 // Usage: node trace.mjs <outDir> [reload=1] [label]
 import fs from "node:fs";
 import path from "node:path";
@@ -7,11 +6,8 @@ import path from "node:path";
 const OUT = process.argv[2] ?? ".";
 const RELOAD = (process.argv[3] ?? "1") === "1";
 const LABEL = process.argv[4] ?? "trace";
-// Mode (argv[5]): "visible" traces as is. "hidden" injects what
-// 06-playing-graph-hidden uses: the field canvas and the whole React Flow
-// renderer are display:none and the field's shader draw is a no-op (display:none
-// alone leaves the WebGL context drawing). "field-off" keeps the graph visible
-// and only makes the shader draw a no-op, like 08-playing-field-draw-off.
+// Mode argv[5]: "visible", "hidden" or "field-off".
+// They match profile.mjs scenarios 06 and 08.
 const MODE = process.argv[5] ?? "visible";
 const NO_GL_DRAW = `(() => { const P = WebGL2RenderingContext.prototype; P.__origDraw ??= P.drawArrays; P.drawArrays = function () {}; })()`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -106,7 +102,7 @@ const threadNames = new Map(traceEvents.filter((e) => e.name === "thread_name").
 const mainKey = [...byThread.entries()].sort((a, b) => b[1] - a[1])[0][0];
 console.log("main thread", mainKey, threadNames.get(mainKey));
 
-// Self time per event name on the main thread (subtract direct children).
+// Main-thread self time per event name, minus children.
 function selfTimes(key) {
   const evs = complete.filter((e) => `${e.pid}:${e.tid}` === key).sort((a, b) => a.ts - b.ts || b.dur - a.dur);
   const self = new Map();
@@ -124,7 +120,7 @@ const fmt = (rows, total) => rows.slice(0, 18).map(([n, us]) => `${(us / 1000).t
 const span = 6e6;
 console.log("--- main thread self time over 6s ---\n" + fmt(selfTimes(mainKey), span));
 
-// Other busy threads (compositor, raster, GPU).
+// Compositor, raster, GPU and other busy threads.
 const perThread = new Map();
 for (const e of complete) { const k = `${e.pid}:${e.tid}`; perThread.set(k, (perThread.get(k) ?? 0) + 0); }
 const busy = [...perThread.keys()].map((k) => {

@@ -11,9 +11,7 @@ namespace
 {
     constexpr double epsilon = 1.0e-6;
 
-    // An automation clip's points: finite, clamped into the clip and their
-    // ranges, sorted, capped, at least one. A clip with none gets one flat
-    // point at the middle of the sweep, so it always has a value.
+    // Clamps and sorts points. A pointless clip gets one mid point.
     void normalizePoints (ArrangementClip& c)
     {
         auto& pts = c.points;
@@ -64,8 +62,7 @@ namespace
 
             if (automation)
             {
-                // The switch fields mean nothing here; pinned so equality
-                // and persistence never see noise in them.
+                // Pin unused switch fields, so equality ignores noise.
                 c.kind = ArrangementSegmentKind::Auto;
                 c.inputPort = 0;
                 continue;
@@ -77,8 +74,7 @@ namespace
             if (kindValue < 0 || kindValue > 2)
                 c.kind = ArrangementSegmentKind::Auto;
 
-            // Same pruning spirit as removeMidiSwitchInput pruning rotation
-            // steps: an input that no longer exists falls back to Auto.
+            // A removed input falls back to Auto.
             if (c.kind == ArrangementSegmentKind::Input
                 && std::find (inputPorts.begin(), inputPorts.end(), c.inputPort) == inputPorts.end())
                 c.kind = ArrangementSegmentKind::Auto;
@@ -90,8 +86,7 @@ namespace
         std::stable_sort (clips.begin(), clips.end(),
                           [] (const ArrangementClip& a, const ArrangementClip& b) { return a.startBeats < b.startBeats; });
 
-        // No overlap: a clip starting inside the previous one loses the
-        // overlapped part, and disappears if nothing usable is left.
+        // Later clips lose the overlap, or vanish.
         std::vector<ArrangementClip> kept;
         kept.reserve (clips.size());
         for (auto& c : clips)
@@ -108,9 +103,7 @@ namespace
                     if (c.lengthBeats < arrangementMinClipBeats - epsilon)
                         continue;
 
-                    // The curve stays where it was in the song: shift it
-                    // with the new start. normalizePoints() clamps what
-                    // falls before it.
+                    // Shift points so the curve stays put in song.
                     for (auto& p : c.points)
                         p.offsetBeats -= cut;
                 }
@@ -128,9 +121,8 @@ namespace
                 normalizePoints (c);
     }
 
-    // Bar 1's meter clamped; changes clamped, inside the song limit, sorted
-    // by bar, one per bar (the first wins), capped. Runs before anything
-    // measured in bars, since the song limit itself depends on it.
+    // Must run before anything measured in bars.
+    // The song limit depends on meter.
     void normalizeMeter (ArrangementState& state)
     {
         state.beatsPerBar = arrangementClampNumerator (state.beatsPerBar);
@@ -158,9 +150,7 @@ namespace
         changes = std::move (unique);
     }
 
-    // Tempo points: finite, after beat 0 (beat 0 is the project tempo) and
-    // before the song limit, tempos clamped, sorted, unique starts (the
-    // first wins), capped.
+    // Beat 0 is the project tempo. Duplicates: first wins.
     void normalizeTempoPoints (std::vector<ArrangementTempoPoint>& points, double maxSongBeats)
     {
         points.erase (std::remove_if (points.begin(), points.end(),
@@ -218,8 +208,7 @@ namespace
         markers = std::move (unique);
     }
 
-    // Every clip and marker gets a unique non-zero id; a missing or
-    // duplicate one is minted fresh, above every id already in use.
+    // Unique non-zero ids for clips and markers.
     void normalizeIds (ArrangementState& state)
     {
         ArrangementItemId next = juce::jmax<ArrangementItemId> (1, state.nextId);
@@ -269,7 +258,7 @@ void normalizeArrangement (ArrangementState& state, const ArrangementTargets& ta
     normalizeMeter (state);
     const double maxSongBeats = arrangementBeatOfBar (state, arrangementLimits::maxSongBars);
 
-    // Lanes: existing targets only, no duplicates (the first wins), capped.
+    // Lanes: existing targets only, no duplicates, capped. First wins.
     {
         std::vector<ArrangementLane> lanes;
         std::set<NodeId> seenSwitches;
@@ -322,8 +311,7 @@ void normalizeArrangement (ArrangementState& state, const ArrangementTargets& ta
         state.lanes = std::move (lanes);
     }
 
-    // A height outside the limits clamps; 0 keeps the kind's default.
-    // A lane color that is not a hex falls back to the default.
+    // 0 keeps default height. Invalid colors reset.
     for (auto& lane : state.lanes)
     {
         if (lane.heightPx != 0)
@@ -341,8 +329,7 @@ void normalizeArrangement (ArrangementState& state, const ArrangementTargets& ta
     normalizeTempoPoints (state.tempoPoints, maxSongBeats);
     normalizeIds (state);
 
-    // A row holding data is always shown: this is also what reveals the
-    // rows of a project saved before they could be hidden.
+    // Rows holding data are always shown, older projects included.
     state.tempoLaneShown = state.tempoLaneShown || ! state.tempoPoints.empty();
     state.meterRowShown = state.meterRowShown || ! state.meterChanges.empty();
 
@@ -352,9 +339,8 @@ void normalizeArrangement (ArrangementState& state, const ArrangementTargets& ta
         state.songEndBeats = 0.0;
     state.songEndBeats = juce::jmin (state.songEndBeats, maxSongBeats);
 
-    // Loop region: 0 end means the whole song. End clamps to the song end,
-    // start below end, and a region shorter than one snap step resets to
-    // the whole song. No song: Loop is disabled.
+    // Loop end 0 means the whole song.
+    // Too-short regions reset to the whole song.
     if (state.songEndBeats <= 0.0)
     {
         state.loopEnabled = false;
