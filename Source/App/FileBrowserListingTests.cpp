@@ -18,9 +18,7 @@ namespace
         ~TempDirectory() { dir.deleteRecursively(); }
     };
 
-    // Same writeConstantWavFile precedent ProjectControllerTests.cpp
-    // already established — a tiny but real, readable WAV file, not just a
-    // renamed empty file.
+    // A tiny, real, readable WAV file.
     void writeWavFile (const juce::File& file, int lengthSamples = 100)
     {
         juce::WavAudioFormat format;
@@ -44,13 +42,7 @@ namespace
     }
 }
 
-/**
-    On-demand directory listing backing the Files tab and the Sampler node's
-    picker popover.
-    One level at a time, per the user's explicit request: nothing is
-    pre-scanned, a folder's contents are read only when the user navigates
-    into it.
-*/
+/** On-demand, one-level directory listing. */
 class FileBrowserListingTests final : public juce::UnitTest
 {
 public:

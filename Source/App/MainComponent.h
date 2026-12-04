@@ -25,28 +25,15 @@ namespace loom
 {
 
 /**
-    Hosts the web UI and the real audio device, and owns the native bridge.
+    Hosts the web UI and audio device, owns the bridge.
 
-    The bridge is split by domain into BridgeModules (Source/App/Bridge/):
-    graph edits, per-node edits, recording, transport and arrangement,
-    plugins, files, settings, MIDI, project file, window chrome and the live
-    node readouts. Each module registers its own native functions, owns the
-    state only it uses, and does its own share of the 30Hz tick. This class
-    only wires them together: it owns the shared engine objects every module
-    reaches through BridgeContext, builds the WebView from every module's
-    functions, and runs the tick that calls each module in turn.
+    Bridge domains live in BridgeModules, Source/App/Bridge/.
+    This class owns shared objects and runs the tick.
 
-    §4.1: deviceManager opens the system's default device and drives
-    audioEngine, which forwards each callback into
-    controller.getAudioProcessorGraph().processBlock(). The device stays
-    open for the app's whole life, feeding the graph every callback
-    regardless of transport state, so hosted plugins keep processing
-    continuously (§2.3). Play/Stop only gate TransportState's own flag.
+    §4.1: the device stays open for the app's life.
+    So plugins process continuously, playing or not.
 
-    §6.1: push events exist because a plugin's own GUI, host automation, a
-    MIDI controller or the audio thread can change state the frontend didn't
-    initiate, which store.ts's pull-after-mutate design has no other way to
-    learn about.
+    §6.1: push events cover changes the UI didn't initiate.
 */
 class MainComponent final : public juce::Component,
                             private juce::Timer
@@ -63,23 +50,20 @@ public:
     /// Message thread, once the page has its graph.
     std::function<void()> onFrontendReady;
 
-    /// Message thread, around a load the user started in this window.
+    /// Message thread, around a user-started load here.
     std::function<void (const juce::String& name)> onProjectLoadStarting;
     std::function<void (bool ok)> onProjectLoadEnded;
 
-    /** Every way out of Loom lands here: the window's close, Alt+F4, the
-        toolbar's close button and a Windows shutdown or logoff. With no
-        unsaved changes it calls `quitApp` right away. Otherwise it asks
-        Save, Don't Save or Cancel and calls `quitApp` only once the user
-        lets it go. `promptClosed` runs whenever a prompt ends without
-        quitting. A second request while one is open is ignored. */
+    /** Every way out of Loom lands here.
+        Prompts when there are unsaved changes.
+        `promptClosed` runs if a prompt ends without quitting.
+        Requests while one is open are ignored. */
     void requestQuit (std::function<void()> quitApp, std::function<void()> promptClosed);
 
     [[nodiscard]] bool hasUnsavedChanges() const noexcept { return controller.isDirty(); }
 
-    /** The session is ending with unsaved changes and the user did not
-        answer the prompt. Writes the project to a new recovery file, never
-        over the user's own one. Returns that file, or {} on failure. */
+    /** Writes unsaved work to a new recovery file.
+        Never overwrites. Returns {} on failure. */
     juce::File saveRecoveryCopy();
 
 private:
@@ -92,25 +76,13 @@ private:
 
     juce::WebBrowserComponent::Options buildOptions();
 
-    // ~30Hz: polls every node's live state once, then hands it to each
-    // module's tick in a fixed order. Everything pushed in between is
-    // coalesced into one "tick-batch" emission (see BridgeEvents).
-    //
-    // Perf debug instrumentation, chasing reports of the UI freezing or
-    // stuttering on large graphs. Two signals, both logged to loom.log only
-    // past a threshold so a healthy session stays quiet:
-    //   "PERF stall": the gap since the previous tick's start was much more
-    //   than the ~33ms a 30Hz timer implies. The message thread was blocked
-    //   on something else between ticks (a slow bridge call, layout, WebView2).
-    //   "PERF slow tick": this tick's own work took too long, broken down
-    //   per module section alongside the current node/edge count.
+    // ~30Hz: polls once, then ticks each module.
+    // Pushes are batched into one "tick-batch".
+    // Logs "PERF stall" and "PERF slow tick" past thresholds.
     void timerCallback() override;
 
-    // Declaration order matters: audioEngine binds a reference into
-    // controller's graph (and into samplePreviewPlayer too), and
-    // deviceManager's audio callback fires as soon as addAudioCallback()
-    // runs, so controller, samplePreviewPlayer and audioEngine must all be
-    // fully constructed before deviceManager can be touched.
+    // Order matters: audioEngine references controller and
+    // samplePreviewPlayer. Construct all before deviceManager.
     ProjectController controller;
     SamplePreviewPlayer samplePreviewPlayer;
     LoomAudioEngine audioEngine { controller.getAudioProcessorGraph(), controller.getTransportState(),
@@ -125,9 +97,7 @@ private:
     BridgeEvents events;
     BridgeContext context { controller, appSettings, deviceManager, audioEngine, samplePreviewPlayer, events, *this };
 
-    // Every module after `context`, which they bind. Their native functions
-    // capture `this`, so they must outlive webBrowser: declared before it,
-    // destroyed after it.
+    // Modules capture `this`, so declare before webBrowser.
     GraphBridge graphBridge { context };
     NodeEditBridge nodeEditBridge { context };
     RecordingBridge recordingBridge { context };
@@ -143,15 +113,10 @@ private:
 
     std::unique_ptr<juce::WebBrowserComponent> webBrowser;
 
-    // Previous tick's hi-res start timestamp, for the "PERF stall" check.
-    // 0.0 until the first tick, so no stall check fires before then.
+    // For "PERF stall". 0.0 until the first tick.
     double lastTimerTickStartMs = 0.0;
 
-    // Ticks since the tick batch last forgot what it sent. The batch's
-    // identical-payload skip is stateful, so a frontend that somehow missed
-    // an emission would stay stale until that value next changed; re-sending
-    // everything once a second bounds that rather than relying on every
-    // load/undo path remembering to invalidate.
+    // Ticks since the batch last forgot sent values.
     int ticksSinceBatchResync = 0;
     static constexpr int batchResyncTicks = 30;
 

@@ -1,7 +1,6 @@
 #pragma once
 
-// juce::ValueTree::Listeners ProjectController attaches to its project tree,
-// moved out of ProjectController.h. Private to ProjectController.
+// ValueTree listeners private to ProjectController.
 
 #include "../Graph/GraphTypes.h"
 
@@ -14,14 +13,7 @@
 namespace loom
 {
 
-// Autosave/isDirty support: a plain juce::ValueTree::Listener (rather
-// than a ChangeListener on projectState's private UndoManager, which
-// ProjectController has no accessor for) attached to
-// projectState.getTree() in ProjectController's constructor. Every
-// override just sets `dirty = true`; none needs to inspect what changed,
-// only that something did, since isDirty()'s only consumer (the autosave
-// timer) treats any change the same way.
-// ProjectController::saveProjectToFile()/loadProjectFromFile() clear it.
+// Any tree change sets `dirty`, for autosave.
 struct DirtyTracker final : public juce::ValueTree::Listener
 {
     bool dirty = false;
@@ -31,26 +23,11 @@ struct DirtyTracker final : public juce::ValueTree::Listener
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override { dirty = true; }
 };
 
-// "Which nodes has the tree actually touched" signal, same
-// DirtyTracker-shaped juce::ValueTree::Listener precedent as above. Used
-// two ways by two ProjectController owners, sharing this type since both
-// just need "which node id(s) did a span of tree mutations touch":
-// undo()/redo()
-// construct their own local instance, scoped ON (attached/detached
-// around) a single projectState.undo()/redo() call rather than
-// permanently attached. See undo()/redo()'s .cpp comment for why a
-// byte-comparison against NodeDescriptor::pluginState (the first attempt)
-// was unreliable: pluginState is only populated at an explicit save, so
-// it's stale/empty for most of a session regardless of whether a node
-// changed. juce::UndoManager replays every property/child change
-// synchronously within undo()/redo(), so every callback here fires
-// bracketed by attach/detach with nothing missed. saveTouchedTracker
-// (a ProjectController member) is the other owner, a single instance
-// permanently attached for the life of its ProjectController, backing
-// autosaveToFile()'s
-// incremental plugin-state capture. Either way, walks each changed tree
-// up to its owning top-level "Node" child and records that node's id;
-// the particular property/child that changed doesn't matter.
+// Records which top-level Nodes tree mutations touched.
+//
+// undo()/redo() attach a local one around a single call.
+// saveTouchedTracker stays attached, for autosave.
+// Byte-comparing pluginState failed: it's usually stale.
 struct TouchedNodeTracker final : public juce::ValueTree::Listener
 {
     std::unordered_set<NodeId> touchedNodeIds;
@@ -69,36 +46,26 @@ struct TouchedNodeTracker final : public juce::ValueTree::Listener
             touchedNodeIds.insert (static_cast<NodeId> (static_cast<int64_t> (node.getProperty ("id"))));
     }
 
-    // undo()/redo()'s fast-path signal: stays true only while every
-    // change seen is a Param's value property (paramDefault) or a
-    // Node's canvas x/y. Any child add/remove/reorder, or any other
-    // property, clears it. Only recorded when constructed with true.
+    // True while only param values and x/y changed.
+    // Only recorded when constructed with true.
     bool onlyParamValuesAndPositions = true;
     std::vector<std::pair<NodeId, uint32_t>> changedParams;
     std::unordered_set<NodeId> movedNodeIds;
 
-    // undoOrRedo()'s second fast-path signal: stays true only while every
-    // change seen is a top-level Node/Edge child added or removed (no
-    // property edit but a Node's canvas x/y, no reorder, no nested
-    // child, no other root child). The ids are what that step
-    // added/removed.
+    // True while only top-level Nodes/Edges
+    // were added or removed. x/y moves allowed.
     bool onlyTopLevelNodesAndEdges = true;
     std::vector<NodeId> addedNodeIds, removedNodeIds;
     std::vector<EdgeId> addedEdgeIds, removedEdgeIds;
 
-    // Arrangement panel: the third fast-path signal. True only while
-    // every change seen is inside the root-level Arrangement child (an
-    // arrangement edit's wholesale replace is one root child removal
-    // plus one add). Such a step needs no graph rebuild at all, just
-    // ProjectController::rebuildArrangementFromProjectState().
+    // True while changes stay inside the Arrangement child.
+    // Such steps need no graph rebuild.
     bool onlyArrangement = true;
     bool sawArrangement = false;
 
-    // The fourth signal, for tryApplyNodeUndoDelta(): stays true only
-    // while every change seen is inside an existing top-level Node, a
-    // root Node replaced under its own id, a property of a top-level
-    // Edge, the root's tempo, or the Arrangement child. No Edge is added
-    // or removed. The edge ids are the Edges whose properties changed.
+    // For tryApplyNodeUndoDelta(): only changes inside
+    // existing nodes, edge props, tempo or Arrangement.
+    // The ids are edges with changed properties.
     bool onlyNodeInternalsAndEdgeProps = true;
     std::unordered_set<EdgeId> changedEdgeIds;
     bool tempoChanged = false;
@@ -111,8 +78,8 @@ struct TouchedNodeTracker final : public juce::ValueTree::Listener
         return false;
     }
 
-    // The step-detail fields above are only recorded when true, so the
-    // permanently attached saveTouchedTracker does not grow them forever.
+    // Step details recorded only when true.
+    // So the permanent tracker doesn't grow.
     explicit TouchedNodeTracker (bool recordStepDetailsIn = false) : recordStepDetails (recordStepDetailsIn) {}
 
     void valueTreePropertyChanged (juce::ValueTree& vt, const juce::Identifier& property) override
@@ -194,10 +161,7 @@ private:
     void recordTopLevelChild (const juce::ValueTree& parent, const juce::ValueTree& child,
                               std::vector<NodeId>& nodeIds, std::vector<EdgeId>& edgeIds)
     {
-        // A root-level Arrangement replace rides along with a node
-        // add/remove (deleting a switch prunes its lane in the same
-        // step) without disqualifying the delta path: the arrangement
-        // is rebuilt separately after every undo/redo.
+        // Arrangement replaces don't disqualify the delta path.
         if (isInArrangement (child) || isInArrangement (parent))
         {
             sawArrangement = true;
@@ -205,11 +169,8 @@ private:
         }
         onlyArrangement = false;
 
-        // A child added to or removed from inside a Node is that node's
-        // own state. So is a root Node removed and re-added under the
-        // same id (ProjectState::replaceNode, a sample load); undoOrRedo
-        // checks that pairing on addedNodeIds/removedNodeIds. Anything
-        // else at the root is not.
+        // Changes inside a Node are its own state.
+        // So is a same-id replaceNode, checked later.
         const bool rootNode = ! parent.getParent().isValid() && child.getType() == juce::Identifier ("Node");
         if (! rootNode && ! findOwningNode (parent).isValid())
             onlyNodeInternalsAndEdgeProps = false;

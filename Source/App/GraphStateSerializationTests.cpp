@@ -8,13 +8,7 @@
 namespace loom
 {
 
-/**
-    Unit coverage for the graph -> JSON layer the WebView bridge hands the
-    frontend. Extracted out of MainComponent, which hosts a WebView2 and
-    can't be constructed headlessly, so this logic (the getGraphState
-    payload and the mutation-handler topology delta) is directly testable
-    against a real ProjectController.
-*/
+/** The graph to JSON layer, against a real ProjectController. */
 class GraphStateSerializationTests final : public juce::UnitTest
 {
 public:
@@ -74,7 +68,7 @@ public:
                 if (p.kind == PortKind::Audio && p.direction == PortDirection::Out)
                     gainOut = p.id;
 
-            // Input 3 is port id 5; removing input 1 renumbers it to port 3.
+            // Input 3 is port 5. Removal renumbers it 3.
             const auto edgeId = controller.connectEdge (gain, gainOut, mixer, 5);
             expect (edgeId != invalidEdgeId, "Gain should wire into Mixer input 3");
 
@@ -149,8 +143,7 @@ public:
 
         beginTest ("a removal's delta carries the parent Group whose mirror knob it dropped");
         {
-            // Replace-mode convertResamplerToSampler's shape: removing a node
-            // that exposes a param to its Group drops the Group's mirror.
+            // Like replace-mode convertResamplerToSampler: drops the mirror.
             ProjectController controller;
             const auto gain = controller.addNode (NodeKind::Gain, {});
             const auto group = controller.createGroup ({ gain }, "Group");

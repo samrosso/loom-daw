@@ -18,7 +18,7 @@ namespace
     using PowerGetActiveSchemeFn = DWORD (WINAPI*) (HKEY, GUID**);
     using PowerSetActiveSchemeFn = DWORD (WINAPI*) (HKEY, const GUID*);
 
-    // Not in the public SDK headers; bound at runtime, absent export => empty/false.
+    // Not in SDK headers: bound at runtime, may be absent.
     using PowerGetActualOverlaySchemeFn = DWORD (WINAPI*) (GUID*);
     using PowerSetActiveOverlaySchemeFn = DWORD (WINAPI*) (const GUID*);
 

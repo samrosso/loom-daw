@@ -19,8 +19,7 @@ struct FreezeRenderer::ControlRecorder final : RenderPassObserver
         captured.clear();
     }
 
-    // A cell holds the pass just rendered; a source that wrote nothing
-    // this pass (none yet) leaves 0.
+    // Sources that wrote nothing this pass leave 0.
     void passRendered (int numSamples) noexcept override
     {
         const int64_t blockStart = seen;
@@ -50,9 +49,8 @@ struct FreezeRenderer::ControlRecorder final : RenderPassObserver
 
 namespace
 {
-    // The loop's first samples fade from the third pass's start (what
-    // really follows the loop's last sample) into the second pass's own.
-    // Equal-gain raised cosine; the two runs are near copies.
+    // Fades the loop start from pass three's start.
+    // Equal-gain raised cosine; the runs are near copies.
     void foldSeam (juce::AudioBuffer<float>& audio, int loopLength, int seamSamples)
     {
         for (int ch = 0; ch < audio.getNumChannels(); ++ch)
@@ -66,7 +64,7 @@ namespace
         }
     }
 
-    // Written beside the target and swapped in at the end, like the export.
+    // Written beside the target, swapped in at end.
     juce::String writeFloatWav (const juce::File& file, const juce::AudioBuffer<float>& audio, int length, double sampleRate)
     {
         juce::TemporaryFile output (file);
@@ -281,14 +279,13 @@ bool FreezeRenderer::prepare (juce::String& error)
     else if ((double) loopSamples / settings.sampleRate > maxLoopSeconds)
         error = "The freeze range is longer than " + juce::String ((int) maxLoopSeconds / 60) + " minutes";
 
-    // The seam crossfade's length: a short run of the third pass, the true
-    // continuation of the second pass's end. See this class's DESIGN NOTE.
+    // Seam is a short run of pass three.
     loopLength = (int) loopSamples;
     seamSamples = juce::jmin ((int) std::lround (seamSeconds * settings.sampleRate), loopLength / 4);
 
     if (error.isEmpty())
     {
-        // MIDI and Control: pass two itself, no latency (see the DESIGN NOTE).
+        // MIDI and Control: pass two, no latency.
         auto processor = std::make_unique<FreezeCaptureProcessor> (source->numChannels, (int64_t) latency + loopSamples,
                                                                    loopLength + seamSamples, loopSamples, loopLength);
         auto* raw = processor.get();
@@ -411,7 +408,7 @@ FreezeRenderResult FreezeRenderer::render()
     if (result.error = writeFloatWav (settings.file, audio, loopLength, settings.sampleRate); result.error.isNotEmpty())
         return result;
 
-    // The sidecars. A render without one removes a stale file of the name.
+    // Renders without sidecars remove stale ones.
     const auto controlFile = controlFileFor (settings.file);
     if (controlRecorder != nullptr)
     {

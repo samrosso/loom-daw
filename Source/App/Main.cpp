@@ -14,12 +14,8 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
-// silenceCrtCrashDialogs() below reaches for the debug CRT report knobs and
-// SetErrorMode directly; no JUCE wrapper exists for either. NOMINMAX /
-// WIN32_LEAN_AND_MEAN first, same reason WindowBridge.cpp's windows.h
-// include needs them.
-// The session-end hook (MainWindow's sessionEndProc) needs windows.h in
-// every build.
+// CRT report knobs and SetErrorMode have no JUCE wrapper.
+// windows.h is needed in all builds for sessionEndProc.
 #if JUCE_DEBUG && JUCE_WINDOWS
  #include <cstdint>
  #include <cstdlib>
@@ -43,27 +39,12 @@ public:
     const juce::String getApplicationName() override    { return "Loom"; }
     const juce::String getApplicationVersion() override { return "0.1.0"; }
 
-    // M6, §2.1/§8: PluginScanner launches --scan-plugin while the main
-    // instance is already running. The default single-instance lock
-    // (moreThanOneInstanceAllowed() == false everywhere else) would
-    // otherwise forward this launch's command line to that instance via
-    // anotherInstanceStarted() and exit immediately, defeating the point of
-    // an isolated scan process. Checked via getCommandLineParameterArray()
-    // rather than the commandLine argument initialise() receives, since JUCE
-    // decides this before initialise() is called
-    // (juce_ApplicationBase.cpp's initialiseApp() checks it ahead of
-    // computing that argument).
-    // M9, §5.3/§8: juce::ChildProcessCoordinator::launchWorkerProcess passes
-    // its worker a single "--<uniqueId>:<pipeName>" token (see
-    // PluginSandboxProtocol.h's commandLineUniqueID and
-    // juce_ConnectedChildProcess.cpp's getCommandLinePrefix), not a fixed
-    // flag like --scan-plugin's, so startsWith recognizes it, not
-    // contains/exact-match.
-    // Headless runs (--run-tests[=...], --audio-selftest, --bench-*) never
-    // forward either: forwarded, they exited 0 having run nothing, so a
-    // test run beside an open Loom GUI reported a false pass.
-    // LOOM_ALLOW_SECOND_INSTANCE lets scripts/launch.ps1 and screenshot.ps1
-    // run an agent's own GUI next to the user's (scripts/lib/LoomRun.ps1).
+    // Scan, sandbox and headless launches must not forward.
+    // Forwarded tests falsely passed.
+    // Checked via getCommandLineParameterArray(), before initialise().
+    // Sandbox workers get one "--<uniqueId>:<pipeName>" token.
+    // So match it with startsWith.
+    // LOOM_ALLOW_SECOND_INSTANCE lets scripts run their own GUI.
     bool moreThanOneInstanceAllowed() override
     {
         if (juce::SystemStats::getEnvironmentVariable ("LOOM_ALLOW_SECOND_INSTANCE", {}).isNotEmpty())
@@ -83,13 +64,8 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
-        // §2.3: plugins misbehave often enough that after-the-fact logs
-        // matter more here than in typical app code. One file target, set up
-        // first so everything below is captured. Read straight from disk
-        // rather than waiting for MainComponent's long-lived AppSettings
-        // member, since this decision has to happen before MainWindow/
-        // MainComponent exist. AppSettings is cheap to construct and has no
-        // shared state to race.
+        // Set up logging first. Read AppSettings from disk,
+        // since MainComponent doesn't exist yet.
         setFileLoggingEnabled (AppSettings().isDebugLoggingEnabled());
 
        #if JUCE_DEBUG && JUCE_WINDOWS
@@ -110,9 +86,7 @@ public:
             return;
         }
 
-        // Offline per-kind node cost benchmark (Source/Nodes/NodeBenchTests.cpp).
-        // Runs only the "LoomBench" category; --run-tests skips that test
-        // entirely, so it never costs the ordinary suite anything.
+        // LoomBench only runs here; --run-tests skips it.
         if (commandLine.contains ("--bench-nodes") || commandLine.contains ("--bench-subblock"))
         {
             juce::UnitTestRunner runner;
@@ -130,16 +104,12 @@ public:
 
         if (commandLine.contains ("--" + sandbox::commandLineUniqueID + ":"))
         {
-            // Deliberately does not return via quit() the way every branch
-            // above does (see runPluginSandboxWorker's comment). This
-            // process stays alive, servicing PluginSandboxWorker's control/
-            // audio channels, until its coordinator disconnects.
+            // No quit(): stays alive until the coordinator disconnects.
             runPluginSandboxWorker (commandLine, sandboxWorker);
             return;
         }
 
-        // Only the GUI needs WebView2; every headless mode above returned
-        // already. Must run before MainComponent creates the browser.
+        // GUI only. Must precede MainComponent's browser.
         if (! webview2::ensureRuntimeAvailable())
         {
             setApplicationReturnValue (1);
@@ -153,8 +123,7 @@ public:
 
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), [this] { revealMainWindow(); });
 
-        // Double-click on a .loomproj (FileAssociation.h): Explorer launched
-        // us as Loom.exe "<path>".
+        // Double-clicked .loomproj, see FileAssociation.h.
         if (const auto project = fileassoc::findProjectFileArgument (getCommandLineParameterArray());
             project != juce::File{})
         {
@@ -228,10 +197,8 @@ public:
         });
     }
 
-    // A second launch while this instance is running (the single-instance
-    // lock above forwards its command line here and exits). A double-clicked
-    // project opens in this window instead of a second Loom fighting over
-    // the audio device.
+    // Second launches forward here. Open their project,
+    // avoiding two Looms fighting over audio.
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
         if (mainWindow == nullptr)
@@ -256,9 +223,7 @@ public:
         setFileLoggingEnabled (false);
     }
 
-    // Every quit request goes through the unsaved-changes prompt, see
-    // MainComponent::requestQuit. The window's close, the toolbar's close
-    // and a Windows shutdown all arrive here.
+    // All quits go through requestQuit's unsaved prompt.
     void systemRequestedQuit() override
     {
         if (mainWindow == nullptr)
@@ -271,19 +236,14 @@ public:
     }
 
 private:
-    /** Headless test entry point, driven by scripts/test.ps1.
-
-        Sets a non-zero exit code on failure so CI and the script can tell
-        "ran clean" from "ran and failed". juce::UnitTestRunner reports
-        failures only in its results, not via the process exit code.
-    */
+    /** Headless test entry point, see scripts/test.ps1.
+        Failures set a non-zero exit code ourselves. */
     void runUnitTests()
     {
         juce::UnitTestRunner runner;
         runner.setAssertOnFailure (false);
 
-        // --render-threads=N renders every graph the suite builds through N
-        // threads, forced parallel, so the whole suite can run at Auto too.
+        // --render-threads=N runs the suite forced parallel.
         const auto threadsArg = getCommandLineParameters().fromFirstOccurrenceOf ("--render-threads=", false, false)
                                     .upToFirstOccurrenceOf (" ", false, false);
         if (threadsArg.isNotEmpty())
@@ -293,8 +253,7 @@ private:
             std::cout << "Rendering with " << threads << " threads, forced parallel" << std::endl;
         }
 
-        // --run-tests=Name1,Name2 runs only the named test classes, for
-        // fast iteration on one suite. Plain --run-tests runs them all.
+        // --run-tests=Name1,Name2 filters to those classes.
         const auto filterArg = getCommandLineParameterArray().joinIntoString (" ")
                                    .fromFirstOccurrenceOf ("--run-tests=", false, false)
                                    .upToFirstOccurrenceOf (" ", false, false);
@@ -322,8 +281,7 @@ private:
                 failures += result->failures;
                 total    += result->passes + result->failures;
 
-                // loom.log only exists while Settings' debug logging is
-                // on, so failures are echoed to stdout as well.
+                // Echo to stdout too; loom.log may be off.
                 if (result->failures > 0)
                     for (const auto& message : result->messages)
                         std::cout << "!!! " << result->unitTestName << " / " << result->subcategoryName
@@ -342,26 +300,15 @@ private:
     }
 
     /**
-        Live-device counterpart to the offline render test
-        (Source/Nodes/NodeProcessorTests.cpp), driven by scripts/audio-selftest.ps1.
+        Live-device selftest, see scripts/audio-selftest.ps1.
+        Proves a real device opens and callbacks keep running.
 
-        The offline test proves the DSP is numerically correct with no real
-        device involved (§2.3's correctness gate); it never touches
-        AudioDeviceManager. This proves the other half: that LoomAudioEngine
-        + AudioDeviceManager actually open a real device and keep the
-        callback running, the one thing manual listening would normally be
-        for and the one thing this repo has no other automated coverage of.
-
-        Builds a standalone Sine -> Gain -> Output graph directly, the same
-        shape the offline test uses, rather than through
-        ProjectController/GraphModel, since SineSourceProcessor is
-        deliberately not a NodeKind the bridge can construct (see
-        SineSourceProcessor.h).
+        Builds Sine -> Gain -> Output directly.
+        SineSourceProcessor isn't a bridge NodeKind.
     */
     void runAudioSelfTest()
     {
-        // Through the Loom renderer at this machine's Audio threads setting,
-        // so the selftest covers the render path the app really uses.
+        // Uses this machine's Audio threads setting, like the app.
         LoomProcessorGraph graph;
         graph.getRenderer().setThreadCount (AppSettings::resolveAudioThreadCount (AppSettings().getAudioThreadCount()));
         auto* sine = graph.addNode (std::make_unique<SineSourceProcessor> (440.0f, 0.2f)).get();
@@ -378,9 +325,9 @@ private:
 
         dynamic_cast<ParameterizedNode*> (gain->getProcessor())->setParamValue (1, 0.6f);
 
-        TransportState transport;   // M10: this standalone graph has no GraphModel to own one
-        ModulationRouter router;    // ditto; unused here, no Control edges in this fixed graph
-        SamplePreviewPlayer previewPlayer;   // ditto; nothing to preview in this fixed graph
+        TransportState transport;   // standalone graph has no GraphModel.
+        ModulationRouter router;    // unused, no Control edges here.
+        SamplePreviewPlayer previewPlayer;   // unused, nothing to preview.
         LoomAudioEngine engine (graph, transport, router, previewPlayer);
         juce::AudioDeviceManager deviceManager;
         const auto openError = deviceManager.initialiseWithDefaultDevices (0, 2);
@@ -410,8 +357,7 @@ private:
                + juce::String (device->getCurrentSampleRate()) + " bufferSize="
                + juce::String (device->getCurrentBufferSizeSamples()));
 
-        // Let it actually run rather than just open: proves the callback
-        // keeps firing cleanly, not merely that the device negotiated.
+        // Run a while: callbacks must keep firing.
         juce::Thread::sleep (2000);
 
         deviceManager.removeAudioCallback (&engine);
@@ -422,22 +368,14 @@ private:
     }
 
     /**
-        M6, §2.1/§8: the isolated-scan child PluginScanner launches. Scans
-        and instantiates exactly one plugin, in this disposable process,
-        then exits with 0 (safe to load in the main process) or 1 (a
-        graceful failure: not found, not a valid plugin, etc.). If the
-        plugin crashes, this process dies with a non-zero/abnormal exit
-        code, which is the signal PluginScanner watches for. Nothing to
-        catch here: that's the point of a disposable child instead of a
-        try/catch in the main process.
-
-        No GUI, no audio device, no ProjectController: this exists purely to
-        answer "does this plugin crash on load", so it needs only the
-        machinery that question requires.
+        Isolated scan child: one plugin, then exit.
+        0 means safe to load, 1 graceful failure.
+        A crash gives PluginScanner an abnormal exit code.
+        No GUI, audio or ProjectController.
     */
     void runScanPlugin()
     {
-        const auto args = getCommandLineParameterArray();   // ["--scan-plugin", "<path>", "<format>", "<descFile>"?]
+        const auto args = getCommandLineParameterArray();   // ["--scan-plugin", "<path>", "<format>", "<descFile>"?].
         const auto pathArgIndex = args.indexOf ("--scan-plugin") + 1;
         const auto formatArgIndex = pathArgIndex + 1;
 
@@ -450,7 +388,7 @@ private:
         }
 
         const auto path = args[pathArgIndex];
-        const auto format = args[formatArgIndex];   // "VST3" or "CLAP" - see PluginHost::formatNameForPath
+        const auto format = args[formatArgIndex];   // "VST3" or "CLAP", see PluginHost::formatNameForPath.
 
         PluginHost host;
         const auto result = host.loadPlugin (path, format, 44100.0, 512);
@@ -463,11 +401,8 @@ private:
             return;
         }
 
-        // Optional 4th argument: a file to write the found description to,
-        // as XML, so the parent's in-process load can skip repeating
-        // findAllTypesForFile() on its message thread. See
-        // PluginScanner.h's DESIGN NOTE. A write failure only costs the
-        // parent that shortcut, so it doesn't fail the scan.
+        // Optional description XML file, sparing the parent a rescan.
+        // Write failure only loses that shortcut.
         const auto descArgIndex = formatArgIndex + 1;
         if (descArgIndex < args.size())
         {
@@ -476,12 +411,9 @@ private:
         }
         else
         {
-            // Describe mode (folder scanning): one ENTRY line per plugin the
-            // file exports, so a multi-plugin .clap lists each one under its
-            // own "path|clapId" identifier (PluginIdentifier.h). Every extra
-            // plugin is instantiated too: the catalogue must only list what
-            // was vetted, and if one of them crashes this whole child dies,
-            // so the file is marked unusable, same as a single bad plugin.
+            // Describe mode lists every plugin the file exports.
+            // Each is instantiated, so only vetted ones list.
+            // One crash marks the whole file unusable.
             std::vector<juce::PluginDescription> entries { result.description };
 
             if (PluginIdentifier::parse (path).subId.isEmpty())
@@ -507,10 +439,7 @@ private:
                 report ("SCAN_PLUGIN ENTRY: " + d.fileOrIdentifier + "\t" + d.name + "\t" + d.manufacturerName);
         }
 
-        // Tab-separated name/vendor, read back by PluginScanner::
-        // scanIsolatedAndDescribe() for background folder scanning (§8, M10
-        // polish). scanIsolated()'s existing callers don't capture stdout,
-        // so this is purely additive for them.
+        // Tab-separated name/vendor for scanIsolatedAndDescribe().
         report ("SCAN_PLUGIN PASS: " + result.description.name + "\t" + result.description.manufacturerName);
         setApplicationReturnValue (0);
         quit();
@@ -523,36 +452,26 @@ private:
     }
 
    #if JUCE_DEBUG && JUCE_WINDOWS
-    /** Headless agent runs (scripts/*.ps1, --run-tests, plugin-scan/sandbox
-        children) can't dismiss a modal dialog. In a debug build the MSVC CRT
-        opens one for every abort() / failed C assert() / invalid-parameter /
-        pure-virtual call, the "Debug Error! abort() has been called"
-        Abort/Retry/Ignore box, which stalls the run until a human clicks it,
-        often several times per run since each crashing child gets its own.
+    /** Debug CRT dialogs would stall headless agent runs.
 
-        This routes all of it to stderr instead, so the diagnostic text still
-        reaches the agent's console and loom.log, then lets the process die
-        with its usual non-zero exit code. Skipped when a debugger is
-        attached, so an interactive debug session still breaks on the real
-        fault. Release builds never showed these dialogs, hence JUCE_DEBUG. */
+        Routes them to stderr and exits non-zero instead.
+        Skipped under a debugger. Release never shows them. */
     static void silenceCrtCrashDialogs()
     {
         if (juce::juce_isRunningUnderDebugger())
             return;
 
-        // abort(): no message box, no Windows Error Reporting — just exit(3).
+        // abort(): no message box or error reporting.
         _set_abort_behavior (0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 
-        // _CrtDbgReport family (C assert(), _RPT*, debug-heap checks): write
-        // the message to stderr and return, instead of opening a dialog.
+        // _CrtDbgReport family: stderr instead of dialogs.
         for (int reportType : { _CRT_WARN, _CRT_ERROR, _CRT_ASSERT })
         {
             _CrtSetReportMode (reportType, _CRTDBG_MODE_FILE);
             _CrtSetReportFile (reportType, _CRTDBG_FILE_STDERR);
         }
 
-        // The debug invalid-parameter handler still calls _invoke_watson (a
-        // crash dialog) after reporting — replace it with a plain log line.
+        // Default handler opens a crash dialog; log instead.
         _set_invalid_parameter_handler ([] (const wchar_t* expr, const wchar_t* func,
                                             const wchar_t* file, unsigned int line, std::uintptr_t)
         {
@@ -562,15 +481,14 @@ private:
                 + juce::String (expr != nullptr ? expr : L""));
         });
 
-        // Uncaught exception / noexcept violation: leave a backtrace behind
-        // before the (now silent) abort() that std::terminate performs.
+        // Log a backtrace before terminate's silent abort().
         std::set_terminate ([]
         {
             juce::Logger::writeToLog ("std::terminate called\n" + juce::SystemStats::getStackBacktrace());
             std::abort();
         });
 
-        // OS level: no hard-error / GPF / WER boxes for an outright crash.
+        // No OS hard-error or WER boxes.
         SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     }
    #endif
@@ -579,15 +497,12 @@ private:
     {
     public:
         MainWindow (const juce::String& name, std::function<void()> onFrontendReady)
-            // No title bar buttons (0): the window has no native title bar
-            // at all (see below). The frontend's header is the only title
-            // bar, drawn in ui/src/App.tsx's Toolbar. Background colour is
-            // the same neutral-950 that header uses, so there's no colour
-            // flash before the WebView's first paint.
+            // No native title bar; App.tsx's Toolbar replaces it.
+            // Matching neutral-950 avoids a flash before paint.
             : juce::DocumentWindow (name, juce::Colour (0xff0a0a0a), 0)
         {
             setUsingNativeTitleBar (false);
-            setTitleBarHeight (0);   // see constructor comment above
+            setTitleBarHeight (0);   // see constructor comment above.
             auto* content = new MainComponent();
             content->onFrontendReady = std::move (onFrontendReady);
             setContentOwned (content, true);
@@ -609,9 +524,7 @@ private:
             if (restoreFullScreen)
             {
                 setFullScreen (true);
-                // Works around a JUCE bug that leaves a borderless maximised
-                // window covering the Windows taskbar. See this function's
-                // comment in Bridge/WindowBridge.cpp for the mechanism.
+                // JUCE bug workaround, see WindowBridge.cpp.
                 fixMaximizedWindowBoundsForTaskbar (*this);
             }
 
@@ -661,9 +574,7 @@ private:
                 content->openProjectFileFromShell (file, coldStart);
         }
 
-        // Still reachable via Alt+F4/the taskbar even with no visible close
-        // button: DocumentWindow::userTriedToCloseWindow() routes here
-        // whether or not setTitleBarButtonsRequired ever created one.
+        // Still reachable via Alt+F4 or the taskbar.
         void closeButtonPressed() override
         {
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
@@ -671,18 +582,10 @@ private:
 
     private:
        #if JUCE_WINDOWS
-        // DESIGN NOTE, Windows shutdown and logoff. JUCE answers
-        // WM_QUERYENDSESSION by calling systemRequestedQuit() and returns
-        // TRUE only if that quit at once, and ignores WM_ENDSESSION. So the
-        // main window's procedure is wrapped. With unsaved changes,
-        // WM_QUERYENDSESSION returns FALSE at once, names the reason on
-        // Windows' "apps are preventing shutdown" screen and opens the Save
-        // prompt, which waits for the user on the desktop. Windows only
-        // waits a few seconds and lets the user shut down anyway; that, or
-        // a forced shutdown, arrives as WM_ENDSESSION with wParam TRUE, and
-        // then the project is written to a recovery copy before the process
-        // is ended. The peer is created once, before this runs, and never
-        // recreated: nothing in Loom changes the window style afterwards.
+        // DESIGN NOTE: JUCE ignores WM_ENDSESSION, so wrap
+        // the window procedure. Unsaved changes block shutdown
+        // and open Save. A forced end writes a recovery copy.
+        // The peer is never recreated, so hooking once works.
         static constexpr const wchar_t* hookProperty = L"LoomMainWindow";
 
         void installSessionEndHook()
@@ -712,8 +615,7 @@ private:
 
         bool hasUnsavedChanges()
         {
-            // A scripted run never prompts (MainComponent::requestQuit), so
-            // it never blocks a session end either.
+            // Scripted runs never prompt, so never block.
             if (juce::SystemStats::getEnvironmentVariable ("LOOM_NO_QUIT_PROMPT", {}).isNotEmpty())
                 return false;
 
@@ -796,7 +698,7 @@ private:
     bool revealing = false, startupDone = false;
     int splashGeneration = 0;
     std::unique_ptr<MainWindow> mainWindow;
-    std::unique_ptr<PluginSandboxWorker> sandboxWorker;   // M9, §5.3/§8: only ever set in worker mode
+    std::unique_ptr<PluginSandboxWorker> sandboxWorker;   // only set in worker mode.
 };
 
 } // namespace loom

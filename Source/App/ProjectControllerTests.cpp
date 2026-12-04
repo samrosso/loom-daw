@@ -31,24 +31,15 @@ namespace loom
 
 namespace
 {
-    // Deletes its file on scope exit regardless of how the test returns -
-    // same precedent as ProjectPersistenceTests.cpp's TempProjectFile.
+    // Deletes its file on scope exit.
     struct TempWavFile
     {
         juce::File file { juce::File::createTempFile (".wav") };
         ~TempWavFile() { file.deleteFile(); }
     };
 
-    // Resampler node design: ProjectPersistenceTests.cpp's own TempProjectFile,
-    // duplicated here rather than shared across the two anonymous namespaces
-    // (a real save location is what fixes
-    // ProjectController::recordingsFolderForCurrentProject() to a
-    // sibling "Recorded Takes" folder next to it, instead of the real
-    // per-machine userApplicationDataDirectory - the same hazard
-    // TempProjectFile's own comment there already documents for other
-    // tests). Also removes that sibling folder on scope exit, which plain
-    // TempProjectFile does not need to (no other node kind writes a real
-    // file next to the project during a unit test).
+    // Keeps takes beside a temp project.
+    // Also removes the "Recorded Takes" folder.
     struct TempProjectFileWithRecordings
     {
         juce::File file { juce::File::createTempFile (".loomproj") };
@@ -59,10 +50,7 @@ namespace
         }
     };
 
-    // Writes a short, constant-level mono WAV file to disk - deterministic
-    // under SamplerProcessor's linear-interpolated resampling at any
-    // playback rate, same rationale as SamplerProcessorTests.cpp's own
-    // makeConstantSample().
+    // Constant mono WAV, deterministic at any playback rate.
     void writeConstantWavFile (const juce::File& file, float level, double sampleRate, int lengthSamples = 4410)
     {
         juce::WavAudioFormat format;
@@ -82,13 +70,8 @@ namespace
         writer->writeFromAudioSampleBuffer (buffer, 0, lengthSamples);
     }
 
-    // Explicit +/- input buttons pass: MidiSwitch inputs deliberately don't
-    // renumber on removal (GraphModel::removeMidiSwitchInput's own doc
-    // comment), so "how many inputs does this node have right now" always
-    // needs a real scan rather than desc->ports.size() - 1 for the Midi-Out.
-    // isSwitchableMidiSwitchInputPort also excludes the fixed, non-growable
-    // "Trigger In" port, added by the Trigger-mode pass — it's Midi/In too,
-    // but not one of the numbered switchable inputs this counts.
+    // MidiSwitch ids never renumber, so scan.
+    // Excludes the fixed Trigger In port.
     int countMidiInPorts (const NodeDescriptor& desc)
     {
         int count = 0;
@@ -279,8 +262,7 @@ public:
     }
 
 private:
-    // Gain inside Inner inside Outer, its first param exposed onto Inner and
-    // Inner's mirror exposed onto Outer.
+    // Gain's param exposed onto Inner, then Outer.
     struct NestedExposure
     {
         NodeId gain = invalidNodeId, inner = invalidNodeId, outer = invalidNodeId;
@@ -368,11 +350,7 @@ private:
     {
         ProjectController controller;
 
-        // ProjectController's constructor already adds a default Output
-        // node (id 1) and a default Mixer node (id 2) pre-wired into it, so
-        // a brand-new project starts with a real audio destination *and*
-        // somewhere obvious to route into on the canvas - see its own
-        // comment. Ids here start from 3, not 1, to account for both.
+        // Default Output and Mixer take ids 1, 2.
         const auto gain = controller.addNode (NodeKind::Gain, { 10.0f, 20.0f });
         const auto pan = controller.addNode (NodeKind::Pan, { 30.0f, 40.0f });
         const auto mixer = controller.addNode (NodeKind::Mixer, { 50.0f, 60.0f });
@@ -425,9 +403,7 @@ private:
         expectEquals (fromTree.getNodeDescriptor (macro)->params.size(), (size_t) MacroProcessor::maxKnobs,
                       "every grown knob's param must be persisted in the tree too");
 
-        // Adding a knob is its own standalone user gesture, so it's its own
-        // undo step - unlike a Mixer input's growth, which folds into the
-        // connect() that triggered it.
+        // Adding a knob is its own undo step.
         controller.undo (44100.0, 512);
         expectEquals (controller.getGraphModel().getNodeDescriptor (macro)->params.size(),
                       (size_t) (MacroProcessor::maxKnobs - 1), "one undo should remove exactly one knob");
@@ -440,12 +416,10 @@ private:
         expect (controller.addMacroKnob (macro), "second knob");
         expect (controller.addMacroKnob (macro), "third knob");
 
-        // Name knob 3 distinctively so the renumber can be checked by NAME,
-        // not just by count - a knob's identity should follow it down.
+        // Name knob 3 so the renumber checks by NAME.
         expect (controller.renameMacroKnob (macro, 3, "Third"), "renaming knob 3 should succeed");
 
-        // Wire knob 3's Control Out into a Filter's Cutoff, so removing knob
-        // 2 (which renumbers 3 -> 2) must drop that now-stale edge.
+        // Removing knob 2 renumbers 3, dropping its edge.
         const auto filter = controller.addNode (NodeKind::Filter, {});
         const auto controlPort = controller.setControlTarget (filter, FilterProcessor::cutoffParamId, true);
         expect (controlPort.has_value(), "making Cutoff a modulation target should succeed");
@@ -458,8 +432,7 @@ private:
         expectEquals (desc->params.size(), (size_t) 2, "the node should be down to two knobs");
         expectEquals (desc->ports.size(), (size_t) 2, "the removed knob's port should be gone too");
 
-        // Knob ids stay dense: the old knob 3 is now knob 2, carrying its
-        // user-given name with it.
+        // The old knob 3 is now 2, keeping its name.
         expectEquals ((int) desc->params[1].id, 2, "the surviving knob should have been renumbered to 2");
         expect (desc->params[1].name == "Third", "a renumbered knob must keep its user-given name");
         expectEquals ((int) desc->ports[1].id, 2, "its port must be renumbered in lockstep with its param");
@@ -476,7 +449,7 @@ private:
                       "the removal must be persisted in the tree too");
         expect (! fromTree.containsEdge (modEdge), "the dropped edge must be gone from the tree too");
 
-        // Down to the floor: a Macro always keeps at least one knob.
+        // A Macro always keeps at least one knob.
         expect (controller.removeMacroKnob (macro, 2), "removing down to one knob should succeed");
         expect (! controller.removeMacroKnob (macro, 1), "removing the last remaining knob must be refused");
         expectEquals (controller.getGraphModel().getNodeDescriptor (macro)->params.size(), (size_t) 1,
@@ -493,13 +466,10 @@ private:
         expect (controller.addButtonMacroButton (buttonMacro), "second button");
         expect (controller.addButtonMacroButton (buttonMacro), "third button");
 
-        // Name button 3 distinctively so a would-be renumber would be
-        // visible immediately.
+        // Name button 3, so any renumber would show.
         expect (controller.renameButtonMacroButton (buttonMacro, 3, "Kick"), "renaming button 3 should succeed");
 
-        // Wire button 3's Control Out into a Filter's Cutoff, so removing
-        // button 2 must NOT drop it (unlike a Macro knob, ids never
-        // renumber here) - only button 2's OWN edges should ever be at risk.
+        // Button ids never renumber: this edge must survive.
         const auto filter = controller.addNode (NodeKind::Filter, {});
         const auto controlPort = controller.setControlTarget (filter, FilterProcessor::cutoffParamId, true);
         expect (controlPort.has_value(), "making Cutoff a modulation target should succeed");
@@ -513,9 +483,7 @@ private:
         expectEquals (desc->buttonMacroButtons.size(), (size_t) 2, "the node should be down to two buttons");
         expectEquals (desc->ports.size(), (size_t) 4, "the removed button's own port pair should be gone too");
 
-        // Button ids are PERMANENT - unlike a Macro knob, button 3 stays
-        // button 3 after button 2's removal, carrying its user-given name
-        // and its own edge untouched.
+        // Button 3 stays 3, with name and edge.
         expect (std::any_of (desc->buttonMacroButtons.begin(), desc->buttonMacroButtons.end(),
                              [] (const ButtonMacroButton& b) { return b.id == 3 && b.name == "Kick"; }),
                "the surviving button must keep its own id (3) and user-given name (\"Kick\"), not be renumbered");
@@ -530,7 +498,7 @@ private:
                       "the removal must be persisted in the tree too");
         expect (fromTree.containsEdge (modEdge), "the surviving edge must still be in the tree too");
 
-        // Down to the floor: a Button Macro always keeps at least one button.
+        // A Button Macro keeps at least one button.
         expect (controller.removeButtonMacroButton (buttonMacro, 3), "removing down to one button should succeed");
         expect (! controller.removeButtonMacroButton (buttonMacro, 1), "removing the last remaining button must be refused");
         expectEquals (controller.getGraphModel().getNodeDescriptor (buttonMacro)->buttonMacroButtons.size(), (size_t) 1,
@@ -556,8 +524,7 @@ private:
 
         GraphModel fromTree;
         ProjectState state;
-        // Rebuild independently from the controller's own XML dump to check
-        // the tree agrees with GraphModel, not just that GraphModel is right.
+        // Rebuild from the XML dump: tree must agree.
         expect (state.fromXmlString (controller.dumpProjectXml()), "dump should parse back as a valid tree");
         state.loadInto (fromTree);
         expect (! fromTree.containsNode (a), "removed node should also be gone from the tree");
@@ -590,12 +557,8 @@ private:
         ProjectController controller;
         const auto gain = controller.addNode (NodeKind::Gain, {});
 
-        // Knob double-click-to-reset (ParamDescriptor::resetValue): Gain's
-        // real factory default (buildDescriptor's own 0 dB) must survive
-        // setParam() moving the *current* value elsewhere - resetValue is
-        // set once at construction and never touched again, unlike
-        // defaultValue below, which despite its name IS the mutable current
-        // value (see that field's own comment).
+        // resetValue must keep the factory default.
+        // defaultValue is the mutable current value.
         expectWithinAbsoluteError (controller.getGraphModel().getNodeDescriptor (gain)->params[0].resetValue, 0.0f,
                                     1.0e-6f, "a freshly-built Gain node's resetValue should match its real default");
 
@@ -623,7 +586,7 @@ private:
         ProjectController controller;
         const auto gain = controller.addNode (NodeKind::Gain, {});   // param 1, range [-60, 12] dB, default 0 dB
 
-        MidiMapping mapping;   // jump mode (default), non-relative (default) - unchanged M-MIDI.4 behavior
+        MidiMapping mapping;   // jump mode and non-relative, the defaults.
         mapping.id = 1;
         mapping.targetNodeId = gain;
         mapping.targetParamId = 1;
@@ -642,15 +605,8 @@ private:
         expectWithinAbsoluteError (desc->params[0].defaultValue, -24.0f, 1.0e-5f,
                                     "the live descriptor should reflect the last applied value");
 
-        // Jump-mode delivery must behave like previewParam(), not setParam()
-        // - a hardware controller sweep can fire this dozens of times a
-        // second, and ProjectState::setParam opens a new undo transaction on
-        // every call (see its own comment), which would flood undo history.
-        // Proven below by dumping the tree and confirming it still shows
-        // Gain's ORIGINAL default, not any value applyMidiMappingValue
-        // applied - canUndo() alone can't prove this, since addNode() above
-        // already left undo history behind before applyMidiMappingValue was
-        // ever called.
+        // Jump mode must not open undo transactions.
+        // The dumped tree must still hold the original default.
         GraphModel fromTree;
         ProjectState state;
         expect (state.fromXmlString (controller.dumpProjectXml()), "dump should parse back as a valid tree");
@@ -673,7 +629,7 @@ private:
     void runApplyMidiMappingValuePickupTest()
     {
         ProjectController controller;
-        const auto gain = controller.addNode (NodeKind::Gain, {});   // param 1, range [-60, 12] dB, default 0 dB -> fraction 60/72
+        const auto gain = controller.addNode (NodeKind::Gain, {});   // param 1, range [-60, 12] dB, fraction 60/72.
 
         MidiMapping mapping;
         mapping.id = 1;
@@ -681,9 +637,7 @@ private:
         mapping.targetParamId = 1;
         mapping.takeoverMode = MidiTakeoverMode::pickup;
 
-        // Hardware starts far below the target's current fraction (0.833) -
-        // every message on the low side should be ignored (no crossing, not
-        // close enough) until it actually reaches/crosses that fraction.
+        // Far below the target: ignored until crossing.
         expect (! controller.applyMidiMappingValue (mapping, 0.0f).has_value(),
                 "pickup: a message on the wrong side of the target's value, not yet close, should be ignored");
         expectWithinAbsoluteError (controller.getGraphModel().getNodeDescriptor (gain)->params[0].defaultValue, 0.0f, 1.0e-6f,
@@ -692,18 +646,16 @@ private:
         expect (! controller.applyMidiMappingValue (mapping, 0.1f).has_value(),
                 "pickup: still below the target's fraction (0.833) - still ignored");
 
-        // Close enough (within one MIDI step, 1/127 ~= 0.0079) counts as caught up too.
+        // Within one MIDI step counts as caught up.
         const auto caughtUp = controller.applyMidiMappingValue (mapping, 60.0f / 72.0f);
         expect (caughtUp.has_value(), "pickup: landing within one MIDI step of the target's value should catch up");
 
-        // Once caught up, every further message applies directly (1:1), same as jump mode.
+        // Once caught up, messages apply 1:1.
         const auto afterCatchUp = controller.applyMidiMappingValue (mapping, 0.9f);
         expect (afterCatchUp.has_value(), "pickup: once caught up, a message should apply directly");
         expectWithinAbsoluteError (*afterCatchUp, 4.8f, 1.0e-5f, "0.9 should denormalize to 4.8 dB once caught up");
 
-        // An external change (not through this mapping) desyncs it again -
-        // simulated directly via previewParam, same as a mouse drag or
-        // automation would do.
+        // An external change desyncs it again.
         controller.previewParam (gain, 1, -60.0f);
         expect (! controller.applyMidiMappingValue (mapping, 0.5f).has_value(),
                 "pickup: an external change should re-arm the dead zone, so a message not yet crossing 0.0 is ignored");
@@ -712,7 +664,7 @@ private:
     void runApplyMidiMappingValueScaleTest()
     {
         ProjectController controller;
-        const auto gain = controller.addNode (NodeKind::Gain, {});   // param 1, range [-60, 12] dB, default 0 dB -> fraction 60/72
+        const auto gain = controller.addNode (NodeKind::Gain, {});   // param 1, range [-60, 12] dB, fraction 60/72.
 
         MidiMapping mapping;
         mapping.id = 1;
@@ -720,25 +672,22 @@ private:
         mapping.targetParamId = 1;
         mapping.takeoverMode = MidiTakeoverMode::scale;
 
-        // First message anchors (hw=0.4, target=0.833) - by definition it
-        // must apply EXACTLY the target's current value, not hw's own raw
-        // position, since scale mode has no dead zone but also must not
-        // jump on first contact.
+        // First message anchors: applies the current value.
         const auto anchorResult = controller.applyMidiMappingValue (mapping, 0.4f);
         expect (anchorResult.has_value(), "scale: the anchoring message should still apply (no dead zone)");
         expectWithinAbsoluteError (*anchorResult, 0.0f, 1.0e-5f,
                                     "scale: the anchor message must reproduce the target's own current value exactly");
 
-        // Moving hw to its max (1.0) must bring the target to ITS max (12 dB) exactly.
+        // Hardware max brings target max, 12 dB.
         const auto atMax = controller.applyMidiMappingValue (mapping, 1.0f);
         expectWithinAbsoluteError (*atMax, 12.0f, 1.0e-5f, "scale: hw reaching 1.0 should bring the target to its own max");
 
-        // Moving hw back down to the anchor point returns the target to the anchor's own value.
+        // Back at the anchor, back to its value.
         const auto backToAnchor = controller.applyMidiMappingValue (mapping, 0.4f);
         expectWithinAbsoluteError (*backToAnchor, 0.0f, 1.0e-5f,
                                     "scale: returning hw to the anchor fraction should return the target to the anchor value");
 
-        // Moving hw to its min (0.0) must bring the target to ITS min (-60 dB) exactly.
+        // Hardware min brings target min, -60 dB.
         const auto atMin = controller.applyMidiMappingValue (mapping, 0.0f);
         expectWithinAbsoluteError (*atMin, -60.0f, 1.0e-5f, "scale: hw reaching 0.0 should bring the target to its own min");
     }
@@ -756,15 +705,10 @@ private:
         mapping.unipolar = true;
         controller.syncMidiModulationRoutes ({ mapping });
 
-        // normalizedValue 1.0 -> bipolar +1.0 -> under unipolar remap,
-        // modLast = 1.0 -> full range width (72 dB) added on top of base
-        // (0 dB, Gain's real default) - same math GraphModelTests.cpp's own
-        // runMidiModulationRoutingTest already verifies directly against
-        // ModulationRouter; this test's own job is proving ProjectController
-        // wires MidiMapping -> GraphModel::MidiModulationRoute correctly,
-        // not re-deriving the router's math.
+        // 1.0 becomes full range added on 0 dB base.
+        // This tests the wiring, not router math.
         controller.updateMidiMappingSourceValue (1, 1.0f);
-        controller.getModulationRouter().deliverBlock();   // non-const overload - see its own declaration comment
+        controller.getModulationRouter().deliverBlock();   // non-const overload, see its declaration.
 
         const auto live = controller.getGraphModel().getModulationRouter().tryGetLiveValue (gain, 1);
         expect (live.has_value(), "a synced MIDI mapping should produce a live-readable value");
@@ -773,22 +717,17 @@ private:
                                        "unipolar amount=1.0 at full-scale MIDI input should push Gain to its "
                                        "range max, clamped from base(0) + 1.0*72");
 
-        // Editing amount/unipolar via the same setters MidiMappingManager
-        // exposes, then re-syncing (mirroring MidiBridge's own
-        // mappingsChanged-triggered flow) should be reflected on the next
-        // deliverBlock().
+        // Amount edits apply after re-syncing.
         mapping.amount = 0.0f;
         controller.syncMidiModulationRoutes ({ mapping });
-        controller.getModulationRouter().deliverBlock();   // non-const overload - see its own declaration comment
+        controller.getModulationRouter().deliverBlock();   // non-const overload, see its declaration.
         const auto liveAfterZeroAmount = controller.getGraphModel().getModulationRouter().tryGetLiveValue (gain, 1);
         expect (liveAfterZeroAmount.has_value());
         if (liveAfterZeroAmount.has_value())
             expectWithinAbsoluteError (*liveAfterZeroAmount, 0.0f, 0.01f,
                                        "re-syncing with amount 0 should leave the target at its base value");
 
-        // A stepped target must never get a live route, even if handed to
-        // syncMidiModulationRoutes - GraphModel::republishModulationRoutes()
-        // is the authoritative gate (see its own comment), not this method.
+        // Stepped targets never get a live route.
         const auto scaleFit = controller.addNode (NodeKind::ScaleFit, {});   // Root/Scale params are both stepped
         MidiMapping steppedMapping;
         steppedMapping.id = 2;
@@ -797,7 +736,7 @@ private:
         steppedMapping.amount = 1.0f;
         controller.syncMidiModulationRoutes ({ mapping, steppedMapping });
         controller.updateMidiMappingSourceValue (2, 1.0f);
-        controller.getModulationRouter().deliverBlock();   // non-const overload - see its own declaration comment
+        controller.getModulationRouter().deliverBlock();   // non-const overload, see its declaration.
         expect (! controller.getGraphModel().getModulationRouter().tryGetLiveValue (scaleFit, ScaleFitProcessor::rootParamId).has_value(),
                 "a stepped target should never get a live MIDI-driven modulation route built for it");
     }
@@ -813,7 +752,7 @@ private:
         expect (edge != invalidEdgeId, "connect should succeed");
         expect (controller.getGraphModel().containsEdge (edge), "GraphModel should have the edge before undo");
 
-        controller.undo (44100.0, 512); // undoes the connect - no plugin nodes here, so these are unused
+        controller.undo (44100.0, 512); // undoes the connect; no plugins, args unused.
 
         expect (! controller.getGraphModel().containsEdge (edge),
                "GraphModel must be resynced after undo() - the edge should be gone, not just the tree entry");
@@ -852,7 +791,7 @@ private:
         expect (graph.containsEdge (legs->first) && graph.containsEdge (legs->second), "both legs should exist");
         expectEquals (graph.getNodeDescriptor (dropped)->canvasPosition.x, 300.0f, "the drag should apply");
 
-        // One Undo reverts the drop as a whole, whatever else the node has.
+        // One Undo reverts the whole drop.
         controller.undo (44100.0, 512);
         expect (graph.containsEdge (wire), "one undo should restore the wire");
         expect (! graph.containsEdge (legs->first) && ! graph.containsEdge (legs->second),
@@ -1031,9 +970,8 @@ private:
                 "redoing a node removal must not rebuild other live processors");
     }
 
-    // A full rebuild can give the new processor the old one's address, so
-    // the per-node delta tests mark the live processor first: a fresh one
-    // always starts realtime.
+    // Marks processors: rebuilds may reuse addresses.
+    // Fresh processors always start realtime.
     static juce::AudioProcessor* markLive (juce::AudioProcessor* p)
     {
         if (p != nullptr)
@@ -1102,8 +1040,7 @@ private:
         expectEquals (controller.getSampleDecodeCount(), 1, "the same file should decode once");
         expect (controller.isSamplePathDecodeCached (wav.file.getFullPathName()), "the decode should be cached");
 
-        // A different length changes the file's size, so the cache can't
-        // serve the old decode whatever the clock resolution.
+        // New length changes size, defeating the cache.
         expect (wav.file.deleteFile(), "the fixture should delete");
         writeConstantWavFile (wav.file, 0.25f, 44100.0, 8820);
 
@@ -1141,8 +1078,7 @@ private:
         return set;
     }
 
-    // What a full load of the controller's own project builds. The partial
-    // rebuild must land on exactly this graph.
+    // The partial rebuild must match a full load.
     bool matchesFullLoad (const ProjectController& controller)
     {
         ProjectState state;
@@ -1215,11 +1151,8 @@ private:
         expect (matchesFullLoad (controller));
     }
 
-    // addMixerInput mirrors addMidiSwitchInput's own test shape: grow to
-    // the cap, prove the cap holds, check persistence, check undo is its
-    // own step - plus the id/naming scheme that's specific to Mixer (dense,
-    // positional: input N is port id 2N-1/Level id N/Mute id
-    // muteParamBase+N, unlike MidiSwitch's lowest-free-id reuse).
+    // Grow to the cap, persist, undo. Also checks
+    // Mixer's dense positional id and name scheme.
     void runMixerAddInputTest()
     {
         ProjectController controller;
@@ -1267,21 +1200,14 @@ private:
         expectEquals (countAudioIn (*fromTree.getNodeDescriptor (mixer)), MixerProcessor::maxInputs,
                       "every grown input must be persisted in the tree too");
 
-        // Adding an input is its own standalone user gesture, so it's its
-        // own undo step - unlike the old auto-grow, which folded into
-        // whichever connect() triggered it.
+        // Adding an input is its own undo step.
         controller.undo (44100.0, 512);
         expectEquals (countAudioIn (*controller.getGraphModel().getNodeDescriptor (mixer)),
                       MixerProcessor::maxInputs - 1, "one undo should remove exactly one input");
     }
 
-    // The interesting case: unlike MidiSwitch's own removal (ids permanent,
-    // only display names shift), a Mixer input's port id/Level id/Mute id
-    // AND its live channel pair are all derived from cumulative port-array
-    // POSITION - so removing anything but the last input fully renumbers
-    // every survivor after it. Proves both an ordinary audio edge AND a
-    // Level's own Control "mod" edge survive a removal that renumbers their
-    // shared input, re-pointed at the new id rather than dropped.
+    // Mixer removal renumbers all later survivors.
+    // Audio and Level "mod" edges must survive, re-pointed.
     void runMixerRemoveInputTest()
     {
         ProjectController controller;
@@ -1292,10 +1218,8 @@ private:
         const auto gainC = controller.addNode (NodeKind::Gain, {});
         const auto macro = controller.addNode (NodeKind::Macro, {});   // one Control Out at port id 1
 
-        // Wire audio into inputs 1 and 3 (input 2 stays empty), and wire a
-        // Control edge into input 2's own Level "mod" port - removing input
-        // 2 must renumber input 3 (audio edge re-pointed) while dropping
-        // input 2's own now-orphaned mod edge outright.
+        // Audio into 1 and 3, mod into Level 2.
+        // Removing 2 re-points 3 and drops 2's.
         const auto edgeIn1 = controller.connectEdge (gainA, 2, mixer, 1);
         const auto edgeIn3 = controller.connectEdge (gainC, 2, mixer, 5);
         expect (edgeIn1 != invalidEdgeId && edgeIn3 != invalidEdgeId, "wiring audio into inputs 1 and 3 should succeed");
@@ -1316,16 +1240,13 @@ private:
         expectEquals (countAudioIn (*desc), 2, "should be down to 2 inputs");
         expectEquals (desc->params.size(), (size_t) 6, "back down to 2 Level + 2 Mute + 2 Rec params");
 
-        // Input 1 (id 1, untouched - before the removed index) keeps both
-        // its id and its name.
+        // Input 1 keeps its id and name.
         const auto port1 = std::find_if (desc->ports.begin(), desc->ports.end(),
                                          [] (const PortDescriptor& p)
                                          { return p.kind == PortKind::Audio && p.direction == PortDirection::In && p.id == 1; });
         expect (port1 != desc->ports.end() && port1->name == "Audio In 1", "input 1 keeps both its id and its name");
 
-        // The old input 3 (port id 5, Level id 3) must have renumbered DOWN
-        // to input 2 (port id 3, Level id 2) - both id AND name shift, the
-        // opposite of MidiSwitch's own removal.
+        // Old input 3 renumbers to 2: id and name.
         const auto survivorPort = std::find_if (desc->ports.begin(), desc->ports.end(),
                                                 [] (const PortDescriptor& p)
                                                 { return p.kind == PortKind::Audio && p.direction == PortDirection::In && p.id == 3; });
@@ -1344,17 +1265,14 @@ private:
         expect (survivorMute != desc->params.end() && survivorMute->name == "Mute 2",
                "the survivor's Mute param must renumber from muteParamBase+3 to muteParamBase+2");
 
-        // The audio edge into the survivor must have been RE-POINTED at its
-        // new port id (3), not dropped - the whole point of a full renumber
-        // over MidiSwitch's simpler "only display names shift" scheme.
+        // Survivor's edge must be re-pointed, not dropped.
         expect (controller.getGraphModel().containsEdge (edgeIn3), "the survivor's audio edge must still exist");
         const auto* survivorEdge = controller.getGraphModel().getEdge (edgeIn3);
         expect (survivorEdge != nullptr && survivorEdge->toPort == 3,
                "the survivor's audio edge must be re-pointed at the new port id 3, not left at the old id 5");
         expect (controller.getGraphModel().containsEdge (edgeIn1), "input 1's own unrelated edge must be untouched");
 
-        // The removed input's own mod edge must be dropped outright, not
-        // re-pointed at anything.
+        // The removed input's mod edge is dropped.
         expect (! controller.getGraphModel().containsEdge (edgeMod),
                "the removed input's own Control mod edge must be dropped");
 
@@ -1370,8 +1288,7 @@ private:
                "the re-pointed edge's new toPort must be persisted, not the stale old one");
         expect (! fromTree.containsEdge (edgeMod), "the dropped mod edge must be gone from the tree too");
 
-        // Down to the floor: a Mixer always keeps at least
-        // MixerProcessor::minInputs (2) inputs.
+        // A Mixer keeps at least minInputs.
         expect (! controller.removeMixerInput (mixer, 1), "removing below the 2-input floor must be refused");
         expectEquals (countAudioIn (*controller.getGraphModel().getNodeDescriptor (mixer)), 2,
                       "a refused removal must not have changed anything");
@@ -1380,13 +1297,8 @@ private:
         expect (! controller.removeMixerInput (gainA, 1), "a non-Mixer node must be refused");
     }
 
-    // addMidiSwitchInput mirrors addMacroKnob's own test shape: grow to the
-    // cap, prove the cap holds, check persistence, check undo is its own
-    // step. The id-reuse assertions below are the behavior that's actually
-    // NEW relative to the old auto-grow logic (which counted the fixed
-    // "MIDI Out" port's id against the 8-slot cap and could silently mint an
-    // 8th input with no working live node - see GraphModel::
-    // addMidiSwitchInput's own doc comment).
+    // Grow to the cap, persist, undo. Checks id reuse:
+    // auto-grow once minted a dead 8th input.
     void runMidiSwitchAddInputTest()
     {
         ProjectController controller;
@@ -1417,11 +1329,7 @@ private:
         expectEquals (countMidiInPorts (*controller.getGraphModel().getNodeDescriptor (midiSwitch)),
                       MidiSwitchState::maxInputs, "a refused add must not have changed anything");
 
-        // Every input's id landed inside [1, maxInputs] - the old
-        // maxPortId+1-based growth could push the 8th input's id to 9
-        // (colliding with nothing, but overflowing MidiSwitchState::
-        // inputSlots' own bounds check, so it silently never got a working
-        // live node at all).
+        // Every id stays in [1, maxInputs], else dead.
         for (const auto& p : controller.getGraphModel().getNodeDescriptor (midiSwitch)->ports)
             if (isSwitchableMidiSwitchInputPort (p))
                 expect (p.id >= 1 && p.id <= (PortId) MidiSwitchState::maxInputs,
@@ -1434,9 +1342,7 @@ private:
         expectEquals (countMidiInPorts (*fromTree.getNodeDescriptor (midiSwitch)), MidiSwitchState::maxInputs,
                       "every grown input must be persisted in the tree too");
 
-        // Adding an input is its own standalone user gesture, so it's its
-        // own undo step - unlike the old auto-grow, which folded into
-        // whichever connect() triggered it.
+        // Adding an input is its own undo step.
         controller.undo (44100.0, 512);
         expectEquals (countMidiInPorts (*controller.getGraphModel().getNodeDescriptor (midiSwitch)),
                       MidiSwitchState::maxInputs - 1, "one undo should remove exactly one input");
@@ -1448,9 +1354,7 @@ private:
         const auto midiSwitch = controller.addNode (NodeKind::MidiSwitch, {});
         expect (controller.addMidiSwitchInput (midiSwitch), "third input (id 3, \"MIDI In 3\")");
 
-        // Wire a source into input 2, and author Rotation/Weights entries
-        // referencing all three inputs, so removing input 2 has to clean up
-        // all three kinds of reference to it at once.
+        // Reference all inputs, so removal must clean up.
         const auto source = controller.addNode (NodeKind::PianoRoll, {});
         const auto edge = controller.connectEdge (source, 1, midiSwitch, 2);
         expect (edge != invalidEdgeId, "wiring into input 2 should succeed");
@@ -1466,9 +1370,7 @@ private:
         expect (! controller.getGraphModel().containsEdge (edge),
                "the edge wired into the removed input must be dropped");
 
-        // Ids are NOT renumbered (unlike Macro's knobs) - the surviving
-        // third input keeps id 3 - but its DISPLAY NAME renumbers to stay
-        // gapless, same as input 1's own (unchanged) name.
+        // Ids don't renumber, but display names do.
         const PortDescriptor* in1 = nullptr;
         const PortDescriptor* survivor = nullptr;
         for (const auto& p : desc->ports)
@@ -1482,9 +1384,7 @@ private:
         expect (survivor != nullptr, "the third input's id (3) must be UNCHANGED by removal - no live node rebuild needed");
         expect (survivor->name == "MIDI In 2", "but its DISPLAY NAME renumbers to close the gap left by the removed input");
 
-        // Rotation/weight entries referencing the removed input (id 2) must
-        // be pruned - not just cosmetic, see GraphModel::removeMidiSwitchInput's
-        // own doc comment for why a stale entry is a live-audio correctness bug.
+        // Stale references would be a live audio bug.
         expectEquals (desc->midiSwitchRotation.size(), (size_t) 1, "the Rotation step referencing input 2 must be pruned");
         expect (desc->midiSwitchRotation[0].inputPort == 1, "only the step for the surviving input 1 remains");
         expectEquals (desc->midiSwitchWeights.size(), (size_t) 2, "the weight entry for input 2 must be pruned");
@@ -1502,8 +1402,7 @@ private:
         expectEquals (reloaded->midiSwitchWeights.size(), (size_t) 2, "the pruned Weights must be persisted too");
         expect (! fromTree.containsEdge (edge), "the dropped edge must be gone from the tree too");
 
-        // Down to the floor: a MIDI Clips node may drop to a single input,
-        // but always keeps at least MidiSwitchState::minInputs (1).
+        // MIDI Clips keeps at least minInputs.
         expect (controller.removeMidiSwitchInput (midiSwitch, 3), "removing down to a single input should succeed");
         expectEquals (countMidiInPorts (*controller.getGraphModel().getNodeDescriptor (midiSwitch)), 1,
                       "one input should remain");
@@ -1519,7 +1418,7 @@ private:
     {
         ProjectController controller;
         const auto gain = controller.addNode (NodeKind::Gain, { 10.0f, 20.0f });
-        controller.setParam (gain, 1, 0.4f); // Gain's default is 0.8 (see buildDescriptor) - deliberately non-default
+        controller.setParam (gain, 1, 0.4f); // deliberately non-default.
 
         const auto copy = controller.duplicateNode (gain, { 30.0f, 5.0f }, 44100.0, 512);
 
@@ -1561,10 +1460,7 @@ private:
         const auto sampler = controller.addNode (NodeKind::Sampler, {});
         expect (controller.loadSample (sampler, wav.file), "loading the fixture WAV should succeed: " + controller.getLastSampleError());
 
-        // Fast, near-instant envelope (1ms) so a couple of blocks after
-        // note-on are already at the source's settled level - same
-        // rationale SamplerProcessorTests.cpp's runTriggerAndReleaseTest()
-        // uses.
+        // 1ms envelope settles within a couple of blocks.
         controller.setParam (sampler, SamplerProcessor::attackParamId, 1.0f);
         controller.setParam (sampler, SamplerProcessor::loopParamId, 1.0f);
 
@@ -1605,18 +1501,10 @@ private:
         liveCopy->releaseResources();
     }
 
-    // Resampler node design: drives a REAL ResamplerCaptureProcessor
-    // through a real Snap = Off capture (bypassing the live
-    // AudioProcessorGraph's own scheduling, same "call processBlock
-    // directly on a processor obtained via getLiveProcessor" precedent
-    // runDuplicateSamplerNodeTest above already establishes - only the
-    // playhead needs manual wiring here, via a standalone TransportState,
-    // since AudioProcessorGraph only ever calls AudioProcessor::
-    // setPlayHead() from inside its OWN processBlock(), never at addNode()
-    // time), then lets ProjectController::stop() drain it into a REAL WAV
-    // file on disk. Everything downstream - the section descriptor, its
-    // save/load round trip, and Convert to Sampler's Start-fraction math -
-    // is then checked against that one real capture.
+    // Real Resampler capture, bypassing graph scheduling.
+    // The playhead needs manual wiring via TransportState.
+    // stop() drains it into a real WAV file.
+    // Descriptor, round trip and conversion check it.
     void runResamplerCaptureConvertAndPersistenceTest()
     {
         constexpr double sampleRate = 44100.0;
@@ -1640,8 +1528,8 @@ private:
         capture->setPlayHead (&fakePlayHead);
         capture->prepareToPlay (sampleRate, blockSize);
 
-        controller.setParam (resamplerId, ResamplerCaptureProcessor::lengthParamId, 0.0f);   // Free - one open-ended segment, no cutting
-        controller.setParam (resamplerId, ResamplerPlaybackProcessor::startOffsetParamId, 20.0f);   // +20ms, for the Convert math below
+        controller.setParam (resamplerId, ResamplerCaptureProcessor::lengthParamId, 0.0f);   // Free: one open segment.
+        controller.setParam (resamplerId, ResamplerPlaybackProcessor::startOffsetParamId, 20.0f);   // +20ms, for Convert math below.
         controller.setParam (resamplerId, ResamplerPlaybackProcessor::playGainParamId, -6.0f);
         controller.setParam (resamplerId, ResamplerCaptureProcessor::armParamId, 1.0f);
 
@@ -1656,14 +1544,14 @@ private:
             capture->processBlock (buffer, midi);
         }
 
-        controller.setParam (resamplerId, ResamplerCaptureProcessor::armParamId, 0.0f);   // disarm
+        controller.setParam (resamplerId, ResamplerCaptureProcessor::armParamId, 0.0f);   // disarm.
         buffer.clear();
-        capture->processBlock (buffer, midi);   // disarming ends the session on this block
+        capture->processBlock (buffer, midi);   // disarming ends the session here.
 
         std::vector<NodeId> changedByStop;
-        expect (controller.stop (&changedByStop),   // drains the completed capture into a real section - see ProjectController::stop()'s own comment
+        expect (controller.stop (&changedByStop),   // drains the capture into a section.
                "stop() reports the drained capture as a change");
-        // The bridge patches exactly these nodes instead of refetching the graph.
+        // The bridge patches these nodes, no refetch.
         expect (changedByStop == std::vector<NodeId> { resamplerId },
                "stop() names the Resampler whose capture it drained, and nothing else");
 
@@ -1713,7 +1601,7 @@ private:
         }
         expectEquals (loadedDesc->resamplerSelectedSection, 0, "the selection should round-trip too");
 
-        // --- Convert to Sampler: Start fraction = (preRollSeconds + startOffsetSeconds) / durationSeconds ---
+        // --- Convert: `Start = (preRoll + startOffset) / duration` ---
         const auto newSampler = controller.convertResamplerToSampler (resamplerId, false, { 40.0f, 0.0f }, sampleRate, blockSize);
         expect (newSampler != invalidNodeId, "Copy to Sampler should succeed with a real, selected section");
         if (newSampler == invalidNodeId)
@@ -1741,11 +1629,7 @@ private:
                "Copy to Sampler must leave the original Resampler node intact");
     }
 
-    // Resampler node design: seeds a section directly via the bare-
-    // ValueTree round trip (same technique runNoteLoadsDefaultsWhenPropertiesAbsentTest
-    // uses in ProjectPersistenceTests.cpp) rather than a real capture, since
-    // this test only needs SOME real file on disk to exercise the edge-
-    // rewiring/node-removal logic, not the capture pipeline itself.
+    // Seeds a section directly, without a real capture.
     NodeId seedResamplerWithSection (ProjectController& controller, const juce::File& sectionFile, juce::Point<float> position = {})
     {
         const auto id = controller.addNode (NodeKind::Resampler, position);
@@ -1761,12 +1645,8 @@ private:
         return id;
     }
 
-    // The storage half of the length-slicing model: an armed node cutting a
-    // segment every bar produces ONE session WAV that every segment is a
-    // range into, rather than a file per segment. Checked here rather than in
-    // ResamplerProcessorTests because the processor only reports boundary
-    // markers - opening, appending to and closing the session file is
-    // ProjectController's half of the contract (see drainResamplerCaptures).
+    // One session WAV holds every segment as ranges.
+    // File handling is ProjectController's half.
     void runResamplerLengthSlicingSessionTest()
     {
         constexpr double sampleRate = 44100.0;
@@ -1785,20 +1665,18 @@ private:
 
         TransportState fakePlayHead;
         fakePlayHead.setSampleRate (sampleRate);
-        fakePlayHead.setTempo (240.0);   // 1 beat == 11025 samples, so one bar == 44100
+        fakePlayHead.setTempo (240.0);   // 1 beat = 11025 samples, one bar = 44100.
         fakePlayHead.play();
         capture->setPlayHead (&fakePlayHead);
         capture->prepareToPlay (sampleRate, blockSize);
 
-        controller.setParam (resamplerId, ResamplerCaptureProcessor::lengthParamId, 1.0f);    // 1 Bar
+        controller.setParam (resamplerId, ResamplerCaptureProcessor::lengthParamId, 1.0f);    // 1 Bar.
         controller.setParam (resamplerId, ResamplerCaptureProcessor::armParamId, 1.0f);
 
         juce::AudioBuffer<float> buffer (2, blockSize);
         juce::MidiBuffer midi;
 
-        // Three bars and a bit: 3 * 44100 samples is ~259 blocks. Draining on
-        // the same cadence the real 30Hz tick would, rather than only at the
-        // end, so the append path is exercised the way it actually runs.
+        // About 259 blocks, draining like the 30Hz tick.
         for (int block = 0; block < 280; ++block)
         {
             buffer.clear();
@@ -1809,10 +1687,10 @@ private:
             fakePlayHead.advance (blockSize);
 
             if (block % 3 == 0)
-                controller.pollAllNodeState();   // the real 30Hz tick's own drain path
+                controller.pollAllNodeState();   // the 30Hz tick's drain path.
         }
 
-        controller.pollAllNodeState();   // the real 30Hz tick's own drain path
+        controller.pollAllNodeState();   // the 30Hz tick's drain path.
 
         expect (capture->isCapturing(),
                 "reaching a Length boundary must cut a segment and keep going, never end the session");
@@ -1841,23 +1719,17 @@ private:
             previousStart = section.startSeconds;
         }
 
-        // What the node's waveform canvas is measured in: every segment of
-        // this pass was being cut at 1 bar, the trailing partial included,
-        // even though the partial's own lengthBeats is shorter than that.
+        // Nominal length is 1 bar, partials included.
         for (const auto& section : desc->resamplerSections)
             expectWithinAbsoluteError (section.nominalLengthBeats, 4.0, 1.0e-6,
                                        "every segment of a Length = 1 Bar pass was cut at 4 beats, "
                                        "whatever length it actually came out");
 
-        // The second segment is a full bar (the first is the partial head
-        // between arming at ppq 0 and... nothing, since arming before the
-        // transport moved means segment 1 IS a full bar too - either way each
-        // one after the first is exactly a bar).
+        // Every segment after the first is a full bar.
         expectWithinAbsoluteError (desc->resamplerSections[1].durationSeconds, 1.0, 1.0e-3,
                                    "one bar at 240 BPM is exactly one second");
 
-        // Export cuts the range back out rather than copying the session
-        // file wholesale, which is what makes one-file-per-session usable.
+        // Export cuts the range, not the whole file.
         TempWavFile exported;
         expect (controller.exportResamplerSection (resamplerId, 1, exported.file),
                 "exporting a segment should succeed");
@@ -1875,12 +1747,7 @@ private:
         expect (juce::File (sessionPath).getSize() > exported.file.getSize(),
                 "and must be genuinely smaller than the session file it was cut from");
 
-        // The node's own waveform strip has to read the SEGMENT's range too,
-        // not the whole session - drawn against the whole file every segment
-        // of one pass would show the same picture, and the bar line, Start
-        // Offset and playhead drawn over it are all positioned against what
-        // decodeAndPublishResamplerSection published, which is exactly this
-        // window.
+        // The waveform must read the segment's range only.
         const auto& second = desc->resamplerSections[1];
         const auto waveform = controller.getResamplerSectionWaveform (resamplerId, 1, 128);
         expect (waveform.ok, "a recorded segment should have a readable waveform");
@@ -1957,18 +1824,15 @@ private:
 
     void runDuplicateGroupTest()
     {
-        // Regression test: duplicating a Group node must deep-copy its
-        // entire contents (every member, its own Group Input/Output
-        // children included) rather than producing an empty shell.
+        // Regression: duplicating a Group must deep-copy.
         ProjectController controller;
         const auto a = controller.addNode (NodeKind::Gain, { 0.0f, 0.0f });
         const auto b = controller.addNode (NodeKind::Gain, { 50.0f, 0.0f });
-        controller.setParam (a, 1, 0.3f); // non-default Gain value, to prove the member's own params carry over
+        controller.setParam (a, 1, 0.3f); // non-default, to prove params carry over.
         const auto groupId = controller.createGroup ({ a, b }, "Group");
         expect (groupId != invalidNodeId);
 
-        // Wire a -> b inside the group, so the internal-edge reconnect path
-        // is exercised too (member duplication alone doesn't touch edges).
+        // Wire inside the group to test edge reconnect.
         const auto innerEdge = controller.connectEdge (a, 2, b, 1); // a Audio Out -> b Audio In
         expect (innerEdge != invalidEdgeId, "wiring the two members together should succeed");
 
@@ -1997,7 +1861,7 @@ private:
             expect (desc != nullptr && desc->kind == NodeKind::Gain);
         }
 
-        // One of the two duplicated members should carry over a's non-default param.
+        // One duplicate should carry a's non-default param.
         bool foundNonDefaultGain = false;
         for (const auto memberId : copyMembers)
             if (const auto* desc = controller.getGraphModel().getNodeDescriptor (memberId);
@@ -2005,7 +1869,7 @@ private:
                 foundNonDefaultGain = true;
         expect (foundNonDefaultGain, "the duplicated member corresponding to 'a' should carry over its own current param value");
 
-        // The internal a->b edge should have been re-created between the two new members.
+        // The internal a->b edge is re-created.
         bool foundInternalEdge = false;
         for (const auto& [id, edge] : controller.getGraphModel().getAllEdges())
             if (std::find (copyMembers.begin(), copyMembers.end(), edge.fromNode) != copyMembers.end()
@@ -2027,17 +1891,14 @@ private:
 
     void runDuplicateNodesPreservesInternalEdgesTest()
     {
-        // Regression test: duplicating several selected, linked nodes at
-        // once must also duplicate the edge(s) between them, reconnecting
-        // the fresh copies to each other the same way the originals were
-        // wired - not just clone each node in isolation.
+        // Regression: batch duplicates must keep internal edges.
         ProjectController controller;
         const auto a = controller.addNode (NodeKind::Gain, { 0.0f, 0.0f });
         const auto b = controller.addNode (NodeKind::Gain, { 100.0f, 0.0f });
         const auto outsider = controller.addNode (NodeKind::Gain, { 200.0f, 0.0f });
 
-        const auto internalEdge = controller.connectEdge (a, 2, b, 1);           // a Audio Out -> b Audio In
-        const auto externalEdge = controller.connectEdge (b, 2, outsider, 1);    // b Audio Out -> outsider Audio In
+        const auto internalEdge = controller.connectEdge (a, 2, b, 1);           // a to b audio.
+        const auto externalEdge = controller.connectEdge (b, 2, outsider, 1);    // b to outsider.
         expect (internalEdge != invalidEdgeId && externalEdge != invalidEdgeId);
 
         const auto newIds = controller.duplicateNodes ({ a, b }, { 10.0f, 10.0f }, 44100.0, 512);
@@ -2056,7 +1917,7 @@ private:
             if (edge.fromNode == newA && edge.toNode == newB)
                 foundNewInternalEdge = true;
             if (edge.fromNode == newB && edge.toNode == outsider)
-                foundStrayExternalEdge = true; // would mean the duplicate got wired to the ORIGINAL outsider - wrong
+                foundStrayExternalEdge = true; // wired to the ORIGINAL outsider, which is wrong.
         }
 
         expect (foundNewInternalEdge, "the edge between the two duplicated nodes should be re-created between their copies");
@@ -2076,17 +1937,9 @@ private:
 
     void runDuplicateNodesSeedsModulationBaseValueTest()
     {
-        // Regression: duplicating a modulated target TOGETHER WITH its
-        // modulation source reconnects the Control edge between the two
-        // copies, so a route is rebuilt for the copy - but nothing ever
-        // seeds ModulationRouter's base-value cell for the copy's own
-        // (nodeId, paramId). addLiveNode() restores the live processor's
-        // param but not that cell; republishModulationRoutes()' Control-edge
-        // branch trusts the cell to have been seeded once, at
-        // setControlTarget time, which never runs for a duplicate. The
-        // router then summed the modulation on top of 0 instead of the
-        // source's real knob value, collapsing the copy's knob to the
-        // bottom of its range.
+        // Regression: duplicating a target and source
+        // once left copy bases empty.
+        // Modulation then summed on 0, not the knob.
         constexpr double sampleRate = 44100.0;
         constexpr int blockSize = 512;
 
@@ -2094,8 +1947,8 @@ private:
         const auto gain = controller.addNode (NodeKind::Gain, { 0.0f, 0.0f });
         const auto macro = controller.addNode (NodeKind::Macro, { 150.0f, 0.0f });
 
-        controller.setParam (gain, 1, 0.6f);                                     // distinctive non-zero base
-        controller.setParam (macro, MacroProcessor::paramIdForKnob (1), 0.0f);   // source contributes nothing
+        controller.setParam (gain, 1, 0.6f);                                     // distinctive non-zero base.
+        controller.setParam (macro, MacroProcessor::paramIdForKnob (1), 0.0f);   // source contributes nothing.
 
         const auto port = controller.setControlTarget (gain, 1, true);
         expect (port.has_value(), "making Gain's param a modulation target should succeed");
@@ -2106,8 +1959,7 @@ private:
         expect (edge != invalidEdgeId, "wiring Macro's Control Out into Gain's Control In should succeed");
         controller.setEdgeAmount (edge, 1.0f);
 
-        // newIds is in request order (duplicateNodes iterates `ids` in order),
-        // so newIds[0] is the Gain copy.
+        // newIds follows request order: [0] is Gain.
         const auto newIds = controller.duplicateNodes ({ gain, macro }, { 20.0f, 20.0f }, sampleRate, blockSize);
         expectEquals (static_cast<int> (newIds.size()), 2, "both selected nodes should duplicate");
         if (newIds.size() != 2)
@@ -2183,21 +2035,15 @@ private:
 
     void runCreateGroupAutoWiresBoundaryEdgesTest()
     {
-        // Regression test: grouping nodes that already have external wiring
-        // must not leave a direct edge naming an external node and a
-        // now-internal member — such an edge stays live (audio keeps
-        // flowing) but becomes permanently invisible on canvas, since no
-        // single scope ever contains both endpoints at once. createGroup()
-        // must instead auto-create a matching Group Input/Output port and
-        // replace the one old edge with two new ones that DO each live
-        // entirely within one scope.
+        // Regression: grouping must not leave crossing edges
+        // live but invisible. Group ports replace them.
         ProjectController controller;
         const auto src = controller.addNode (NodeKind::Gain, {});
         const auto member = controller.addNode (NodeKind::Gain, {});
         const auto dst = controller.addNode (NodeKind::Gain, {});
 
-        const auto crossingIn = controller.connectEdge (src, 2, member, 1);     // src Audio Out -> member Audio In
-        const auto crossingOut = controller.connectEdge (member, 2, dst, 1);    // member Audio Out -> dst Audio In
+        const auto crossingIn = controller.connectEdge (src, 2, member, 1);     // src to member.
+        const auto crossingOut = controller.connectEdge (member, 2, dst, 1);    // member to dst.
         expect (crossingIn != invalidEdgeId && crossingOut != invalidEdgeId, "both crossing edges should wire up before grouping");
 
         const auto groupId = controller.createGroup ({ member }, "Group");
@@ -2290,13 +2136,8 @@ private:
 
     void runRemoveNodeOnGroupTest()
     {
-        // Deleting a Group deletes what is inside it: every direct member,
-        // the group's own Group Input/Output children, and, recursively, a
-        // nested group's whole contents. Keeping the members instead is
-        // ungroupNode's job (runUngroupNestedTest above). What must never
-        // happen either way is a survivor left pointing at a deleted group
-        // through a now-dangling parentGroupId - see ProjectController::
-        // removeNode's own doc comment.
+        // Deleting a Group deletes its contents recursively.
+        // No survivor may keep a dangling parentGroupId.
         ProjectController controller;
         const auto a = controller.addNode (NodeKind::Gain, {});
         const auto nested = controller.addNode (NodeKind::Gain, {});
@@ -2369,9 +2210,7 @@ private:
 
         expect (controller.canUndo(), "addGroupPort should be undoable");
 
-        // Wire something into the new port, on both the internal
-        // (Group Input -> member) and external (outside -> Group) sides,
-        // to prove removeGroupPort drops BOTH dangling edges, not just one.
+        // Wire both sides; removal must drop both edges.
         const auto internalEdge = controller.connectEdge (groupInputId, portId, member, 1);
         expect (internalEdge != invalidEdgeId, "wiring Group Input's new port to the member should succeed");
         const auto outsider = controller.addNode (NodeKind::Gain, {});
@@ -2399,15 +2238,8 @@ private:
                "addGroupPort should reject a node that isn't a Group Input/Output (returns 0, not a real port id)");
     }
 
-    // A Control-kind boundary port (GroupIONode.tsx's "Control" option in
-    // its Add Port picker) round-trips through the SAME addGroupPort/
-    // removeGroupPort API PortKind::Audio already covers above - proving
-    // the backend genuinely never needed a Control-specific code path (it
-    // didn't reject Control before this feature either - only the
-    // frontend picker and the live-delivery resolver were missing).
-    // Topology/persistence only, matching this file's own convention -
-    // real live-graph modulation delivery across the boundary is proven
-    // separately by GraphModelTests.cpp's runGroupBoundaryModulationTest.
+    // Control boundary ports use the same API.
+    // Delivery is tested in GraphModelTests.cpp.
     void runGroupPortEditingControlKindTest()
     {
         ProjectController controller;
@@ -2433,9 +2265,7 @@ private:
         expect (groupDesc != nullptr && groupDesc->ports.size() == 1 && groupDesc->ports[0].kind == PortKind::Control,
                "the Control port should mirror onto the parent Group's own list, kind intact there too");
 
-        // Wire a Macro through the whole boundary - external Macro ->
-        // Group's Control-In -> GroupInput -> member's Control-In. Member
-        // needs a real Control-In port of its own first.
+        // Macro -> Group -> GroupInput -> member Control In.
         const auto memberControlPort = controller.setControlTarget (member, 1, true);
         expect (memberControlPort.has_value(), "the member's Gain param should accept a Control port");
 
@@ -2446,13 +2276,7 @@ private:
         const auto innerEdge = controller.connectEdge (groupInputId, portId, member, memberControlPort->id);
         expect (innerEdge != invalidEdgeId, "GroupInput's matching port should connect to the member's Control-In");
 
-        // Persistence: an XML dump/reload must keep the boundary port's
-        // kind, both copies (Group Input's own + the Group's mirror), and
-        // the crossing/inner edges all intact - the same round-trip other
-        // tests in this file already establish for other fields, applied
-        // here to prove Control specifically survives (not just Audio/MIDI,
-        // which the pre-existing runGroupPortEditingTest above already
-        // covers).
+        // A reload must keep Control ports and edges.
         GraphModel fromTree;
         ProjectState state;
         expect (state.fromXmlString (controller.dumpProjectXml()), "dump should parse back as a valid tree");
@@ -2468,11 +2292,7 @@ private:
                     && reloadedGroup->ports[0].kind == PortKind::Control,
                "the Group's mirrored Control port should survive too");
 
-        // Checked by id rather than a total edge count - a fresh
-        // ProjectController already starts with its own default Mixer ->
-        // Output edge (see the constructor's own default-project setup),
-        // so the total count here is 3, not 2; what actually matters is
-        // that both of THESE two specific Control edges survived.
+        // Check these two Control edges by id.
         expect (fromTree.getEdge (crossingEdge) != nullptr,
                "the crossing (external -> Group) Control edge should survive the round-trip");
         expect (fromTree.getEdge (innerEdge) != nullptr,
@@ -2505,7 +2325,7 @@ private:
         controller.redo (44100.0, 512);
         expect (mirrorOf (3).has_value() && mirrorOf (3)->name == "Cutoff", "redo should rename the mirror again");
 
-        // Removing knob 1 drops its mirror and shifts "Cutoff" from 3 to 2.
+        // Removing knob 1 shifts "Cutoff" from 3 to 2.
         expect (controller.removeMacroKnob (macro, 1), "removing knob 1 should succeed");
         expectEquals (groupParams().size(), (size_t) 1, "only the surviving knob's mirror should remain");
         expect (mirrorOf (2).has_value() && mirrorOf (2)->name == "Cutoff", "the mirror should follow its knob to id 2");
@@ -2513,13 +2333,13 @@ private:
         expect (macroDesc->params.size() == 2 && macroDesc->params[1].exposedToGroup && ! macroDesc->params[0].exposedToGroup,
                "only the renumbered Cutoff knob should still be flagged");
 
-        // The mirror drives the knob it follows, not its old neighbour.
+        // The mirror drives its knob, not the neighbour.
         controller.setParam (groupId, mirrorOf (2)->id, 0.7f);
         expectWithinAbsoluteError (controller.getGraphModel().getNodeDescriptor (macro)->params[1].defaultValue, 0.7f, 1.0e-6f,
                                    "writing the mirror should reach the renumbered knob");
 
-        controller.undo (44100.0, 512);   // the setParam
-        controller.undo (44100.0, 512);   // the removal, one step
+        controller.undo (44100.0, 512);   // the setParam.
+        controller.undo (44100.0, 512);   // the removal, one step.
         expectEquals (groupParams().size(), (size_t) 2, "undo should restore both mirrors");
         expect (mirrorOf (1).has_value() && mirrorOf (3).has_value(), "undo should restore the original sources");
         expect (controller.getGraphModel().getNodeDescriptor (macro)->params.size() == 3, "undo should restore the knob");
@@ -2534,7 +2354,7 @@ private:
         expect (! controller.setGroupParamExposed (999, 1, true).has_value(), "an unknown node should be rejected");
         expect (! controller.setGroupParamExposed (member, 999, true).has_value(), "an unknown param should be rejected");
 
-        const auto outsider = controller.addNode (NodeKind::Gain, {});   // lives at root, no parent Group
+        const auto outsider = controller.addNode (NodeKind::Gain, {});   // at root, no parent Group.
         expect (! controller.setGroupParamExposed (outsider, 1, true).has_value(),
                "a node with no parent Group should be rejected");
 
@@ -2546,9 +2366,7 @@ private:
         expectEquals (controller.getGraphModel().getNodeDescriptor (groupId)->params.size(), (size_t) 1,
                       "the Group should now carry exactly one mirrored param");
 
-        // Undo/redo resync GraphModel from the tree (ProjectState::loadInto)
-        // - the same code path a save/reload uses - so this doubles as a
-        // persistence round-trip check for both copies at once.
+        // Undo/redo resync from the tree, a persistence check.
         controller.undo (44100.0, 512);
         expect (controller.getGraphModel().getNodeDescriptor (groupId)->params.empty(),
                "undo should remove the mirror, in the same one step");
@@ -2561,14 +2379,10 @@ private:
         expect (controller.getGraphModel().getNodeDescriptor (member)->params[0].exposedToGroup,
                "redo should restore the exposedToGroup flag");
 
-        // A value written through the MIRROR (the Group's own box) should
-        // reach the real source and survive undo/redo's tree resync with
-        // both copies still agreeing - proves ProjectController::setParam's
-        // "persist the other side too" mirroring actually lands in the tree,
-        // not just GraphModel's in-memory state.
+        // Mirror writes must persist to the source too.
         const auto mirrorParamId = controller.getGraphModel().getNodeDescriptor (groupId)->params[0].id;
         controller.setParam (groupId, mirrorParamId, 0.3f);
-        controller.undo (44100.0, 512);   // undoes the setParam commit only
+        controller.undo (44100.0, 512);   // undoes the setParam commit only.
         controller.redo (44100.0, 512);
         expectWithinAbsoluteError (controller.getGraphModel().getNodeDescriptor (member)->params[0].defaultValue,
                                    0.3f, 1.0e-6f,
@@ -2577,8 +2391,7 @@ private:
                                    0.3f, 1.0e-6f,
                                    "the mirror's own value should survive the same resync");
 
-        // Cleanup: removing the exposed member drops the mirror, as part of
-        // the member's own one-undo-step removal.
+        // Removing the member drops the mirror.
         controller.removeNode (member);
         expect (controller.getGraphModel().getNodeDescriptor (groupId)->params.empty(),
                "deleting the exposed member should drop its mirror from the Group");
@@ -2586,11 +2399,7 @@ private:
         expectEquals (controller.getGraphModel().getNodeDescriptor (groupId)->params.size(), (size_t) 1,
                       "undoing the member's removal should restore the mirror too, in the same one step");
 
-        // Cleanup: ungrouping clears the promoted member's now-dangling
-        // exposedToGroup flag, still as one undo step for the whole
-        // operation - the invariant ungroupNode guarantees (removeNode on
-        // the same Group would delete the member outright instead, see
-        // runRemoveNodeOnGroupTest above).
+        // Ungroup clears the dangling exposedToGroup flag.
         expect (controller.ungroupNode (groupId), "ungrouping should succeed");
         const auto* promoted = controller.getGraphModel().getNodeDescriptor (member);
         expect (promoted != nullptr, "the member should survive ungrouping, promoted to root");
@@ -2602,14 +2411,8 @@ private:
                "undoing the ungroup should restore the exposedToGroup flag too, in the same one step");
     }
 
-    // A Group's exposed-param mirror (the "grp" button) can itself become
-    // a modulation target via the SAME setControlTarget API any other
-    // param uses - proving the mirror's own Control-In port (minted on the
-    // GROUP, independent of whether the real source has its own separate
-    // one) persists correctly, is undoable, and is cleaned up if the
-    // param is un-exposed while still mapped. Real delivery through the
-    // mirror is proven separately by GraphModelTests.cpp's
-    // runGroupExposedParamModulationTest.
+    // A Group mirror can be a modulation target.
+    // Persists, undoes and cleans up on unexpose.
     void runControlTargetOnGroupMirrorTest()
     {
         ProjectController controller;
@@ -2641,11 +2444,7 @@ private:
                "the mirror's own Control-In mapping should survive an XML round-trip");
         expect (fromTree.getEdge (edge) != nullptr, "the LFO -> mirror edge should survive the round-trip too");
 
-        // Un-exposing while the mirror is still its own modulation target
-        // must clean up BOTH the mirror param entry AND its own dangling
-        // Control-In port/edge - not just the param, which would otherwise
-        // leave the Group with an orphaned port and a still-wired edge
-        // pointing at nothing.
+        // Unexposing must drop the mirror's port and edge.
         const auto removed = controller.setGroupParamExposed (member, 1, false);
         expect (removed.has_value(), "un-exposing should succeed even with the mirror itself mapped");
         expect (controller.getGraphModel().getNodeDescriptor (groupId)->ports.empty(),
@@ -2658,9 +2457,7 @@ private:
     {
         ProjectController controller;
 
-        // Build up a bunch of state newProject() must discard: extra nodes,
-        // a non-default tempo, a dirty flag, a currentProjectFile, and some
-        // undo history.
+        // State that newProject() must discard.
         const auto gain = controller.addNode (NodeKind::Gain, { 10.0f, 20.0f });
         const auto pan = controller.addNode (NodeKind::Pan, { 30.0f, 40.0f });
         controller.connectEdge (gain, 2, pan, 1);
@@ -2670,14 +2467,8 @@ private:
 
         controller.newProject (135.0);
 
-        // canUndo() reads true here, same as right after a brand-new
-        // ProjectController() itself constructs - the default Output/Mixer
-        // creation below newProject()'s own resetToEmpty() call opens fresh
-        // undo transactions of its own. What resetToEmpty()'s
-        // clearUndoHistory() call actually guarantees is that there is
-        // nothing BEFORE those transactions to undo back into - the
-        // discarded project's own history is gone, not "undo is now
-        // unavailable".
+        // canUndo() is true from default node creation.
+        // The discarded history is gone.
         expect (! controller.isDirty(), "a fresh project should not read as dirty, same as a brand-new ProjectController");
         expect (! controller.canRedo(), "newProject should wipe redo history too");
         expect (controller.getCurrentProjectFile() == juce::File{},
@@ -2690,9 +2481,7 @@ private:
         expect (controller.getGraphModel().getNodeDescriptor (pan) == nullptr,
                "the old Pan node should be gone");
 
-        // Same default starting point a fresh ProjectController() itself
-        // builds - see its own constructor comment - Output (id 1) + Mixer
-        // (id 2) pre-wired together, and nextNodeId restarted from there.
+        // Same defaults as the constructor.
         const auto* outputDesc = controller.getGraphModel().getNodeDescriptor (1);
         expect (outputDesc != nullptr && outputDesc->kind == NodeKind::Output,
                "node id 1 should be a fresh default Output node");
@@ -2707,13 +2496,7 @@ private:
         const auto nextId = controller.addNode (NodeKind::Gain, {});
         expectEquals (nextId, (NodeId) 3, "node ids should restart cleanly at 3 after the two default nodes, not collide with the discarded project's own ids");
 
-        // The real "undo history was wiped" guarantee: resetToEmpty()'s
-        // clearUndoHistory() means canUndo() stays true after newProject()
-        // (the fresh default Output+Mixer/edge open their own transactions,
-        // same as right after a brand-new ProjectController() constructs -
-        // those alone are always undoable, all the way down to nothing),
-        // but the discarded gain/pan project must never become reachable
-        // again no matter how far back undo goes.
+        // The discarded project must never be reachable.
         controller.undo (44100.0, 512);   // undoes the addNode(Gain) just above
         while (controller.canUndo())
         {
@@ -2725,11 +2508,7 @@ private:
                       "undoing every remaining step should bottom out at nothing, not the discarded project's nodes");
     }
 
-    // The empirical proof AudioLoopProcessor.h's own "dynamic buses" DESIGN
-    // NOTE calls for: real AudioProcessor::addBus() on a live node inside a
-    // real AudioProcessorGraph (ProjectController's own), not just the
-    // source-level analysis. Mirrors addMixerInput's own test shape (grow,
-    // check the new port, check persistence, check undo is its own step).
+    // Real addBus() on a live graph node.
     void runAudioLoopAddTrackTest()
     {
         ProjectController controller;
@@ -2765,20 +2544,14 @@ private:
         expectEquals (fromTree.getNodeDescriptor (audioLoop)->audioLoopTracks.size(), (size_t) 2,
                       "the grown track must be persisted in the tree too");
 
-        // Adding a track is its own standalone user gesture, so it's its
-        // own undo step.
+        // Adding a track is its own undo step.
         controller.undo (44100.0, 512);
         expectEquals (controller.getGraphModel().getNodeDescriptor (audioLoop)->audioLoopTracks.size(), (size_t) 1,
                       "one undo should remove exactly the grown track");
     }
 
-    // The interesting case, mirroring runMixerRemoveInputTest's own shape:
-    // AudioProcessor::removeBus() only ever drops the TRAILING bus (see
-    // AudioLoopProcessor.h's own DESIGN NOTE), so removing a middle track
-    // must renumber every survivor after it - both the descriptor's ports
-    // AND the live bus index a surviving edge resolves against - while the
-    // actual live bus count still only ever shrinks by exactly one, off the
-    // end, regardless of which logical track was removed.
+    // removeBus() only drops the trailing bus.
+    // Removing a middle track renumbers ports and buses.
     void runAudioLoopRemoveTrackTest()
     {
         ProjectController controller;
@@ -2789,9 +2562,7 @@ private:
         const auto gainA = controller.addNode (NodeKind::Gain, {});
         const auto gainC = controller.addNode (NodeKind::Gain, {});
 
-        // Wire track 1 (port 100) and track 3 (port 102) out to two Gain
-        // nodes' inputs - track 2 (port 101, about to be removed) stays
-        // unwired.
+        // Wire tracks 1 and 3; track 2 stays unwired.
         const auto edgeTrack1 = controller.connectEdge (audioLoop, 100, gainA, 1);
         const auto edgeTrack3 = controller.connectEdge (audioLoop, 102, gainC, 1);
         expect (edgeTrack1 != invalidEdgeId && edgeTrack3 != invalidEdgeId, "wiring both surviving tracks' outputs should succeed");
@@ -2801,7 +2572,7 @@ private:
         const auto* desc = controller.getGraphModel().getNodeDescriptor (audioLoop);
         expectEquals (desc->audioLoopTracks.size(), (size_t) 2, "should be down to 2 tracks");
 
-        // Old track 3 (port 102) must have renumbered DOWN to track 2 (port 101).
+        // Old track 3 renumbers to port 101.
         const auto survivorPort = std::find_if (desc->ports.begin(), desc->ports.end(),
                                                 [] (const PortDescriptor& p) { return p.id == 101; });
         expect (survivorPort != desc->ports.end() && survivorPort->name == "Track 2 Out",
@@ -2831,7 +2602,7 @@ private:
         expect (reloadedEdge != nullptr && reloadedEdge->fromPort == 101,
                "the re-pointed edge's new fromPort must be persisted, not the stale old one");
 
-        // Down to the floor: an AudioLoop always keeps at least one track.
+        // An AudioLoop keeps at least one track.
         expect (controller.removeAudioLoopTrack (audioLoop, 101), "removing the second remaining track should succeed, leaving exactly one");
         expectEquals (controller.getGraphModel().getNodeDescriptor (audioLoop)->audioLoopTracks.size(), (size_t) 1);
 
@@ -2843,12 +2614,7 @@ private:
         expect (! controller.removeAudioLoopTrack (gainA, 1), "a non-AudioLoop node must be refused");
     }
 
-    // Proves the full ProjectController::setAudioLoopTracks pipeline end to
-    // end: samplePath -> resolveAudioLoopSample (real file on disk, via the
-    // same sampleFormatManager pipeline loadSample() uses) -> a resolved
-    // ClipSnapshot the live AudioLoopProcessor actually renders - not just
-    // that the descriptor/tree round-trip correctly (already covered
-    // elsewhere), but that the cache genuinely wires real audio through.
+    // setAudioLoopTracks end to end: real audio renders.
     void runAudioLoopSetTracksAndCacheTest()
     {
         constexpr double sampleRate = 44100.0;
@@ -2862,9 +2628,7 @@ private:
 
         AudioLoopTrackDescriptor track;
         track.clips.push_back ({ wav.file.getFullPathName(), 0.0, 4.0, 0.0 });
-        // A second clip on the same track, referencing the SAME file -
-        // exercises the cache's dedup path (both resolve to one decoded
-        // buffer, not two independent decodes).
+        // Same file twice, exercising cache dedup.
         track.clips.push_back ({ wav.file.getFullPathName(), 4.0, 4.0, 0.0 });
 
         expect (controller.setAudioLoopTracks (audioLoop, { track }, 8.0), "setting clips should succeed");
@@ -2877,19 +2641,13 @@ private:
         auto* live = dynamic_cast<AudioLoopProcessor*> (controller.getGraphModel().getLiveProcessor (audioLoop));
         expect (live != nullptr);
 
-        // Direct processBlock() call, same "no graph needed to test a
-        // node's own logic" precedent AudioLoopProcessorTests.cpp already
-        // establishes - a fresh isolated TransportState rather than this
-        // ProjectController's own (getTransportState()), since what's under
-        // test here is the ProjectController-level cache/resolution wiring,
-        // not the playback state machine itself (already covered
-        // exhaustively in AudioLoopProcessorTests.cpp) or transport sharing.
+        // Isolated TransportState: only cache wiring is tested.
         TransportState transport;
         transport.setSampleRate (sampleRate);
         live->setPlayHead (&transport);
         live->prepareToPlay (sampleRate, blockSize);
-        controller.setParam (audioLoop, AudioLoopProcessor::triggerModeParamId, 0.0f);   // Global
-        controller.setParam (audioLoop, AudioLoopProcessor::loopModeParamId, 0.0f);      // Loop
+        controller.setParam (audioLoop, AudioLoopProcessor::triggerModeParamId, 0.0f);   // Global.
+        controller.setParam (audioLoop, AudioLoopProcessor::loopModeParamId, 0.0f);      // Loop.
 
         juce::AudioBuffer<float> buffer (live->getTotalNumOutputChannels(), blockSize);
         juce::MidiBuffer midi;
@@ -2898,7 +2656,7 @@ private:
 
         expect (buffer.getMagnitude (0, blockSize) > 0.0f, "a resolved clip from a real file on disk should actually render audio");
 
-        // A missing file must leave that clip silent, not crash or throw.
+        // A missing file leaves the clip silent.
         AudioLoopTrackDescriptor missingTrack;
         missingTrack.clips.push_back ({ "C:\\nonexistent\\path\\to\\nothing.wav", 0.0, 4.0, 0.0 });
         expect (controller.setAudioLoopTracks (audioLoop, { missingTrack }, 8.0),
@@ -2918,13 +2676,8 @@ private:
                "the clip's sample path must round-trip even though the file itself doesn't resolve");
     }
 
-    // AudioLoop editor Tier 1 §2.4: proves ProjectController::
-    // resolveAudioLoopTracks' own solo resolution end to end through a real
-    // live render (resolveAudioLoopTracks itself is private - this observes
-    // its effect the same way runAudioLoopSetTracksAndCacheTest observes the
-    // sample cache, by driving the live processor directly). Three tracks,
-    // same file/level on each so any silence can only be explained by
-    // audibility, not by content.
+    // Solo resolution through a real render. Identical
+    // tracks, so silence only means inaudible.
     void runAudioLoopSoloResolutionTest()
     {
         constexpr double sampleRate = 44100.0;
@@ -2942,7 +2695,7 @@ private:
         track0.clips.push_back ({ wav.file.getFullPathName(), 0.0, 4.0, 0.0 });
         track1.clips.push_back ({ wav.file.getFullPathName(), 0.0, 4.0, 0.0 });
         track2.clips.push_back ({ wav.file.getFullPathName(), 0.0, 4.0, 0.0 });
-        track1.soloed = true;   // only track 1 (the middle one) is soloed
+        track1.soloed = true;   // only the middle track is soloed.
 
         expect (controller.setAudioLoopTracks (audioLoop, { track0, track1, track2 }, 8.0), "setting tracks should succeed");
 
@@ -2955,8 +2708,8 @@ private:
         transport.setSampleRate (sampleRate);
         live->setPlayHead (&transport);
         live->prepareToPlay (sampleRate, blockSize);
-        controller.setParam (audioLoop, AudioLoopProcessor::triggerModeParamId, 0.0f);   // Global
-        controller.setParam (audioLoop, AudioLoopProcessor::loopModeParamId, 0.0f);      // Loop
+        controller.setParam (audioLoop, AudioLoopProcessor::triggerModeParamId, 0.0f);   // Global.
+        controller.setParam (audioLoop, AudioLoopProcessor::loopModeParamId, 0.0f);      // Loop.
 
         juce::AudioBuffer<float> buffer (live->getTotalNumOutputChannels(), blockSize);
         juce::MidiBuffer midi;
@@ -2973,8 +2726,8 @@ private:
         expectEquals (bus2.getMagnitude (0, blockSize), 0.0f, "an unsoloed track must resolve silent while another track is soloed");
         expect (master.getMagnitude (0, blockSize) > 0.0f, "the master mix should carry the soloed track's own contribution");
 
-        // Mute beats solo on the same track.
-        track1.muted = true;   // still soloed, now also muted
+        // Mute beats solo.
+        track1.muted = true;   // still soloed, now also muted.
         expect (controller.setAudioLoopTracks (audioLoop, { track0, track1, track2 }, 8.0), "re-setting tracks should succeed");
 
         buffer.clear();
@@ -3053,7 +2806,7 @@ private:
 
         auto recordOneNote = [&] (int pitch)
         {
-            controller.setParam (id, MidiRecorderProcessor::armParamId, 1.0f);   // arms + armAndPrepare() via setParam's own branch
+            controller.setParam (id, MidiRecorderProcessor::armParamId, 1.0f);   // arms and prepares.
             transport.play();
 
             juce::MidiBuffer midi;
@@ -3068,9 +2821,9 @@ private:
 
             transport.stop();
             midi.clear();
-            live->processBlock (buffer, midi);   // lets the falling edge fire before finalize - see class DESIGN NOTE
+            live->processBlock (buffer, midi);   // falling edge fires before finalize.
 
-            controller.setParam (id, MidiRecorderProcessor::armParamId, 0.0f);   // disarms + finalizeMidiRecorderTakes() auto-commits
+            controller.setParam (id, MidiRecorderProcessor::armParamId, 0.0f);   // disarms and auto-commits.
         };
 
         recordOneNote (60);
@@ -3102,11 +2855,7 @@ private:
         expect (controller.createPianoRollFromMidiRecorderTake (id, 99) == invalidNodeId,
                "an out-of-range takeIndex should be rejected");
 
-        // Persistence: both patterns round-trip through the project XML;
-        // take history has no gate anywhere in ProjectState (nothing ever
-        // writes it there), so a fresh reload has nothing to read it back
-        // from - confirming it's genuinely session-only, not silently
-        // persisted.
+        // Patterns persist; take history is session-only.
         GraphModel fromTree;
         ProjectState state;
         expect (state.fromXmlString (controller.dumpProjectXml()), "dump should parse back as a valid tree");
@@ -3124,24 +2873,17 @@ private:
                "the exported PianoRoll should round-trip");
     }
 
-    // setSequencerRate is the one composite Sequencer operation that must
-    // rescale the WHOLE stored pattern in lockstep with the Rate param
-    // change (see this method's own comment in ProjectController.cpp) - a
-    // regression test living here rather than SequencerProcessorTests.cpp
-    // because the rescale itself is ProjectController's own job, not the
-    // live processor's (which only ever reads whatever rate is currently
-    // live - see SequencerProcessor.h's own top-of-file comment).
+    // setSequencerRate must rescale the whole pattern.
+    // That's ProjectController's job, so tested here.
     void runSetSequencerRateTest()
     {
         ProjectController controller;
         const auto seq = controller.addNode (NodeKind::Sequencer, { 0.0f, 0.0f });
 
-        // Two steps at the default rate (index 1, 0.25 beats/step): step 0
-        // at beat 0, step 1 at beat 0.25, each with a 50% Decay fraction
-        // (0.125 beats). Pattern length 1.0 beat (4 steps).
+        // Steps at beats 0 and 0.25, half Decay.
         controller.setSequencerSteps (seq, { { 60, 0.0, 0.125, 1.0f }, { 60, 0.25, 0.125, 0.8f } }, 1.0);
 
-        controller.setSequencerRate (seq, 3);   // beatsPerDivision[3] = 1.0 beat/step, ratio 1.0/0.25 = 4
+        controller.setSequencerRate (seq, 3);   // 1.0 beat/step, ratio 4.
 
         const auto* afterRate = controller.getGraphModel().getNodeDescriptor (seq);
         expect (afterRate != nullptr, "Sequencer node should still exist");
@@ -3170,11 +2912,7 @@ private:
             expectEquals (afterRate->midiNotes[1].velocity, 0.8f, "velocity should be untouched by the rescale");
         }
 
-        // A single undo() must revert BOTH halves together - the Rate param
-        // back to index 1 AND the pattern back to its pre-rescale beats. If
-        // setSequencerRate had opened two separate transactions, this one
-        // undo() would revert only one half, leaving the param and the
-        // pattern disagreeing.
+        // One undo reverts param and pattern together.
         controller.undo (44100.0, 512);
 
         const auto* afterUndo = controller.getGraphModel().getNodeDescriptor (seq);
@@ -3199,8 +2937,7 @@ private:
     }
 
 
-    // Ctrl+Space. The audio engine applies a parked seek at its next block;
-    // here applyPendingSeek() stands in for it.
+    // Ctrl+Space. applyPendingSeek() stands in for the engine.
     void runPauseResumeTest()
     {
         ProjectController c;
@@ -3208,7 +2945,7 @@ private:
         const auto beatNow = [&t] { return t.ppqAtSample (t.getSamplePosition()); };
 
         c.play();
-        t.advance (22050 * 6);   // 6 beats at 120 bpm, 44.1kHz
+        t.advance (22050 * 6);   // 6 beats at 120 bpm, 44.1kHz.
         c.pause();
         expect (! c.isPlaying());
         expect (t.applyPendingSeek(), "pause parks a seek");
@@ -3234,7 +2971,7 @@ private:
         expectWithinAbsoluteError (beatNow(), 3.0, 1.0e-6, "a seek since the Stop wins");
 
         c.stop();
-        c.stop();   // a second Stop forgets the spot
+        c.stop();   // a second Stop forgets the spot.
         c.resume();
         expect (! t.applyPendingSeek());
         expectWithinAbsoluteError (beatNow(), 0.0, 1.0e-6, "resume after a second Stop plays from the top");

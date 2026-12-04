@@ -5,7 +5,7 @@
 namespace loom::audiodevice
 {
 
-/** What was open before a device change, so a failed change can go back. */
+/** The device open before a change, for rollback. */
 struct Snapshot
 {
     juce::String typeName;
@@ -17,14 +17,12 @@ struct Snapshot
 Snapshot capture (juce::AudioDeviceManager& deviceManager);
 
 /**
-    Message thread. A device change just failed and left nothing open. Tries,
-    in order: the device that was open before, the default output of the
-    previous driver type, then the default output of every other type.
-    Returns the output device name that ended up open, empty if none did.
+    Message thread. Call after a failed device change.
+    Tries the previous device, then default outputs.
+    Returns the opened output name, or empty.
 
-    DESIGN NOTE: none of these count as the user's choice (JUCE's
-    treatAsChosenDevice is false) and nothing here writes AppSettings, so a
-    saved device that is only unplugged for now is still tried next launch.
+    DESIGN NOTE: never counts as the user's choice.
+    Nothing is persisted, so unplugged devices get retried.
 */
 juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const Snapshot& previous);
 

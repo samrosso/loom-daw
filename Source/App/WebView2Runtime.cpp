@@ -17,8 +17,7 @@ namespace loom::webview2
 
 namespace
 {
-    // Microsoft's permanent link to the Evergreen bootstrapper (~2 MB). It
-    // fetches the right runtime for the machine's architecture itself.
+    // Evergreen bootstrapper permalink; picks the architecture.
     constexpr auto bootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     constexpr auto manualDownloadUrl = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
@@ -60,8 +59,7 @@ namespace
         return target;
     }
 
-    // ShellExecuteEx rather than CreateProcess: the bootstrapper may ask for
-    // elevation, and only the shell path raises the UAC prompt for it.
+    // ShellExecuteEx, so the UAC prompt can appear.
     bool runAndWait (const juce::File& exe)
     {
         const auto path = exe.getFullPathName();

@@ -11,11 +11,8 @@ namespace loom
 
 namespace
 {
-    // Writes the play head's sample position, scaled, into both channels
-    // while the transport plays, and 0 while it is stopped. A file sample
-    // therefore says exactly which song sample it came from, and the tail
-    // reads as silence. `latency` is only reported, never applied, so the
-    // exporter's latency skip shows up as a shifted first value.
+    // Writes scaled play-head position, 0 when stopped.
+    // `latency` is reported only, never applied.
     class PositionStub final : public juce::AudioProcessor
     {
     public:
@@ -120,8 +117,8 @@ public:
             s.bitDepth = 32;
             s.sampleRate = 48000.0;
             s.startBeats = 0.0;
-            s.endBeats = 4.0;          // 2 s at 120 BPM = 96000 samples
-            s.tailSeconds = 0.5;       // 24000 samples
+            s.endBeats = 4.0;          // 2 s at 120 BPM = 96000 samples.
+            s.tailSeconds = 0.5;       // 24000 samples.
 
             const auto result = rig.run (s);
             expect (result.ok, result.error);
@@ -144,7 +141,7 @@ public:
                 expectEquals (buf.getMagnitude (0, 96000, 24000), 0.0f);
             }
 
-            // The transport is left stopped and back at its old rate.
+            // Transport left stopped, at its old rate.
             expect (! rig.model.getTransportState().isPlaying());
             expectEquals (rig.model.getTransportState().getSampleRate(), 44100.0);
             s.file.deleteFile();
@@ -157,7 +154,7 @@ public:
             s.file = tempTarget (".wav");
             s.bitDepth = 32;
             s.sampleRate = 48000.0;
-            s.startBeats = 4.0;        // sample 96000
+            s.startBeats = 4.0;        // sample 96000.
             s.endBeats = 8.0;
             s.tailSeconds = 0.0;
 

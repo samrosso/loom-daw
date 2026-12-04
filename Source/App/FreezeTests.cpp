@@ -16,10 +16,8 @@ namespace
 {
     constexpr double scale = 1.0e-6;
 
-    // Writes the play head's sample position, scaled, into every channel
-    // while the transport plays. A captured sample therefore says which song
-    // sample it came from. `latency` is only reported, never applied, so the
-    // capture's latency skip shows up as a shifted first value.
+    // Writes scaled play-head position, identifying song samples.
+    // `latency` is reported only, never applied.
     class PositionSource final : public juce::AudioPluginInstance
     {
     public:
@@ -65,8 +63,7 @@ namespace
         int reportedLatency = 0;
     };
 
-    // Counts every sample it renders while playing, whatever the play head
-    // says: material that never repeats, like a free-running oscillator.
+    // Counts rendered samples: never-repeating material.
     class CounterSource final : public juce::AudioPluginInstance
     {
     public:
@@ -105,9 +102,8 @@ namespace
         int64_t counter = 0;
     };
 
-    // PositionSource plus a MIDI Out and a Control Out. A note starts on
-    // every beat for half a beat, and the Control cell carries the song
-    // sample, scaled, like the audio.
+    // PositionSource plus MIDI Out and Control Out.
+    // A half-beat note starts on every beat.
     class EventSource final : public juce::AudioPluginInstance
     {
     public:
@@ -198,8 +194,7 @@ namespace
         return std::find (ids.begin(), ids.end(), id) != ids.end();
     }
 
-    // planFreeze, a blocking render and commitFreeze: the bridge's flow with
-    // no device to detach.
+    // The bridge's freeze flow, without a device.
     bool freezeBlocking (ProjectController& c, NodeId target, int startBar, int bars,
                          juce::String& error, std::vector<juce::File>& files)
     {
@@ -307,7 +302,7 @@ private:
         expectEquals (out.getSample (0, 0), (float) (22050 + 512), "song beat 5 plays loop sample 22050");
         expectEquals (out.getSample (1, 511), (float) (22050 + 1023));
 
-        // Song beat 8 + 1 is beat 1 of the next pass.
+        // Song beat 9 is next pass's beat 1.
         head.ppq = 9.0;
         player.processBlock (out, midi);
         head.ppq = 9.0 + 512.0 / 22050.0;
@@ -327,8 +322,7 @@ private:
         player.processBlock (out, midi);
         expectEquals (out.getMagnitude (0, 512), 0.0f, "silent once stopped");
 
-        // Another tempo keeps the loop beat locked: covered with real
-        // material by runStretchTest, since a ramp has no pitch to keep.
+        // Tempo changes are covered by runStretchTest.
     }
 
     void runRenderTest()
@@ -367,8 +361,7 @@ private:
             expectEquals (audio.getNumSamples(), 88200);
             expectEquals (audio.getNumChannels(), 2);
 
-            // Sample k of the file is song sample 88200 + latency + k, which
-            // wraps back to the loop start for the last `latency` samples.
+            // Sample k is song sample 88200 + latency + k, wrapping.
             bool allMatch = audio.getNumSamples() == 88200;
             for (int k = 0; k < audio.getNumSamples() && allMatch; ++k)
             {
@@ -485,7 +478,7 @@ private:
         expect (reloaded.getNodeDescriptor (osc)->frozenBy == gain);
         expect (reloaded.getLiveProcessor (osc)->isSuspended(), "a loaded frozen member comes back suspended");
 
-        // Undo the two adds and the wire after the freeze, then the freeze.
+        // Undo the post-freeze adds and wire, then freeze.
         for (int i = 0; i < 4; ++i)
             c.undo (44100.0, 512);
         expect (! c.isNodeFrozen (gain) && ! c.isNodeFrozen (osc), "undo unfreezes");
@@ -548,7 +541,7 @@ private:
         s.file.deleteFile();
     }
 
-    // Zero crossings upward over [from, to) of channel 0, as a frequency.
+    // Frequency from upward zero crossings, channel 0, `[from, to)`.
     static double measuredFrequency (const juce::AudioBuffer<float>& audio, int from, int to, double rate)
     {
         int first = -1, last = -1, crossings = 0;
@@ -567,9 +560,7 @@ private:
     {
         beginTest ("another tempo keeps the loop beat locked at its own pitch");
 
-        // 4 beats at 120 bpm, 44.1 kHz. Beat 0 holds a 441 Hz tone (100
-        // samples a cycle, so it fits the beat exactly), beats 1 to 4 are
-        // silent.
+        // Beat 0 holds 441 Hz, beats 1..4 silent.
         constexpr int length = 88200, beat = 22050;
         juce::AudioBuffer<float> audio (2, length);
         audio.clear();
@@ -600,7 +591,7 @@ private:
             }
 
             const auto label = juce::String (bpm, 2) + " bpm";
-            const int margin = 2048;   // a grain and its search either side
+            const int margin = 2048;   // a grain and its search, either side.
             const double frequency = measuredFrequency (rendered, margin, devicePerBeat - margin, 44100.0);
             expectWithinAbsoluteError (frequency, 441.0, 441.0 * 0.01, "the tone keeps its pitch at " + label);
 
@@ -660,12 +651,11 @@ private:
                 expect (heard[2].second.isNoteOn() && heard[2].second.getChannel() == 2);
             }
 
-            // Inside the held note on beat 2 of the next pass, stop: it is
-            // released, once.
+            // Stop inside the held note: released once.
             head.ppq = 4.0 + 6.5;
-            player.processBlock (out, midi);   // jumps onto beat 2.5: nothing held yet after the jump
+            player.processBlock (out, midi);   // jumps onto beat 2.5, nothing held yet.
             head.ppq = 4.0 + 6.0;
-            player.processBlock (out, midi);   // jump back onto beat 2: the note starts
+            player.processBlock (out, midi);   // jump back onto beat 2: note starts.
             bool started = false;
             for (const auto m : midi)
                 started = started || m.getMessage().isNoteOn();

@@ -9,9 +9,7 @@ namespace loom
 
 namespace
 {
-    // Same rationale as ProjectPersistenceTests.cpp's TempProjectFile: never
-    // let a test touch the real per-machine settings file, and clean up
-    // however the test returns.
+    // Never touch the real per-machine settings file.
     struct TempSettingsFile
     {
         juce::File file { juce::File::createTempFile (".xml") };
@@ -19,10 +17,7 @@ namespace
     };
 }
 
-/**
-    §8, M10 polish: AppSettings' load/save round trip, the persistence
-    backing the Settings panel's plugin-folder list.
-*/
+/** AppSettings load/save round trip. */
 class AppSettingsTests final : public juce::UnitTest
 {
 public:
@@ -89,8 +84,7 @@ private:
         expect (reader.getPluginFolders() == pluginFolders,
                 "file and plugin folders should round-trip independently of each other");
 
-        // A settings file from before the browser went general still loads,
-        // and one save moves it to the new tag.
+        // The legacy tag loads; one save migrates it.
         temp.file.replaceWithText ("<LoomSettings><SAMPLE_FOLDER path=\"D:/Old\"/></LoomSettings>");
         AppSettings legacy (temp.file);
         expect (legacy.getFileFolders() == juce::StringArray { "D:/Old" },
@@ -110,8 +104,7 @@ private:
         expectWithinAbsoluteError (reader.getMeterIntensity(), 1.5f, 1.0e-6f,
                                    "a fresh AppSettings pointed at the same file should see what was saved");
 
-        // §2.3: clamp, don't reject. A caller or a hand-edited settings
-        // file passing an out-of-range value shouldn't need error handling.
+        // Out-of-range values clamp, not reject.
         writer.setMeterIntensity (5.0f);
         expectWithinAbsoluteError (writer.getMeterIntensity(), 2.0f, 1.0e-6f, "above range should clamp to the max");
 
@@ -188,8 +181,7 @@ private:
         expectEquals (reader.getAudioSampleRate(), 48000.0);
         expectEquals (reader.getAudioBufferSize(), 256);
 
-        // Clearing the input device (the "no input" case) should round-trip
-        // as an empty string too, not fall back to some other default.
+        // Clearing the input must round-trip as empty.
         writer.setAudioInputDeviceName ({});
         AppSettings rereader (temp.file);
         expect (rereader.getAudioInputDeviceName().isEmpty());
@@ -230,7 +222,7 @@ private:
         expectEquals (writer.getArrangementPanelHeight(), 120, "below range should clamp to the min");
         expectEquals (writer.getArrangementZoom(), 64.0, "above range should clamp to the max");
 
-        // §2.3: clamp, don't reject.
+        // Clamp, don't reject.
         writer.setDefaultTempo (1000.0);
         expectEquals (writer.getDefaultTempo(), 300.0, "above range should clamp to the max");
         writer.setDefaultTempo (1.0);
@@ -253,14 +245,13 @@ private:
         expectEquals (reader.getModulationBlockSize(), 256,
                       "a fresh AppSettings pointed at the same file should see what was saved");
 
-        // 0 is a deliberate user choice ("off"), not an unset sentinel, so
-        // it must survive verbatim, unlike the neighbouring audio fields.
+        // 0 means off and must survive verbatim.
         writer.setModulationBlockSize (0);
         expectEquals (writer.getModulationBlockSize(), 0, "0 (off) must be stored as-is, not clamped up to 32");
         AppSettings rereader (temp.file);
         expectEquals (rereader.getModulationBlockSize(), 0, "and 0 must persist");
 
-        // §2.3: clamp, don't reject.
+        // Clamp, don't reject.
         writer.setModulationBlockSize (16);
         expectEquals (writer.getModulationBlockSize(), 32, "below the 32-sample floor clamps up");
         writer.setModulationBlockSize (999999);

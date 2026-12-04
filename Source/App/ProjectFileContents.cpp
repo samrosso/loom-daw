@@ -8,8 +8,7 @@ namespace loom
 
 std::optional<std::vector<ProjectContentItem>> readProjectContents (const juce::File& file)
 {
-    // Through fromXmlString() for the same reason importNodesFromProject()
-    // does: what is listed must be what an import of it will actually get.
+    // fromXmlString(), so listing matches what import gets.
     ProjectState project;
     if (! file.existsAsFile() || ! project.fromXmlString (file.loadFileAsString()))
         return std::nullopt;

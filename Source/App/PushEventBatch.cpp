@@ -7,12 +7,8 @@ namespace loom
 
 namespace
 {
-    // Structural equality for a payload built from the shapes the push
-    // builders use: objects, arrays and scalars. Not juce::var::operator==,
-    // which compares an object by pointer and so would call every freshly
-    // built payload "changed". Object property order is ignored. A NaN equals
-    // a NaN, matching what the JSON text comparison this replaced did (both
-    // serialise to null).
+    // Structural equality, not var::operator==, which
+    // compares object pointers. NaN equals NaN.
     bool payloadsEqual (const juce::var& a, const juce::var& b)
     {
         if (const auto* arrayA = a.getArray())
@@ -62,12 +58,7 @@ namespace
 
 bool PushEventBatch::add (const juce::String& eventId, const juce::var& payload)
 {
-    // Compared structurally against the last payload queued under this id,
-    // not by serialising both to JSON text. The bridge serialises every
-    // payload that does get queued anyway (see the class comment), and
-    // formatting ~2000 doubles a tick twice over was a large share of the
-    // message thread's time. The comparison is a plain walk with no
-    // formatting at all.
+    // Structural compare avoids formatting JSON twice.
     const auto existing = lastPayload.find (eventId);
     if (existing != lastPayload.end())
     {

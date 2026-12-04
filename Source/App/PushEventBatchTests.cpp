@@ -22,11 +22,7 @@ namespace
     }
 }
 
-/**
-    Unit coverage for the 30Hz tick coalescer. Lives apart from MainComponent
-    for the same reason GraphStateSerialization does: MainComponent hosts a
-    WebView2 and can't be constructed headlessly, but this logic is pure.
-*/
+/** The 30Hz tick coalescer. */
 class PushEventBatchTests final : public juce::UnitTest
 {
 public:

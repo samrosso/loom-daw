@@ -17,15 +17,7 @@ namespace loom
 
 namespace
 {
-    // Resampler node design: "Resample N.wav" auto-numbering - the exact
-    // scan-fresh-every-call algorithm RecorderProcessor.cpp's own (file-
-    // private) nextTakeFile() uses, duplicated here with a different
-    // filename prefix since that helper isn't exported. Scanning fresh
-    // rather than keeping an in-memory counter means numbering survives a
-    // restart and never collides with a file a previous session created -
-    // same rationale as Recorder's own takes, and the same shared-folder/
-    // numbering-sequence tradeoff the design spec's own "Open risks"
-    // section accepts.
+    // "Resample N.wav", scanned fresh so numbers never collide.
     juce::File nextResampleFile (const juce::File& folder)
     {
         int highest = 0;
@@ -47,15 +39,14 @@ void ProjectController::closeResamplerSession (NodeId id)
     if (it == resamplerSessions.end())
         return;
 
-    it->second.writer.reset();   // flushes and finalizes the header
+    it->second.writer.reset();   // flushes and finalizes the header.
     resamplerSessions.erase (it);
 }
 
 void ProjectController::beginResamplerSession (NodeId id, ResamplerCaptureProcessor& capture,
                                                 const ResamplerCaptureProcessor::CaptureEvent& event)
 {
-    // A previous session that never saw its own SessionEnd (a graph rebuild
-    // mid-capture, say) is closed rather than leaked.
+    // Close any session that missed its SessionEnd.
     closeResamplerSession (id);
 
     const auto folder = recordingsFolderForCurrentProject();
@@ -93,10 +84,7 @@ void ProjectController::beginResamplerSession (NodeId id, ResamplerCaptureProces
     session.file = file;
     session.writer.reset (writer.release());
 
-    // The file starts at the pre-roll, not at the musical start: that is what
-    // gives a negative Start Offset on the session's FIRST segment real audio
-    // to reach back into. Every later segment's pre-roll allowance is simply
-    // the previous segment's tail, already in the same continuous file.
+    // Start at pre-roll, for negative Start Offsets.
     session.fileStartAbs = event.preRollAbs;
     session.writtenUpToAbs = event.preRollAbs;
     session.sampleRate = rate;
@@ -121,13 +109,8 @@ void ProjectController::appendResamplerSessionAudio (NodeId id, ResamplerCapture
     juce::AudioBuffer<float> buffer;
     if (! capture.readRange (session.writtenUpToAbs, numSamples, buffer))
     {
-        // The one failure this design can still have: the drain fell more
-        // than the ring's whole capacity behind (see
-        // ResamplerCaptureProcessor::maxRecordSeconds) and the audio is
-        // genuinely gone. Say so through the flag the node's UI already
-        // reads rather than writing whatever the ring happens to hold at
-        // those indices now, and resync so the same lost range is never
-        // requested again.
+        // Drain lapped the ring, so audio is gone.
+        // Report it and resync, never writing garbage.
         capture.reportDrainOverrun();
         juce::Logger::writeToLog ("ProjectController::appendResamplerSessionAudio: capture ring lapped for node "
                                    + juce::String (id) + "; lost " + juce::String (numSamples) + " samples");
@@ -137,12 +120,7 @@ void ProjectController::appendResamplerSessionAudio (NodeId id, ResamplerCapture
 
     session.writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
 
-    // Flushed every time: WavAudioFormatWriter::flush() rewrites the header
-    // and seeks back, so the session file is a readable WAV at all times.
-    // That is what lets finishResamplerSegment() below decode a just-recorded
-    // segment straight back out of the still-open file through the ONE decode
-    // path every other section already uses, instead of needing a second
-    // publish-from-memory path of its own.
+    // Flush so the open file stays decodable.
     session.writer->flush();
     session.writtenUpToAbs = toAbs;
 }
@@ -173,16 +151,10 @@ void ProjectController::finishResamplerSegment (NodeId id, const ResamplerCaptur
     section.sourceBpm = event.sourceBpm;
     section.lengthBeats = event.sourceBpm > 0.0 ? section.durationSeconds * event.sourceBpm / 60.0 : 0.0;
 
-    // The Length that cut this segment, not the length it came out at - a
-    // partial differs in exactly the way the node's waveform canvas exists
-    // to show. 0 for Free, which pushes no nominal length at all.
+    // Nominal, not actual, length. 0 for Free.
     section.nominalLengthBeats = event.lengthBeats;
 
-    // A look-back allowance, not a copied head: however much of the
-    // continuous session file sits in front of this segment's own start,
-    // capped at the capture processor's own pre-roll window. For segment 1
-    // that is the session's pre-roll; for every segment after it, it is the
-    // previous segment's tail.
+    // Look-back allowance from the continuous file.
     section.preRollSeconds = juce::jmin ((double) ResamplerCaptureProcessor::preRollSeconds,
                                           section.startSeconds);
 
@@ -194,11 +166,8 @@ void ProjectController::finishResamplerSegment (NodeId id, const ResamplerCaptur
     graphModel.setResamplerSections (id, sections, newIndex);
     projectState.setResamplerSections (id, sections, newIndex);
 
-    // A freshly finalized segment becomes the selected, currently playable
-    // one - the natural "just recorded this" default a resampling workflow
-    // wants. Safe to swap under a running session precisely because playback
-    // is muted for the whole of a capture (see ResamplerState::captureActive):
-    // nothing can be sounding to swap out from under.
+    // Select the new segment. Safe: playback is muted
+    // during capture.
     decodeAndPublishResamplerSection (id, newIndex);
 }
 
@@ -206,9 +175,7 @@ bool ProjectController::drainResamplerCaptures (std::vector<NodeId>* drainedNode
 {
     bool drainedAny = false;
 
-    // Snapshot ids first - the loop body below mutates graphModel's own
-    // descriptor map (setResamplerSections), which iterating getAllNodes()
-    // directly while mutating would be undefined behaviour.
+    // Snapshot ids: the loop mutates the node map.
     std::vector<NodeId> resamplerIds;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         if (desc.kind == NodeKind::Resampler)
@@ -220,12 +187,8 @@ bool ProjectController::drainResamplerCaptures (std::vector<NodeId>* drainedNode
         if (capture == nullptr)
             continue;
 
-        // Events FIRST, the write head second. Both are monotonic, and the
-        // audio thread publishes the head (release) before pushing the event
-        // that refers to it, so draining in this order guarantees every event
-        // points at audio this drain is already allowed to read. The reverse
-        // order does not - a block landing between the two reads would hand
-        // us an event pointing past the head we captured.
+        // Events FIRST, write head second. Reversed order
+        // could yield events past the captured head.
         const auto events = capture->drainEvents();
         const auto writtenUpTo = capture->getTotalSamplesWritten();
         if (! events.empty())
@@ -239,9 +202,7 @@ bool ProjectController::drainResamplerCaptures (std::vector<NodeId>* drainedNode
 
         for (const auto& event : events)
         {
-            // Appending up to each event's own index before acting on it is
-            // what keeps an unlikely stop-and-restart inside a single tick
-            // landing in the right files rather than smearing across them.
+            // Append up to each event before acting on it.
             switch (event.type)
             {
                 case EventType::SessionStart:
@@ -260,9 +221,7 @@ bool ProjectController::drainResamplerCaptures (std::vector<NodeId>* drainedNode
             }
         }
 
-        // Keep an open session's file current even between boundaries, so a
-        // crash mid-segment costs at most one tick of audio rather than the
-        // whole segment recorded so far.
+        // Keep the file current, so crashes lose little.
         appendResamplerSessionAudio (id, *capture, writtenUpTo);
     }
 
@@ -271,11 +230,7 @@ bool ProjectController::drainResamplerCaptures (std::vector<NodeId>* drainedNode
 
 void ProjectController::reloadLiveResamplerNodes (const std::unordered_set<NodeId>* only)
 {
-    // Every live processor in scope is being rebuilt from scratch around us,
-    // so no open session writer can still correspond to one. Close them
-    // before anything else: a writer outliving the capture processor it was
-    // reading from would append garbage at the next drain. A partial undo
-    // rebuild leaves every other Resampler, and its session, running.
+    // Close sessions first: stale writers append garbage.
     std::vector<NodeId> sessionsToClose;
     for (const auto& [id, session] : resamplerSessions)
         if (only == nullptr || only->count (id) != 0)
@@ -283,10 +238,7 @@ void ProjectController::reloadLiveResamplerNodes (const std::unordered_set<NodeI
     for (const auto id : sessionsToClose)
         closeResamplerSession (id);
 
-    // Snapshot first, same rationale as reloadLiveSamplerNodes() above. EVERY
-    // Resampler node is collected, not only the ones with a live selection to
-    // decode - see the Section param re-derivation below, which every one of
-    // them needs.
+    // Snapshot every Resampler; all need Section re-derived.
     std::vector<NodeDescriptor> resamplerDescriptors;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         if (desc.kind == NodeKind::Resampler && (only == nullptr || only->count (id) != 0))
@@ -294,16 +246,9 @@ void ProjectController::reloadLiveResamplerNodes (const std::unordered_set<NodeI
 
     for (const auto& desc : resamplerDescriptors)
     {
-        // Re-derive the Section param's range and value from the section list
-        // that just came back off disk. GraphModel::setResamplerSections is
-        // the ONLY place that keeps those two in step with the array, and a
-        // project load / undo / redo rebuilds the descriptor straight from
-        // ProjectState without ever going through it - the params come back
-        // from their own persisted Param children, whose range was last
-        // written when the node was created and has been stale ever since.
-        // Deliberately GraphModel-only, with no matching projectState call:
-        // this re-derives what the persisted section list already implies, so
-        // writing it back would only add undo churn to a load.
+        // Re-derive the Section range from the loaded list.
+        // Only setResamplerSections keeps them in step.
+        // No projectState write, to avoid undo churn.
         graphModel.setResamplerSections (desc.id, desc.resamplerSections, desc.resamplerSelectedSection);
 
         if (desc.resamplerSelectedSection >= 0
@@ -321,7 +266,7 @@ bool ProjectController::decodeAndPublishResamplerSection (NodeId id, int index)
     if (index < 0 || index >= (int) desc->resamplerSections.size())
         return false;
 
-    const auto section = desc->resamplerSections[(size_t) index];   // copy - desc may be invalidated below
+    const auto section = desc->resamplerSections[(size_t) index];   // copy: desc may be invalidated below.
     const juce::File file (section.samplePath);
     if (! file.existsAsFile())
     {
@@ -342,12 +287,8 @@ bool ProjectController::decodeAndPublishResamplerSection (NodeId id, int index)
     if (playback == nullptr)
         return false;
 
-    // A section is a RANGE of its session file, not the whole file (see
-    // ResamplerSection's own comment). What gets published is that range
-    // with its look-back head still in front of it, because that is the
-    // layout ResamplerPlaybackProcessor expects: it resolves the bar line as
-    // preRollSeconds into the published buffer, and Start Offset is measured
-    // from there.
+    // Publish the range plus look-back head, the layout
+    // ResamplerPlaybackProcessor expects.
     const double rate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
     const auto fileLength = reader->lengthInSamples;
 
@@ -437,7 +378,7 @@ bool ProjectController::writeResamplerSectionSlice (const ResamplerSection& sect
     }
 
     writer->writeFromAudioSampleBuffer (buffer, 0, numSamples);
-    writer.reset();   // flush/close before anyone reads it back
+    writer.reset();   // flush and close before reading back.
     return true;
 }
 
@@ -456,9 +397,7 @@ bool ProjectController::setResamplerSection (NodeId id, int index)
     if (! decodeAndPublishResamplerSection (id, index))
         return false;
 
-    // Re-fetch: decodeAndPublishResamplerSection only reads, so `desc`
-    // above is still valid, but a fresh copy keeps this call site robust
-    // against a future change to that method.
+    // Re-fetch, robust against future changes.
     const auto sections = graphModel.getNodeDescriptor (id)->resamplerSections;
     graphModel.setResamplerSections (id, sections, index);
     projectState.setResamplerSections (id, sections, index);
@@ -474,19 +413,11 @@ ProjectController::SampleWaveformWindow ProjectController::getResamplerSectionWa
     if (index < 0 || index >= (int) desc->resamplerSections.size())
         return {};
 
-    // Copied before the call: getSampleWaveformWindow may touch the sample
-    // cache, and `desc` is a pointer into graphModel's own descriptor map.
+    // Copy: `desc` points into graphModel's map.
     const auto section = desc->resamplerSections[(size_t) index];
 
-    // A section is a RANGE of its session file, not the whole file - one
-    // armed pass writes every one of its segments into the same WAV. Asking
-    // for the whole file (which is what this did while a section still meant
-    // a file of its own) draws the entire session under every segment.
-    //
-    // The window matches decodeAndPublishResamplerSection's own read exactly,
-    // look-back head included, so bucket 0 here is sample 0 of what the
-    // playback processor holds - which is what lets the node's own bar line,
-    // Start Offset and playhead be positioned against this waveform at all.
+    // A section is a RANGE, not the whole file.
+    // The window matches playback's read, head included.
     if (section.durationSeconds <= 0.0)
         return getSampleWaveformWindow (section.samplePath, 0.0, 0.0, buckets);
 
@@ -501,11 +432,7 @@ double ProjectController::getResamplerAutoStartOffsetMs (NodeId id) const
     if (desc == nullptr || desc->kind != NodeKind::Resampler)
         return 0.0;
 
-    // The node's own capture half already carries the live engine sample
-    // rate it was prepared at (see ResamplerCaptureProcessor::getSampleRate's
-    // own comment) - reused here rather than threading a sampleRate argument
-    // through, since this is exactly the rate the capture it compensates for
-    // ran at.
+    // The capture half knows the sample rate.
     auto* capture = dynamic_cast<ResamplerCaptureProcessor*> (graphModel.getLiveProcessor (id));
     if (capture == nullptr)
         return 0.0;
@@ -550,7 +477,7 @@ bool ProjectController::deleteResamplerSection (NodeId id, int index)
     }
     else if (auto* playback = dynamic_cast<ResamplerPlaybackProcessor*> (graphModel.getResamplerPlaybackProcessor (id)))
     {
-        playback->setSection ({}, 0.0, 44100.0);   // nothing left selected - publish an empty section
+        playback->setSection ({}, 0.0, 44100.0);   // nothing selected: publish empty.
     }
 
     return true;
@@ -604,11 +531,7 @@ bool ProjectController::exportResamplerSection (NodeId id, int index, const juce
         return false;
     }
 
-    // A straight file copy was right when every segment had its own file.
-    // Since the length-slicing rework a segment is a RANGE of a shared
-    // session file, so exporting one means cutting it out - without the
-    // look-back head, since the user asked for the segment, not the segment
-    // plus half a second of whatever preceded it.
+    // Cut the range, without the look-back head.
     return writeResamplerSectionSlice (desc->resamplerSections[(size_t) index], destination, false,
                                         lastResamplerExportError);
 }
@@ -632,12 +555,8 @@ NodeId ProjectController::convertResamplerToSampler (NodeId id, bool replace, ju
 
     const auto section = desc->resamplerSections[(size_t) selected];
 
-    // Since the length-slicing rework a section is a RANGE of a shared
-    // session file, and Sampler loads whole files by path - so Convert has
-    // to materialise the cut. The slice KEEPS the look-back head, so a
-    // negative Start Offset carried across below still has audio to reach
-    // into; the Start fraction just below is computed against the sliced
-    // file's own length, not the session's.
+    // Sampler loads whole files, so cut a slice.
+    // It KEEPS the look-back head for negative offsets.
     const auto sliceFolder = recordingsFolderForCurrentProject();
     if (! sliceFolder.createDirectory().wasOk())
     {
@@ -656,13 +575,10 @@ NodeId ProjectController::convertResamplerToSampler (NodeId id, bool replace, ju
         return invalidNodeId;
     }
 
-    // How much of the look-back head the slice actually got - the same clamp
-    // writeResamplerSectionSlice applies, so the Start fraction below lines
-    // up with the file that was really written.
+    // Same clamp as writeResamplerSectionSlice.
     const double slicedPreRoll = juce::jlimit (0.0, juce::jmax (0.0, section.startSeconds), section.preRollSeconds);
 
-    // Captured up front, before addNode()/loadSample() below can rehash
-    // graphModel's own descriptor map and invalidate `desc`.
+    // Capture first: `desc` gets invalidated below.
     float playGainDb = 0.0f;
     float startOffsetMs = 0.0f;
     bool loopEnabled = false;
@@ -690,24 +606,18 @@ NodeId ProjectController::convertResamplerToSampler (NodeId id, bool replace, ju
         ? juce::jlimit (0.0, 1.0, (slicedPreRoll + (double) startOffsetMs / 1000.0) / slicedLength)
         : 0.0;
 
-    // Setting up a fresh node is not a hand on a knob: no automation take.
+    // Fresh-node setup must not record automation.
     const juce::ScopedValueSetter<bool> suspendRecord (recordHookSuspended, true);
     setParam (newId, SamplerProcessor::startParamId, (float) startFraction);
-    // Both gains are dB now; the Sampler range is narrower, so clamp.
+    // Sampler's gain range is narrower, so clamp.
     setParam (newId, SamplerProcessor::gainParamId,
               juce::jlimit (SamplerProcessor::gainRange.minDb, SamplerProcessor::gainRange.maxDb, playGainDb));
-    // A Sampler One-Shot voice never loops (Ableton Simpler's own One-Shot
-    // contract, see SamplerProcessor.h), so a looping section lands in
-    // Classic mode with Loop on instead: it loops while the key is held.
+    // One-Shot never loops, so loops use Classic mode.
     setParam (newId, SamplerProcessor::oneShotParamId, loopEnabled ? 0.0f : 1.0f);
     setParam (newId, SamplerProcessor::loopParamId, loopEnabled ? 1.0f : 0.0f);
 
-    // Replace mode rewires this node's own edges onto the new Sampler
-    // before deleting it — Trigger In (port 3) moves to Sampler's MIDI In
-    // (port 1), Audio Out (port 2) moves to Sampler's own Audio Out (port
-    // 2), and Audio In (port 1) edges are dropped (logged, never silently)
-    // since Sampler has no audio input at all. See this method's own
-    // header comment.
+    // Replace rewires Trigger In `(3)` to MIDI In `(1)`.
+    // Audio Out stays `(2)`. Audio In edges drop, logged.
     if (replace)
     {
         std::vector<EdgeId> triggerEdges, audioOutEdges, droppedAudioInEdges;

@@ -136,7 +136,7 @@ FileSearchResult searchFolders (const juce::StringArray& roots, const juce::Stri
         if (! dir.isDirectory())
             continue;
 
-        // noCycles: a junction looping back on itself must not walk forever.
+        // noCycles: a self-looping junction must not recurse forever.
         for (const auto& child : juce::RangedDirectoryIterator (dir, true, "*", folderWalkFlags,
                                                                 juce::File::FollowSymlinks::noCycles))
         {

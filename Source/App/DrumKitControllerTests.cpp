@@ -12,9 +12,7 @@
 #include <memory>
 #include <set>
 
-/*  ProjectController's Drum Kit and Drum Pattern edits, spec tests 12 to 17
-    and 21 to 22. Kept beside ProjectControllerTests.cpp rather than inside
-    it, the ProjectControllerFreeze.cpp split. */
+/*  ProjectController's Drum Kit and Drum Pattern edits. */
 
 namespace loom
 {
@@ -69,8 +67,8 @@ namespace
         return nullptr;
     }
 
-    // Every audio channel wired out of `from`. Each edge runs through its own
-    // LevelTapProcessor, so the destination is the tap, not the far node.
+    // Each edge runs through a LevelTap.
+    // So destinations are taps, not far nodes.
     std::set<int> sourceChannelsFrom (ProjectController& controller, NodeId from)
     {
         std::set<int> channels;
@@ -199,7 +197,7 @@ private:
                 "the control target survives");
         expectEquals (findPort (*d, *gainParam->mappedControlPort)->name, juce::String ("Snare Gain Mod"));
 
-        // A MIDI mapping keys on the param id, so it still lands.
+        // MIDI mappings key on param id, so it lands.
         MidiMapping mapping;
         mapping.targetNodeId = kit;
         mapping.targetParamId = DK::paramId (0, DK::modeLocal);
@@ -279,8 +277,7 @@ private:
         expect (controller.setDrumPadOutput (kit, 0, true));
         expect (controller.connectEdge (pattern, 1, kit, DK::midiInPortId) != invalidEdgeId);
         expect (controller.connectEdge (kit, DK::padPortId (0), gain, 1) != invalidEdgeId);
-        // Lane 0 on every beat of a one-bar pattern, held a full step: the
-        // pad rings through the whole bar.
+        // Lane 0 every beat, a full step each.
         expect (controller.setDrumPatternSteps (pattern, { hit (0, 0), hit (0, 4), hit (0, 8), hit (0, 12) }, 4.0));
 
         juce::String error;
@@ -306,7 +303,7 @@ private:
             juce::AudioBuffer<float> audio ((int) reader->numChannels, (int) reader->lengthInSamples);
             reader->read (&audio, 0, audio.getNumSamples(), 0, true, true);
 
-            // The Gain node's default level, read back from its own param.
+            // Gain's default level, read from its param.
             const auto* gainParam = findParam (*model.getNodeDescriptor (gain), 1);
             const float expectedLevel = 0.5f * juce::Decibels::decibelsToGain (gainParam != nullptr ? gainParam->defaultValue : 0.0f);
 

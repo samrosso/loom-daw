@@ -18,12 +18,11 @@ namespace
 
     struct Click
     {
-        int onset = 0;      // the sample the click starts on
-        float peak = 0.0f;  // its loudest sample
+        int onset = 0;      // the sample the click starts on.
+        float peak = 0.0f;  // its loudest sample.
     };
 
-    // Clicks start on a zero-crossing (sine phase 0), so the onset is the
-    // sample before the first non-silent one after a silent gap.
+    // Clicks start at sine phase 0, so onset precedes sound.
     std::vector<Click> findClicks (const juce::AudioBuffer<float>& buffer)
     {
         std::vector<Click> clicks;
@@ -47,9 +46,7 @@ namespace
         return clicks;
     }
 
-    // Drives one Metronome against a bare TransportState the way
-    // renderGraphPasses does: render the pass, then advance, then handle
-    // loop and song-end boundaries. `pass` is the pass length.
+    // Drives Metronome like renderGraphPasses. `pass` is length.
     juce::AudioBuffer<float> renderThrough (Metronome& metronome, TransportState& transport, int total, int pass)
     {
         juce::AudioBuffer<float> out (2, total);
@@ -133,7 +130,7 @@ public:
             Metronome m;
             m.setEnabled (true);
             TransportState t;
-            t.setTempoMap ({}, 4, { MeterChange { 1, 2 } });   // bar 0 is 4/4, then 2/4
+            t.setTempoMap ({}, 4, { MeterChange { 1, 2 } });   // bar 0 is 4/4, then 2/4.
             prepareTransport (t);
             const auto clicks = findClicks (renderThrough (m, t, samplesPerBeat * 8 + 100, 512));
             expectEquals ((int) clicks.size(), 9);
@@ -152,7 +149,7 @@ public:
                 TransportState t;
                 t.setTempoMap ({}, 7, 8, {});
                 prepareTransport (t);
-                // Two 7/8 bars are 7 beats; the click after them opens bar 3.
+                // Two 7/8 bars, then a click opens bar 3.
                 const auto clicks = findClicks (renderThrough (m, t, samplesPerBeat * 7 + 100, pass));
                 expectEquals ((int) clicks.size(), 15, "pass " + juce::String (pass));
                 for (size_t i = 0; i < clicks.size(); ++i)

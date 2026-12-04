@@ -14,37 +14,21 @@ namespace
     constexpr double testSampleRate = 44100.0;
     constexpr int testBlockSize = 512;
 
-    // Set by CMakeLists.txt from the LoomClapTestPlugin target - see
-    // ClapHostingTests.cpp, which already established this same pattern.
-    // Reused here (rather than the VST3 fixture) because ClapPluginFormat.cpp
-    // is this project's own state-persistence code (JUCE's VST3PluginFormat
-    // is built-in, already production-grade) - a real save/load round trip
-    // through it is the stronger proof for M8.
+    // The CLAP fixture: ClapPluginFormat's state code is ours.
     juce::String testClapPluginPath() { return LOOM_CLAP_TEST_PLUGIN_PATH; }
 
-    // The VST3 fixture instead, for runAutosaveIncrementalCaptureTest():
-    // that test needs a real editor window (LoomTestPlugin has one, see its
-    // own class comment; LoomClapTestPlugin doesn't) and synchronous
-    // setValueNotifyingHost-updates-getStateInformation behavior (no
-    // processBlock push needed to commit a value, unlike the CLAP fixture's
-    // event-queue model — see LoomTestPluginProcessor.cpp's plain
-    // level->get()/setValueNotifyingHost()).
+    // VST3 fixture for autosave: it has an editor
+    // and updates state synchronously.
     juce::String testPluginPath() { return LOOM_TEST_PLUGIN_VST3_PATH; }
 
-    // Deletes its file on scope exit regardless of how the test returns -
-    // every early-return branch below (a failed load/save assertion) would
-    // otherwise leak a temp file.
+    // Deletes its file on scope exit.
     struct TempProjectFile
     {
         juce::File file { juce::File::createTempFile (".loomproj") };
         ~TempProjectFile() { file.deleteFile(); }
     };
 
-    // Node presets: saveNodeAsPreset()'s presetsRoot parameter exists
-    // entirely so tests can redirect away from the real per-machine
-    // PresetListing::presetsRootFolder() - same hazard TempProjectFile
-    // above (and AppSettings' own customSettingsFile constructor overload)
-    // exist to avoid, see saveNodeAsPreset's own doc comment.
+    // Redirects presets away from real user data.
     struct TempPresetsRoot
     {
         juce::File dir { juce::File::getSpecialLocation (juce::File::tempDirectory)
@@ -52,17 +36,14 @@ namespace
         ~TempPresetsRoot() { dir.deleteRecursively(); }
     };
 
-    // Deletes its file on scope exit, same reasoning as TempProjectFile.
+    // Deletes its file on scope exit.
     struct TempWavFile
     {
         juce::File file { juce::File::createTempFile (".wav") };
         ~TempWavFile() { file.deleteFile(); }
     };
 
-    // A short constant-level mono WAV - the minimum loadSample() accepts.
-    // Mirrors ProjectControllerTests.cpp's own writeConstantWavFile;
-    // duplicated rather than shared because that one is a private member of
-    // a different UnitTest class.
+    // A short constant mono WAV.
     void writeConstantWavFile (const juce::File& file, float level, double sampleRate, int lengthSamples = 4410)
     {
         juce::WavAudioFormat format;
@@ -82,9 +63,8 @@ namespace
         writer->writeFromAudioSampleBuffer (buffer, 0, lengthSamples);
     }
 
-    // How many <Node> children of the project root carry `id`. Anything but
-    // 1 for a live node id means the tree is corrupt - see
-    // runDuplicateSamplerLeavesOneTreeNodeTest below.
+    // Count of root <Node> children with `id`.
+    // Anything but 1 means a corrupt tree.
     int countNodeChildrenWithId (const juce::String& xml, NodeId id)
     {
         auto doc = juce::XmlDocument::parse (xml);
@@ -101,19 +81,10 @@ namespace
 }
 
 /**
-    M8 (§7) - the milestone's actual acceptance test: "save a project with at
-    least one native node and one loaded plugin at a non-default parameter
-    value, quit, relaunch, load - the graph, connections, and plugin
-    parameter values are identical to before quitting."
+    M8 acceptance, §7: save, quit, relaunch, load.
 
-    "Quit, relaunch" is modelled as two entirely separate ProjectController
-    instances - not just a variable going out of scope, a fresh object with
-    its own GraphModel/ProjectState/PluginHost/nextNodeId counter - talking
-    to each other only through a real file on disk. That's the strongest
-    proxy for "actually quit and relaunched" a unit test can offer short of
-    literally spawning a second process, and it's the same discipline §2.3
-    already asks of the graph engine itself ("manual listening is not a
-    CI-safe correctness test").
+    "Relaunch" is a separate ProjectController instance.
+    They share only a real file on disk.
 */
 class ProjectPersistenceTests final : public juce::UnitTest
 {
@@ -199,8 +170,8 @@ private:
 
         ProjectController saver;
         const auto gain = saver.addNode (NodeKind::Gain, { 5.0f, 6.0f });
-        saver.setParam (gain, 1, juce::Decibels::gainToDecibels (0.25f));   // Gain's default is 0 dB (see buildDescriptor) - deliberately non-default
-        saver.setTempo (140.0);            // M10 - default is 120 (see TransportState.h), deliberately non-default
+        saver.setParam (gain, 1, juce::Decibels::gainToDecibels (0.25f));   // deliberately non-default.
+        saver.setTempo (140.0);            // deliberately non-default.
 
         const auto pluginResult = saver.loadPlugin (testClapPluginPath(), testSampleRate, testBlockSize, { 50.0f, 60.0f });
         expect (pluginResult.id != invalidNodeId, "fixture plugin should load: " + pluginResult.error);
@@ -222,13 +193,8 @@ private:
         liveProcessor->prepareToPlay (testSampleRate, testBlockSize);
         liveProcessor->getParameters().getUnchecked (static_cast<int> (levelParamId))->setValueNotifyingHost (0.1f);
 
-        // Pushes the CLAP_EVENT_PARAM_VALUE that actually applies the new
-        // value inside the plugin's own DSP (see ClapPluginInstance::
-        // processBlock's comment - setValueNotifyingHost() alone only
-        // updates the host-side cache). getStateInformation(), called from
-        // saveProjectToFile() below, reads the plugin's own internal state
-        // (LoomClapTestPlugin's `level` field) - without this call it would
-        // still be the 0.5 construction-time default, not 0.1.
+        // Process a block so the plugin applies the value.
+        // Else getStateInformation() returns the 0.5 default.
         {
             juce::AudioBuffer<float> pushBuffer (2, 8);
             pushBuffer.clear();
@@ -241,23 +207,15 @@ private:
 
         expect (saver.saveProjectToFile (tempFile.file), "save should succeed");
 
-        // --- "Quit, relaunch, load" - an entirely separate instance ---
+        // --- "Quit, relaunch, load": a separate instance ---
         ProjectController loader;
         expect (loader.loadProjectFromFile (tempFile.file, testSampleRate, testBlockSize), "load should succeed");
 
-        // M10: tempo lives on the tree root, not on any node - loadProjectFromFile's
-        // ProjectState::loadInto() call doesn't touch it (it only rebuilds nodes/
-        // edges), so this also exercises the explicit resync line right after it.
+        // Tempo lives on the root, so test its resync.
         expectWithinAbsoluteError (loader.getTempo(), 140.0, 1.0e-6,
                                    "the project's non-default tempo should survive the round trip");
 
-        // 4, not 2: saver's constructor already added a default Output node
-        // (id 1) and a default Mixer node (id 2, pre-wired into Output - see
-        // ProjectController's own comment) alongside the Gain and plugin this
-        // test explicitly added, and saveProjectToFile persists every node in
-        // the graph, not just the ones this test created. Likewise the edge
-        // count includes the default Mixer->Output edge alongside the test's
-        // own gain->plugin edge.
+        // 4 nodes: default Output and Mixer count too.
         const auto& loadedNodes = loader.getGraphModel().getAllNodes();
         expectEquals (loadedNodes.size(), (size_t) 4, "all four nodes (default Output + default Mixer + Gain + plugin) should be restored");
         expectEquals (loader.getGraphModel().getAllEdges().size(), (size_t) 2, "both edges (default Mixer->Output + gain->plugin) should be restored");
@@ -268,12 +226,7 @@ private:
             expectWithinAbsoluteError (loadedGainDesc->params[0].defaultValue, juce::Decibels::gainToDecibels (0.25f), 1.0e-5f,
                                        "the native node's non-default param value should survive the round trip");
 
-        // M10 regression test: GraphModel::addLiveNode now pushes the
-        // restored descriptor value into a freshly-built native processor
-        // (see its own comment). Before that fix, the check just above
-        // (the *descriptor* value) already passed, but the reloaded node's
-        // *live DSP* silently kept GainProcessor's hardcoded unity constructor
-        // default instead - this is what actually caught that.
+        // Regression: live DSP once kept the constructor default.
         auto* reloadedGainProcessor = loader.getGraphModel().getLiveProcessor (gain);
         expect (reloadedGainProcessor != nullptr, "the gain node should have a live processor again after load");
         if (reloadedGainProcessor != nullptr)
@@ -282,13 +235,8 @@ private:
             juce::AudioBuffer<float> gainBuffer (2, 256);
             juce::MidiBuffer gainMidi;
 
-            // GainProcessor smooths over ~20ms from whatever value it was
-            // constructed with (1.0) toward the just-restored target (0.25)
-            // - render enough blocks for it to settle, matching
-            // NodeProcessorTests.cpp's runSettled() precedent. Refilled
-            // every block, unlike the single-shot plugin check below: this
-            // calls GainProcessor::processBlock directly (no graph pulling
-            // a constant source upstream), and it multiplies in place.
+            // Render until GainProcessor's smoothing settles.
+            // Refill: it processes in place.
             for (int block = 0; block < 10; ++block)
             {
                 for (int i = 0; i < gainBuffer.getNumSamples(); ++i)
@@ -309,20 +257,12 @@ private:
         if (reloadedProcessor == nullptr)
             return;
 
-        // Host-side value: what ProjectController::syncPluginParams() and
-        // the UI's macro knobs actually read. Proves ClapPluginInstance::
-        // setStateInformation() resynced its ClapParameter cache from the
-        // plugin's own clap.params::get_value(), not just the DSP - see its
-        // own comment for why that's a separate concern from the render
-        // check below.
+        // Host value: setStateInformation() must resync the cache.
         const auto reloadedValue = reloadedProcessor->getParameters().getUnchecked (static_cast<int> (levelParamId))->getValue();
         expectWithinAbsoluteError (reloadedValue, 0.1f, 1.0e-3f,
                                    "the reloaded plugin's own parameter value should read 0.1, not its 0.5 default");
 
-        // DSP-level proof, same discipline as ClapHostingTests.cpp's audio
-        // render check: render a block and confirm the *actual gain applied*
-        // reflects the restored state, not just a descriptor field agreeing
-        // with itself.
+        // DSP proof: check the gain actually applied.
         reloadedProcessor->prepareToPlay (testSampleRate, testBlockSize);
         juce::AudioBuffer<float> buffer (2, 256);
         for (int i = 0; i < buffer.getNumSamples(); ++i)
@@ -344,12 +284,10 @@ private:
     {
         TempProjectFile tempFile;
 
-        // ProjectController's constructor already adds a default Output
-        // node (id 1) and a default Mixer node (id 2) - see its own comment
-        // - so these two Gain nodes get ids 3 and 4, not 1 and 2.
+        // Default nodes take ids 1 and 2.
         ProjectController saver;
-        saver.addNode (NodeKind::Gain, {});   // id 3
-        saver.addNode (NodeKind::Gain, {});   // id 4
+        saver.addNode (NodeKind::Gain, {});   // id 3.
+        saver.addNode (NodeKind::Gain, {});   // id 4.
         expect (saver.saveProjectToFile (tempFile.file));
 
         ProjectController loader;
@@ -359,16 +297,8 @@ private:
         expect (newId == 5, "the next id after loading ids 1-4 must not collide with any of them");
     }
 
-    // The duplicate-node acceptance test for PluginInstance nodes: a clone
-    // must carry over the plugin's own internal DSP state (captured live via
-    // getStateInformation(), see ProjectController::duplicateNode's own
-    // comment), not just whatever's cached in the descriptor's params. Same
-    // fixture/setup as runSaveLoadRoundTripTest() above - reused because that
-    // test already establishes exactly how to push a value into this CLAP
-    // fixture's *real* internal state (a bare setValueNotifyingHost() only
-    // updates the host-side cache; the fixture's own `level` field only
-    // updates once a processBlock() actually consumes the resulting
-    // CLAP_EVENT_PARAM_VALUE event).
+    // A plugin clone must carry its internal DSP state.
+    // The CLAP value applies only after processBlock().
     void runDuplicateClonesLivePluginStateTest()
     {
         ProjectController controller;
@@ -413,9 +343,7 @@ private:
         expectWithinAbsoluteError (copyHostValue, 0.15f, 1.0e-3f,
                                    "the duplicate's own parameter value should match the source's, not the plugin's 0.5 default");
 
-        // DSP-level proof, same discipline as runSaveLoadRoundTripTest(): the
-        // duplicate must actually apply the cloned gain, not just agree with
-        // itself at the descriptor level.
+        // DSP proof of the cloned gain.
         liveCopy->prepareToPlay (testSampleRate, testBlockSize);
         juce::AudioBuffer<float> buffer (2, 256);
         for (int i = 0; i < buffer.getNumSamples(); ++i)
@@ -432,11 +360,7 @@ private:
         liveCopy->releaseResources();
         liveSource->releaseResources();
 
-        // The clone must also be undoable as a single step, and the tree
-        // mirror must carry the captured state along (not just the live
-        // in-memory copy) - the earlier bug this guards against was the
-        // duplicate sounding right immediately but reverting to the
-        // plugin's default patch on the very next undo/redo.
+        // One undo step, with state in the tree too.
         expect (controller.canUndo());
         controller.undo (testSampleRate, testBlockSize);
         expect (! controller.getGraphModel().containsNode (copy), "a single undo() should remove the whole duplicate");
@@ -455,17 +379,9 @@ private:
 
     void runUndoRedoDoesNotResetUnrelatedPluginTest()
     {
-        // Regression test: undo()/redo() resync the ENTIRE live graph from
-        // the tree (GraphModel::clear() + reloadLivePluginNodes()), which
-        // used to mean EVERY plugin node's live parameters visibly reset on
-        // EVERY undo/redo step, not just the one node whose own edit is
-        // actually being undone/redone. Two plugin nodes: A gets a
-        // non-default live parameter value via an ordinary setParam() call
-        // (never explicitly saved, so NodeDescriptor::pluginState for A stays
-        // empty in the tree the whole time - the realistic common case, not
-        // just the "already saved once" case runDuplicateClonesLivePluginStateTest
-        // above covers). A completely separate, later undoable action (adding
-        // node B) is then undone and redone - A must not be touched by either.
+        // Regression: undo once reset EVERY plugin's params.
+        // A is edited but never saved.
+        // Its pluginState stays empty. Undoing B ignores A.
         ProjectController controller;
 
         const auto pluginA = controller.loadPlugin (testClapPluginPath(), testSampleRate, testBlockSize, { 0.0f, 0.0f });
@@ -484,20 +400,13 @@ private:
             return;
         liveA->prepareToPlay (testSampleRate, testBlockSize);
 
-        // An ordinary, undoable parameter edit - NOT a save, so
-        // pluginState never gets (re)populated in the tree for this node.
+        // Not a save, so pluginState stays empty.
         controller.setParam (pluginA.id, levelParamId, 0.15f);
         expectWithinAbsoluteError (liveA->getParameters().getUnchecked (static_cast<int> (levelParamId))->getValue(),
                                    0.15f, 1.0e-3f, "setParam should apply immediately to the live plugin");
 
-        // ClapParameter::setValue() only QUEUES the change - CLAP's own
-        // spec-standard pattern delivers it to the plugin's real internal
-        // state via a parameter-change event processed during the next
-        // process() call, same precedent runDuplicateClonesLivePluginStateTest
-        // above already established. Without this, getStateInformation()
-        // below (via undo()'s own capture step) would read back the
-        // plugin's stale/default internal state despite the host-side
-        // AudioProcessorParameter already reporting 0.15.
+        // CLAP queues the change until the next process().
+        // Without this, captured state is stale.
         {
             juce::AudioBuffer<float> pushBuffer (2, 8);
             pushBuffer.clear();
@@ -505,14 +414,13 @@ private:
             liveA->processBlock (pushBuffer, midi);
         }
 
-        // A second, unrelated undo step that has nothing to do with A.
+        // A second undo step, unrelated to A.
         const auto pluginB = controller.loadPlugin (testClapPluginPath(), testSampleRate, testBlockSize, { 100.0f, 0.0f });
         expect (pluginB.id != invalidNodeId, "fixture plugin B should load: " + pluginB.error);
         if (pluginB.id == invalidNodeId)
             return;
 
-        // Undo the load of B - A's own edit is two undo steps further back
-        // and is not what's being undone here.
+        // Undo B's load only.
         controller.undo (testSampleRate, testBlockSize);
         expect (! controller.getGraphModel().containsNode (pluginB.id), "undo should remove B");
         expect (controller.getGraphModel().containsNode (pluginA.id), "undo should not remove A");
@@ -525,7 +433,7 @@ private:
                                    0.15f, 1.0e-3f,
                                    "undoing B's load must not reset A's own live parameter back to the plugin's default");
 
-        // Redo B's load - A must still be untouched.
+        // Redo B's load. A must stay untouched.
         controller.redo (testSampleRate, testBlockSize);
         expect (controller.getGraphModel().containsNode (pluginB.id), "redo should bring B back");
 
@@ -561,7 +469,7 @@ private:
 
         expect (saver.saveProjectToFile (tempFile.file), "save should succeed");
 
-        // --- "Quit, relaunch, load" - an entirely separate instance ---
+        // --- "Quit, relaunch, load": a separate instance ---
         ProjectController loader;
         expect (loader.loadProjectFromFile (tempFile.file, testSampleRate, testBlockSize), "load should succeed");
 
@@ -591,16 +499,11 @@ private:
             expectEquals (loadedInnerInput->ports[1].name, juce::String ("MIDI Slot"), "the MIDI port's name should survive");
         }
 
-        // The outer group never had a port added on its own Input/Output -
-        // confirms an otherwise-empty Group round-trips cleanly too, not
-        // just the one with content.
+        // An empty Group round-trips cleanly too.
         expect (loadedOuter->ports.empty(), "the outer group's own (never-populated) port list should stay empty");
     }
 
-    // Same bug, one level deeper: the inner group's own mirror re-exposed
-    // onto an outer group (setGroupParamExposed's own documented "re-expose
-    // a mirror" case) - the outer knob is TWO redirect hops away from the
-    // real member, so this catches a fix that only follows one hop.
+    // A re-exposed mirror is two hops from the member.
     void runNestedGroupExposedParamValueRoundTripTest()
     {
         TempProjectFile tempFile;
@@ -654,9 +557,7 @@ private:
         saver.addNode (NodeKind::Gain, { 1.0f, 2.0f });
         expect (saver.saveProjectToFile (tempFile.file), "save should succeed");
 
-        // Edits made before the load must not stay undoable after it: their
-        // actions point at the replaced tree, so an undo would edit nothing
-        // visible yet still use the step up and dirty the project.
+    // Pre-load edits must not stay undoable after loading.
         ProjectController controller;
         const auto gain = controller.addNode (NodeKind::Gain, { 3.0f, 4.0f });
         controller.setParam (gain, 1, -6.0f);
@@ -688,17 +589,13 @@ private:
         controller.setParam (gain, 1, 0.3f);
         expect (controller.isDirty(), "a further mutation after a save should mark the project dirty again");
 
-        // previewParam deliberately never touches projectState (see its own
-        // doc comment) - dragging a knob without releasing it must not
-        // trigger a save.
+        // Previews must not trigger a save.
         expect (controller.saveProjectToFile (tempFile.file));
         expect (! controller.isDirty());
         controller.previewParam (gain, 1, 0.6f);
         expect (! controller.isDirty(), "previewParam (live-audio-only, no undo transaction) must not mark the project dirty");
 
-        // "Quit, relaunch, load" - loading should itself count as clean (a
-        // just-opened project has no unsaved changes) and should update
-        // getCurrentProjectFile to the newly loaded file.
+        // Loading counts as clean and sets the file.
         ProjectController loader;
         expect (loader.loadProjectFromFile (tempFile.file, testSampleRate, testBlockSize), "load should succeed");
         expect (loader.getCurrentProjectFile() == tempFile.file,
@@ -709,20 +606,11 @@ private:
         expect (loader.isDirty(), "a mutation after load should mark the project dirty");
     }
 
-    // UI-freeze fix: autosaveToFile() must (a) not block the caller on the
-    // actual disk write, and (b) only re-capture getStateInformation() for a
-    // plugin node that could plausibly have a different result than what's
-    // already in the tree - either because it was touched via the tree
-    // itself (setParam et al.) or because its own native editor window is
-    // currently open (the only way a plugin can change NON-exposed internal
-    // state with no trace in the tree at all - see autosaveToFile()'s own
-    // declaration comment in ProjectController.h). Three plugin nodes prove
-    // all three paths at once: `touched` gets a real setParam between saves;
-    // `untouched` gets its live value changed directly on the raw processor
-    // (simulating a plugin-GUI edit) with no tree touch and no open editor -
-    // this change must be SKIPPED by the second autosave; `editorNode` gets
-    // the identical direct-on-processor change, but with its editor open -
-    // this one must still be captured.
+    // autosaveToFile() must not block on the write.
+    // It must recapture only plugins that could differ.
+    // `touched` gets setParam: captured.
+    // `untouched` changes raw, no editor: skipped.
+    // `editorNode` changes raw, editor open: captured.
     void runAutosaveIncrementalCaptureTest()
     {
         TempProjectFile tempFile;
@@ -746,10 +634,7 @@ private:
         const auto untouchedParamId = untouchedResult.descriptor.params[0].id;
         const auto editorParamId = editorResult.descriptor.params[0].id;
 
-        // Seed distinguishable, non-default starting values before the
-        // first autosave, so a later "did the second autosave overwrite
-        // this" check can't accidentally pass just because it matches the
-        // fixture's 0.5 construction-time default.
+        // Non-default seeds, so checks can't pass by accident.
         controller.setParam (touchedResult.id, touchedParamId, 0.1f);
         controller.setParam (untouchedResult.id, untouchedParamId, 0.2f);
         controller.setParam (editorResult.id, editorParamId, 0.3f);
@@ -765,24 +650,14 @@ private:
             return false;
         };
 
-        // First autosave: all three nodes are freshly instantiated (never
-        // saved before), so every one of them is already "touched" via the
-        // tree (loadPlugin's own addNode, plus the setParam calls above) and
-        // gets captured regardless of the editor-open check.
+        // First autosave captures all three, being new.
         controller.autosaveToFile (tempFile.file);
         expect (waitForWrite (0), "the background autosave write should land on disk within the timeout");
         expect (! controller.isDirty(), "a successful autosave should clear isDirty");
         const auto sizeAfterFirstSave = tempFile.file.getSize();
 
-        // Between saves: `touched` gets a real setParam (an ordinary
-        // macro-knob edit, still visible to the tree). `untouched` and
-        // `editorNode` are changed DIRECTLY on the raw live processor,
-        // bypassing ProjectController/the tree entirely - the same
-        // mechanism a plugin's own native GUI uses
-        // (RangedAudioParameter::setValueNotifyingHost, per
-        // LoomTestPluginProcessor's own class comment) - so neither touches
-        // saveTouchedTracker at all. Only `editorNode` also has its editor
-        // window opened before this second save.
+        // `untouched` and `editorNode` change on the processor.
+        // Like a plugin GUI. Only the latter's editor opens.
         controller.setParam (touchedResult.id, touchedParamId, 0.55f);
 
         auto* untouchedLive = controller.getGraphModel().getLiveProcessor (untouchedResult.id);
@@ -820,13 +695,7 @@ private:
                                    "tree-tracked edit at all - the safety net for non-exposed/GUI-only state changes");
     }
 
-    // M-MIDI.6: MidiMappingManager itself lives in MidiBridge, not
-    // ProjectController (see its own class comment on why it's deliberately
-    // not ValueTree-backed) - so this exercises exactly the surface
-    // MainComponent actually calls: persistMidiMappings()/
-    // loadPersistedMidiMappings(), the same "separate instance talking only
-    // through a real file on disk" discipline runSaveLoadRoundTripTest above
-    // already uses for the rest of a project.
+    // Exercises persist/loadPersistedMidiMappings() via a real file.
     void runMidiMappingsPersistRoundTripTest()
     {
         TempProjectFile tempFile;
@@ -846,7 +715,7 @@ private:
         mapping.unipolar = true;
         mapping.takeoverMode = MidiTakeoverMode::scale;
         mapping.relative = true;
-        mapping.relativeAccumulated = 0.9f;   // deliberately off-center - see the non-persistence assertion below
+        mapping.relativeAccumulated = 0.9f;   // off-center, see non-persistence check below.
         mapping.momentary = true;
 
         saver.persistMidiMappings ({ mapping });
@@ -884,7 +753,7 @@ private:
         ProjectController controller;
 
         const auto gain = controller.addNode (NodeKind::Gain, { 5.0f, 6.0f });
-        controller.setParam (gain, 1, 0.33f);   // Gain's default is 0.8 - deliberately non-default
+        controller.setParam (gain, 1, 0.33f);   // deliberately non-default.
         expect (controller.renameNode (gain, "My Gain"), "renaming the source node should succeed");
 
         const auto saveResult = controller.saveNodeAsPreset (gain, presetsRoot.dir);
@@ -972,7 +841,7 @@ private:
                                    "the preset-created node's param value should match the captured value, "
                                    "not the plugin's 0.5 default");
 
-        // DSP-level proof, same discipline as runDuplicateClonesLivePluginStateTest.
+        // DSP proof.
         liveCopy->prepareToPlay (testSampleRate, testBlockSize);
         juce::AudioBuffer<float> buffer (2, 256);
         for (int i = 0; i < buffer.getNumSamples(); ++i)
@@ -1006,7 +875,7 @@ private:
             return it != d->params.end() ? it->defaultValue : -1.0f;
         };
 
-        // No "default" preset saved yet - behaves exactly like addNode().
+        // No "default" preset yet: behaves like addNode().
         const auto plain = controller.addNodeWithDefaultPreset (NodeKind::Gain, { 0.0f, 0.0f }, invalidNodeId,
                                                                 testSampleRate, testBlockSize, presetsRoot.dir);
         expect (plain != invalidNodeId, "adding a node with no default preset should still succeed");
@@ -1018,7 +887,7 @@ private:
         const auto saved = controller.saveNodeAsPreset (plain, presetsRoot.dir, "default");
         expect (saved.ok, "saving the default preset should succeed: " + saved.error);
 
-        // A fresh add of the same kind now materializes from that preset.
+        // A fresh same-kind add now uses that preset.
         const auto fromDefault = controller.addNodeWithDefaultPreset (NodeKind::Gain, { 40.0f, 40.0f }, invalidNodeId,
                                                                       testSampleRate, testBlockSize, presetsRoot.dir);
         expect (fromDefault != invalidNodeId && fromDefault != plain, "the new node should be a distinct node");
@@ -1030,7 +899,7 @@ private:
         expect (! controller.getGraphModel().containsNode (fromDefault),
                 "one undo removes the whole default-preset-created node");
 
-        // A kind with no default preset saved is untouched by this path.
+        // Kinds without a default preset are untouched.
         const auto pan = controller.addNodeWithDefaultPreset (NodeKind::Pan, { 80.0f, 80.0f }, invalidNodeId,
                                                               testSampleRate, testBlockSize, presetsRoot.dir);
         expect (pan != invalidNodeId, "an unrelated kind with no default preset still adds fine");
@@ -1046,7 +915,7 @@ private:
 
         const auto memberA = controller.addNode (NodeKind::Gain, { 10.0f, 20.0f });
         const auto memberB = controller.addNode (NodeKind::Pan, { 110.0f, 20.0f });
-        controller.setParam (memberA, 1, 0.33f);   // Gain's default is 0.8 - deliberately non-default
+        controller.setParam (memberA, 1, 0.33f);   // deliberately non-default.
 
         const auto groupId = controller.createGroup ({ memberA, memberB }, "Flat Group");
         expect (groupId != invalidNodeId, "creating the source group should succeed");
@@ -1095,9 +964,7 @@ private:
             return;
         expect (newMemberA != memberA && newMemberB != memberB, "the restored members should have brand-new ids too");
 
-        // Relative layout preserved: memberB started 100px to the right of
-        // memberA; the same offset should survive the restore's single
-        // translation delta.
+        // Relative layout survives the translation.
         const auto* newADesc = controller.getGraphModel().getNodeDescriptor (newMemberA);
         const auto* newBDesc = controller.getGraphModel().getNodeDescriptor (newMemberB);
         expectWithinAbsoluteError (newBDesc->canvasPosition.x - newADesc->canvasPosition.x, 100.0f, 1.0e-3f,
@@ -1196,14 +1063,11 @@ private:
         if (groupId == invalidNodeId)
             return;
 
-        // An edge from a member to a node OUTSIDE the group - not meaningful
-        // outside the original project, must never appear in the saved file.
+        // A crossing edge must never be saved.
         const auto externalEdge = controller.connectEdge (member, 2, external, 1);
         expect (externalEdge != invalidEdgeId, "the external edge should connect before saving");
 
-        // A MIDI mapping targeting the member - also never captured (lives
-        // entirely outside NodeDescriptor, same exclusion saveNodeAsPreset's
-        // own single-node path already has for MIDI mappings).
+        // MIDI mappings are never captured either.
         MidiMapping mapping;
         mapping.id = 1;
         mapping.targetNodeId = member;
@@ -1257,11 +1121,7 @@ private:
         if (! saveResult.ok)
             return;
 
-        // Restore the SAME preset file twice into the same project - the
-        // classic id-collision hazard this guards against: if restore ever
-        // reused a captured id verbatim instead of minting a fresh one via
-        // nextNodeId, the second restore would silently clobber the first's
-        // nodes.
+        // Restore twice: reused ids would clobber nodes.
         const auto firstRestoreId = controller.createGroupFromPreset (juce::File (saveResult.path), { 0.0f, 0.0f },
                                                                        invalidNodeId, testSampleRate, testBlockSize);
         const auto secondRestoreId = controller.createGroupFromPreset (juce::File (saveResult.path), { 500.0f, 0.0f },
@@ -1288,14 +1148,9 @@ private:
                "the original group and both restores should all coexist without any id collision");
     }
 
-    // The save-side half of the "a duplicated Sampler silently corrupts the
-    // project file" bug: duplicateNodeNoTransaction() calls loadSample() on
-    // the fresh id BEFORE mirrorDuplicatedNodesAndEdges() mirrors it, and
-    // loadSample()'s own projectState.replaceNode() APPENDS a <Node> child
-    // for an id it doesn't find (it does not "harmlessly no-op", as that
-    // call site's comment used to claim). The mirror pass then appends a
-    // SECOND child with the same id. Nothing surfaces until the file is
-    // saved and opened again - see runDuplicateNodeIdInFileLoadsCleanlyTest.
+    // A duplicated Sampler once got two <Node> children:
+    // loadSample() appends one before the mirror pass.
+    // It surfaced only on reopening.
     void runDuplicateSamplerLeavesOneTreeNodeTest()
     {
         TempWavFile wav;
@@ -1315,9 +1170,7 @@ private:
         expectEquals (countNodeChildrenWithId (xml, sampler), 1, "the source Sampler should appear exactly once in the tree");
         expectEquals (countNodeChildrenWithId (xml, copy), 1, "the duplicate should appear exactly ONCE in the tree");
 
-        // The child that survives must be the FINAL descriptor (the mirror
-        // pass's), not the stale mid-duplicate one loadSample left behind -
-        // that stale copy carries the pre-offset canvas position.
+        // The survivor must be the FINAL descriptor.
         auto doc = juce::XmlDocument::parse (xml);
         expect (doc != nullptr);
         if (doc == nullptr)
@@ -1329,15 +1182,9 @@ private:
                                            "the surviving child should be the offset duplicate, not a stale pre-offset mirror");
     }
 
-    // The load-side half: whatever produced it, a tree carrying two <Node>
-    // children with the same id must not take the app down. GraphModel::
-    // addLiveNode() used to hand the second one's freshly-built processor to
-    // juce::AudioProcessorGraph::addNode(), which rejects an already-used
-    // NodeID by DESTROYING the processor it was handed and returning
-    // nullptr - leaving addLiveNode's own `rawProcessor` dangling, then
-    // dynamic_cast-ing and setParamValue()-ing through it. In a Release
-    // build (jassert compiled out) that is a silent access violation at
-    // project-open time, which is exactly what it looked like in the field.
+    // Duplicate ids in a file must not crash.
+    // addNode() rejects reused ids by DESTROYING the processor.
+    // That once left a dangling pointer.
     void runDuplicateNodeIdInFileLoadsCleanlyTest()
     {
         TempProjectFile tempFile;
@@ -1350,9 +1197,7 @@ private:
             saver.setParam (gain, 1, 0.25f);
             expect (saver.saveProjectToFile (tempFile.file), "saving should succeed");
 
-            // Hand-corrupt the file exactly the way the duplicate-Sampler
-            // bug does: a second <Node> child with an id already present,
-            // carrying STALE state, ahead of the live one.
+            // Corrupt like the bug: a stale duplicate first.
             auto doc = juce::XmlDocument::parse (tempFile.file);
             expect (doc != nullptr, "the saved file should parse");
             if (doc == nullptr)
@@ -1389,18 +1234,15 @@ private:
         if (desc == nullptr)
             return;
 
-        // The LAST child wins - that is the one every post-duplication edit
-        // (position, params, sample path) actually landed on, and the one
-        // rebuildIndices() already treats as authoritative.
+        // The LAST child wins, as in rebuildIndices().
         expectWithinAbsoluteError (desc->canvasPosition.x, 5.0f, 1.0e-3f,
                                    "the live (last) child should win over the stale prepended one");
 
-        // And the node must have a real live processor - the crash was
-        // exactly the case where it silently didn't.
+        // And it must have a live processor.
         expect (loader.getGraphModel().getLiveProcessor (savedGainId) != nullptr,
                 "the restored node should have a live processor");
 
-        // Re-saving must emit a repaired file, not carry the duplicate forward.
+        // Re-saving must emit a repaired file.
         expectEquals (countNodeChildrenWithId (loader.dumpProjectXml(), savedGainId), 1,
                       "a re-save of the repaired project should carry exactly one child for that id");
     }

@@ -1,7 +1,5 @@
-﻿// Subgraph freeze: ProjectController's half. Kept out of ProjectController.cpp,
-// which is large enough already. See ProjectController.h's "Subgraph freeze"
-// section for the feature, FreezeRenderer for the render and GraphModel for
-// the live graph side.
+﻿// Subgraph freeze, ProjectController's half.
+// See "Subgraph freeze" in ProjectController.h.
 
 #include "ProjectController.h"
 
@@ -14,8 +12,7 @@ namespace loom
 
 namespace
 {
-    // Kinds whose sound comes from outside the graph. An offline render runs
-    // with the device detached, so it would freeze them as silence.
+    // Live-input kinds would freeze as silence offline.
     bool takesLiveInput (NodeKind kind)
     {
         return kind == NodeKind::Input || kind == NodeKind::HardwareInput || kind == NodeKind::PianoInput;
@@ -159,8 +156,7 @@ std::optional<ProjectController::FreezePlan> ProjectController::planFreeze (Node
 
 bool ProjectController::commitFreeze (const FreezePlan& plan, juce::String& error)
 {
-    // Bridge calls keep running while the render does. If the set changed
-    // under it, the file no longer matches what would be suspended.
+    // The set may have changed during the render.
     const auto* desc = graphModel.getNodeDescriptor (plan.target);
     if (desc == nullptr || desc->isFrozen() || graphModel.computeFreezeSet (plan.target) != plan.members)
     {
@@ -184,7 +180,7 @@ bool ProjectController::commitFreeze (const FreezePlan& plan, juce::String& erro
     projectState.beginUndoStep();
     for (const auto id : plan.members)
     {
-        // A plugin window would let the user edit a locked node.
+        // A plugin window could edit a locked node.
         pluginGuiManager.closeEditor (id);
         if (const auto* member = graphModel.getNodeDescriptor (id))
             projectState.setNodeFreezeNoTransaction (*member);
@@ -241,9 +237,7 @@ bool ProjectController::loadFreezePlayer (NodeId target)
     loop.startBeats = desc->freezeStartBeats;
     loop.lengthBeats = desc->freezeLengthBeats;
 
-    // The MIDI and Control Out sidecars, when the render made them. A
-    // control file of another length (hand edited, truncated) is ignored
-    // rather than played out of step with the audio.
+    // Sidecars. Wrong-length control files are ignored.
     loop.midi = FreezeRenderer::readMidiSidecar (file, loop.lengthBeats);
     loop.control = FreezeRenderer::readControlSidecar (file);
     if (loop.control.getNumSamples() != length)
@@ -257,9 +251,7 @@ bool ProjectController::loadFreezePlayer (NodeId target)
 
 void ProjectController::reloadLiveFreezes (const std::unordered_set<NodeId>* only)
 {
-    // With `only`: the nodes in it, and every freeze target one of them is
-    // or belongs to. A target whose player must go (unfrozen in place) loses
-    // it here too.
+    // With `only`: include affected targets; drop stale players.
     std::unordered_set<NodeId> targetsInScope;
     if (only != nullptr)
         for (const auto id : *only)
@@ -282,8 +274,7 @@ void ProjectController::reloadLiveFreezes (const std::unordered_set<NodeId>* onl
             targets.push_back (id);
     }
 
-    // A plugin kept alive across an undo still carries the suspension it had
-    // before; this sets every processor from the restored descriptors.
+    // Kept-alive plugins carry old suspension; reset all.
     for (const auto& [id, by] : frozenBy)
         if (by != invalidNodeId)
             graphModel.setNodeFrozenBy (id, by);

@@ -1,5 +1,5 @@
-// Parameter edits: setParam/previewParam, exposure to Groups and
-// Control targets, modulation edge amounts and MIDI mappings.
+// Parameter edits: setParam/previewParam and exposure.
+// Also modulation edge amounts and MIDI mappings.
 
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -22,10 +22,7 @@ void ProjectController::mapParameter (NodeId id, uint32_t paramId, bool exposed)
 {
     graphModel.setParamExposed (id, paramId, exposed);
 
-    // Mirror only if GraphModel actually had that node/param — same
-    // "read back what was really stored" precedent as setParam(), so an
-    // unknown id/param can't leave ProjectState recording a flag GraphModel
-    // never set.
+    // Mirror only what GraphModel actually stored.
     const auto* desc = graphModel.getNodeDescriptor (id);
     if (desc == nullptr)
         return;
@@ -42,18 +39,8 @@ void ProjectController::mapParameter (NodeId id, uint32_t paramId, bool exposed)
 
 std::optional<ParamDescriptor> ProjectController::setGroupParamExposed (NodeId id, uint32_t paramId, bool enabled)
 {
-    // If un-exposing a mirror that had ALSO become its own modulation
-    // target (a Control edge wired straight onto the Group's own knob, not
-    // the source's) — read that state *before* GraphModel's own call below
-    // drops it, same "read current state before it changes" ordering
-    // setControlTarget's own disable path already uses, and for the same
-    // reason: GraphModel::setGroupParamExposed's disable branch now mirrors
-    // that same port/edge teardown internally (via setControlTarget), but
-    // has no route back into ProjectState (§3.1).
-    //
-    // Un-exposing also cascades outward (unexposeGroupParamChain): a mirror
-    // re-exposed onto an outer Group takes that outer mirror with it, all
-    // in one undo step.
+    // Read state before GraphModel drops it, §3.1.
+    // Unexposing cascades outward, in one undo step.
     if (! enabled)
     {
         const auto removals = unexposeGroupParamChain (id, paramId);
@@ -61,7 +48,7 @@ std::optional<ParamDescriptor> ProjectController::setGroupParamExposed (NodeId i
             return std::nullopt;
 
         persistGroupUnexposes (removals, true);
-        return removals.back().mirror;   // the innermost: (id, paramId)'s own
+        return removals.back().mirror;   // innermost: the mirror of `(id, paramId)`.
     }
 
     const auto result = graphModel.setGroupParamExposed (id, paramId, enabled);
@@ -93,9 +80,7 @@ std::vector<ProjectController::GroupUnexpose> ProjectController::unexposeGroupPa
     if (mirror.has_value() && mirror->exposedToGroup)
         removals = unexposeGroupParamChain (groupId, mirror->id);
 
-    // Read before GraphModel drops them: its disable branch tears the
-    // mirror's own Control In down internally but has no route back into
-    // ProjectState (§3.1).
+    // Read before GraphModel drops them, §3.1.
     GroupUnexpose removal;
     if (mirror.has_value() && mirror->mappedControlPort.has_value())
         for (const auto& [edgeId, edge] : graphModel.getAllEdges())
@@ -147,14 +132,9 @@ std::optional<PortDescriptor> ProjectController::setControlTarget (NodeId id, ui
     if (refuseFrozenEdit (id, "setControlTarget"))
         return std::nullopt;
 
-    // Mirror-disconnect any edge wired into the port about to be removed —
-    // GraphModel::setControlTarget's disable path does its own
-    // disconnect() but has no route back into ProjectState (§3.1: it's
-    // deliberately independent of it), so this is the one place that
-    // side effect gets mirrored. The edges are noted from GraphModel's
-    // current state first, and mirrored only once the call succeeded: a
-    // refused disable (a Math, Mod Clips or Noise Sample In fixed port)
-    // must leave the tree's edge alone, or undo later loses it.
+    // Note wired edges first; mirror only on success.
+    // A refused disable must keep the tree's edge.
+    // Else undo later loses it.
     std::vector<EdgeId> wiredIntoPort;
     if (! enabled)
     {
@@ -194,9 +174,7 @@ void ProjectController::setEdgeAmount (EdgeId id, float amount)
 
     graphModel.setEdgeAmount (id, amount);
 
-    // Mirror the clamped value GraphModel actually stored, not the raw
-    // input — same "read back what was really stored" precedent setParam()
-    // already uses.
+    // Mirror the stored, clamped value.
     if (const auto* edge = graphModel.getEdge (id))
         projectState.setEdgeAmount (id, edge->amount);
 }
@@ -225,10 +203,8 @@ void ProjectController::previewParam (NodeId id, uint32_t paramId, float value)
     if (freezeLocksParam (id, paramId))
         return;
 
-    // Looper node: an action param is a button press, not a value. Fire it,
-    // then release it to 0 at once, so a mapping that only sends note-ons
-    // fires on every one and the descriptor never rests at 1. Kept out of
-    // automation recording, since a press is not a curve.
+    // Looper actions are presses: fire, then reset to 0.
+    // Excluded from automation recording.
     if (LooperProcessor::isActionParam (paramId))
         if (const auto* desc = graphModel.getNodeDescriptor (id); desc != nullptr && desc->kind == NodeKind::Looper)
         {
@@ -237,25 +213,14 @@ void ProjectController::previewParam (NodeId id, uint32_t paramId, float value)
             return;
         }
 
-    // Arrangement automation: a live knob move takes its lane off the
-    // arrangement until Stop, or during a record run latches and writes it.
+    // A live knob move detaches or records automation.
     const auto fractionBefore = recordableFractionBefore (id, paramId);
     graphModel.setParam (id, paramId, value);
     onManualParamEdit (id, paramId, fractionBefore);
 
-    // Resampler node design: the Section param's REAL side effect (decode,
-    // publish to the live playback processor, persist the selection) lives in
-    // setParam()'s own Resampler branch, which this live-preview path
-    // deliberately skips for every other param - a knob drag wants the audio
-    // to move without a ProjectState write per tick. Section is the one param
-    // where skipping it leaves the control doing nothing at all: MIDI Learn's
-    // jump path routes a STEPPED target through here, never through
-    // setParam() (see MidiBridge's mappingTriggered callback and
-    // GraphModel::setControlTarget's own stepped-target rule), so without
-    // this a hardware knob or pad mapped to Section would move a cosmetic
-    // number and never switch the take - exactly the use the design spec made
-    // it a param for. Gated on the index genuinely changing, so a controller
-    // re-sending the same value costs no decode and no undo step.
+    // Section's side effect lives in setParam().
+    // MIDI jump mode only calls this preview path.
+    // So handle it here, only on index changes.
     if (paramId != ResamplerPlaybackProcessor::sectionParamId)
         return;
 
@@ -270,27 +235,16 @@ void ProjectController::previewParam (NodeId id, uint32_t paramId, float value)
 
 namespace
 {
-    // M-MIDI.9: one MIDI step's worth of [0, 1] fraction (a CC's own
-    // resolution) - used both as "close enough to call it caught up" for
-    // pickup mode and as the desync-detection tolerance shared by pickup
-    // and scale, since neither should re-arm over noise smaller than the
-    // hardware itself is even capable of reporting.
+    // One MIDI step: pickup's catch-up and desync tolerance.
     constexpr float midiTakeoverEpsilon = 1.0f / 127.0f;
 }
 
-// M-MIDI.9: resolves the fraction applyMidiMappingValue below should
-// actually apply for this message, given `mode` and the mapping's own
-// persistent `state` - nullopt means "ignore this message outright"
-// (pickup, not yet caught up). A private static method rather than a free
-// function (see its own header comment for why - it needs to name the
-// private MidiTakeoverState type).
+// Fraction to apply for this message, per takeover mode.
+// nullopt means ignore, i.e. pickup not caught up.
 std::optional<float> ProjectController::resolveMidiTakeoverFraction (
     MidiTakeoverMode mode, MidiTakeoverState& state, float currentLiveFraction, float incomingFraction)
 {
-    // A mismatch between what THIS mapping last wrote and what's actually
-    // live now means something else moved the target since - automation,
-    // undo, another mapping, a mouse drag. Either mode forgets it was
-    // caught up/anchored and has to reconcile again.
+    // Something else moved the target: pick up again.
     const bool desynced = state.hasLastAppliedFraction
                            && std::fabs (currentLiveFraction - state.lastAppliedFraction) > midiTakeoverEpsilon;
     if (desynced)
@@ -332,14 +286,9 @@ std::optional<float> ProjectController::resolveMidiTakeoverFraction (
         const float anchorTarget = state.scaleAnchorTargetFraction;
         float resolved;
 
-        // A straight line from the anchor point to (0, 0) or (1, 1),
-        // whichever `incomingFraction` is on the far side toward - both
-        // hardware and target reach their respective extremes together,
-        // with no dead zone from the very first message. anchorRaw sits
-        // strictly inside (0, 1) whenever the branch that divides by it
-        // is reachable (incomingFraction can't exceed an anchorRaw
-        // already at 1, nor go below one already at 0), so neither
-        // division needs an extra epsilon guard.
+        // Line from anchor to `(0, 0)` or `(1, 1)`.
+        // Both reach extremes together, with no dead zone.
+        // Neither division can hit zero here.
         if (std::fabs (incomingFraction - anchorRaw) < 1.0e-6f)
             resolved = anchorTarget;
         else if (incomingFraction > anchorRaw)
@@ -350,7 +299,7 @@ std::optional<float> ProjectController::resolveMidiTakeoverFraction (
         return juce::jlimit (0.0f, 1.0f, resolved);
     }
 
-    return incomingFraction;   // jump
+    return incomingFraction;   // jump.
 }
 
 std::optional<float> ProjectController::applyMidiMappingValue (const MidiMapping& mapping, float normalizedValue)
@@ -374,12 +323,7 @@ std::optional<float> ProjectController::applyMidiMappingValue (const MidiMapping
 
     float fractionToApply = normalizedValue;
 
-    // M-MIDI.9/M-MIDI.10: a relative-encoder mapping or a momentary
-    // press/release has no absolute physical position to reconcile with
-    // the target - `normalizedValue` is already either MidiMappingManager's
-    // own accumulated delta position or its forced 1.0/0.0 momentary value,
-    // applied directly regardless of takeoverMode. Only a genuinely
-    // absolute-position mapping consults takeover state at all.
+    // Relative and momentary values apply directly.
     if (! mapping.relative && ! mapping.momentary)
     {
         const float rangeSpan = param->range.getEnd() - param->range.getStart();
@@ -391,7 +335,7 @@ std::optional<float> ProjectController::applyMidiMappingValue (const MidiMapping
             mapping.takeoverMode, midiTakeoverState[mapping.id], currentLiveFraction, normalizedValue);
 
         if (! resolved)
-            return std::nullopt;   // pickup: hardware hasn't caught up yet - target stays exactly where it is
+            return std::nullopt;   // pickup: hardware hasn't caught up yet.
 
         fractionToApply = *resolved;
     }
@@ -399,13 +343,7 @@ std::optional<float> ProjectController::applyMidiMappingValue (const MidiMapping
     const float rawValue = param->range.getStart() + fractionToApply * (param->range.getEnd() - param->range.getStart());
     previewParam (mapping.targetNodeId, mapping.targetParamId, rawValue);
 
-    // Mirror the clamped value GraphModel actually stored, not the raw
-    // input just computed above - same "read back what was really stored"
-    // precedent setParam() follows (see its own comment). Re-fetched fresh
-    // rather than reusing `desc`/`param` above - previewParam() mutates
-    // GraphModel's own descriptor in place, and the "read back what was
-    // really written" contract has always re-fetched after a mutating call
-    // here, not trusted a pre-mutation pointer.
+    // Mirror the stored value; re-fetch after mutating.
     desc = graphModel.getNodeDescriptor (mapping.targetNodeId);
     if (desc == nullptr)
         return std::nullopt;
@@ -417,11 +355,7 @@ std::optional<float> ProjectController::applyMidiMappingValue (const MidiMapping
 
         if (! mapping.relative && ! mapping.momentary)
         {
-            // Records what THIS mapping just wrote, regardless of mode -
-            // resolveTakeoverFraction's own desync check is what actually
-            // consults this, so pickup/scale each get a real starting
-            // reference even the first time they're used after the mapping
-            // spent a while in jump mode.
+            // Recorded in every mode, as desync reference.
             auto& state = midiTakeoverState[mapping.id];
             const float span = p.range.getEnd() - p.range.getStart();
             state.lastAppliedFraction = span > 0.0f
@@ -442,10 +376,7 @@ void ProjectController::updateMidiMappingSourceValue (uint32_t mappingId, float 
     const bool hasTarget = targetNodeId != invalidNodeId;
     const auto fractionBefore = hasTarget ? recordableFractionBefore (targetNodeId, targetParamId) : std::nullopt;
 
-    // See this method's own header comment for why bipolar remap, not the
-    // raw [0, 1] fraction, is what gets stored - matching every other
-    // Control source's native published range so ModulationRouter's
-    // unipolar/logarithmic math needs zero MIDI-specific special-casing.
+    // Bipolar, like every other Control source.
     const float bipolar = 2.0f * normalizedValue - 1.0f;
     graphModel.getModulationRouter().getOrCreateMidiHeldValueCell (mappingId)->store (bipolar, std::memory_order_release);
 
@@ -462,25 +393,8 @@ void ProjectController::syncMidiModulationRoutes (const std::vector<MidiMapping>
 
     for (const auto& mapping : mappings)
     {
-        // Post-M-MIDI.11 addition: a switchInput-target mapping has no
-        // targetParamId at all (targetPortId instead - see MidiMapping's own
-        // comment) and is delivered entirely through MidiBridge's
-        // mappingTriggered callback calling queueMidiSwitchInput/
-        // queueAudioSwitchInput directly, never through ModulationRouter -
-        // building a route for one here would just register a bogus
-        // (targetParamId == 0) entry no real param ever looks up.
-        //
-        // Button Macro addition: a buttonMacro-target mapping is the exact
-        // same story - targetPortId (the button's Control Out port id)
-        // instead of targetParamId, delivered entirely through
-        // MidiBridge's mappingTriggered callback calling pressButtonMacroButton
-        // directly. See the design spec's "MIDI mapping integration"
-        // section for why this bypasses ModulationRouter even though a
-        // button's Control Out IS a real Control port elsewhere in the
-        // graph (a real Control edge into it still goes through
-        // ModulationRouter as normal - only a MIDI-Learn-mapped source
-        // takes this direct path, same as a switchInput mapping's own
-        // click-equivalent shortcut).
+        // switchInput and buttonMacro targets bypass the router.
+        // MidiBridge calls their methods directly instead.
         if (mapping.targetKind == MidiMappingTargetKind::switchInput
             || mapping.targetKind == MidiMappingTargetKind::buttonMacro)
             continue;
@@ -497,9 +411,7 @@ void ProjectController::syncMidiModulationRoutes (const std::vector<MidiMapping>
 
     graphModel.setMidiModulationRoutes (std::move (routes));
 
-    // M-MIDI.9: drops midiTakeoverState for any id no longer in `mappings`
-    // - see that member's own comment for why this, not a dedicated
-    // removeMapping hook, is where pruning happens.
+    // Drop takeover state for removed mappings.
     std::unordered_set<MidiMappingId> liveIds;
     liveIds.reserve (mappings.size());
     for (const auto& mapping : mappings)
@@ -569,9 +481,7 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
     if (freezeLocksParam (id, paramId))
         return;
 
-    // Drum Kit Reverse and Output have side effects the generic path can't
-    // perform (a buffer swap, a port change). A write reaching here (MIDI
-    // mapping, a generic knob) takes the dedicated route instead.
+    // Drum Kit Reverse and Output need dedicated paths.
     if (const auto* kit = graphModel.getNodeDescriptor (id); kit != nullptr && kit->kind == NodeKind::DrumKit)
     {
         if (const auto decoded = DrumKitProcessor::decodeParamId (paramId))
@@ -589,12 +499,11 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
         }
     }
 
-    const auto fractionBefore = recordableFractionBefore (id, paramId);   // see previewParam
+    const auto fractionBefore = recordableFractionBefore (id, paramId);   // see previewParam.
     graphModel.setParam (id, paramId, value);
     onManualParamEdit (id, paramId, fractionBefore);
 
-    // Mirror the clamped value GraphModel actually stored, not the raw
-    // input — see the DESIGN NOTE in the header.
+    // Mirror the stored value, not the input.
     const auto* desc = graphModel.getNodeDescriptor (id);
     if (desc == nullptr)
         return;
@@ -606,24 +515,11 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
 
         projectState.setParam (id, paramId, param.defaultValue);
 
-        // Recorder: Arm's real side effects (opening/closing a take file)
-        // deliberately do NOT live inside RecorderProcessor::
-        // setParamValue() — that's also called generically by the
-        // project-load/undo/redo restore loop (GraphModel::addLiveNode),
-        // which must never itself start writing a file the instant a saved
-        // project opens. This is the one deliberate, live-use-only trigger
-        // point: a real Arm-on toggle reaching here prepares (opens) a
-        // fresh take file right away, regardless of whether transport
-        // happens to be playing yet — armAndPrepare() has to run before
-        // playback actually starts for the record-start to be genuinely
-        // sample-accurate (see RecorderProcessor.h's "writer lifetime
-        // hand-off" DESIGN NOTE), and there's no way to know in advance
-        // exactly which block Play will land on. play() below repeats this
-        // same call for every already-armed node so a node armed via
-        // project-load restore (which never reaches this method) still
-        // gets prepared before its first live play(). An Arm-off toggle
-        // finalizes whatever's in flight immediately, same "don't wait for
-        // the next transport stop" reasoning.
+        // Arm opens take files here, not in setParamValue().
+        // Restore loops call that, and must never record.
+        // Prepared early for sample accuracy; see RecorderProcessor.h.
+        // play() repeats this for restored armed nodes.
+        // Disarm finalizes immediately.
         if (desc->kind == NodeKind::Recorder && paramId == RecorderProcessor::armParamId)
         {
             if (param.defaultValue >= 0.5f)
@@ -632,8 +528,7 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
                 finalizeRecorderTakes (id);
         }
 
-        // MidiRecorder: same live-use-only Arm trigger as Recorder above —
-        // see MidiRecorderProcessor.h's own "arm lifecycle" DESIGN NOTE.
+        // MidiRecorder: same live-use-only trigger.
         else if (desc->kind == NodeKind::MidiRecorder && paramId == MidiRecorderProcessor::armParamId)
         {
             if (param.defaultValue >= 0.5f)
@@ -649,8 +544,7 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
                 finalizePianoRollTakes (nullptr, id);
         }
 
-        // Mixer record buttons: same live-use-only trigger as Recorder's Arm
-        // above. Disarming closes only that channel's take.
+        // Mixer: same trigger; disarm closes that channel.
         else if (desc->kind == NodeKind::Mixer && paramId > MixerProcessor::recordArmParamBase
                  && paramId <= MixerProcessor::recordArmParamBase + (uint32_t) MixerProcessor::maxInputs)
         {
@@ -660,29 +554,14 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
                 mixer->finalizeChannelTake ((int) (paramId - MixerProcessor::recordArmParamBase - 1));
         }
 
-        // Resampler node design: the Section param is display/MIDI-Learn
-        // metadata only (see ResamplerPlaybackProcessor's own class
-        // comment) - the generic setParam() calls just above already
-        // updated its cosmetic defaultValue, but the REAL side effect
-        // (decode + publish + update resamplerSelectedSection) needs
-        // ProjectController's own file I/O, so it's dispatched here, the
-        // same "generic path handles the cosmetic value, a kind-specific
-        // branch handles the real side effect" shape the Recorder/
-        // MidiRecorder Arm branches just above already establish.
+        // Section's real side effect needs file I/O here.
         else if (desc->kind == NodeKind::Resampler && paramId == ResamplerPlaybackProcessor::sectionParamId)
         {
             setResamplerSection (id, (int) std::lround (param.defaultValue));
         }
 
-        // Node grouping: GraphModel::setParam's redirect/forward-sync (see
-        // its own comment) can update a SECOND node's descriptor in the
-        // same call — and, through a re-exposed mirror, a third, fourth, ...
-        // one per nesting level — persist every one of those, in the SAME
-        // undo transaction (setParamNoTransaction), so a single knob-drag
-        // gesture on any mirror along the chain still costs exactly one
-        // undo step and every copy survives a reload in sync. See
-        // persistGroupExposedSourceChain/persistGroupExposedMirrorChain's
-        // own comment for why this used to stop after one hop.
+        // Mirrored params update several nodes per call.
+        // Persist all in one undo transaction.
         if (param.groupExposedFromNode.has_value())
             persistGroupExposedSourceChain (*param.groupExposedFromNode, *param.groupExposedFromParam);
         else if (param.exposedToGroup)
@@ -705,10 +584,7 @@ void ProjectController::persistGroupExposedSourceChain (NodeId id, uint32_t para
 
         projectState.setParamNoTransaction (id, paramId, param.defaultValue);
 
-        // A mirror one level further down the chain (a re-exposed inner
-        // mirror) has groupExposedFromNode set too — keep following it
-        // toward the real member. A real member's own param never has
-        // groupExposedFromNode set, so this naturally terminates there.
+        // Re-exposed mirrors: follow toward the real member.
         if (param.groupExposedFromNode.has_value())
             persistGroupExposedSourceChain (*param.groupExposedFromNode, *param.groupExposedFromParam);
 
@@ -741,8 +617,7 @@ void ProjectController::persistGroupExposedMirrorChain (NodeId id, uint32_t para
 
             projectState.setParamNoTransaction (desc->parentGroupId, mirror.id, mirror.defaultValue);
 
-            // The mirror we just persisted can itself be re-exposed one
-            // level further up (its own exposedToGroup) — keep climbing.
+            // The mirror may be re-exposed higher; keep climbing.
             persistGroupExposedMirrorChain (desc->parentGroupId, mirror.id);
             return;
         }

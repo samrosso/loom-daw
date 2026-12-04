@@ -5,10 +5,7 @@
 namespace loom
 {
 
-/**
-    Double-click-to-open: command-line parsing, and the registry round trip
-    under a throwaway HKCU key (never the real Software\Classes).
-*/
+/** Parsing and registry round trip, under a throwaway key. */
 class FileAssociationTests final : public juce::UnitTest
 {
 public:

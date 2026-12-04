@@ -41,13 +41,7 @@ namespace
     }
 }
 
-/**
-    The built-in factory preset library (FactoryPresets.h): every entry
-    targets real params of its kind within their declared range, seeding
-    writes ordinary .loompreset files exactly once, never clobbers a user
-    preset or resurrects a deleted one, and every seeded file materializes
-    through the same createNodeFromPreset path a user preset uses.
-*/
+/** The built-in factory preset library, see FactoryPresets.h. */
 class FactoryPresetsTests final : public juce::UnitTest
 {
 public:
@@ -100,7 +94,7 @@ private:
     {
         TempDirectory root;
 
-        // A user preset that happens to share a factory name, written first.
+        // A user preset sharing a factory name.
         const auto& clash = factoryPresets().front();
         const auto clashFolder = presetGroupFolder (root.dir, clash.kind, {});
         const auto userFile = uniquePresetFile (clashFolder, clash.name);

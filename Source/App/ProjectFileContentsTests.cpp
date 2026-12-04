@@ -57,10 +57,7 @@ namespace
     }
 }
 
-/**
-    The two halves of the Files tab's project browsing: reading a .loomproj
-    on disk without opening it, and copying picked nodes out of one.
-*/
+/** Browsing a .loomproj on disk and copying from it. */
 class ProjectFileContentsTests final : public juce::UnitTest
 {
 public:
@@ -202,7 +199,7 @@ private:
 
         ProjectController target;
         const auto nodesBefore = target.getGraphModel().getAllNodes().size();
-        // The Sampler second: it used to open an undo step of its own mid-restore.
+        // Sampler second: it once opened its own undo step.
         const auto newIds = target.importNodesFromProject (temp.project(), { gain, sampler }, {}, invalidNodeId,
                                                            testSampleRate, testBlockSize);
         expectEquals ((int) newIds.size(), 2);

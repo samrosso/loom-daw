@@ -1,5 +1,5 @@
-// Sample-holding nodes: loading and decoding files, the decode cache,
-// Audio Loop track resolution and waveform windows for the UI.
+// Sample-holding nodes: loading, decoding, decode cache.
+// Also Audio Loop tracks and UI waveform windows.
 
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -14,8 +14,7 @@
 namespace loom
 {
 
-// Hands a decoded file to the live processor of a nodeKindHoldsSample kind.
-// False when `processor` is not one, so the caller can report it.
+// False if `processor` holds no samples.
 static bool pushSampleToProcessor (juce::AudioProcessor* processor, juce::AudioBuffer<float> buffer, double sampleRate)
 {
     if (auto* sampler = dynamic_cast<SamplerProcessor*> (processor))
@@ -90,9 +89,7 @@ bool ProjectController::loadSampleLive (NodeId id, const juce::File& file)
 
 void ProjectController::reloadLiveSamplerNodes (const std::unordered_set<NodeId>* only)
 {
-    // Snapshot first, same rationale as reloadLivePluginNodes() — this loop
-    // only reads graphModel, but matching that precedent keeps the two
-    // reload passes obviously parallel to read side by side.
+    // Snapshot first, like reloadLivePluginNodes().
     std::vector<NodeDescriptor> samplerDescriptors;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         if (nodeKindHoldsSample (desc.kind) && desc.samplePath.isNotEmpty() && (only == nullptr || only->count (id) != 0))
@@ -138,7 +135,7 @@ std::optional<ProjectController::DecodedSample> ProjectController::decodeSampleC
             return it->second;
         }
 
-        sampleDecodeCache.erase (it);   // edited on disk since: decode again
+        sampleDecodeCache.erase (it);   // edited on disk since: decode again.
     }
 
     std::unique_ptr<juce::AudioFormatReader> reader (sampleFormatManager.createReaderFor (file));
@@ -156,7 +153,7 @@ std::optional<ProjectController::DecodedSample> ProjectController::decodeSampleC
     DecodedSample decoded { std::move (buffer), reader->sampleRate, modified, fileSize, ++sampleDecodeUseCounter };
     sampleDecodeCache[path] = decoded;
 
-    // Evict least recently used entries over budget, never the one just added.
+    // Evict LRU entries over budget, never the newest.
     const auto bytesOf = [] (const DecodedSample& s)
     {
         return static_cast<size_t> (s.buffer->getNumChannels()) * static_cast<size_t> (s.buffer->getNumSamples()) * sizeof (float);
@@ -216,9 +213,7 @@ std::optional<ProjectController::AudioLoopCachedSample> ProjectController::resol
     if (const auto it = audioLoopReversedSampleCache.find (path); it != audioLoopReversedSampleCache.end())
         return it->second;
 
-    // Built from the forward cache's own decode (one file read, shared by
-    // both directions) rather than decoding `file` a second time - see
-    // audioLoopReversedSampleCache's own comment (ProjectController.h).
+    // Built from the forward decode: one file read.
     const auto forward = resolveAudioLoopSample (file, false);
     if (! forward)
         return std::nullopt;
@@ -236,12 +231,8 @@ std::vector<AudioLoopProcessor::ResolvedTrack> ProjectController::resolveAudioLo
     std::vector<AudioLoopProcessor::ResolvedTrack> resolved;
     resolved.reserve (tracks.size());
 
-    // AudioLoop editor Tier 1 §2.4: solo resolution happens once here, not
-    // per track, so every track's own `audible` can see whether ANY track on
-    // this node is soloed. Mute beats solo on the same track - the standard
-    // behavior everywhere. The audio thread never scans for solo state
-    // itself; it only ever sees the resolved `audible` flag (ResolvedTrack::
-    // audible).
+    // Resolve solo once here. Mute beats solo.
+    // The audio thread only sees `audible`.
     bool anySoloed = false;
     for (const auto& track : tracks)
         anySoloed = anySoloed || track.soloed;
@@ -261,12 +252,7 @@ std::vector<AudioLoopProcessor::ResolvedTrack> ProjectController::resolveAudioLo
             resolvedClip.stretchBpm = clip.stretchBpm;
             resolvedClip.sourceOffsetSeconds = clip.sourceOffsetSeconds;
 
-            // gainDb -> linear is converted exactly once here, on the
-            // message thread - the audio thread never calls
-            // Decibels::decibelsToGain (AudioLoopClipDescriptor::gainDb's
-            // own comment, GraphTypes.h). -60 is a sentinel treated as EXACT
-            // silence, not merely a very quiet gain (decibelsToGain(-60.0)
-            // alone would still be a small nonzero number).
+            // Converted once here. -60 means EXACT silence.
             resolvedClip.gainLinear = clip.gainDb <= -60.0 ? 0.0 : juce::Decibels::decibelsToGain (clip.gainDb);
             resolvedClip.muted = clip.muted;
             resolvedClip.fadeInBeats = clip.fadeInBeats;
@@ -307,10 +293,7 @@ void ProjectController::reloadLiveAudioLoopNodes (const std::unordered_set<NodeI
 
     for (const auto& desc : audioLoopDescriptors)
     {
-        // A live processor rebuilt from scratch by loadInto() always starts
-        // with exactly one track bus - grow it to match before publishing
-        // any clip data. See GraphModel::reconcileAudioLoopTrackBuses's own
-        // comment for why no other node kind needs this.
+        // Fresh processors have one bus; grow first.
         graphModel.reconcileAudioLoopTrackBuses (desc.id);
 
         if (auto* audioLoop = dynamic_cast<AudioLoopProcessor*> (graphModel.getLiveProcessor (desc.id)))
@@ -324,21 +307,9 @@ void ProjectController::reloadLiveAudioLoopNodes (const std::unordered_set<NodeI
 
 namespace
 {
-    // Shared by ProjectController::getSampleWaveformWindow's two source
-    // branches (an already-cached whole-file buffer vs. a scratch buffer
-    // holding just the requested span) — buckets `[0, numSamplesInWindow)`
-    // relative to `windowOffsetSamples` into `buffer`, using the exact same
-    // integer arithmetic the deleted computeSampleWaveform() used
-    // (`bucket * numSamples / numBuckets`), so a whole-file window at
-    // buckets == 256 stays bit-identical to that old call (AudioLoop editor
-    // Tier 1 §3.4 — offset 0, numSamplesInWindow == the whole file's own
-    // sample count reduces every index computed here to exactly what the
-    // old fixed loop computed). SamplerNode.tsx's visualizer depends on
-    // this not changing appearance. `lo`/`hi` are seeded at 0 and widened
-    // by jmin/jmax exactly like the old per-bucket loop, not left at
-    // whatever a smaller window's own natural range would be, so a silent/
-    // near-silent bucket still reports a real [0, 0] rather than float
-    // garbage.
+    // Integer bucketing `bucket * numSamples / numBuckets`.
+    // SamplerNode.tsx's look depends on it.
+    // lo/hi start at 0, so silence reports [0, 0].
     void bucketWaveformPeaks (const juce::AudioBuffer<float>& buffer, int windowOffsetSamples, int numSamplesInWindow,
                                int numBuckets, std::vector<float>& outMinPeaks, std::vector<float>& outMaxPeaks)
     {
@@ -350,7 +321,7 @@ namespace
         {
             const juce::int64 startSample = (juce::int64) bucket * numSamplesInWindow / numBuckets;
             if (startSample >= numSamplesInWindow)
-                continue;   // shorter than numBuckets samples - leave this bucket's [0, 0] default
+                continue;   // too few samples: keep [0, 0].
 
             const juce::int64 endSample = juce::jlimit<juce::int64> (startSample + 1, numSamplesInWindow,
                                                                        (juce::int64) (bucket + 1) * numSamplesInWindow / numBuckets);
@@ -379,11 +350,7 @@ ProjectController::SampleWaveformWindow ProjectController::getSampleWaveformWind
     const auto numBuckets = juce::jlimit (16, 4096, buckets);
     const juce::File file (path);
 
-    // §3.3: served from the already-decoded cache with no disk read at all
-    // when this path is one an AudioLoop clip already resolved through
-    // resolveAudioLoopSample() - a peaks request must never itself grow
-    // that cache (see audioLoopSampleCache's own comment); only clip
-    // resolution is allowed to do that.
+    // Serve from cache if present, §3.3. Never grow it.
     if (const auto it = audioLoopSampleCache.find (file.getFullPathName()); it != audioLoopSampleCache.end())
     {
         const auto& cached = *it->second.buffer;
@@ -406,9 +373,7 @@ ProjectController::SampleWaveformWindow ProjectController::getSampleWaveformWind
         return result;
     }
 
-    // Not cached - read ONLY the requested span from a fresh reader,
-    // discarded at the end of this call. Never inserted into
-    // audioLoopSampleCache - see that field's own comment (ProjectController.h).
+    // Read only the span; never cache it.
     std::unique_ptr<juce::AudioFormatReader> reader (sampleFormatManager.createReaderFor (file));
     if (reader == nullptr || reader->sampleRate <= 0.0)
         return result;

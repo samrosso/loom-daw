@@ -3,18 +3,16 @@
 namespace loom
 {
 
-// Message thread, safe to call repeatedly. Resolves avrt.dll entry points once
-// and opts the whole process out of Windows power throttling (EcoQoS).
+// Message thread, repeatable. Loads avrt.dll and
+// opts the process out of EcoQoS.
 void prepareRealtimeThreadSupport() noexcept;
 
-// Call once, on the thread to promote, after prepareRealtimeThreadSupport().
-// Registers it with MMCSS "Pro Audio" at high priority and opts it out of
-// power throttling. Returns true if the thread is in MMCSS afterwards: either
-// this call registered it, or the driver or JUCE already had.
+// Call on the thread, after prepareRealtimeThreadSupport().
+// MMCSS "Pro Audio", no power throttling.
+// True if the thread is in MMCSS afterwards.
 bool promoteCurrentThreadToRealtime() noexcept;
 
-// Parallel graph render: the MMCSS task index the audio thread last
-// registered under (0 before any device started).
+// The audio thread's MMCSS task index, 0 before start.
 unsigned long getAudioThreadTaskIndex() noexcept;
 
 // A render worker's MMCSS registration. Opaque handle; 0 means none.
@@ -24,9 +22,8 @@ struct WorkerRealtimeRegistration
     unsigned long taskIndex = 0;
 };
 
-// Call on a render worker thread. Drops `previous` (if any) and registers
-// with MMCSS "Pro Audio" at high priority, joining the audio thread's task
-// index when one is known so Windows schedules the group together.
+// Call on a render worker. Drops `previous`, registers
+// in the audio thread's task if known.
 WorkerRealtimeRegistration promoteWorkerThreadToRealtime (WorkerRealtimeRegistration previous) noexcept;
 
 // Call on the same worker thread before it exits.

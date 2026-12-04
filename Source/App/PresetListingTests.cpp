@@ -26,14 +26,8 @@ namespace
         file.replaceWithText (root.toXmlString());
     }
 
-    // Group presets use root tag "LoomGroupPreset", a distinct format from
-    // the single-node "LoomPreset" one above (see
-    // ProjectController::saveGroupAsPreset's class doc), sharing the same
-    // ".loompreset" extension and folder scheme. Group-tag-aware listing
-    // lives in FilesBridge.cpp's handleListPresets; listPresetsInGroup()'s
-    // tag check is fixed to "LoomPreset". This file's coverage is the other
-    // direction: proving listPresetsInGroup() ignores a file carrying the
-    // group tag, the same as any other wrong-root file.
+    // Group presets use root tag "LoomGroupPreset".
+    // listPresetsInGroup() must ignore them.
     void writeGroupPresetFile (const juce::File& file, const juce::String& name)
     {
         juce::ValueTree root { "LoomGroupPreset" };
@@ -48,13 +42,7 @@ namespace
     }
 }
 
-/**
-    Pure free-function listing/naming helpers backing the node presets
-    library: the on-demand "list one group's saved presets" read path, and
-    the auto-naming/filename-disambiguation logic saveNodeAsPreset() relies
-    on to avoid a blocking name-prompt dialog. Mirrors
-    FileBrowserListingTests.cpp's TempDirectory pattern.
-*/
+/** Preset listing and auto-naming helpers. */
 class PresetListingTests final : public juce::UnitTest
 {
 public:

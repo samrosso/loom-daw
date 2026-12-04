@@ -8,8 +8,7 @@ namespace
 {
     constexpr const char* pluginFolderTag = "PLUGIN_FOLDER";
     constexpr const char* fileFolderTag = "FILE_FOLDER";
-    // What this list was written as back when it only held sample folders.
-    // Read, never written: the next save moves a file over to the new tag.
+    // Legacy tag: read, never written.
     constexpr const char* legacySampleFolderTag = "SAMPLE_FOLDER";
     constexpr const char* favoritePluginTag = "FAVORITE_PLUGIN";
     constexpr const char* favoriteSampleTag = "FAVORITE_SAMPLE";
@@ -91,11 +90,8 @@ void AppSettings::load()
     for (auto* child : xml->getChildWithTagNameIterator (favoriteSampleTag))
         favoriteFilePaths.add (child->getStringAttribute (pathAttribute));
 
-    // Missing attribute (a settings file written before this existed) falls
-    // back to the same 1.0 default the in-class initializer gives a fresh
-    // AppSettings, via getDoubleAttribute's default parameter.
-    // Clamped the way each setter clamps: a hand-edited file holding, say,
-    // an autosave interval of 0 would otherwise autosave on every tick.
+    // Missing attributes take the in-class default.
+    // Clamp like the setters; files may be hand-edited.
     meterIntensity = juce::jlimit (0.0f, 2.0f, static_cast<float> (xml->getDoubleAttribute (meterIntensityAttribute, 1.0)));
 
     audioDeviceType = xml->getStringAttribute (audioDeviceTypeAttribute);
@@ -104,8 +100,7 @@ void AppSettings::load()
     audioSampleRate = xml->getDoubleAttribute (audioSampleRateAttribute, 0.0);
     audioBufferSize = xml->getIntAttribute (audioBufferSizeAttribute, 0);
 
-    // Default 128, not 0: a settings file written before this attribute
-    // existed should load the real default sub-block, not "off".
+    // Missing means 128, not 0, i.e. off.
     modulationBlockSize = xml->getIntAttribute (modulationBlockSizeAttribute, 128);
     modulationBlockSize = modulationBlockSize <= 0 ? 0 : juce::jlimit (32, 4096, modulationBlockSize);
     audioThreadCount = juce::jlimit (0, maxAudioThreadCount(), xml->getIntAttribute (audioThreadCountAttribute, 0));
@@ -357,8 +352,7 @@ int AppSettings::resolveAudioThreadCount (int setting) noexcept
 
 void AppSettings::setModulationBlockSize (int value)
 {
-    // 0 passes through untouched (means "off"); every other value is
-    // clamped to a sane sub-block range. §2.3: clamp, don't reject.
+    // 0 means off; other values are clamped.
     modulationBlockSize = value <= 0 ? 0 : juce::jlimit (32, 4096, value);
     save();
 }

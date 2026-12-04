@@ -1,6 +1,4 @@
-// Drum Kit and Drum Pattern: ProjectController's half. Kept out of
-// ProjectController.cpp, which is large enough already. See the design spec
-// 2026-11-25-drum-kit-design, DrumKitProcessor.h and DrumPatternProcessor.h.
+// Drum Kit and Drum Pattern, ProjectController's half.
 
 #include "ProjectController.h"
 
@@ -74,9 +72,7 @@ bool ProjectController::pushDrumPadLive (NodeId id, int pad)
         return true;
     }
 
-    // Reverse resolves at the cache, AudioLoopClipDescriptor::reversed's
-    // precedent: one forward decode, one reversed copy, shared by every pad
-    // and node that uses the file.
+    // Reverse resolves at the cache, shared across pads.
     const juce::File file (path);
     const auto resolved = file.existsAsFile() ? resolveAudioLoopSample (file, padParamOn (*desc, pad, DK::reverseLocal))
                                               : std::nullopt;
@@ -103,8 +99,7 @@ void ProjectController::commitDrumKitEdit (NodeId id, const std::array<DrumPadDe
     auto synced = *desc;
     syncDrumKitPadPorts (synced);
 
-    // A pad taken off Port drops its port; GraphModel unwires those edges
-    // itself but has no route into the tree, the removeMacroKnob split.
+    // Dropped ports' edges must also leave the tree.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.fromNode == id)
@@ -112,8 +107,7 @@ void ProjectController::commitDrumKitEdit (NodeId id, const std::array<DrumPadDe
 
     graphModel.setNodePorts (id, synced.ports, synced.pluginInputBuses);
 
-    // One transaction: the node (pads, param names and values, ports), then
-    // the dropped edges folded into it.
+    // One transaction: node, then dropped edges.
     projectState.replaceNode (*graphModel.getNodeDescriptor (id));
     for (const auto edgeId : affected)
         if (! graphModel.containsEdge (edgeId))
@@ -150,8 +144,7 @@ ProjectController::DrumPadLoadResult ProjectController::loadDrumPadSamples (Node
 
     for (int i = 0; i < files.size(); ++i)
     {
-        // The first file always lands on `pad`. Each later one takes the
-        // next empty pad above the last target, no wrap.
+        // First file lands on `pad`, rest on empties above.
         int target = -1;
         if (i == 0)
         {
@@ -181,7 +174,7 @@ ProjectController::DrumPadLoadResult ProjectController::loadDrumPadSamples (Node
             continue;
         }
 
-        // A load drops the pad's custom name, so the name follows the file.
+        // Loads drop custom pad names, following the file.
         pads[(size_t) target] = { file.getFullPathName(), {} };
         loadedPads.push_back (target);
         lastTarget = target;
@@ -352,8 +345,7 @@ bool ProjectController::setDrumPatternRate (NodeId id, int newDivisionIndex)
     if (oldDivisionIndex == newDivisionIndex)
         return false;
 
-    // Rescale, not reinterpret, setSequencerRate's reasoning: the same hits
-    // stay on the same steps, only the loop's real-time length changes.
+    // Rescale, so hits stay on their steps.
     const double ratio = DP::stepBeatsForRate (newDivisionIndex) / DP::stepBeatsForRate (oldDivisionIndex);
 
     auto notes = desc->midiNotes;

@@ -84,7 +84,7 @@ LoomSplash::LoomSplash()
     setVisible (true);
     toFront (false);
 
-    // The message thread blocks during startup, so the bar animates here.
+    // Startup blocks the message thread; animate here.
     animating = true;
     animator = std::thread ([this] { animate(); });
 }

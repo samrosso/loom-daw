@@ -14,8 +14,7 @@ namespace
         ~TempDirectory() { dir.deleteRecursively(); }
     };
 
-    // (tick, status byte) of every channel event in a one-track SMF, read
-    // straight from the bytes with running status, no reordering.
+    // Raw channel events as `(tick, status)`, never reordered.
     std::vector<std::pair<int, int>> rawChannelEvents (const juce::File& file)
     {
         juce::MemoryBlock block;
@@ -25,7 +24,7 @@ namespace
 
         const auto* d = static_cast<const juce::uint8*> (block.getData());
         const size_t size = block.getSize();
-        size_t i = 22;   // MThd chunk (14 bytes), then "MTrk" and its length
+        size_t i = 22;   // MThd chunk is 14 bytes, then "MTrk" and length.
         int tick = 0;
         int status = 0;
         const auto vlq = [&]
@@ -50,7 +49,7 @@ namespace
                 status = d[i++];
             if (status == 0xff)
             {
-                ++i;            // meta type
+                ++i;            // meta type.
                 i += (size_t) vlq();
                 continue;
             }
@@ -62,10 +61,7 @@ namespace
     }
 }
 
-/**
-    Standard MIDI File <-> MidiNoteDescriptor round trip, backing PianoRoll's
-    Import/Export MIDI buttons (PianoRollEditor.tsx).
-*/
+/** MIDI file round trip, backing PianoRoll Import/Export. */
 class MidiFileIOTests final : public juce::UnitTest
 {
 public:
@@ -96,11 +92,10 @@ public:
                 expectEquals (read[i].pitch, written[i].pitch);
                 expectWithinAbsoluteError (read[i].startBeat, written[i].startBeat, 0.01);
                 expectWithinAbsoluteError (read[i].lengthBeats, written[i].lengthBeats, 0.01);
-                // A 960-tick-per-quarter file only round-trips velocity to the
-                // nearest 1/127th step (MIDI's own resolution) - not bit-exact.
+                // Velocity round-trips only to 1/127.
                 expectWithinAbsoluteError ((double) read[i].velocity, (double) written[i].velocity, 0.01);
             }
-            // The last note ends at 1.5 + 2.0; the pattern's own 4 beats win.
+            // Last note ends at 3.5. Pattern's 4 beats win.
             expectWithinAbsoluteError (patternLengthBeats, 4.0, 0.01);
         }
 
@@ -123,16 +118,14 @@ public:
             TempDirectory temp;
             const auto file = temp.dir.getChildFile ("repeat.mid");
 
-            // Listed second-note-first, the order that used to put the
-            // second note-on ahead of the first note-off at beat 1.
+            // Listed second-note-first, which once broke ordering.
             std::vector<MidiNoteDescriptor> written;
             written.push_back ({ 60, 1.0, 1.0, 1.0f });
             written.push_back ({ 60, 0.0, 1.0, 1.0f });
             expect (writePatternToMidiFile (file, written, 2.0));
 
-            // The raw bytes: juce::MidiFile reorders a shared tick on read,
-            // so only the file itself shows what another reader would see.
-            // At tick 960 the first channel event must be the note-off.
+            // Check raw bytes: juce::MidiFile reorders on read.
+            // At tick 960 the note-off comes first.
             const auto events = rawChannelEvents (file);
             int firstAt960 = -1;
             for (const auto& [tick, status] : events)

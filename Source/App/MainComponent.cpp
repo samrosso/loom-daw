@@ -7,26 +7,21 @@
 namespace loom
 {
 
-// The resource provider is only compiled in when JUCE_USE_WIN_WEBVIEW2 is set
-// (juce_WebBrowserComponent.h:40). That comes from
-// JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 in CMakeLists.txt. Assert it here
-// so a broken WebView2 configuration fails with this message rather than a
-// confusing "no member named withResourceProvider".
+// Fails clearly if WebView2 static linking is misconfigured.
+// See CMakeLists.txt's JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING.
 static_assert (JUCE_WEB_BROWSER_RESOURCE_PROVIDER_AVAILABLE,
                "WebBrowserComponent resource provider unavailable. On Windows this needs "
                "JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1 and NEEDS_WEBVIEW2 TRUE — see CMakeLists.txt.");
 
 namespace
 {
-    constexpr double kPerfStallGapWarnMs = 66.0;  // 2x the ~33ms 30Hz budget
-    constexpr double kPerfSlowTickWarnMs = 8.0;   // a quarter of the budget
+    constexpr double kPerfStallGapWarnMs = 66.0;  // 2x the ~33ms 30Hz budget.
+    constexpr double kPerfSlowTickWarnMs = 8.0;   // a quarter of the budget.
 }
 
 MainComponent::MainComponent()
 {
-    // Tick order, the order the single timer used to push in. Order also
-    // decides registration and projectChanged order, neither of which
-    // depends on it.
+    // Tick order.
     context.modules = { &pluginBridge, &syncBridge, &transportBridge, &projectBridge, &liveStateBridge, &filesBridge,
                         &midiBridge, &windowBridge, &settingsBridge, &graphBridge, &nodeEditBridge,
                         &recordingBridge };
@@ -34,40 +29,25 @@ MainComponent::MainComponent()
     context.projectLoadStarting = [this] (const juce::String& name) { if (onProjectLoadStarting) onProjectLoadStarting (name); };
     context.projectLoadEnded = [this] (bool ok) { if (onProjectLoadEnded) onProjectLoadEnded (ok); };
 
-    // GUI startup only, never --run-tests: the test runner must not write
-    // into the real user preset folder. After the first launch this is one
-    // manifest read.
+    // GUI only: tests must not touch real presets.
     if (const auto seeded = seedFactoryPresets (presetsRootFolder()); seeded > 0)
         juce::Logger::writeToLog ("MainComponent: seeded " + juce::String (seeded) + " factory presets");
 
-    // General settings: a fresh ProjectController() constructs at the
-    // TransportState/ProjectState-internal 120.0 hardcoded default. This
-    // overrides that with whatever the user configured in Settings, before
-    // anything else touches tempo. A project loaded from disk overrides this
-    // again with its saved tempo, so this only sticks for a genuinely
-    // new/unsaved project.
+    // Settings' default tempo. Loaded projects override it.
     controller.setTempo (appSettings.getDefaultTempo());
 
     webBrowser = std::make_unique<juce::WebBrowserComponent> (buildOptions());
     events.setBrowser (webBrowser.get());
     context.browser = webBrowser.get();
-    // Before the first navigation, so the UI never flashes at 100% first.
+    // Before first navigation, so 100% never flashes.
     webBrowser->setZoomFactor (appSettings.getPageZoom());
     addAndMakeVisible (*webBrowser);
 
-    // The JUCE-side JavaScript that backs getNativeFunction() is injected on
-    // the first document load, so this call has to happen before any
-    // emitEvent from C++ (juce_WebBrowserComponent.h:640-643).
+    // JUCE's JS injects on first load, before any emitEvent.
     //
-    // LOOM_SELFTEST=1 in the environment appends ?selftest=1, which
-    // ui/src/SelfTestPanel.tsx checks on mount to drive a scripted sequence
-    // of real bridge calls and render its own pass/fail report — the
-    // frontend half of scripts/selftest.ps1's verification.
-    // WebAssetProvider::operator() strips everything from "?" onward before
-    // resolving a file, so this query string can't break asset serving.
-    // LOOM_SHOT=<set> appends ?shot=<set> instead: ui/src/ShotDirector.tsx
-    // steps through every node family, editor and dialog for
-    // scripts/shots.ps1 ("1"), or one named set only (e.g. "meter").
+    // LOOM_SELFTEST=1 appends ?selftest=1 for SelfTestPanel.tsx.
+    // LOOM_SHOT=<set> appends ?shot=<set> for ShotDirector.tsx.
+    // WebAssetProvider strips query strings.
     auto url = juce::WebBrowserComponent::getResourceProviderRoot();
     if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty())
         url += "?selftest=1";
@@ -80,7 +60,7 @@ MainComponent::MainComponent()
     settingsBridge.start();
     midiBridge.start();
 
-    // 30Hz matches §6.1's "throttled to ~30-60Hz" for pushed events.
+    // §6.1: pushed events throttle to ~30-60Hz.
     startTimerHz (30);
 
     pluginBridge.start();
@@ -96,10 +76,8 @@ MainComponent::~MainComponent()
     deviceManager.closeAudioDevice();
 }
 
-// WebView2 runs one browser process per user data folder, and a second Loom
-// joining it can't pass its own browser arguments (an agent's CDP port).
-// LOOM_WEBVIEW2_DATA_DIR gives a script-launched GUI its own profile
-// (scripts/lib/LoomRun.ps1).
+// A shared user data folder blocks custom browser args.
+// LOOM_WEBVIEW2_DATA_DIR gives script runs their own.
 static juce::File webViewDataFolder()
 {
     const auto overridePath = juce::SystemStats::getEnvironmentVariable ("LOOM_WEBVIEW2_DATA_DIR", {});
@@ -119,8 +97,7 @@ juce::WebBrowserComponent::Options MainComponent::buildOptions()
         .withKeepPageLoadedWhenBrowserIsHidden();
 
    #if defined (LOOM_DEV_SERVER_ORIGIN)
-    // Opt-in (-DLOOM_DEV_SERVER=ON). Adds Access-Control-Allow-Origin for the
-    // Vite dev server so UI changes hot-reload into the native window.
+    // Opt-in LOOM_DEV_SERVER: CORS for Vite hot reload.
     options = options.withResourceProvider (std::ref (assetProvider), juce::String (LOOM_DEV_SERVER_ORIGIN));
     juce::Logger::writeToLog ("MainComponent: dev server origin allowed: " LOOM_DEV_SERVER_ORIGIN);
    #else
@@ -150,8 +127,7 @@ void MainComponent::requestQuit (std::function<void()> quitApp, std::function<vo
     if (quitFlowActive)
         return;
 
-    // Scripted runs (scripts/lib/LoomRun.ps1) close Loom with WM_CLOSE and
-    // must never wait on a prompt nobody will answer.
+    // Scripted runs must never wait on a prompt.
     const bool promptDisabled = juce::SystemStats::getEnvironmentVariable ("LOOM_NO_QUIT_PROMPT", {}).isNotEmpty();
 
     if (! controller.isDirty() || promptDisabled)
@@ -168,9 +144,8 @@ void MainComponent::requestQuit (std::function<void()> quitApp, std::function<vo
     const auto file = controller.getCurrentProjectFile();
     const auto name = file == juce::File{} ? juce::String ("this untitled project") : file.getFileName();
 
-    // DESIGN NOTE: a native Windows task dialog, not the frontend's
-    // confirmDialog. A shutdown can arrive while the page is busy or still
-    // loading, and the dialog must work without it.
+    // DESIGN NOTE: native task dialog. The page may
+    // be busy or loading at shutdown.
     const auto options = juce::MessageBoxOptions()
                              .withIconType (juce::MessageBoxIconType::WarningIcon)
                              .withTitle ("Loom")
@@ -217,8 +192,7 @@ void MainComponent::answerQuitPrompt (int button)
         finishQuitFlow (false);
     };
 
-    // Ctrl+S's rule (ProjectBridge::handleSaveProject): a project with a
-    // file saves in place, an untitled one asks where.
+    // Same rule as Ctrl+S, see handleSaveProject.
     const auto current = controller.getCurrentProjectFile();
     if (current != juce::File{} && current.getParentDirectory().isDirectory())
     {
@@ -266,9 +240,7 @@ void MainComponent::finishQuitFlow (bool quit)
 
 juce::File MainComponent::saveRecoveryCopy()
 {
-    // Beside the project when it has a file, so the user finds it there.
-    // An untitled project goes where an untitled project's takes go
-    // (recordingsFolderForCurrentProject's per-machine root).
+    // Beside the project, else where untitled takes go.
     const auto current = controller.getCurrentProjectFile();
     const auto stamp = juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S");
     const auto folder = current != juce::File{} && current.getParentDirectory().isDirectory()
@@ -306,10 +278,7 @@ void MainComponent::timerCallback()
     }
     lastTimerTickStartMs = marks.back().ms;
 
-    // Everything pushed below is batched until flushTick(). Periodically
-    // forgetting what was already sent re-sends the lot once a second,
-    // bounding how long a frontend could stay stale on a value that stopped
-    // changing.
+    // Resends everything once a second, bounding staleness.
     bool forgetSent = false;
     if (++ticksSinceBatchResync >= batchResyncTicks)
     {
@@ -330,10 +299,7 @@ void MainComponent::timerCallback()
 
     const auto totalMs = marks.back().ms - marks.front().ms;
 
-    // The debug overlay's read of this same instrumentation, see
-    // SettingsBridge::handleGetDebugStats. Slowest section rather than the
-    // whole breakdown: the overlay has one line for it, and "which push is
-    // costing the tick" is the only question worth answering at a glance.
+    // For the debug overlay: just the slowest section.
     auto& stats = context.tickStats;
     stats.totalMs = totalMs;
     stats.slowestMs = 0.0;

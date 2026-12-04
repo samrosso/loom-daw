@@ -31,16 +31,13 @@ namespace
     constexpr int callbacksPerRep = 150;
     constexpr int numReps = 7;
 
-    // Device buffer and Modulation block pairs measured. 128 is the
-    // shipped default; 32 is the setting's floor, the worst case.
+    // Device and sub-block pairs. 32 is worst case.
     struct Config { int device; int sub; };
     constexpr Config configs[] = { { 256, 128 }, { 512, 128 }, { 1024, 128 }, { 512, 32 } };
 
     double budgetUs (int numSamples) { return 1.0e6 * numSamples / sampleRate; }
 
-    // A held three-note chord, retriggered every half second, addressed in
-    // global sample time so a whole call and its split calls get the very
-    // same events, each at its own offset.
+    // Chord every half second, in global sample time.
     void addChordEvents (juce::MidiBuffer& midi, juce::int64 start, int numSamples)
     {
         constexpr int period = 24000, offAt = 19200;
@@ -56,8 +53,7 @@ namespace
         }
     }
 
-    // Sine plus a little noise on the first two channels, silence on any
-    // further one (a sidechain input, say), regenerated per call.
+    // Sine plus noise on two channels, else silence.
     void fillMusic (juce::AudioBuffer<float>& b, juce::int64 start, int numSamples)
     {
         b.clear();
@@ -82,11 +78,8 @@ namespace
         return v[v.size() / 2];
     }
 
-    // Runs `processor` over the same timeline either as one call per
-    // device callback or as `device / sub` calls on consecutive slices of
-    // the same buffer, alternating the two per rep so clock drift and
-    // thermal state hit both alike. Microseconds per device callback,
-    // median over reps. The input refill is inside both loops equally.
+    // Whole versus split calls, alternating per rep
+    // to cancel drift. Median microseconds per callback.
     SplitResult benchSplit (juce::AudioProcessor& processor, int numChannels, bool wantsMidi, Config c)
     {
         juce::AudioBuffer<float> work (juce::jmax (1, numChannels), maxBlock);
@@ -140,9 +133,7 @@ namespace
         return { median (whole), median (split) };
     }
 
-    // Emits addChordEvents on its MIDI output, in its own sample clock, so
-    // an instrument plugin in the graph bench gets notes. Advances only
-    // when rendered, so it follows the passes, whatever their size.
+    // addChordEvents on its own clock, for instruments.
     class ChordSource final : public juce::AudioProcessor
     {
     public:
@@ -175,9 +166,8 @@ namespace
         juce::int64 clock = 0;
     };
 
-    // Real third-party plugins installed on the dev machine. Missing ones
-    // are skipped, so the bench still runs elsewhere. Overridable with one
-    // path per line in <temp>/loom-bench-plugins.txt.
+    // Dev-machine plugins; missing ones are skipped.
+    // Override via <temp>/loom-bench-plugins.txt.
     juce::StringArray pluginPaths()
     {
         const auto overrideFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("loom-bench-plugins.txt");
@@ -218,20 +208,11 @@ namespace
 }
 
 /**
-    Measures what LoomAudioEngine's Modulation block sub-blocking costs:
-    the same processor over the same timeline, rendered as one call per
-    device callback or as one call per sub-block. The gap is the most a
-    "render this node once per callback" scheme could save on that node.
-    Not a pass/fail test.
+    Costs of Modulation block sub-blocking. Not pass/fail.
 
-    Part 1, per processor: a few native nodes and the real plugins found
-    on this machine, in process. Part 2, whole graphs through
-    LoomAudioEngine::renderGraphPasses with a route live, so sub-blocking
-    really engages: setting 128 against setting 0, which is the "every
-    node coarse" upper bound.
-
-    Gated on `--bench-subblock` (Main.cpp runs the "LoomBench" category for
-    it). Results go to loom.log and <temp>/loom-bench-subblock.txt.
+    Runs per processor, then whole graphs.
+    Gated on `--bench-subblock`. Results go to loom.log
+    and <temp>/loom-bench-subblock.txt.
 */
 class SubBlockBenchTests final : public juce::UnitTest
 {
@@ -342,10 +323,7 @@ private:
         flush();
     }
 
-    // A synth into a typical insert chain into the output. Native: Osc ->
-    // Filter -> Saturation -> Chorus -> Delay -> Reverb -> Compressor.
-    // Plugins: the first instrument found, then the found effects in list
-    // order, up to six.
+    // Synth into a typical insert chain, up to six plugins.
     void runGraphBench (const juce::String& name, PluginHost& host, bool usePlugins)
     {
         GraphModel model;
@@ -431,8 +409,7 @@ private:
 
         graph.prepareToPlay (sampleRate, maxBlock);
 
-        // Sub-blocking only engages while a route exists. An empty route
-        // is skipped by deliverBlock(), as LoomAudioEngineTests does.
+        // An empty route engages sub-blocking.
         ModulationSnapshot snapshot;
         snapshot.count = 1;
         model.getModulationRouter().publish (std::move (snapshot));
@@ -459,8 +436,7 @@ private:
                 return std::chrono::duration<double, std::micro> (t1 - t0).count() / callbacksPerRep;
             };
 
-            // Phased: the chain's first node stands for a modulated one, a
-            // sub-block node; everything after it renders once per segment.
+            // Phased: the first node is the sub-block one.
             auto& renderer = graph.getRenderer();
             const auto phased = [&] (bool on)
             {

@@ -44,9 +44,7 @@ namespace loom
 
 namespace
 {
-    // Same root tag/name property PresetListing.cpp and ProjectController's
-    // saveNodeAsPreset write; a factory preset file is byte-for-byte the
-    // shape of a user-saved one.
+    // Factory files match user-saved presets exactly.
     constexpr const char* presetRootTag = "LoomPreset";
     constexpr const char* presetNameProperty = "name";
     constexpr const char* manifestFileName = "factory-presets.txt";
@@ -56,9 +54,8 @@ namespace
 
     constexpr uint32_t eq (int band, EqField field) { return Eq::bandParamId (band, field); }
 
-    // Sequencer steps are a fixed-pitch gate list: one note per lit step,
-    // pitch fixedPitch (step offset 0), gate half a step, the editor's own
-    // DEFAULT_DECAY_FRACTION. `steps` pairs a step index with its velocity.
+    // `steps` pairs step index with velocity.
+    // Fixed pitch, half-step gate, matching the editor.
     std::function<void (NodeDescriptor&)> sequencerPattern (std::vector<std::pair<int, float>> steps,
                                                             int stepCount = 16)
     {
@@ -87,7 +84,7 @@ namespace
         return out;
     }
 
-    // One chord per `beatsEach`, every chord tone held for the full slot.
+    // One chord per `beatsEach`, tones held the full slot.
     std::function<void (NodeDescriptor&)> chordProgression (std::vector<std::vector<int>> chords, double beatsEach)
     {
         return [chords = std::move (chords), beatsEach] (NodeDescriptor& d)
@@ -107,7 +104,7 @@ namespace
         };
     }
 
-    // A melodic line: (pitch, start beat, length beats).
+    // A melodic line: `(pitch, start beat, length beats)`.
     std::function<void (NodeDescriptor&)> noteLine (std::vector<std::array<double, 3>> notes, double lengthBeats)
     {
         return [notes = std::move (notes), lengthBeats] (NodeDescriptor& d)
@@ -131,9 +128,8 @@ namespace
         return [points = std::move (points)] (NodeDescriptor& d) { d.curvePoints = points; };
     }
 
-    // A rhythmic on/off gate: each lit slice holds +1 for most of its
-    // length, every other moment sits at -1. Edges are short ramps, since
-    // a curve point list can't hold two values at one x.
+    // Rhythmic gate at +1 over a -1 floor.
+    // Short ramps: curves can't repeat an x.
     std::vector<CurveLfoPoint> gateCurve (std::initializer_list<bool> slices)
     {
         const auto n = (float) slices.size();
@@ -159,10 +155,8 @@ namespace
         return points;
     }
 
-    // Second batch: presets named for a job (vocals, drums, bass and synths,
-    // mix and master, FX) or a sound color (warm, dark, bright, lo-fi),
-    // rather than for the effect's own textbook settings. Appended after the
-    // first batch so existing installs pick these up through the manifest.
+    // Second batch, named by job or sound color.
+    // Appended so existing installs get them via manifest.
     void addSituationPresets (std::vector<FactoryPreset>& lib)
     {
         const auto add = [&lib] (NodeKind kind, const char* name, std::vector<FactoryPresetParam> params,
@@ -234,7 +228,9 @@ namespace
             gate ("Guitar Hum Gate", 0.0f, -50.0f, 40.0f, 2.0f, 1.0f, 30.0f, 200.0f, 4.0f);
         }
 
-        // --- Saturation: Mode 0 Soft, 1 Hard, 2 Tube, 3 Fuzz, 4 Fold, 5 Sine Fold, 6 Rectify, 7 Crush
+        // --- Saturation modes: 0 Soft, 1 Hard, 2 Tube.
+        // 3 Fuzz, 4 Fold, 5 Sine Fold.
+        // 6 Rectify, 7 Crush.
         {
             using D = SaturationProcessor;
             const auto k = NodeKind::Saturation;
@@ -276,8 +272,8 @@ namespace
             chorus ("Shimmer Chorus", 1.5f, 0.4f, 0.3f, 0.4f);
         }
 
-        // --- Reverb: Room Size is geometry within the Mode, Decay the RT60
-        // in seconds. Mode 0 Room, 1 Chamber, 2 Hall, 3 Plate, 4 Ambient.
+        // --- Reverb modes: 0 Room, 1 Chamber, 2 Hall.
+        // 3 Plate, 4 Ambient.
         {
             using R = ReverbProcessor;
             const auto k = NodeKind::Reverb;
@@ -313,7 +309,7 @@ namespace
                   { { R::syncParamId, 1.0f }, { R::divisionParamId, 1.0f }, { R::earlyParamId, 0.6f } });
         }
 
-        // --- Delay: Division 0..9 = 1/32 .. 16/1 (1 = 1/16, 2 = 1/8, 3 = 1/4, 5 = 1/1)
+        // --- Delay: Division 0..9 = 1/32 .. 16/1, e.g. 1 = 1/16.
         {
             using D = DelayProcessor;
             const auto k = NodeKind::Delay;
@@ -341,7 +337,7 @@ namespace
                                        { D::rightTimeMsParamId, 5.0f }, { D::feedbackParamId, 85.0f }, { D::dryWetParamId, 0.5f } });
         }
 
-        // --- Parametric EQ (band layout: see the first batch)
+        // --- Parametric EQ, band layout as in the first batch.
         {
             using F = EqField;
             const auto k = NodeKind::ParametricEq;
@@ -421,7 +417,8 @@ namespace
                                      { B::lowGainParamId, 2.0f }, { B::midGainParamId, -1.0f }, { B::highGainParamId, 2.0f } });
         }
 
-        // --- Oscillator: Waveform 0 Sine, 1 Triangle, 2 Square, 3 Saw, 4 Noise
+        // --- Oscillator waveforms: 0 Sine, 1 Triangle, 2 Square.
+        // 3 Saw, 4 Noise.
         {
             using O = OscillatorProcessor;
             const auto k = NodeKind::Oscillator;
@@ -457,7 +454,7 @@ namespace
             osc ("Hi-Hat Noise", 4.0f, -8.0f, 0.0f, 40.0f, 0.0f, 30.0f);
             osc ("Riser Noise", 4.0f, -10.0f, 2000.0f, 0.0f, 1.0f, 500.0f);
 
-            // The overhaul's stages: stereo unison, glide, layers.
+            // Stereo unison, glide, layers.
             osc ("Wide Supersaw", 3.0f, -10.0f, 10.0f, 300.0f, 0.9f, 300.0f,
                  { { O::unisonVoicesParamId, 7.0f }, { O::unisonDetuneParamId, 35.0f }, { O::detuneCurveParamId, 1.0f },
                    { O::unisonSpreadParamId, 1.0f }, { O::unisonBlendParamId, 0.6f }, { O::driftParamId, 0.3f } });
@@ -478,7 +475,7 @@ namespace
                    { O::driftParamId, 0.8f }, { O::subLevelParamId, -14.0f } });
         }
 
-        // --- Sampler (a starting shape; drop a sample on the node afterwards)
+        // --- Sampler, a starting shape without a sample.
         {
             using S = SamplerProcessor;
             const auto k = NodeKind::Sampler;
@@ -491,7 +488,8 @@ namespace
             add (k, "Swell In", { { S::attackParamId, 800.0f }, { S::releaseParamId, 1200.0f } });
         }
 
-        // --- Granular: Source 0 Sample, 1 Live; Window 0 Hann, 1 Triangle, 2 Tukey, 3 Perc
+        // --- Granular source: 0 Sample, 1 Live.
+        // Window: 0 Hann, 1 Triangle, 2 Tukey, 3 Perc.
         {
             using G = GranularProcessor;
             const auto k = NodeKind::Granular;
@@ -511,7 +509,8 @@ namespace
                                        { G::windowParamId, 2.0f } });
         }
 
-        // --- LFO: Waveform 0 Sine, 1 Triangle, 2 Square, 3 Saw; synced Rate in beats
+        // --- LFO waveforms: 0 Sine, 1 Triangle, 2 Square.
+        // 3 Saw. Synced Rate is in beats.
         {
             using L = LfoProcessor;
             const auto k = NodeKind::Lfo;
@@ -574,7 +573,7 @@ namespace
             add (k, "Slow Evolution", { { N::rateHzParamId, 0.05f }, { N::smoothParamId, 1.0f }, { N::seedParamId, 909.0f } });
         }
 
-        // --- Arpeggiator (Mode/Rate/Feel indices: see the first batch)
+        // --- Arpeggiator, indices as in the first batch.
         {
             using A = ArpeggiatorProcessor;
             const auto k = NodeKind::Arpeggiator;
@@ -702,7 +701,9 @@ namespace
             lib.push_back ({ kind, name, std::move (params), std::move (customize) });
         };
 
-        // --- Filter: Mode 0 LP, 1 HP, 2 BP, 3 LowShelf, 4 HighShelf, 5 Peak; Slope 0/1/2 = 6/12/24 dB
+        // --- Filter modes: 0 LP, 1 HP, 2 BP.
+        // 3 LowShelf, 4 HighShelf, 5 Peak.
+        // Slope: 0/1/2 is 6/12/24 dB.
         {
             using F = FilterProcessor;
             const auto k = NodeKind::Filter;
@@ -752,7 +753,9 @@ namespace
             gate ("Vocal Cleanup", 1.0f, -45.0f, 15.0f, 3.0f, 3.0f, 80.0f, 400.0f, 3.0f);
         }
 
-        // --- Saturation: Mode 0 Soft, 1 Hard, 2 Tube, 3 Fuzz, 4 Fold, 5 Sine Fold, 6 Rectify, 7 Crush
+        // --- Saturation modes: 0 Soft, 1 Hard, 2 Tube.
+        // 3 Fuzz, 4 Fold, 5 Sine Fold.
+        // 6 Rectify, 7 Crush.
         {
             using D = SaturationProcessor;
             const auto k = NodeKind::Saturation;
@@ -794,12 +797,13 @@ namespace
             chorus ("Lush Ensemble", 0.5f, 0.6f, 0.2f, 0.55f);
             chorus ("Jet Flange", 0.2f, 0.7f, 0.75f, 0.5f);
             chorus ("Vibrato", 4.5f, 0.3f, 0.0f, 1.0f, { { C::stereoParamId, 0.0f } });
-            // Rate is ignored while synced; the beat length below drives the sweep.
+            // Synced: Rate is ignored, beat length drives it.
             chorus ("Wide Stereo Chorus", 0.6f, 0.4f, 0.0f, 0.5f, { { C::stereoParamId, 0.5f }, { C::delayParamId, 12.0f } });
             chorus ("Bar Synced Swirl", 1.0f, 0.5f, 0.15f, 0.5f, { { C::syncParamId, 1.0f }, { C::rateBeatsParamId, 4.0f } });
         }
 
-        // --- Phaser: Stages index i = 2 * (i + 1) stages; Rate is Hz free, beats synced
+        // --- Phaser: Stages index `i` means `2 * (i + 1)` stages.
+        // Rate: Hz free, beats synced.
         {
             using P = PhaserProcessor;
             const auto k = NodeKind::Phaser;
@@ -819,7 +823,8 @@ namespace
             phaser ("Deep Twelve", 0.0f, 0.2f, 0.7f, 1000.0f, -0.6f, 12, 0.15f, 0.5f);
         }
 
-        // --- Flanger: Delay in ms is the sweep's shortest point; Rate is Hz free, beats synced
+        // --- Flanger: Delay ms is the sweep's shortest point.
+        // Rate: Hz free, beats synced.
         {
             using F = FlangerProcessor;
             const auto k = NodeKind::Flanger;
@@ -842,8 +847,8 @@ namespace
         {
             using R = ReverbProcessor;
             const auto k = NodeKind::Reverb;
-            // Room Size is geometry within the Mode; Decay is the RT60 in
-            // seconds. Mode 0 Room, 1 Chamber, 2 Hall, 3 Plate, 4 Ambient.
+            // Modes: 0 Room, 1 Chamber, 2 Hall.
+            // 3 Plate, 4 Ambient.
             const auto verb = [&] (const char* name, float mode, float size, float decay, float damp, float mix, float width,
                                    float pre, float lowCut, float highCut, float mod, float freeze = 0.0f)
             {
@@ -862,7 +867,9 @@ namespace
             verb ("Freeze Pad", 4.0f, 0.8f, 20.0f, 0.5f, 0.5f, 1.0f, 0.0f, 150.0f, 12000.0f, 0.5f, 1.0f);
         }
 
-        // --- Delay: Division 0..9 = 1/32 .. 16/1 (2 = 1/8, 3 = 1/4); Mod 0 straight, 1 dotted, 2 triplet
+        // --- Delay Division: `0..9` is `1/32 .. 16/1`.
+        // Index `2` is 1/8, `3` is 1/4.
+        // Mod: 0 straight, 1 dotted, 2 triplet.
         {
             using D = DelayProcessor;
             const auto k = NodeKind::Delay;
@@ -888,8 +895,8 @@ namespace
                                       { D::rightTimeMsParamId, 25.0f }, { D::feedbackParamId, 0.0f }, { D::dryWetParamId, 0.5f } });
         }
 
-        // --- Parametric EQ: bands 0..7 default to LowCut 30, LowShelf 100, Bell 250/600/1500/4000,
-        //     HighShelf 8000, HighCut 18000 (first and last off). Slope 0/1/2 = 12/24/48 dB.
+        // --- Parametric EQ. Bands 0..7: LowCut, LowShelf, 4 Bells, HighShelf, HighCut.
+        // First and last default off. Slope 0/1/2 = 12/24/48 dB.
         {
             using F = EqField;
             const auto k = NodeKind::ParametricEq;
@@ -948,7 +955,8 @@ namespace
             add (k, "Vocal Range", { { B::lowMidFreqParamId, 300.0f }, { B::midHighFreqParamId, 3000.0f } });
         }
 
-        // --- Oscillator: Waveform 0 Sine, 1 Triangle, 2 Square, 3 Saw, 4 Noise
+        // --- Oscillator waveforms: 0 Sine, 1 Triangle, 2 Square.
+        // 3 Saw, 4 Noise.
         {
             using O = OscillatorProcessor;
             const auto k = NodeKind::Oscillator;
@@ -976,7 +984,7 @@ namespace
                  { { O::alwaysOnParamId, 1.0f }, { O::unisonVoicesParamId, 3.0f }, { O::unisonDetuneParamId, 10.0f } });
         }
 
-        // --- Sampler (a starting shape; drop a sample on the node afterwards)
+        // --- Sampler, a starting shape without a sample.
         {
             using S = SamplerProcessor;
             const auto k = NodeKind::Sampler;
@@ -987,7 +995,8 @@ namespace
                                         { S::attackParamId, 20.0f }, { S::releaseParamId, 300.0f } });
         }
 
-        // --- Granular: Source 0 Sample, 1 Live; Window 0 Hann, 1 Triangle, 2 Tukey, 3 Perc
+        // --- Granular source: 0 Sample, 1 Live.
+        // Window: 0 Hann, 1 Triangle, 2 Tukey, 3 Perc.
         {
             using G = GranularProcessor;
             const auto k = NodeKind::Granular;
@@ -1007,7 +1016,8 @@ namespace
                                           { G::grainSizeParamId, 120.0f }, { G::densityParamId, 25.0f }, { G::panSpreadParamId, 0.5f } });
         }
 
-        // --- LFO: Waveform 0 Sine, 1 Triangle, 2 Square, 3 Saw; synced Rate in beats
+        // --- LFO waveforms: 0 Sine, 1 Triangle, 2 Square.
+        // 3 Saw. Synced Rate is in beats.
         {
             using L = LfoProcessor;
             const auto k = NodeKind::Lfo;
@@ -1040,7 +1050,8 @@ namespace
                                           { E::releaseDivisionParamId, 2.0f } });
         }
 
-        // --- Curve LFO: x is phase [0, 1), y bipolar, curve bends the segment to the next point
+        // --- Curve LFO: x is phase `[0, 1)`, y bipolar.
+        // Curve bends the segment to the next point.
         {
             using C = CurveLfoProcessor;
             const auto k = NodeKind::CurveLfo;
@@ -1057,7 +1068,7 @@ namespace
                                      true, false, true, true, false, true, true, false })));
         }
 
-        // --- Envelope Follower: RMS 0 Peak, 1 RMS; times in ms, Gain and Floor in dB
+        // --- Envelope Follower: RMS 0 Peak, 1 RMS. Times ms, levels dB.
         {
             using E = EnvelopeFollowerProcessor;
             const auto k = NodeKind::EnvelopeFollower;
@@ -1073,7 +1084,7 @@ namespace
             follow ("Slow Swell", 1.0f, 200.0f, 1500.0f, -60.0f);
         }
 
-        // --- MIDI to Control: CC number, Low/High as MIDI notes (60 is C3), Smooth in ms
+        // --- MIDI to Control: Low/High are MIDI notes, 60 = C3.
         {
             using M = MidiToControlProcessor;
             const auto k = NodeKind::MidiToControl;
@@ -1089,7 +1100,7 @@ namespace
             m2c ("Two Octave Keys", 1.0f, 48.0f, 72.0f, 5.0f);
         }
 
-        // --- Noise modulator: Steps 1 is continuous, 2..24 quantize
+        // --- Noise modulator: Steps 1 is continuous, 2..24 quantize.
         {
             using N = NoiseModulatorProcessor;
             const auto k = NodeKind::NoiseModulator;
@@ -1104,7 +1115,7 @@ namespace
                                          { N::seedParamId, 505.0f } });
         }
 
-        // --- Noise modulator, the v2 chain: Loop, Jitter, Layers, Out B, Gate Out
+        // --- Noise modulator, the full chain.
         {
             using N = NoiseModulatorProcessor;
             const auto k = NodeKind::NoiseModulator;
@@ -1126,8 +1137,9 @@ namespace
                                        { N::roughParamId, 0.55f }, { N::seedParamId, 616.0f } });
         }
 
-        // --- Arpeggiator: Mode 0 Up, 1 Down, 2 Up/Down, 3 Down/Up, 4 Random, 5 As Played, 6 Chord;
-        //     Rate 0..5 = 1/1 .. 1/32 (3 = 1/8, 4 = 1/16); Feel 0 straight, 1 dotted, 2 triplet
+        // --- Arpeggiator. Mode 0 Up, 1 Down, 2 Up/Down, 3 Down/Up,
+        // 4 Random, 5 As Played, 6 Chord.
+        // Rate 0..5 = 1/1..1/32. Feel 0 straight, 1 dotted, 2 triplet.
         {
             using A = ArpeggiatorProcessor;
             const auto k = NodeKind::Arpeggiator;
@@ -1261,8 +1273,7 @@ const std::vector<FactoryPreset>& factoryPresets()
 
 NodeDescriptor buildFactoryPresetDescriptor (const FactoryPreset& preset)
 {
-    // Same three steps as ProjectController::buildDescriptor: the kind's
-    // own build hook, resetValue = the fresh value, derived param flags.
+    // Mirrors ProjectController::buildDescriptor's three steps.
     NodeDescriptor d;
     d.id = invalidNodeId;
     d.kind = preset.kind;
@@ -1323,7 +1334,7 @@ int seedFactoryPresets (const juce::File& presetsRoot)
 
             if (! uniquePresetFile (groupFolder, preset.name).replaceWithText (root.toXmlString()))
             {
-                // Not recorded: a transient write failure retries next launch.
+                // Not recorded, so failures retry next launch.
                 juce::Logger::writeToLog ("seedFactoryPresets: failed to write factory preset " + key);
                 continue;
             }

@@ -19,9 +19,8 @@ namespace
     }
 }
 
-// File > Examples: the projects in examples/, compiled into Loom.exe. A
-// project format change that breaks one should fail here, not in a user's
-// first minute with the app.
+// File > Examples, compiled into Loom.exe.
+// Format changes that break one should fail here.
 class ExamplesTests final : public juce::UnitTest
 {
 public:

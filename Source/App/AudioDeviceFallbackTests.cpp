@@ -7,9 +7,7 @@ namespace loom
 
 namespace
 {
-    // A driver type with no hardware behind it. Every listed device opens
-    // except the ones in `broken`, which fail like an unplugged Bluetooth
-    // headset that is still listed.
+    // Fake driver type. Devices in `broken` fail to open.
     struct FakeDeviceList
     {
         juce::StringArray outputs;

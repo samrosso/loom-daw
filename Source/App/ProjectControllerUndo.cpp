@@ -1,5 +1,5 @@
-// Undo/redo: the full-rebuild path, the per-node delta fast path and
-// the partial rebuild in between.
+// Undo/redo: full rebuild, per-node delta fast path,
+// and partial rebuild between.
 
 #include "ProjectController.h"
 #include "../Graph/Render/LoomProcessorGraph.h"
@@ -20,12 +20,7 @@ namespace loom
 
 namespace
 {
-    // undo()/redo()'s pre-resync capture: every live plugin's CURRENT
-    // internal state, keyed by node id, taken the same way duplicateNode()
-    // captures a source plugin's state — NodeDescriptor::pluginState is
-    // normally stale/empty on a live node (see duplicateNode()'s own
-    // comment), so this is the only way to know what a plugin's state
-    // actually was right before the undo/redo tears the live graph down.
+    // Live plugin states before the resync; the tree's are stale.
     std::unordered_map<NodeId, juce::MemoryBlock> capturePluginStates (const GraphModel& graphModel,
                                                                        const std::unordered_set<NodeId>& skipIds)
     {
@@ -45,11 +40,8 @@ namespace
         return states;
     }
 
-    // True when a live plugin node can keep its running instance across an
-    // undo/redo rebuild: the tree still describes the same plugin, loaded
-    // the same way, with the same bus layout and ports. Anything else
-    // (a different plugin under the id, a sandbox toggle, a sidechain bus
-    // switched) needs a fresh instance, exactly as before.
+    // Keep a live plugin only if all match:
+    // plugin, mode, buses and ports.
     bool canKeepLivePlugin (const NodeDescriptor& live, const NodeDescriptor& tree)
     {
         if (tree.kind != NodeKind::PluginInstance
@@ -78,7 +70,7 @@ namespace
 
 void ProjectController::undo (double sampleRate, int blockSize)
 {
-    dropRecordingTakes();   // automation record: undo during a run drops open takes
+    dropRecordingTakes();   // undo during a record run drops takes.
     undoOrRedo (true, sampleRate, blockSize);
     rebuildArrangementFromProjectState();
 }
@@ -92,14 +84,8 @@ void ProjectController::redo (double sampleRate, int blockSize)
 
 void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSize)
 {
-    // TouchedNodeTracker attached ONLY around this one projectState.undo()/
-    // redo() call - juce::UndoManager replays exactly the property/child
-    // changes this step reverts, synchronously, so the tracker's
-    // touchedNodeIds set is precisely "which node(s) this step touched" by
-    // the time it returns. See reloadLivePluginNodes()'s own comment for why
-    // this is the signal it needs (a pluginState byte comparison, tried
-    // first, was unreliable). This only mutates the tree, never a live
-    // processor, so capturing plugin states AFTER it is still valid.
+    // Tracker scoped to this one call.
+    // So it knows exactly which nodes changed.
     TouchedNodeTracker touchedTracker (true);
     projectState.getTree().addListener (&touchedTracker);
     if (isUndo)
@@ -115,9 +101,7 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
     lastUndoOutcome.touchedEdgeIds.insert (lastUndoOutcome.touchedEdgeIds.end(), touchedTracker.changedEdgeIds.begin(),
                                            touchedTracker.changedEdgeIds.end());
 
-    // Arrangement panel fast path: a step that only replaced the Arrangement
-    // child touches no node at all. undo()/redo() rebuild the arrangement
-    // after this returns, whichever path ran.
+    // Fast path: arrangement-only steps touch no node.
     if (touchedTracker.onlyArrangement && touchedTracker.sawArrangement)
         return;
 
@@ -134,13 +118,8 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
                 }
     };
 
-    // Fast path: a step that only changed continuous param values and/or
-    // canvas positions needs no graph rebuild. Without this, undoing one
-    // knob move tore down and re-instantiated every plugin (seconds of
-    // blocked message thread and near-silent audio during playback).
-    // Topology steps try the delta path after this; anything else (tempo,
-    // stepped params, Recorder/Resampler side effects outside setParam)
-    // takes the full rebuild below.
+    // Fast path: continuous params and positions only.
+    // Rebuilding would reload every plugin.
     if (touchedTracker.onlyParamValuesAndPositions)
     {
         bool eligible = true;
@@ -195,22 +174,15 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
         }
     }
 
-    // Second fast path: a step that only added/removed whole top-level nodes
-    // and edges (wire, node add/remove), plus any canvas moves that rode along
-    // (a node dropped on a wire), is applied as a delta. The full
-    // rebuild below re-instantiated every plugin just to undo one wire
-    // (3-4 s of blocked message thread and near-silent audio). Kinds with
-    // live side state (plugins, samplers, loops, recorders, groups, ...)
-    // keep the full path. Eligibility is decided before any graph mutation.
+    // Second path: top-level node and edge adds/removes.
+    // Kinds with live side state take the full path.
+    // Eligibility is decided before any mutation.
     if (touchedTracker.onlyTopLevelNodesAndEdges
         && (! touchedTracker.addedNodeIds.empty() || ! touchedTracker.removedNodeIds.empty()
             || ! touchedTracker.addedEdgeIds.empty() || ! touchedTracker.removedEdgeIds.empty()))
     {
-        // A catalogue drop's step adds a node and replaces it (joinNodeAdd),
-        // so undoing it sees the id both added and removed. With the id gone
-        // from the tree that is a plain removal, which the delta path can
-        // apply without reloading every plugin. Still in the tree, as after
-        // a redo or a lone replaceNode, the checks below take the full path.
+        // A catalogue drop's step adds and replaces.
+        // If gone from the tree, it's a plain removal.
         auto& addedNodeIds = touchedTracker.addedNodeIds;
         auto& removedNodeIds = touchedTracker.removedNodeIds;
         std::sort (removedNodeIds.begin(), removedNodeIds.end());
@@ -231,7 +203,7 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
             if (std::find (touchedTracker.removedNodeIds.begin(), touchedTracker.removedNodeIds.end(), nodeId)
                 != touchedTracker.removedNodeIds.end())
             {
-                eligible = false; // ProjectState::replaceNode removes and re-adds the same id
+                eligible = false; // replaceNode removes and re-adds the same id.
                 break;
             }
 
@@ -289,8 +261,7 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
                 if (! projectState.restoreEdgeInto (graphModel, edgeId))
                     allEdgesRestored = false;
 
-            // The tree is the source of truth; if the model rejected an
-            // edge, the full path below clears the graph and rebuilds it.
+            // Rejected edges fall through to the full path.
             if (allEdgesRestored)
             {
                 restoreMovedNodePositions();
@@ -299,11 +270,8 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
         }
     }
 
-    // Third fast path: a step that changed only the inside of existing nodes,
-    // edge amounts or the tempo is applied node by node, see
-    // tryApplyNodeUndoDelta(). It mutates nothing when it returns false. A
-    // root Node add or remove only qualifies as one half of a replacement:
-    // the same ids both removed and added.
+    // Third path: in-place node, amount and tempo changes.
+    // Root adds/removes qualify only as replacements.
     const auto sameNodeIds = [] (std::vector<NodeId> a, std::vector<NodeId> b)
     {
         std::sort (a.begin(), a.end());
@@ -318,8 +286,7 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
         && tryApplyNodeUndoDelta (touchedTracker))
         return;
 
-    // Fourth path, for everything else: node by node, so untouched nodes
-    // keep their processors. See tryApplyPartialRebuild().
+    // Fourth path: partial rebuild, keeping untouched processors.
     if (tryApplyPartialRebuild (sampleRate, blockSize, touchedTracker))
         return;
 
@@ -327,12 +294,8 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
                               "rebuilding the whole graph");
     lastUndoOutcome.fullRebuild = true;
 
-    // Full rebuild. Every plugin node the tree still describes the same way
-    // keeps its running instance: GraphModel::clear() leaves it in the
-    // graph, loadInto() re-records its descriptor and rewires its edges.
-    // Re-instantiating every plugin on every undo cost seconds per step and
-    // broke plugins that do not survive a teardown/reload cycle. A crashed
-    // sandbox is not kept, so undo still revives it as it always has.
+    // Full rebuild. Unchanged plugins keep running instances.
+    // Crashed sandboxes are not kept, so undo revives them.
     std::unordered_set<NodeId> keptPluginIds;
     for (const auto& [id, desc] : graphModel.getAllNodes())
     {
@@ -346,9 +309,7 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
             keptPluginIds.insert (id);
     }
 
-    // Any plugin NOT kept loses its live processor below, so its open
-    // editor would dangle; close just those. A kept plugin's editor stays
-    // open on the same instance.
+    // Close editors only for plugins not kept.
     const auto statesBeforeResync = capturePluginStates (graphModel, keptPluginIds);
     std::unordered_map<NodeId, std::vector<ParamDescriptor>> keptParamsBefore;
     for (const auto& [id, desc] : graphModel.getAllNodes())
@@ -364,12 +325,8 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
     projectState.loadInto (graphModel, keptPluginIds);
     graphModel.getTransportState().setTempo (projectState.getTempo());
 
-    // A kept plugin still holds its pre-undo param values. Push only the
-    // ones the restored tree disagrees with; the rest are already right,
-    // and rewriting them could clobber state the plugin derives from them.
-    // pluginState is never written inside an undo step (only at save, with
-    // no UndoManager), so params are the only live state a step can change
-    // on a plugin that kept its shape.
+    // Push only params the restored tree disagrees with.
+    // Rewriting others could clobber derived plugin state.
     for (const auto& [nodeId, before] : keptParamsBefore)
     {
         const auto* desc = graphModel.getNodeDescriptor (nodeId);
@@ -399,12 +356,10 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
 
 namespace
 {
-    // Every field tryApplyNodeUndoDelta() can apply, copied from `target`.
-    // Whatever still differs from `target` after this is what it cannot.
+    // What differs after this can't be applied in place.
     void copyNodeUndoDeltaFields (NodeDescriptor& predicted, const NodeDescriptor& target, bool structural)
     {
-        // The partial rebuild also moves a node between Groups and freezes or
-        // unfreezes it in place: neither touches its processor.
+        // Group moves and freezes don't touch processors.
         if (structural)
         {
             predicted.parentGroupId = target.parentGroupId;
@@ -443,16 +398,14 @@ namespace
         predicted.audioLoopTracks = target.audioLoopTracks;
         predicted.audioLoopLengthBeats = target.audioLoopLengthBeats;
 
-        // Not undo state at all: the save-time plugin snapshot, and which
-        // input a switch is playing right now. The live values stay.
+        // Not undo state; keep the live values.
         predicted.pluginState = target.pluginState;
         predicted.midiSwitchActiveInput = target.midiSwitchActiveInput;
         predicted.midiSwitchQueuedInput = target.midiSwitchQueuedInput;
         predicted.audioSwitchActiveInput = target.audioSwitchActiveInput;
         predicted.audioSwitchQueuedInput = target.audioSwitchQueuedInput;
 
-        // Only values and exposure. A param added, removed or reshaped
-        // keeps differing, which sends the step to the full rebuild.
+        // Only values and exposure; shape changes still differ.
         if (predicted.params.size() == target.params.size())
             for (size_t i = 0; i < predicted.params.size(); ++i)
                 if (predicted.params[i].id == target.params[i].id)
@@ -462,9 +415,7 @@ namespace
                 }
     }
 
-    // A record-arm toggle opens or closes take files in
-    // ProjectController::setParam, which an undo must not replay. Those
-    // steps keep the full rebuild they always had.
+    // Record arming opens files; undo mustn't replay that.
     bool isRecordArmParam (NodeKind kind, uint32_t paramId)
     {
         if (kind == NodeKind::MidiRecorder)
@@ -489,9 +440,7 @@ std::optional<ProjectController::NodeUndoPlan> ProjectController::planNodeUndo (
     if (kind == NodeKind::Recorder || kind == NodeKind::Resampler)
         return std::nullopt;
 
-    // The persisted form is the one complete definition of a node's
-    // state, so comparing it catches any field this delta doesn't know
-    // about, including ones added after it was written.
+    // Compare persisted forms, catching unknown fields too.
     auto predicted = *current;
     copyNodeUndoDeltaFields (predicted, *target, structural);
     if (! ProjectState::nodeDescriptorToValueTree (predicted)
@@ -500,8 +449,7 @@ std::optional<ProjectController::NodeUndoPlan> ProjectController::planNodeUndo (
 
     NodeUndoPlan plan;
 
-    // Same size and ids in the same order: the comparison above
-    // guarantees it.
+    // Same ids in the same order, guaranteed above.
     for (size_t i = 0; i < current->params.size(); ++i)
     {
         const auto& before = current->params[i];
@@ -512,8 +460,7 @@ std::optional<ProjectController::NodeUndoPlan> ProjectController::planNodeUndo (
             if (isRecordArmParam (kind, after.id))
                 return std::nullopt;
 
-            // A Drum Kit pad's Reverse swaps its buffer, which only the
-            // full rebuild's reloadLiveDrumKitNodes() redoes.
+            // Pad Reverse swaps buffers; needs a full rebuild.
             if (kind == NodeKind::DrumKit)
                 if (const auto decoded = DrumKitProcessor::decodeParamId (after.id);
                     decoded.has_value() && decoded->local == DrumKitProcessor::reverseLocal)
@@ -535,8 +482,7 @@ std::optional<ProjectController::NodeUndoPlan> ProjectController::planNodeUndo (
         plan.pattern = true;
     }
 
-    // The setters refuse a curve too short to draw, so such a step
-    // can't be applied here.
+    // Setters refuse too-short curves.
     if (current->curvePoints != target->curvePoints)
     {
         const bool applicable = (kind == NodeKind::CurveLfo && ! target->curvePoints.empty())
@@ -553,10 +499,7 @@ std::optional<ProjectController::NodeUndoPlan> ProjectController::planNodeUndo (
         plan.waveform = true;
     }
 
-    // Decoded now, into sampleDecodeCache, so a missing or unreadable
-    // file refuses here rather than after other nodes changed. A full
-    // rebuild leaves such a node silent, which keeping the old sample
-    // playing would not match.
+    // Decode now, so bad files refuse before mutating.
     if (current->samplePath != target->samplePath || current->sampleFileName != target->sampleFileName)
     {
         const juce::File file (target->samplePath);
@@ -625,7 +568,7 @@ void ProjectController::applyNodeUndoPlan (const NodeUndoPlan& plan)
 
     if (plan.sample)
     {
-        (void) loadSampleLive (id, juce::File (t.samplePath));   // a cache hit, decoded while planning
+        (void) loadSampleLive (id, juce::File (t.samplePath));   // cache hit, decoded while planning.
         graphModel.setSamplerSample (id, t.samplePath, t.sampleFileName);
     }
 
@@ -639,8 +582,7 @@ void ProjectController::applyNodeUndoPlan (const NodeUndoPlan& plan)
     if (plan.parentGroup)
         graphModel.setNodeParentGroup (id, t.parentGroupId);
 
-    // frozenBy first: clearing it also clears the freeze info, which a node
-    // that stays a target then gets back. The caller swaps players after.
+    // frozenBy first, since clearing it clears freeze info.
     if (plan.freeze)
     {
         graphModel.setNodeFrozenBy (id, t.frozenBy);
@@ -651,8 +593,7 @@ void ProjectController::applyNodeUndoPlan (const NodeUndoPlan& plan)
 
 bool ProjectController::tryApplyNodeUndoDelta (const TouchedNodeTracker& touched)
 {
-    // Plan every node and edge first. Any refusal returns before the graph
-    // is touched, so the full rebuild starts from the pre-undo graph.
+    // Plan everything first; refusals mutate nothing.
     std::vector<NodeUndoPlan> plans;
     plans.reserve (touched.touchedNodeIds.size());
 
@@ -686,8 +627,7 @@ bool ProjectController::tryApplyNodeUndoDelta (const TouchedNodeTracker& touched
                                current->amount != target->amount, current->unipolar != target->unipolar });
     }
 
-    // Apply. Params go before kind state, the order a forward edit like
-    // setSequencerRate uses.
+    // Params go before kind state, like forward edits.
     const auto renderBatch = graphModel.batchLiveGraphChanges();
 
     for (const auto& plan : plans)
@@ -711,7 +651,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
 {
     const auto renderBatch = graphModel.batchLiveGraphChanges();
 
-    // Every node the tree holds, in tree order (the order loadInto adds in).
+    // Every tree node, in loadInto's add order.
     std::vector<NodeId> treeOrder;
     std::unordered_set<NodeId> treeIds;
     std::vector<EdgeId> treeEdgeIds;
@@ -729,9 +669,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
         }
     }
 
-    // Untouched nodes matched the tree before this step and the step left
-    // them alone, so they keep their processors as they are. Touched
-    // survivors are applied in place, keep a running plugin, or are rebuilt.
+    // Untouched nodes keep processors; others vary.
     std::unordered_set<NodeId> removed, rebuilt, added;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         if (treeIds.count (id) == 0)
@@ -746,7 +684,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
     {
         const auto* live = graphModel.getNodeDescriptor (id);
         if (live == nullptr || treeIds.count (id) == 0)
-            continue;   // added or removed, handled above
+            continue;   // added or removed, handled above.
 
         if (auto plan = planNodeUndo (id, true))
         {
@@ -762,9 +700,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
             rebuilt.insert (id);
     }
 
-    // A Group's outside edges are wired through its GroupInput and
-    // GroupOutput children; rebuilding one leaves the Group's own edges
-    // pointing at a graph node that was torn down.
+    // Rebuilding group I/O nodes breaks the Group's edges.
     std::unordered_set<NodeId> groupsToRewire;
     const auto noteBoundaryOf = [&groupsToRewire] (const NodeDescriptor& d)
     {
@@ -784,9 +720,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
     for (const auto& plan : plans)
         applyNodeUndoPlan (plan);
 
-    // A kept plugin gets the tree's descriptor over its running instance,
-    // as GraphModel::clear()'s keep set does, then only the params the
-    // tree disagrees with.
+    // Kept plugins get the tree's descriptor, then params.
     for (const auto& desc : keptPlugins)
     {
         const auto before = graphModel.getNodeDescriptor (desc.id)->params;
@@ -800,7 +734,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
         }
     }
 
-    std::unordered_set<NodeId> fresh;   // nodes with a new processor
+    std::unordered_set<NodeId> fresh;   // nodes with a new processor.
     for (const auto id : treeOrder)
     {
         if (added.count (id) == 0 && rebuilt.count (id) == 0)
@@ -813,8 +747,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
         }
     }
 
-    // Edges: drop what the tree no longer has (or has re-pointed), update
-    // amounts in place, restore the rest.
+    // Drop stale edges, update amounts, restore the rest.
     bool allEdgesRestored = true;
     std::vector<EdgeId> liveEdgeIds;
     for (const auto& [id, edge] : graphModel.getAllEdges())
@@ -868,8 +801,7 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
     reloadLiveMidiOutputNodes (&fresh);
     reloadLiveResamplerNodes (&fresh);
 
-    // Freezes: a rebuilt member or target, or one frozen or unfrozen in
-    // place.
+    // Freezes of rebuilt or toggled members and targets.
     std::unordered_set<NodeId> freezeTouched = fresh;
     for (const auto& plan : plans)
         if (plan.freeze)

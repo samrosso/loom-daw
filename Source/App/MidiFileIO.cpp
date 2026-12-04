@@ -13,11 +13,11 @@ bool readPatternFromMidiFile (const juce::File& file, std::vector<MidiNoteDescri
         return false;
 
     juce::MidiFile midiFile;
-    if (! midiFile.readFrom (stream))   // createMatchingNoteOffs defaults true - note-on/off pairs are already matched below
+    if (! midiFile.readFrom (stream))   // createMatchingNoteOffs defaults true, pairs matched below.
         return false;
 
     const auto timeFormat = midiFile.getTimeFormat();
-    if (timeFormat <= 0)   // negative = SMPTE frame-based timing, no ticks-per-quarter ratio to convert against
+    if (timeFormat <= 0)   // negative = SMPTE timing, no ticks-per-quarter ratio.
         return false;
 
     const auto ticksPerQuarterNote = static_cast<double> (timeFormat);
@@ -45,7 +45,7 @@ bool readPatternFromMidiFile (const juce::File& file, std::vector<MidiNoteDescri
                 endOfTrackBeat = juce::jmax (endOfTrackBeat, ev->message.getTimeStamp() / ticksPerQuarterNote);
 
             if (! ev->message.isNoteOn() || ev->noteOffObject == nullptr)
-                continue;   // not a note-on, or a dangling one with no matching note-off - skip rather than guess a length
+                continue;   // not a note-on, or dangling: skip, don't guess.
 
             MidiNoteDescriptor note;
             note.pitch = ev->message.getNoteNumber();
@@ -58,10 +58,8 @@ bool readPatternFromMidiFile (const juce::File& file, std::vector<MidiNoteDescri
             maxEndBeat = juce::jmax (maxEndBeat, note.startBeat + note.lengthBeats);
         }
 
-        // A note track's end-of-track event marks the pattern's own end,
-        // trailing silence included (writePatternToMidiFile puts it there,
-        // and so do most DAWs exporting a clip). A tempo-only conductor
-        // track's end says nothing about the notes, so only note tracks count.
+        // Note tracks' end-of-track marks the pattern end.
+        // Tempo-only conductor tracks don't count.
         if (trackHasNotes)
             trackEndBeat = juce::jmax (trackEndBeat, endOfTrackBeat);
     }
@@ -82,18 +80,14 @@ bool writePatternToMidiFile (const juce::File& file, const std::vector<MidiNoteD
     sequence.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60000000.0 / tempo)).withTimeStamp (0.0));
     sequence.addEvent (juce::MidiMessage::timeSignatureMetaEvent (tempoMapLimits::clampNumerator (beatsPerBar), tempoMapLimits::clampDenominator (beatUnit)).withTimeStamp (0.0));
 
-    // Whole ticks, so two notes meeting on the same tick compare equal here
-    // exactly as they will in the file.
+    // Whole ticks, so comparisons match the file.
     const auto toTicks = [] (double beats)
     {
         return static_cast<double> (std::llround (juce::jmax (0.0, beats) * static_cast<double> (midiFileTicksPerQuarterNote)));
     };
 
-    // Every note-off goes in before any note-on. addEvent() keeps insertion
-    // order among equal timestamps, so wherever one note ends on the tick the
-    // next one starts, the file releases before it presses again. In the
-    // other order a reader pairs the new note-on with the old note-off and the
-    // second note of a repeated pitch collapses to nothing.
+    // Note-offs go in before note-ons. Otherwise repeated
+    // pitches on a shared tick collapse to nothing.
     double lastTick = 0.0;
     for (const auto& note : notes)
     {
@@ -109,9 +103,7 @@ bool writePatternToMidiFile (const juce::File& file, const std::vector<MidiNoteD
         sequence.addEvent (juce::MidiMessage::noteOn (1, note.pitch, velocity).withTimeStamp (toTicks (note.startBeat)));
     }
 
-    // The track ends at the pattern's end, so its trailing silence survives
-    // a round trip (readPatternFromMidiFile reads it back as the length).
-    // Never before the last event: end-of-track must be the final one.
+    // Keeps trailing silence. End-of-track must stay last.
     sequence.addEvent (juce::MidiMessage::endOfTrack().withTimeStamp (juce::jmax (lastTick, toTicks (patternLengthBeats))));
 
     juce::MidiFile midiFile;

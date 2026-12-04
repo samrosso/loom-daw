@@ -18,11 +18,8 @@ namespace
     constexpr double sampleRate = 44100.0;
     constexpr int deviceBuffer = 512;
 
-    // Every probe logs each block it renders (length, play head position,
-    // playing) and keeps its own sample counter, so its output depends on
-    // the timeline only, never on how the timeline was cut into blocks.
-    // That is what lets a phased render be compared bit for bit with the
-    // old per-pass one.
+    // Probes log every block and count their own samples.
+    // So phased and per-pass renders compare bit for bit.
     class Probe : public juce::AudioProcessor
     {
     public:
@@ -30,7 +27,7 @@ namespace
 
         struct Block { int length; juce::int64 position; bool playing; };
         std::vector<Block> blocks;
-        std::vector<juce::int64> midiTimes;   // absolute (own counter) times of every event seen
+        std::vector<juce::int64> midiTimes;   // absolute, own-counter times of events.
         juce::int64 counter = 0;
 
         void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override
@@ -71,7 +68,7 @@ namespace
         void setStateInformation (const void*, int) override {}
     };
 
-    // A sine by its own counter, and a note every 100 samples.
+    // Self-counted sine, plus a note every 100 samples.
     class Source final : public Probe
     {
     public:
@@ -92,7 +89,7 @@ namespace
         }
     };
 
-    // Scales by a factor that steps with its own counter, passes MIDI on.
+    // Scales by a self-counted stepping factor. Passes MIDI.
     class Effect final : public Probe
     {
     public:
@@ -117,11 +114,9 @@ namespace
         std::vector<float> output;
     };
 
-    // Topology, by graph uid:
-    //   1 Source -> 2 Effect -> 3 Effect -> 4 Effect -> 5 Effect -> Output
-    // plus 6 Effect fed by 3, also into Output. MIDI follows the same
-    // cables. `seeds` are the sub-block families; `family` optionally
-    // maps a uid to another's family (a hidden helper).
+    // Graph by uid: 1 Source -> 2..5 Effects -> Output.
+    // 6 is fed by 3, also into Output.
+    // `seeds` are sub-block families; `family` remaps uids.
     RunLog run (int setting, std::unordered_set<std::uint32_t> seeds, bool parallel,
                 std::uint32_t (*family) (std::uint32_t) = nullptr, int callbacks = 40)
     {
@@ -129,7 +124,8 @@ namespace
         auto& transport = model.getTransportState();
         transport.setSampleRate (sampleRate);
         transport.setTempo (120.0);
-        // Loop 0 to 0.3 beats (6615 samples): wraps land inside callbacks.
+        // Loop 0 to 0.3 beats, 6615 samples.
+        // Wraps land inside callbacks.
         transport.setSongRegion (false, 0.0, true, 0.0, 0.3);
         transport.play();
 
@@ -174,8 +170,7 @@ namespace
 
         graph.prepareToPlay (sampleRate, deviceBuffer);
 
-        // A route must exist for sub-blocking to engage. An empty one is
-        // skipped by deliverBlock(), as LoomAudioEngineTests does.
+        // Sub-blocking needs a route; an empty one suffices.
         ModulationSnapshot snapshot;
         snapshot.count = 1;
         model.getModulationRouter().publish (std::move (snapshot));
@@ -218,13 +213,7 @@ namespace
     std::uint32_t helperOfFive (std::uint32_t uid) noexcept { return uid == 3 ? 5u : uid; }
 }
 
-/**
-    Phased rendering (ParallelGraphRenderer's DESIGN NOTE): with the
-    Modulation block on, only the sub-block nodes render per pass. A coarse
-    node must see exactly the blocks, positions and playing state the
-    Modulation block "off" setting gives it, a fine node exactly those of
-    today's per-pass loop, and the output must not change by a bit.
-*/
+/** Phased rendering must match the unphased output bit for bit. */
 class PhasedRenderTests final : public juce::UnitTest
 {
 public:
@@ -238,8 +227,7 @@ public:
 
             beginTest ("coarse nodes match setting 0, fine nodes match per-pass, output bit-identical" + mode);
             {
-                // 4 is the seed. 2 and 3 are above it (pre), 5 below (post),
-                // 6 hangs off 3 and reaches no seed (pre).
+                // Seed 4: 2, 3, 6 pre; 5 post.
                 const auto phased = run (128, { 4 }, parallel);
                 const auto off = run (0, {}, parallel);
                 const auto perPass = run (128, {}, parallel);
@@ -275,8 +263,7 @@ public:
 
             beginTest ("a family member follows its sub-block owner into the fine phase" + mode);
             {
-                // 3 is declared a helper of 5. Seeding 5 makes 3 fine, and
-                // 4, between them, with it.
+                // Helper 3 of 5: 3 and 4 become fine.
                 const auto phased = run (128, { 5 }, parallel, &helperOfFive);
                 const auto perPass = run (128, {}, parallel);
                 for (const std::uint32_t uid : { 3u, 4u, 5u })
@@ -289,7 +276,7 @@ public:
         beginTest ("no seed, or the Modulation block off, renders exactly as before");
         {
             const auto a = run (128, {}, false);
-            const auto b = run (128, { 999 }, false);   // a seed matching no node
+            const auto b = run (128, { 999 }, false);   // a seed matching no node.
             expect (a.output == b.output);
             expect (sameBlocks (a.blocks.at (5), b.blocks.at (5)));
 
