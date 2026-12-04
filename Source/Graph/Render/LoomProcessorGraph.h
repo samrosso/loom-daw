@@ -8,19 +8,14 @@ namespace loom
 {
 
 /**
-    juce::AudioProcessorGraph with Loom's own renderer behind processBlock()
-    (the removed spec 2026-11-09-parallel-audio-graph-design (git history)).
+    juce::AudioProcessorGraph with Loom's renderer behind processBlock().
 
-    The graph stays the node container and the source of topology. Each
-    topology call below forwards to the base class, then tells the
-    renderer, so the render plan is rebuilt synchronously before the call
-    returns. These hide rather than override (JUCE declares none of them
-    virtual), which is why GraphModel holds and hands out this type, never
-    a plain juce::AudioProcessorGraph&, for anything that mutates.
+    Topology calls forward to the base, then rebuild synchronously.
+    They hide, not override: JUCE declares them non-virtual.
+    So mutate through this type, never a base reference.
 
-    prepareToPlay/releaseResources/processBlock are real overrides, so code
-    holding a juce::AudioProcessorGraph& (LoomAudioEngine, SongExporter)
-    reaches the Loom renderer without knowing it exists.
+    prepare, release and processBlock are real overrides.
+    So base reference holders still render through Loom.
 */
 class LoomProcessorGraph final : public juce::AudioProcessorGraph
 {
@@ -81,8 +76,8 @@ public:
         return removed;
     }
 
-    // Channel counts or latencies changed without a topology call (a bus
-    // toggle, an AudioLoop track). Must run before suspendProcessing(false).
+    // For channel or latency changes without topology calls.
+    // Must run before suspendProcessing(false).
     void rebuild()
     {
         juce::AudioProcessorGraph::rebuild();
@@ -114,7 +109,7 @@ public:
 
     using juce::AudioProcessorGraph::processBlock;   // the double overload stays JUCE's
 
-    // The JUCE render path regardless of the engine setting, for A/B tests.
+    // JUCE's render path regardless of setting, for A/B tests.
     void processBlockWithJuceRenderer (juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi)
     {
         juce::AudioProcessorGraph::processBlock (audio, midi);

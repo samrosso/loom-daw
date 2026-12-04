@@ -1,19 +1,14 @@
 /**
- * A Piano Roll lane in the Arrangement panel: a header row for the node,
- * then one note grid at the arrangement's own geometry, edited in place.
+ * A Piano Roll lane: header plus one note grid.
  *
- * The lane holds no clips, like an Audio Loop lane. The notes stay on the
- * node (data.notes) and every edit goes through setPianoRollNotes, so the
- * lane, the docked Piano Roll editor and the node card edit the same notes.
- * Having the lane puts the node in arrangement mode on the audio side: each
- * note plays once at its song beat, no pattern loop
- * (PianoRollProcessor::setArrangementMode).
+ * Notes stay in data.notes, edited via setPianoRollNotes.
+ * So lane, dock editor and card share them.
+ * Having the lane switches audio to arrangement mode.
+ * Notes then play once, with no pattern loop.
  *
- * Gestures follow the panel's modifier convention: press empty space to add
- * a note (drag right for its length), drag a note to move it, drag an edge
- * to resize it, Shift+click removes, Alt+click cuts, Alt while dragging
- * ignores the grid. The pitch window fits the notes; Alt+wheel scrolls it.
- * A drag previews locally and commits once on release: one undo step.
+ * Gestures follow the panel's modifier convention.
+ * The pitch window fits notes. Alt+wheel scrolls it.
+ * A drag commits once on release.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore, type LoomNode } from "@/store";
@@ -35,8 +30,8 @@ import {
   sameNote,
 } from "@/nodes/pianoRollShared";
 
-const MIN_ROWS = 24;      // two octaves, so an empty lane still has room
-const FIT_PADDING = 3;    // empty rows kept above and below the notes
+const MIN_ROWS = 24;      // room in an empty lane
+const FIT_PADDING = 3;    // empty rows around notes
 const EDGE_GRAB_PX = 5;
 const NO_NOTES: MidiNoteDescriptor[] = [];
 
@@ -47,7 +42,7 @@ export interface PianoRollLaneProps {
   groupPath: string;
   colour: string;
   collapsed: boolean;
-  height: number;          // the note grid's height, laneHeight()
+  height: number;          // note grid height
   pxPerBeat: number;
   grid: SnapGrid;
   onLabelPointerDown: (e: React.PointerEvent) => void;
@@ -61,7 +56,7 @@ interface PitchWindow {
   rows: number;
 }
 
-// The notes' pitch span plus padding, at least MIN_ROWS, inside 0..127.
+// At least MIN_ROWS, inside 0..127.
 function fitPitchWindow(notes: MidiNoteDescriptor[]): PitchWindow {
   let lo = 127;
   let hi = 0;
@@ -81,7 +76,7 @@ function fitPitchWindow(notes: MidiNoteDescriptor[]): PitchWindow {
   return { top: clamp(top, rows - 1, 127), rows };
 }
 
-// Every note squeezed into the header row: what a collapsed lane shows.
+// All notes in the header row, even collapsed.
 const Overview = memo(function Overview({ notes, pxPerBeat }: { notes: MidiNoteDescriptor[]; pxPerBeat: number }) {
   if (notes.length === 0) return null;
   let lo = 127;
@@ -154,8 +149,7 @@ export function PianoRollLane(props: PianoRollLaneProps) {
   const patternLengthBeats = node?.data.patternLengthBeats ?? 8;
   const fullName = `${groupPath ? groupPath + " / " : ""}${label}`;
 
-  // The pitch window: fitted to the committed notes, so it holds still
-  // through a drag, then shifted by Alt+wheel.
+  // Fits committed notes, so drags don't move it.
   const fit = useMemo(() => fitPitchWindow(notes), [notes]);
   const fitRef = useRef(fit);
   fitRef.current = fit;
@@ -165,16 +159,14 @@ export function PianoRollLane(props: PianoRollLaneProps) {
   const bottom = top - rows + 1;
   const rowPx = height / rows;
 
-  // A note being moved or resized (`identity` is its committed key), or
-  // one being drawn (`identity` null).
+  // `identity` is the committed key, null while drawing.
   const [preview, setPreview] = useState<{ identity: MidiNoteDescriptor | null; note: MidiNoteDescriptor } | null>(null);
 
   const cellsRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => cleanupRef.current?.(), []);
 
-  // Alt+wheel scrolls the pitch window. Native and non-passive, and it
-  // stops the event before the timeline's own wheel handler sees it.
+  // Non-passive, and stops before the timeline's wheel handler.
   useEffect(() => {
     const el = cellsRef.current;
     if (!el) return;
@@ -183,7 +175,7 @@ export function PianoRollLane(props: PianoRollLaneProps) {
       e.preventDefault();
       e.stopPropagation();
       const delta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
-      // Kept inside 0..127, so scrolling back after hitting an end responds at once.
+      // Clamped, so scrolling back responds at once.
       setShift((s) => {
         const f = fitRef.current;
         return clamp(f.top + s + (delta < 0 ? 1 : -1), f.rows - 1, 127) - f.top;
@@ -211,8 +203,7 @@ export function PianoRollLane(props: PianoRollLaneProps) {
     [top, bottom, rowPx]
   );
 
-  // `landed` replaces `original` (null for a new note); same-pitch notes it
-  // now overlaps are dropped, as the docked editor does.
+  // Null `original` means new. Overlapped same pitch notes drop.
   function commitLanded(original: MidiNoteDescriptor | null, landed: MidiNoteDescriptor) {
     const kept = notes.filter((n) => !(original && sameNote(n, original)) && !notesOverlap(n, landed));
     void commitNotes(nodeId, [...kept, landed], patternLengthBeats);
@@ -294,7 +285,7 @@ export function PianoRollLane(props: PianoRollLaneProps) {
         setPreview(null);
         if (!dragged) {
           if (!altAtPress) return;
-          // Alt+click cuts the note in two at the snapped beat.
+          // Alt+click cuts at the snapped beat.
           const at = grid.snap(beatAt(ev.clientX));
           if (at <= original.startBeat + 1e-6 || at >= end0 - 1e-6) return;
           const head = { ...original, lengthBeats: at - original.startBeat };
@@ -307,7 +298,7 @@ export function PianoRollLane(props: PianoRollLaneProps) {
     );
   };
 
-  // Black-key stripes and C lines, one div per row that needs one.
+  // Black key stripes and C lines.
   const rowStripes = useMemo(() => {
     const out: { pitch: number; black: boolean; c: boolean }[] = [];
     for (let p = top; p >= bottom; p--) if (isBlackKey(p) || isC(p)) out.push({ pitch: p, black: isBlackKey(p), c: isC(p) });

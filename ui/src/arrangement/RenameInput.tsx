@@ -1,8 +1,6 @@
 /**
- * The inline rename field of the Arrangement panel and the Audio Loop
- * editor: clips, markers and tracks. Enter or blur commits, Escape
- * cancels. `done` keeps the blur that follows Enter or Escape from
- * finishing a second time.
+ * Inline rename field. Enter or blur commits, Escape cancels.
+ * `done` stops the following blur finishing twice.
  */
 import { useRef } from "react";
 

@@ -5,12 +5,7 @@
 namespace loom
 {
 
-/**
-    Standalone tests, no GraphModel/graph involved — this class has no
-    juce::AudioProcessor dependency, only an AudioBuffer in / atomics out.
-    Same split TruePeakDetectorTests.cpp/SpectrumAnalyzerTests.cpp already
-    establish for their own analysis units.
-*/
+/** Standalone tests: no graph or AudioProcessor needed. */
 class LoudnessMeterTests final : public juce::UnitTest
 {
 public:
@@ -26,10 +21,7 @@ public:
     }
 
 private:
-    // Feeds `seconds` of a continuous 1kHz sine at `amplitude` (identical on
-    // both channels) through `meter`, in 512-sample blocks, carrying phase
-    // continuously across blocks - same pattern MeterProcessorTests.cpp's
-    // own runSpectrumBandsGatedOnViewTest uses for its own tone fixture.
+    // 1 kHz sine on both channels, phase continuous across blocks.
     static void feedSine (LoudnessMeter& meter, double sampleRate, float amplitude, double seconds)
     {
         constexpr int blockSize = 512;
@@ -65,9 +57,7 @@ private:
         constexpr double sampleRate = 48000.0;
         meter.prepare (sampleRate);
 
-        // z (weighted mean square) = amplitude^2 for two identical channels
-        // at ~0dB K-weighting gain (1kHz sits close to the shelf's own flat
-        // region) - solved from L = -0.691 + 10*log10(z) for L = -23.
+        // L = -0.691 + 10*log10(z), solved for -23. K gain ~0 dB.
         const float targetLufs = -23.0f;
         const double zTarget = std::pow (10.0, (targetLufs + 0.691) / 10.0);
         const float amplitude = (float) std::sqrt (zTarget);
@@ -88,25 +78,14 @@ private:
 
         feedSine (meter, sampleRate, 0.1f, 3.0);
 
-        // The momentary/short-term sliding windows still hold a genuine tail
-        // of the sine's own energy for a little while after the input
-        // actually goes silent (the 400ms momentary window hasn't fully
-        // flushed to all-zero content yet) - those transitional blocks are
-        // correctly still above the absolute gate and DO get added to the
-        // histogram, exactly like a real BS.1770 meter would (there really
-        // is energy in that window). Feed enough true silence first to
-        // flush the 400ms window completely (well under this), THEN take
-        // the "steady-state silence" baseline the actual property under
-        // test applies to.
+        // The 400 ms window keeps a tail after silence.
+        // Flush it before taking the silent baseline.
         feedSilence (meter, 400);   // 400 * 512 / 48000 ~= 4.3s
         const float integratedAfterSettle = meter.getIntegratedLufs();
         expect (integratedAfterSettle > -70.0f, "sanity: the sine portion should still be reflected in the "
                                                  "integrated reading once the transient tail has flushed");
 
-        // Further silence, once genuinely steady-state, must add nothing
-        // more - every one of these blocks' own momentary/short-term
-        // readings is exactly -100 LUFS (z == 0, see LoudnessMeter.cpp's
-        // own z>0.0 guard), which lufsToBin() rejects outright.
+        // Steady silence reads -100 LUFS, which lufsToBin() rejects.
         feedSilence (meter, 200);   // 200 * 512 / 48000 ~= 2.1s more
 
         expectEquals (meter.getIntegratedLufs(), integratedAfterSettle,

@@ -1,12 +1,7 @@
 /**
- * Which kind of value each native param holds, so ParamKnob (and anything
- * else showing a param) reads and edits it through one formatter per kind
- * (lib/format.ts) instead of a bare two-decimal number.
- *
- * Keyed by NodeKind then param name, same shape as DeviceNode.tsx's
- * STEPPED_OPTION_LABELS. A param not listed here (a plugin param, most
- * commonly) falls back to "number". A call site can still force a format
- * with ParamKnob's own `format` prop, e.g. when it renames the param.
+ * Value format per NodeKind and param name.
+ * Unlisted params fall back to "number".
+ * ParamKnob's `format` prop overrides.
  */
 import {
   formatCents,
@@ -27,28 +22,27 @@ import {
 export type ParamFormat =
   | "number"
   | "db"
-  // dB whose range floor is true silence, shown as -inf there
-  // (ModulatableParam.h's DecibelRange::silentAtMin).
+  // dB shown as -inf at a silent floor.
   | "dbSilentAtMin"
   | "hz"
   | "ms"
-  // Stored in seconds (Reverb's Decay).
+  // Stored in seconds.
   | "seconds"
   | "semitones"
   | "cents"
-  // 0..1 (or -1..1) stored fraction, shown and typed as a percent.
+  // Stored fraction, shown as percent.
   | "percent"
-  // Already stored in percent units (Delay's 0..95 Feedback).
+  // Stored in percent units.
   | "percentValue"
-  // 0..1 cycle fraction, shown and typed in degrees.
+  // Cycle fraction, shown as degrees.
   | "degrees"
   | "pan"
   | "ratio"
-  // MIDI note number shown as a note name ("C3" is 60), typed as the number.
+  // Shown as note name, typed as number.
   | "note"
-  // Milliseconds whose range top means Off (a Drum Kit pad's Decay).
+  // Top of range means Off.
   | "msOffAtMax"
-  // A multiple of another value (Reverb's Bass Decay, x0.5..x2).
+  // Multiple of another value.
   | "multiplier";
 
 const ADSR_MS = { Attack: "ms", Decay: "ms", Release: "ms", Sustain: "percent" } as const;
@@ -218,7 +212,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   modSwitch: { Glide: "ms" },
   midiTranspose: { Semitones: "semitones" },
   midiVelocity: { Scale: "percent" },
-  // MidiSplitterNode.tsx passes each output's params under these short names.
+  // MidiSplitterNode.tsx uses these short names.
   midiSplitter: { Key: "note" },
   midiClock: { Rate: "ms", Gate: "percent", Pitch: "note" },
   midiOutput: { Offset: "ms" },
@@ -228,8 +222,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   drumPattern: { Swing: "percent" },
 };
 
-// A Drum Kit's params are named "<pad name> <param>" (DrumKitTraits.cpp),
-// so the format comes from the last word.
+// Drum Kit params are "<pad> <param>": use the last word.
 const DRUM_PAD_FORMATS: Record<string, ParamFormat> = {
   Gain: "dbSilentAtMin",
   Pan: "pan",
@@ -244,11 +237,10 @@ const DRUM_PAD_FORMATS: Record<string, ParamFormat> = {
 
 export function paramFormatFor(kind: string | undefined, name: string): ParamFormat {
   if (!kind) return "number";
-  // Mixer channels are named "Level 1", "Level 2"... and grow at runtime.
+  // Mixer channels "Level N" grow at runtime.
   if (kind === "mixer" && name.startsWith("Level")) return "db";
   if (kind === "drumKit") return DRUM_PAD_FORMATS[name.split(" ").pop() ?? ""] ?? "number";
-  // Parametric EQ bands are "Band N Freq"/"Band N Gain" on the backend, or
-  // the short "Freq"/"Gain" ParametricEqNode.tsx shows.
+  // Backend "Band N Freq", or ParametricEqNode.tsx's short "Freq".
   if (kind === "parametricEq") {
     if (name.endsWith("Freq")) return "hz";
     if (name.endsWith("Gain")) return "db";
@@ -294,9 +286,7 @@ export function formatParamValue(format: ParamFormat, value: number, rangeStart:
   }
 }
 
-// How a typed value maps onto the stored one: a percent or degree is typed
-// in its displayed units (35, not 0.35). Every other format types the
-// stored number as is.
+// Percent and degrees are typed as displayed, not stored.
 export interface ValueScale {
   toDisplay: (stored: number) => number;
   fromDisplay: (typed: number) => number;

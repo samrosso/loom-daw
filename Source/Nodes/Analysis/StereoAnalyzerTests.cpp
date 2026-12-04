@@ -9,12 +9,7 @@
 namespace loom
 {
 
-/**
-    Standalone tests, no GraphModel/graph involved — this class has no
-    juce::AudioProcessor dependency, only an AudioBuffer in / atomics out.
-    Same split TruePeakDetectorTests.cpp/SpectrumAnalyzerTests.cpp already
-    establish for their own analysis units.
-*/
+/** Standalone tests: no graph or AudioProcessor needed. */
 class StereoAnalyzerTests final : public juce::UnitTest
 {
 public:

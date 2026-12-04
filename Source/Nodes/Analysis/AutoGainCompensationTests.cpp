@@ -20,8 +20,7 @@ namespace
     constexpr double sampleRate = 48000.0;
     constexpr int blockSize = 512;
 
-    // Steady-state power gain of a unit sine at `freqHz` through `node`:
-    // renders `blocks` blocks, measures over the last third.
+    // Steady-state power gain of a sine, over the last third.
     double measurePowerGain (juce::AudioProcessor& node, double freqHz, int blocks = 30)
     {
         juce::AudioBuffer<float> buffer (2, blockSize);
@@ -58,9 +57,7 @@ namespace
         return 10.0 * std::log10 (juce::jmax (1.0e-20, measurePowerGain (node, freqHz)));
     }
 
-    // The compensation a real render implies: the node's own measured
-    // power, averaged equally per octave over 20 Hz..20 kHz, inverted.
-    // An independent check on how each node describes its curve.
+    // Compensation implied by a real render: an independent check.
     double measuredCompensationDb (juce::AudioProcessor& node)
     {
         constexpr int points = 48;
@@ -73,7 +70,7 @@ namespace
         return juce::jlimit (-12.0, 12.0, -10.0 * std::log10 (sum / (double) points));
     }
 
-    // One block of silence, so the node evaluates its Auto Gain target.
+    // One block, so the node evaluates its target.
     void processOneBlock (juce::AudioProcessor& node)
     {
         juce::AudioBuffer<float> buffer (2, blockSize);
@@ -84,11 +81,8 @@ namespace
 }
 
 /**
-    AutoGainCompensation on its own (power averaging, clamp, exact 0 dB when
-    flat), then wired into FilterProcessor and ParametricEqProcessor: each
-    node's Auto Gain target is checked against the compensation its own
-    rendered output implies, measured with swept sines. Plus the load-time
-    repair that adds the param to older projects.
+    The class alone, then inside Filter and Parametric EQ.
+    Also the load-time repair for older projects.
 */
 class AutoGainCompensationTests final : public juce::UnitTest
 {
@@ -170,7 +164,7 @@ private:
             filter.setParamValue (FilterProcessor::resonanceParamId, c.resonance);
             filter.setParamValue (FilterProcessor::gainParamId, c.gainDb);
 
-            // Measured with Auto Gain off, so the render shows the raw curve.
+            // Auto Gain off, to render the raw curve.
             const double expected = measuredCompensationDb (filter);
             const double rawAtProbe = measureGainDb (filter, c.probeHz);
 
@@ -181,7 +175,7 @@ private:
                                        juce::String (c.name) + ": target vs. measured compensation");
             expect (std::abs (target) > 0.5, juce::String (c.name) + ": should actually compensate");
 
-            // The ramp has long settled by the end of measureGainDb's render.
+            // The ramp has settled by the render's end.
             expectWithinAbsoluteError (measureGainDb (filter, c.probeHz), rawAtProbe + target, 0.1,
                                        juce::String (c.name) + ": compensation is applied to the output");
         }
@@ -197,7 +191,7 @@ private:
         for (int b = 0; b < Eq::numBands; ++b)
             eq.setParamValue (Eq::bandParamId (b, Field::On), 0.0f);
 
-        // A +10 dB low shelf, a +6 dB bell and a 24 dB/oct high cut.
+        // Low shelf, bell and 24 dB/oct high cut.
         const auto set = [&eq] (int band, Eq::BandType type, float freq, float gain, float q, Eq::Slope slope)
         {
             eq.setParamValue (Eq::bandParamId (band, Field::Type), (float) type);

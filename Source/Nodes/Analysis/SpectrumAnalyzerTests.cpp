@@ -7,14 +7,8 @@ namespace loom
 {
 
 /**
-    Standalone tests, no GraphModel/graph involved — this class has no
-    juce::AudioProcessor dependency, only an AudioBuffer in / atomics out.
-    FilterProcessor's own extraction of this exact analysis is guarded
-    separately by NodeProcessorTests.cpp's existing spectrum tests, run
-    unchanged against the extracted class through FilterProcessor's public
-    copyInputSpectrumBands/copyOutputSpectrumBands — this file only proves
-    the class itself, driven directly at MeterProcessor's own resolution
-    (order 11 / 96 bands), which FilterProcessor never exercises.
+    Standalone, at Meter resolution Filter never uses.
+    NodeProcessorTests.cpp guards Filter's own use.
 */
 class SpectrumAnalyzerTests final : public juce::UnitTest
 {
@@ -60,9 +54,7 @@ private:
         double phase = 0.0;
         const double delta = 2.0 * juce::MathConstants<double>::pi * freqHz / sampleRate;
 
-        // Enough blocks for several full fftSize hops to have accumulated
-        // and transformed, so the fall-off ballistics have settled near the
-        // sine's true steady-state level.
+        // Enough hops for ballistics to settle.
         for (int i = 0; i < (fftSize / blockSize) * 4; ++i)
         {
             for (int n = 0; n < blockSize; ++n)

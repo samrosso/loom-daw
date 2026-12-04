@@ -47,14 +47,11 @@ void StereoAnalyzer::process (const juce::AudioBuffer<float>& buffer, bool captu
         emaSide += (side * side - emaSide) * coeff;
     }
 
-    // A NaN or Inf input sample would stick in every EMA for good. Start
-    // them over instead, so the readings recover with the next clean block.
+    // NaN or Inf would stick in EMAs: reset them.
     if (! std::isfinite (emaLR + emaLL + emaRR + emaMid + emaSide))
         emaLR = emaLL = emaRR = emaMid = emaSide = 0.0f;
 
-    // Tiny epsilon guards against a 0/0 at true silence - see this class's
-    // own header comment for why width needs none (side is exactly 0 for
-    // mono regardless).
+    // Avoids 0/0 at silence. Width needs none.
     constexpr float epsilon = 1.0e-9f;
     const float denom = std::sqrt (juce::jmax (emaLL * emaRR, 0.0f)) + epsilon;
     correlation.store (juce::jlimit (-1.0f, 1.0f, emaLR / denom), std::memory_order_relaxed);

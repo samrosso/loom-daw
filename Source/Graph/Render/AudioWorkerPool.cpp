@@ -13,7 +13,7 @@ namespace
 
     inline std::uint32_t nextRandom (std::uint32_t& state) noexcept
     {
-        // xorshift32: cheap, allocation-free, good enough to scramble order.
+        // xorshift32: cheap, allocation-free order scrambling.
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
@@ -52,7 +52,7 @@ AudioWorkerPool::AudioWorkerPool()
     }
 
     shuffleScratch = std::make_unique<int[]> ((size_t) maxTasks);
-    setSpinWindowMicroseconds (200.0);   // Phase 3 sweep: 200 us beat 50 us by ~10%, 1000 us added nothing
+    setSpinWindowMicroseconds (200.0);   // measured: 200 us beats 50 and 1000
 }
 
 AudioWorkerPool::~AudioWorkerPool()
@@ -90,7 +90,7 @@ void AudioWorkerPool::setNumWorkers (int requested)
         auto& worker = workers[(size_t) numWorkers];
         worker->stopping.store (true, std::memory_order_relaxed);
         wakeAll();
-        // Finishes the task chain it holds first; the caller covers the rest.
+        // Finishes its current chain. The caller covers the rest.
         worker->stopThread (5000);
         worker.reset();
         --numWorkers;
@@ -130,7 +130,7 @@ int AudioWorkerPool::pop (Queue& q, std::uint32_t epoch) noexcept
         if (index >= (std::uint32_t) w)
             return -1;
 
-        // Reserved by a pusher but not written yet: empty for now.
+        // Reserved but not yet written: empty for now.
         const auto v = q.slots[(size_t) index].load (std::memory_order_acquire);
         if ((std::uint32_t) (v >> 32) != epoch)
             return -1;
@@ -142,8 +142,7 @@ int AudioWorkerPool::pop (Queue& q, std::uint32_t epoch) noexcept
 
 void AudioWorkerPool::runChain (int task, std::uint32_t epoch, int thread, bool isCaller, std::uint32_t& rng) noexcept
 {
-    // Safe: this thread holds an unfinished task of `epoch`, so the pass,
-    // and with it the job and its plan, cannot have ended.
+    // Safe: our unfinished task keeps the pass and plan alive.
     const auto* job = currentJob.load (std::memory_order_acquire);
     const auto& plan = *job->plan;
     const bool shuffled = shuffle.load (std::memory_order_relaxed);
@@ -169,8 +168,7 @@ void AudioWorkerPool::runChain (int task, std::uint32_t epoch, int thread, bool 
             if (plan.pending[(size_t) s].fetch_sub (1, std::memory_order_acq_rel) != 1)
                 continue;
 
-            // This thread dropped it to zero, so it owns it: run it next
-            // (a chain never bounces between cores) or queue it.
+            // We zeroed it, so we own it. Chains stay on-core.
             const bool runnableHere = isCaller || ! plan.tasks[(size_t) s].audioThreadOnly;
             if (shuffled || ! runnableHere)
             {
@@ -222,15 +220,13 @@ void AudioWorkerPool::participate (std::uint32_t epoch, int thread, std::uint32_
 
 void AudioWorkerPool::workerLoop (Worker& worker) noexcept
 {
-    // FTZ/DAZ is per-thread CPU state; the device callback's own guard does
-    // not reach this thread.
+    // FTZ/DAZ is per-thread. The device callback's guard misses us.
     juce::ScopedNoDenormals noDenormals;
 
     auto registration = promoteWorkerThreadToRealtime ({});
 
-    // Thread start only, never steady state. An unpromoted worker is the
-    // classic source of dropouts with a low CPU meter: the audio thread
-    // spins on a task whose worker Windows has scheduled out.
+    // Thread start only. Unpromoted workers cause low-CPU dropouts:
+    // the audio thread spins on a descheduled worker.
     if (registration.handle == nullptr)
         juce::Logger::writeToLog ("AudioWorkerPool: render worker " + juce::String (worker.index)
                                   + " has no MMCSS registration, it runs below the audio thread");
@@ -257,8 +253,7 @@ void AudioWorkerPool::workerLoop (Worker& worker) noexcept
             continue;
         }
 
-        // About to sleep anyway: join the audio thread's MMCSS task if it
-        // registered since (one syscall pair per device start).
+        // Before sleeping, join a newly registered MMCSS task.
         if (const auto index = getAudioThreadTaskIndex(); index != 0 && index != joinedIndex)
         {
             registration = promoteWorkerThreadToRealtime (registration);
@@ -319,7 +314,7 @@ void AudioWorkerPool::runPass (const PassJob& job) noexcept
     if (sleepers.load (std::memory_order_seq_cst) > 0)
         wakeWord.notify_all();
 
-    // The caller works too, and owns the audio-thread-only queue.
+    // The caller works too, owning the audio-thread-only queue.
     for (;;)
     {
         int task = pop (audioQueue, epoch);
@@ -332,8 +327,7 @@ void AudioWorkerPool::runPass (const PassJob& job) noexcept
             continue;
         }
 
-        // The pass barrier. acquire pairs with every finisher's acq_rel
-        // decrement, so all task writes are visible past this point.
+        // Pass barrier: acquire makes all task writes visible.
         if (remaining.load (std::memory_order_acquire) <= 0)
             break;
 

@@ -1,17 +1,7 @@
 /**
- * Ctrl+click a port to auto-connect it to the closest compatible one, and
- * the gray preview cable that Ctrl+hover draws to show where that click
- * would land (PortConnectPreview.tsx). Pure lookup + geometry, no React or
- * store dependency — same shape as edgeSplice.ts, which it shares
- * handleGeometry.ts's handleCenter with.
- *
- * "Compatible" is deliberately the same rule the drag path already enforces
- * on both ends: opposite direction, identical port kind (Canvas.tsx's
- * isValidConnection client-side, GraphModel::connect's portKindsCompatible
- * server-side). "Closest" is straight Euclidean distance between the two
- * handle centres, unweighted — an already-wired port is not penalised, so
- * the result is exactly the port the user can see is nearest, with no
- * hidden ranking to reason about.
+ * Ctrl+click auto-connect and its Ctrl+hover preview cable.
+ * Compatible: opposite direction, same kind, as drag rules.
+ * Closest is plain distance. Wired ports are not penalised.
  */
 import type { NodeDescriptor, PortDirection, PortKind } from "@/types";
 import type { InternalNode } from "@xyflow/react";
@@ -20,7 +10,7 @@ import { handleCenter } from "@/lib/handleGeometry";
 export interface HandleRef {
   nodeId: string;
   handleId: string;
-  /** React Flow's own naming: a source handle is an output port. */
+  /** React Flow naming: source is output. */
   type: "source" | "target";
 }
 
@@ -32,13 +22,8 @@ export interface EdgeEndpoints {
 }
 
 /**
- * Reads one of React Flow's rendered handle elements back into the identity
- * its callbacks use. Both consumers of this module start from a DOM element
- * rather than a React Flow event — Ctrl+click intercepts the pointer above
- * the handle (Canvas.tsx), Ctrl+hover reads `:hover` off the document — so
- * this is the single place that knows the attribute/class contract React
- * Flow's Handle renders with (`data-nodeid`, `data-handleid`, and a
- * `source`/`target` class).
+ * Reads a rendered handle element back into its identity.
+ * Only place knowing `data-nodeid`, `data-handleid` and classes.
  */
 export function readHandleElement(el: Element | null | undefined): HandleRef | null {
   if (!(el instanceof HTMLElement)) return null;
@@ -50,19 +35,15 @@ export function readHandleElement(el: Element | null | undefined): HandleRef | n
   return { nodeId, handleId, type };
 }
 
-/** React Flow's handle type for a port of this direction, and vice versa. */
+/** React Flow handle type to port direction. */
 export const directionOfHandleType = (type: "source" | "target"): PortDirection =>
   type === "source" ? "out" : "in";
 const handleTypeOfDirection = (direction: PortDirection): "source" | "target" =>
   direction === "out" ? "source" : "target";
 
 /**
- * Must filter by direction, not just id: a Group node's mirrored boundary
- * ports reuse the SAME id on both sides (GroupInput's and GroupOutput's
- * port-id counters are independent — see ProjectController::
- * addGroupPortToTree), so an id-only lookup can resolve to the wrong port's
- * kind. GraphModel::findPort (backend) keys on (id, direction) for the same
- * reason, as does Canvas.tsx's own findPortKind.
+ * Filter by direction too, not just id.
+ * Group boundary ports reuse ids on both sides.
  */
 function portKindOf(node: NodeDescriptor | undefined, handleId: string, direction: PortDirection) {
   return node?.ports.find((p) => String(p.id) === handleId && p.direction === direction)?.kind;
@@ -74,12 +55,7 @@ export interface NearestPortResult {
   kind: PortKind;
 }
 
-/**
- * The compatible port nearest to `from`, or null if there is none. `nodes`
- * is expected to be the nodes of the current canvas scope only — a group's
- * contents are never a candidate for a wire drawn at the root, and vice
- * versa, exactly as with a hand-drawn one.
- */
+/** Null if none. `nodes` must be current scope only. */
 export function findNearestCompatiblePort(params: {
   from: HandleRef;
   nodes: NodeDescriptor[];
@@ -101,11 +77,8 @@ export function findNearestCompatiblePort(params: {
   const wantDirection: PortDirection = fromDirection === "out" ? "in" : "out";
   const wantType = handleTypeOfDirection(wantDirection);
 
-  // Skipping a pair that is already wired is not a ranking preference — it
-  // is what stops a second Ctrl+click on the same port from either being
-  // rejected or stacking a duplicate wire on top of the first. Adding a
-  // SECOND wire to an already-occupied port is still allowed, exactly as a
-  // plain drag-connect does; only this exact pair is excluded.
+  // Skip already wired pairs, avoiding duplicate wires.
+  // Other wires on an occupied port stay allowed.
   const alreadyWired = new Set(
     edges.map((e) => `${e.source}/${e.sourceHandle}->${e.target}/${e.targetHandle}`)
   );
@@ -118,11 +91,7 @@ export function findNearestCompatiblePort(params: {
 
   for (const node of nodes) {
     const nodeId = String(node.id);
-    // A node wiring into itself is always a one-node cycle, which
-    // GraphModel::connect rejects outright unless the SCC contains a
-    // FeedbackDelay — and a FeedbackDelay is two graph nodes, so even there
-    // the two ends are never the same node. Cheaper to skip here than to
-    // let the backend refuse it.
+    // Self wiring is always a rejected cycle.
     if (nodeId === from.nodeId) continue;
 
     const internal = getInternalNode(nodeId);

@@ -100,9 +100,7 @@ void ScopeCapture::process (const juce::AudioBuffer<float>& buffer)
             continue;
         }
 
-        // Rising zero-cross with hysteresis: arm once the signal dips below
-        // the low threshold, fire the instant it crosses back above the
-        // high one.
+        // Rising zero-cross with hysteresis: arm low, fire high.
         if (! armedForTrigger && s < -triggerHysteresis)
             armedForTrigger = true;
 
@@ -115,8 +113,7 @@ void ScopeCapture::process (const juce::AudioBuffer<float>& buffer)
             continue;
         }
 
-        // Free-run fallback: no usable crossing within freeRunTimeoutSamples
-        // - capture unconditionally starting right here.
+        // Free-run: no crossing in time, capture anyway.
         if (++freeRunCounter >= freeRunTimeoutSamples)
         {
             freeRunCounter = 0;

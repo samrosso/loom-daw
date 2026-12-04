@@ -7,12 +7,7 @@
 namespace loom
 {
 
-/**
-    Standalone tests, no GraphModel/graph involved — this class has no
-    juce::AudioProcessor dependency, only an AudioBuffer in / atomics out.
-    Same split TruePeakDetectorTests.cpp/SpectrumAnalyzerTests.cpp already
-    establish for their own analysis units.
-*/
+/** Standalone tests: no graph or AudioProcessor needed. */
 class ScopeCaptureTests final : public juce::UnitTest
 {
 public:
@@ -54,7 +49,7 @@ private:
         ScopeCapture scope;
         constexpr double sampleRate = 48000.0;
         scope.prepare (sampleRate, 512);
-        scope.setWindowMs (30.0f);   // 1440 samples - several periods of the 100Hz tone below
+        scope.setWindowMs (30.0f);   // several periods of the 100 Hz tone
 
         double phase = 0.0;
 
@@ -64,9 +59,7 @@ private:
         std::vector<float> minA (kMeterScopeFrameCount), maxA (kMeterScopeFrameCount);
         scope.copyFrame (minA.data(), maxA.data());
 
-        // More than one full window's worth (1440 samples ~= 30ms) of
-        // further feed, guaranteeing at least one more complete trigger+
-        // capture cycle happened between the two snapshots.
+        // Over one window, so another capture surely happens.
         feedTone (scope, sampleRate, 0.6f, 100.0, 0.08, phase);
 
         std::vector<float> minB (kMeterScopeFrameCount), maxB (kMeterScopeFrameCount);
@@ -87,26 +80,19 @@ private:
         ScopeCapture scope;
         constexpr double sampleRate = 10000.0;
         scope.prepare (sampleRate, 512);
-        scope.setWindowMs (144.0f);   // 1440 samples over 128 buckets - 11.25 samples/bucket
+        scope.setWindowMs (144.0f);   // 11.25 samples per bucket
 
-        // Free-run fires after 500ms (5000 samples at 10kHz) of no usable
-        // zero-cross - true silence never crosses the hysteresis threshold,
-        // so this deterministically starts a capture at a known sample.
+        // Silence free-runs at 500 ms: a known capture start.
         juce::AudioBuffer<float> silence (2, 500);
         silence.clear();
         for (int i = 0; i < 10; ++i)
             scope.process (silence);   // 10 * 500 = 5000 samples exactly
 
-        // The capture is now in flight, with captured index 0 already
-        // filled (the free-run's own trigger sample, silence = 0). Feed the
-        // remaining 1439 samples of this window, all silent except captured
-        // index 700 (well inside a single bucket - 1440/128 = 11.25 samples
-        // wide, so a single spike is always strictly narrower than one
-        // bucket) - a bare min/max-free decimation (plain stride pick) would
-        // very likely skip this sample entirely.
+        // Spike at captured index 700, narrower than a bucket.
+        // A plain stride pick would likely miss it.
         juce::AudioBuffer<float> rest (2, 1439);
         rest.clear();
-        constexpr int spikeIndexWithinRest = 699;   // captured window index 699 + 1 (already-consumed index 0) = 700
+        constexpr int spikeIndexWithinRest = 699;   // window index 700
         constexpr float spikeAmplitude = 5.0f;
         rest.setSample (0, spikeIndexWithinRest, spikeAmplitude);
         rest.setSample (1, spikeIndexWithinRest, spikeAmplitude);

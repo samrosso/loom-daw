@@ -21,11 +21,8 @@ void SpectrumAnalyzer::prepare (double sampleRate)
     for (int i = 0; i < bandCount; ++i)
         bands[(size_t) i].store (0.0f, std::memory_order_relaxed);
 
-    // Log-spaced band edges (20 Hz .. min(20 kHz, Nyquist)) as FFT bin
-    // indices - bin i sits at i * sampleRate / fftSize Hz. Bin 0 (DC) and
-    // anything past fftSize/2 are clamped out. These edges line up with
-    // FilterNode.tsx's own log Hz axis (xToHz, 20..20000), so band b simply
-    // occupies normalised x [b/N, (b+1)/N] on the overlay.
+    // Log band edges as FFT bins, DC clamped out.
+    // Matches FilterNode.tsx's log Hz axis.
     const double lo = 20.0;
     const double hi = juce::jmin (20000.0, sampleRate * 0.5);
     const double ratio = juce::jmax (1.0001, hi / lo);
@@ -37,9 +34,7 @@ void SpectrumAnalyzer::prepare (double sampleRate)
         bandEdgeBins[(size_t) e] = juce::jlimit (1, maxBin, bin);
     }
 
-    // Fall-off applied once per hop (one hop == fftSize samples). ~0.35 s to
-    // drop a band 60 dB - same "wall-clock, not block-count" derivation
-    // LevelTapProcessor::decayExponentFor uses.
+    // Fall-off per hop, wall-clock based.
     hopsPerSecond = sampleRate / (double) fftSize;
     setReleaseSeconds (releaseSeconds.load (std::memory_order_relaxed));
 }
@@ -80,9 +75,7 @@ void SpectrumAnalyzer::feedBlock (const juce::AudioBuffer<float>& buffer,
         return;
     samplesSinceFft = 0;
 
-    // Chronological copy (ringWrite == oldest sample) into the first half of
-    // the shared scratch buffer; zero the upper half the in-place transform
-    // uses as workspace.
+    // Oldest first into scratch's lower half. Zero the workspace.
     for (int i = 0; i < fftSize; ++i)
     {
         int idx = ringWrite + i;
@@ -92,10 +85,8 @@ void SpectrumAnalyzer::feedBlock (const juce::AudioBuffer<float>& buffer,
     }
     std::fill (scratch.begin() + fftSize, scratch.end(), 0.0f);
 
-    // The window is DC-normalised (juce::dsp::WindowingFunction's default),
-    // so its coherent gain is 1, and performFrequencyOnlyForwardTransform
-    // applies no 1/N scaling - a full-scale bin-centred sine therefore lands
-    // near fftSize/2 in its bin, so dividing by that reads ~0 dBFS at unity.
+    // DC normalised window, unscaled FFT.
+    // So fftSize/2 reads 0 dBFS.
     window.multiplyWithWindowingTable (scratch.data(), (size_t) fftSize);
     fft.performFrequencyOnlyForwardTransform (scratch.data(), true);
 
@@ -107,8 +98,7 @@ void SpectrumAnalyzer::feedBlock (const juce::AudioBuffer<float>& buffer,
         const int loBin = bandEdgeBins[(size_t) band];
         const int hiBin = juce::jmax (loBin + 1, bandEdgeBins[(size_t) band + 1]);
 
-        // Max-of-bins (not average) so a narrow peak still registers on a
-        // deliberately coarse band display.
+        // Max, not average, so narrow peaks register.
         float peak = 0.0f;
         for (int bin = loBin; bin < hiBin; ++bin)
             peak = juce::jmax (peak, scratch[(size_t) bin]);

@@ -1,34 +1,28 @@
 /**
- * Pure helpers for arrangement automation lanes
- * (the removed spec 2026-11-05-arrangement-automation-design (git history)):
- * curve evaluation, the tension bend, and every point edit as a function
- * from one point list to the next. No React, no store.
+ * Pure automation curve helpers: evaluation, bend and edits.
+ * Values are knob sweep fractions. Offsets are clip beats.
  *
- * Values are fractions of the knob's sweep, [0, 1]. Point offsets are
- * beats from the clip start, so a clip carries its curve when it moves.
- *
- * automationTensionShape and evaluatePoints duplicate
- * Source/Graph/AutomationCurve.h (AGENTS.md gotcha #8): keep them in step.
+ * automationTensionShape and evaluatePoints mirror AutomationCurve.h.
+ * Keep them in step.
  */
 import type { ArrangementAutomationPoint } from "@/types";
 
 const EPS = 1e-6;
 
-// Mirrors ArrangementTypes.h's arrangementLimits::maxPointsPerClip.
+// Mirrors arrangementLimits::maxPointsPerClip.
 export const MAX_POINTS_PER_CLIP = 512;
 
-// The gap between a painted step's last point and the next step's first,
-// in beats: a near-vertical jump, a 64th of a sixteenth.
+// Beats between painted steps: a near vertical jump.
 export const PAINT_STEP_GAP_BEATS = 0.25 / 64;
 
-/** Tension 0 is straight; positive rises early, negative late. -c mirrors c. */
+/** 0 is straight, positive rises early. -c mirrors c. */
 export function automationTensionShape(t: number, tension: number): number {
   const k = 6 * Math.max(-1, Math.min(1, tension));
   if (Math.abs(k) < 1e-3) return t;
   return (1 - Math.exp(-k * t)) / (1 - Math.exp(-k));
 }
 
-/** The curve's value at `offset` beats into its clip. Holds the end points' values outside them. */
+/** Holds end values outside the points. */
 export function evaluatePoints(points: ArrangementAutomationPoint[], offset: number): number {
   if (points.length === 0) return 0.5;
   if (offset <= points[0].offset) return points[0].value;
@@ -52,11 +46,8 @@ function sorted(points: ArrangementAutomationPoint[]): ArrangementAutomationPoin
 }
 
 /**
- * A clip's points after its frame changes: it used to start at `oldStart`,
- * now starts at `newStart` and lasts `newLength`. Points keep their song
- * position; any that fall outside are cut, with a point on the edge
- * carrying the curve's value there, so what stays in the clip sounds the
- * same.
+ * Reframes a clip. Points keep their song position.
+ * Cut parts leave an edge point, preserving the sound.
  */
 export function reframePoints(
   points: ArrangementAutomationPoint[],
@@ -73,7 +64,7 @@ export function reframePoints(
   const cutBefore = moved.some((p) => p.offset < -EPS);
   const cutAfter = moved.some((p) => p.offset > newLength + EPS);
   if (cutBefore && !result.some((p) => p.offset <= EPS)) {
-    // The edge point keeps the bend of the segment it starts inside.
+    // The edge point keeps its segment's bend.
     const before = [...moved].reverse().find((p) => p.offset < -EPS);
     result.unshift({ offset: 0, value: at(0), tension: before?.tension ?? 0 });
   }
@@ -82,19 +73,18 @@ export function reframePoints(
   return sorted(result);
 }
 
-/** Adds a point on the curve's line at `offset` with `value`. Null when full or on top of another point. */
+/** Null when full or on another point. */
 export function addPoint(points: ArrangementAutomationPoint[], offset: number, value: number): { points: ArrangementAutomationPoint[]; index: number } | null {
   if (points.length >= MAX_POINTS_PER_CLIP) return null;
   if (points.some((p) => Math.abs(p.offset - offset) < EPS)) return null;
-  // The new point inherits the bend of the segment it splits, so the
-  // left half keeps its shape roughly as drawn.
+  // Inherit the split segment's bend.
   let tension = 0;
   for (const p of points) if (p.offset < offset) tension = p.tension;
   const next = sorted([...points.map((p) => ({ ...p })), { offset, value: clamp01(value), tension }]);
   return { points: next, index: next.findIndex((p) => Math.abs(p.offset - offset) < EPS) };
 }
 
-/** Drags point `index`: it stays between its neighbours, inside the clip, value in [0, 1]. */
+/** Stays between neighbours, inside clip and [0, 1]. */
 export function movePoint(points: ArrangementAutomationPoint[], index: number, offset: number, value: number, length: number): ArrangementAutomationPoint[] {
   const next = points.map((p) => ({ ...p }));
   const p = next[index];
@@ -107,10 +97,8 @@ export function movePoint(points: ArrangementAutomationPoint[], index: number, o
 }
 
 /**
- * Drags a selection of points together by the same offset and value delta.
- * The delta is clamped so every selected point stays between its nearest
- * unselected neighbours, inside the clip, value in [0, 1]: the selection
- * moves as one rigid shape and never reorders against the rest.
+ * Moves selected points as one rigid shape.
+ * The delta is clamped, so they never reorder.
  */
 export function movePoints(
   points: ArrangementAutomationPoint[],
@@ -141,7 +129,7 @@ export function movePoints(
   return points.map((p, i) => (indices.has(i) ? { ...p, offset: p.offset + d, value: clamp01(p.value + dv) } : { ...p }));
 }
 
-/** Removes every selected point. One always stays: a clip always has a value. */
+/** One point always stays. */
 export function deletePoints(points: ArrangementAutomationPoint[], indices: ReadonlySet<number>): ArrangementAutomationPoint[] {
   const kept = points.filter((_, i) => !indices.has(i));
   if (kept.length === points.length) return points;
@@ -149,7 +137,7 @@ export function deletePoints(points: ArrangementAutomationPoint[], indices: Read
   return kept;
 }
 
-/** Shift+click on a point removes it. The last point stays: a clip always has a value. */
+/** The last point stays. */
 export function deletePoint(points: ArrangementAutomationPoint[], index: number): ArrangementAutomationPoint[] {
   if (points.length <= 1 || index < 0 || index >= points.length) return points;
   return points.filter((_, i) => i !== index);
@@ -162,13 +150,9 @@ export function setPointTension(points: ArrangementAutomationPoint[], index: num
 }
 
 /**
- * Paints [start, end) beats of a clip `length` long as a flat step at
- * `value`: every point inside goes, replaced by one at `start` and one
- * just before `end` (on `end` itself at the clip end, where the curve
- * holds anyway). Keeper points, added only where no point already sits,
- * pin the old curve's value at both edges, so unpainted curve on either
- * side keeps its shape. Null when the result would pass
- * MAX_POINTS_PER_CLIP, so a stroke skips that cell.
+ * Paints [start, end) flat at `value`.
+ * Keeper points pin the old curve at both edges.
+ * Null when over MAX_POINTS_PER_CLIP: skip that cell.
  */
 export function paintStep(
   points: ArrangementAutomationPoint[],
@@ -203,7 +187,7 @@ export function paintStep(
   return next.length > MAX_POINTS_PER_CLIP ? null : next;
 }
 
-/** A flat line at `value` over the whole clip: "Flatten" in the clip menu. */
+/** For "Flatten". */
 export function flatPoints(length: number, value: number): ArrangementAutomationPoint[] {
   return [
     { offset: 0, value: clamp01(value), tension: 0 },
@@ -211,16 +195,14 @@ export function flatPoints(length: number, value: number): ArrangementAutomation
   ];
 }
 
-/** "Invert Y": upside down, value v becomes 1 - v. The same tension mirrors the bend exactly. */
+/** "Invert Y". Same tension mirrors the bend exactly. */
 export function invertPointsY(points: ArrangementAutomationPoint[]): ArrangementAutomationPoint[] {
   return points.map((p) => ({ ...p, value: 1 - p.value }));
 }
 
 /**
- * "Invert X": back to front over a clip `length` beats long, offset o
- * becomes length - o. A segment's tension lives on its left point, so
- * each reversed segment takes the negated tension of the one it mirrors:
- * shape(-c) run forwards is shape(c) run backwards.
+ * "Invert X". Tension lives on the left point.
+ * So reversed segments take the negated mirrored tension.
  */
 export function invertPointsX(points: ArrangementAutomationPoint[], length: number): ArrangementAutomationPoint[] {
   const src = sorted(points);
@@ -232,11 +214,7 @@ export function invertPointsX(points: ArrangementAutomationPoint[], length: numb
   });
 }
 
-/**
- * An SVG path through the curve over [0, length] beats, drawn `w` by `h`
- * px with value 1 at the top. Bent segments are sampled; straight ones
- * are a single line.
- */
+/** SVG path, value 1 at top. Bends are sampled. */
 export function curvePath(points: ArrangementAutomationPoint[], length: number, w: number, h: number): string {
   if (points.length === 0 || length <= 0) return "";
   const x = (offset: number) => (offset / length) * w;

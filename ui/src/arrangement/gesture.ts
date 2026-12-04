@@ -1,18 +1,11 @@
-/**
- * The Arrangement panel's one pointer-gesture primitive, shared by the
- * timeline and the automation clip editor.
- */
+/** The Arrangement's one pointer gesture primitive. */
 const DRAG_THRESHOLD_PX = 3;
 
 /**
- * Starts a pointer gesture that only counts as a drag past a small
- * threshold. `onMove` gets the horizontal and vertical travel in px.
- *
- * The gesture ends exactly once, on its own pointer's release or on a
- * pointercancel (the browser took the pointer, e.g. for a native drag or a
- * lost window). Without the cancel the window listeners would outlive the
- * press and keep dragging on a bare hover until the next click. Other
- * pointers (a second touch, a pen) are ignored.
+ * A drag counts only past a small threshold.
+ * Ends once, on release or pointercancel.
+ * Without cancel, listeners would keep dragging on hover.
+ * Other pointers are ignored.
  */
 export function beginGesture(
   e: React.PointerEvent,
@@ -47,10 +40,8 @@ export function beginGesture(
 }
 
 /**
- * A drag's repeat guard: true when `key` differs from the last call's.
- * Every arrangement edit deep-copies the whole arrangement, so a
- * pointermove that lands on the same snapped target skips that copy and
- * the re-render it would trigger. The first call is always true.
+ * True when `key` changes. Edits deep copy everything.
+ * So skip moves landing on the same snap.
  */
 export function changeGuard(): (key: string | number) => boolean {
   let last: string | number | undefined;

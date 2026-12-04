@@ -5,10 +5,7 @@
 namespace loom
 {
 
-/**
-    Standalone tests, no GraphModel/graph involved — this class has no
-    juce::AudioProcessor dependency, only an AudioBuffer in / atomics out.
-*/
+/** Standalone tests: no graph or AudioProcessor needed. */
 class TruePeakDetectorTests final : public juce::UnitTest
 {
 public:
@@ -54,13 +51,8 @@ private:
         constexpr int blockSize = 512;
         detector.prepare (sampleRate, blockSize);
 
-        // A sine at exactly sampleRate/4 (4 samples per cycle), phase-offset
-        // by 45 degrees so every sample lands at a slope, never at the
-        // waveform's true peak (which sits between samples). Raw
-        // sample-domain magnitude is amplitude*sin(pi/4) ~= 0.707*amplitude;
-        // the true continuous peak is the full amplitude, so a correct 4x
-        // oversampled reconstruction should read noticeably higher than the
-        // raw samples ever do.
+        // fs/4 sine at 45 degrees: samples miss the peak.
+        // Oversampling must read higher than raw samples.
         constexpr float amplitude = 0.99f;
         const double freqHz = sampleRate / 4.0;
         const double phase = juce::MathConstants<double>::pi / 4.0;

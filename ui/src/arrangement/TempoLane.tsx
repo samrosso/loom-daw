@@ -1,21 +1,13 @@
 /**
- * The Arrangement panel's two song-wide rows in the pinned header: the
- * time signature row (bar 1's meter, then a chip at every change) and the
- * tempo lane (the project tempo at beat 0, then tempo points that jump or
- * ramp). See the removed spec 2026-11-09-tempo-map-time-signature-design (git history).
+ * Time signature row and tempo lane in the pinned header.
  *
- * Both edit the Arrangement through arrangementMath.ts's pure helpers,
- * previewing a drag in the timeline's draft and committing once on
- * release, like every other gesture in the panel. The one exception is the
- * point at beat 0: it IS the project tempo, so it previews locally and
- * commits through store.setTempo, the toolbar's own path.
+ * Edits preview in the draft and commit on release.
+ * Beat 0 is the project tempo itself.
+ * It previews locally and commits through store.setTempo.
  *
- * Both rows are hidden by default. The toolbar's BPM and Sig fields add
- * them (right-click, "Add to Arrangement", TransportBar.tsx), and removing
- * one deletes its points or changes, like removing a knob's lane.
- *
- * The tempo readout in the lane's label follows the playhead imperatively
- * (useLiveFrame), never through React state.
+ * Both rows start hidden. TransportBar.tsx adds them.
+ * Removing a row deletes its points or changes.
+ * The tempo readout updates imperatively via useLiveFrame.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -47,8 +39,8 @@ import {
 
 const TEMPO_ROW_PX = 44;
 const PAD_PX = 6;
-const LABEL_GAP_PX = 44;   // a point's BPM label shows when the next point is at least this far
-const BASE_POINT = 0;      // the selection id of the beat 0 point (real ids are never 0)
+const LABEL_GAP_PX = 44;   // closer points hide their label
+const BASE_POINT = 0;      // beat 0 id, never a real one
 
 type OpenMenu = (x: number, y: number, items: ArrangementMenuItem[]) => void;
 
@@ -56,8 +48,7 @@ function formatBpm(bpm: number): string {
   return String(Math.round(bpm * 10) / 10);
 }
 
-// The lane's vertical range: every tempo in the song with some headroom,
-// on round tens, at least 40 BPM tall.
+// Every tempo plus headroom, round tens, 40 BPM minimum.
 function bpmRange(tempo: number, a: Arrangement): { lo: number; hi: number } {
   const bpms = [tempo, ...a.tempoPoints.map((p) => p.bpm)];
   let lo = Math.floor((Math.min(...bpms) - 10) / 10) * 10;
@@ -72,7 +63,7 @@ function bpmRange(tempo: number, a: Arrangement): { lo: number; hi: number } {
   return { lo, hi };
 }
 
-// --- time signature row ---------------------------------------------------------
+// --- time signature row ---
 
 type Meter = { numerator: number; denominator: number };
 
@@ -97,14 +88,14 @@ export function MeterRow({
 }) {
   const segments = meterSegments(arrangement).filter((s) => s.start < contentBeats);
 
-  // The bar line nearest the pointer, in `ref`'s meter.
+  // In `ref`'s meter.
   function nearestBar(ref: Arrangement, clientX: number): number {
     const beat = beatAtClientX(clientX);
     const bar = barAt(ref, beat);
     return beat - bar.start > bar.beats / 2 ? bar.bar + 1 : bar.bar;
   }
 
-  // The common meters first, then every numerator under its denominator.
+  // Common meters first, then all by denominator.
   function meterItems(bar: number, current: Meter | null, id: number | null): ArrangementMenuItem[] {
     const choice = (n: number, d: number, label = formatMeter(n, d)): ArrangementMenuItem => ({
       label,
@@ -136,13 +127,12 @@ export function MeterRow({
   function onChipPointerDown(e: React.PointerEvent, bar: number, meter: Meter, id: number | null) {
     if (e.button !== 0) return;
     e.stopPropagation();
-    // Bar 1's meter doesn't move: a click opens its menu.
+    // Bar 1 cannot move: click opens its menu.
     if (id === null) {
       openMenu(e.clientX, e.clientY, meterItems(0, meter, null));
       return;
     }
-    // Bar lines are counted without the change being dragged, since moving
-    // it moves every line after it.
+    // Count bars without the dragged change: it shifts them.
     const without = deleteMeterChange(stored, id);
     let next = stored;
     const x = e.clientX;
@@ -217,7 +207,7 @@ export function MeterRow({
   );
 }
 
-// --- tempo lane ---------------------------------------------------------------------
+// --- tempo lane ---
 
 export function TempoLaneRow({
   arrangement,
@@ -240,7 +230,7 @@ export function TempoLaneRow({
   stored: Arrangement;
   tempo: number;
   tempoMap: TempoMap;
-  active: boolean;                  // the transport plays the lane: a song, Live off
+  active: boolean;                  // song playing, Live off
   pxPerBeat: number;
   contentWidth: number;
   grid: SnapGrid;
@@ -252,23 +242,21 @@ export function TempoLaneRow({
   setTempo: (bpm: number) => void;
   openMenu: OpenMenu;
 }) {
-  // Beat 0's drag preview: the project tempo lives outside the arrangement.
+  // Project tempo lives outside the arrangement.
   const [baseDraft, setBaseDraft] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const base = baseDraft ?? tempo;
   const svgRef = useRef<SVGSVGElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
 
-  // Held steady through a drag (from the committed song), so the scale
-  // never shifts under the pointer.
+  // From the committed song, so drags keep the scale.
   const { lo, hi } = useMemo(() => bpmRange(tempo, stored), [tempo, stored]);
   const usable = TEMPO_ROW_PX - 1 - 2 * PAD_PX;
   const yOf = (bpm: number) => PAD_PX + ((hi - bpm) / (hi - lo)) * usable;
   const bpmAtY = (y: number) => hi - ((y - PAD_PX) / usable) * (hi - lo);
   const bpmPerPx = (hi - lo) / usable;
 
-  // The live tempo at the playhead, next to the lane name. Redrawn on a
-  // tempo edit too: a stopped playhead never ticks.
+  // Redraw on tempo edits too: stopped transport never ticks.
   const redrawReadout = useLiveFrame([{ channel: "transport", key: "ppqPosition" }], () => {
     const el = readoutRef.current;
     if (!el) return;
@@ -279,7 +267,7 @@ export function TempoLaneRow({
 
   const points = arrangement.tempoPoints;
 
-  // Held stretches are flat, then a vertical jump; a ramp is one straight line.
+  // Holds are flat then jump. Ramps are straight.
   let path = `M 0 ${yOf(base)}`;
   let prev = base;
   for (const p of points) {

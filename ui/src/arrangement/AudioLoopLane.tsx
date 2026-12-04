@@ -1,13 +1,8 @@
 /**
- * An Audio Loop lane in the Arrangement panel: a header row for the node,
- * then one row per track of the node, edited in place.
- *
- * The lane itself holds no clips. The track rows are the Audio Loop editor
- * embedded at the arrangement's own geometry (AudioLoopEditorPanel's
- * `embed` mode), so every gesture of the docked editor works here and both
- * edit the same node data through setAudioLoopTracks. Having the lane puts
- * the node in arrangement mode on the audio side: its clips play once at
- * their song position (AudioLoopProcessor::setArrangementMode).
+ * An Audio Loop lane: a node header plus track rows.
+ * Rows are the Audio Loop editor in `embed` mode.
+ * Having the lane switches audio to arrangement mode.
+ * Clips then play once at their song position.
  */
 import { memo } from "react";
 import type { LoomNode } from "@/store";
@@ -29,7 +24,7 @@ export interface AudioLoopLaneProps {
   gridBeats: number;
   viewBeats: number;
   onActivate: () => void;
-  // The panel-wide selection, see AudioLoopEmbed.
+  // See AudioLoopEmbed.
   selection: Pick<
     AudioLoopEmbed,
     "selectedIds" | "onSelect" | "dragDeltaBeats" | "previewEdit" | "beginGroupDrag" | "groupAction" | "onOwnCopy"
@@ -41,8 +36,7 @@ export interface AudioLoopLaneProps {
   onLabelContextMenu: (e: React.MouseEvent) => void;
 }
 
-// Every clip of every track squeezed into the header row: what a collapsed
-// lane shows, and a quick map of the whole loop while expanded.
+// All clips in the header row, even when collapsed.
 const Overview = memo(function Overview({ node, pxPerBeat }: { node: LoomNode | undefined; pxPerBeat: number }) {
   const tracks = node?.data.audioLoopTracks ?? [];
   if (tracks.length === 0) return null;

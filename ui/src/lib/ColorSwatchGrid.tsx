@@ -1,12 +1,6 @@
 /**
- * The color palette grid every Color submenu shares: the canvas node menu
- * (ContextMenu.tsx's NodeColorMenu) and the Arrangement panel's clip, lane
- * and marker menus (ArrangementMenu.tsx). One palette, one look, so a color
- * picked in one place reads the same in the other.
- *
- * The swatch element itself is left to the caller: the canvas menu needs a
- * Radix menu item (keyboard navigation, close on select), the Arrangement
- * menu a plain button. `renderSwatch` defaults to the plain button.
+ * The palette grid shared by every Color submenu.
+ * Callers supply swatches: Radix items need their own.
  */
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { NODE_COLOR_PALETTE } from "@/lib/nodeColor";
@@ -27,7 +21,7 @@ export function ColorSwatchGrid({
   onPick,
   renderSwatch = ButtonSwatch,
 }: {
-  // The color the targets share; null or undefined when they disagree or have none.
+  // Null or undefined when targets disagree or have none.
   current: string | null | undefined;
   onPick: (hex: string) => void;
   renderSwatch?: (props: ColorSwatchProps) => ReactNode;

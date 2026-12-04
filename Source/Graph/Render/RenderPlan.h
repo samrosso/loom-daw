@@ -11,37 +11,25 @@ namespace loom::render
 {
 
 /**
-    Immutable, fully preallocated description of one graph topology, built
-    on the message thread by RenderPlanBuilder and rendered on the audio
-    thread (and, from Phase 2, on AudioWorkerPool's workers) by
-    ParallelGraphRenderer. See the removed spec 2026-11-09-parallel-audio-graph-design (git history).
+    Preallocated description of one graph topology.
+    Built on the message thread, rendered on audio threads.
 
-    "Immutable" means the topology: the arrays below never change after the
-    build. Rendering does write into the per-node audio/MIDI buffers, the
-    delay lines, the dependency counters and the cost averages, all of
-    which were sized at build, so a pass never allocates.
+    Topology never changes. Buffers, delays and counters do.
+    All are sized at build: passes never allocate.
 
-    DESIGN NOTE, bit-identical with JUCE: every per-node step mirrors
-    juce::AudioProcessorGraph's own RenderSequenceBuilder/NodeOp exactly,
-    including the order several connections onto one pin are summed in
-    (JUCE sums onto whichever source buffer it can reuse first, then the
-    rest in std::set order) and whether a pin starts from a copy or from a
-    cleared buffer. Float addition is not associative, so anything less
-    exact would make fan-in of three or more sources differ in the last
-    bit. The order is computed once at build and stored per pin, so it is
-    also independent of which thread finishes first.
+    DESIGN NOTE: bit-identical with JUCE's NodeOp, deliberately.
+    That includes pin summing order and copy or clear.
+    Float addition is not associative: fan-in would differ.
+    Order is fixed at build, whatever thread finishes first.
 */
 
 enum class IoKind : std::uint8_t { none, audioIn, audioOut, midiIn, midiOut };
 
-// Phased rendering (the Modulation block): which part of a device callback
-// segment a node renders in. Only meaningful when RenderPlan::phased.
-//   pre:  no sub-block node upstream. Rendered once, over the whole segment.
-//   fine: a sub-block node, or one wedged between two. Rendered once per
-//         Modulation block, so a route reaches it on time.
-//   post: downstream of a fine node, upstream of none. Rendered once, over
-//         the whole segment, after every fine pass.
-// See ParallelGraphRenderer's DESIGN NOTE, phased rendering.
+// Which part of a phased segment renders a node.
+//   pre:  nothing sub-block upstream. Once per segment.
+//   fine: sub-block or wedged between. Once per Modulation block.
+//   post: downstream of fine only. Once, after fine passes.
+// See ParallelGraphRenderer's DESIGN NOTE.
 enum class RenderPhase : std::uint8_t { pre, fine, post };
 constexpr int numRenderPhases = 3;
 
@@ -53,25 +41,19 @@ struct PlanSource
     int delayLine = -1;   // index into RenderPlan::delayLines, or -1
 };
 
-// One destination input channel. `cleared` mirrors JUCE starting the pin
-// from a zeroed buffer and adding every source, rather than starting from
-// a copy of the first source.
+// `cleared` mirrors JUCE summing into a zeroed buffer.
 struct PlanPin
 {
     int sourceBegin = 0;
     int sourceCount = 0;
     bool cleared = true;
 
-    // Phase 3: the pin's one source feeds nothing else, so this node's
-    // channel simply is the source's memory (JUCE's own in-place buffer
-    // reuse) and the copy is skipped. Safe in parallel too: with no other
-    // reader, nothing can observe the node overwriting it.
+    // The sole reader reuses the source's memory in place.
+    // Safe in parallel: nobody else observes it.
     bool aliased = false;
 };
 
-// One MIDI source, in merge order. `allEvents` mirrors JUCE's copy of the
-// first (reused) source, which keeps every event; later sources are added
-// over [0, numSamples) only.
+// `allEvents` mirrors JUCE's first source keeping every event.
 struct PlanMidiSource
 {
     int node = 0;
@@ -87,58 +69,46 @@ struct PlanNode
     IoKind io = IoKind::none;
 
     int numIns = 0, numOuts = 0;
-    int viewChannels = 0;    // channels processBlock sees: 0 when ins == outs == 0, else max (1, ins, outs)
+    int viewChannels = 0;    // processBlock's channel count, 0 without any I/O
 
     int pinBegin = 0;        // numIns pins in RenderPlan::pins
     int midiBegin = 0, midiCount = 0;
     int scratchChannel = -1; // RenderPlan::scratch channel for delayed fan-in, or -1
     int task = -1;
 
-    // Written by the render step, read after the pass barrier: an output
-    // node's bypass state at render time, as JUCE's AudioOutOp checks it.
+    // Bypass state at render time, read after the barrier.
     bool ioBypassed = false;
 
-    juce::AudioBuffer<float> audio;   // max (1, ins, outs) x blockSize: this node's own storage
+    juce::AudioBuffer<float> audio;   // this node's own storage
     std::vector<float*> channels;     // what the node reads and writes: own storage, or an aliased source's
     juce::MidiBuffer midi;
 
-    // Events a vanished MIDI delay line still held for this node, carried
-    // in at adoption (ParallelGraphRenderer::carryMidiDelayLines) and merged
-    // into its next block at sample 0. Preallocated.
+    // Events from vanished delay lines, merged at sample 0.
+    // Preallocated.
     juce::MidiBuffer carriedMidi;
     bool hasCarriedMidi = false;
 
     RenderPhase phase = RenderPhase::pre;
 
-    // Phased plans only. A fine node feeding MIDI to a post node collects
-    // every fine pass's output here, at its segment position, for the post
-    // node to read once. A fine node reading a pre node's MIDI through a
-    // delay line slices it into midiSlice first. Preallocated.
+    // Phased only. midiAccum collects fine MIDI for post nodes.
+    // midiSlice slices delayed pre MIDI. Preallocated.
     bool accumulateMidi = false;
     juce::MidiBuffer midiAccum, midiSlice;
 };
 
-// MIDI latency compensation: delays one MIDI source by `delay` samples on
-// its way into a destination, so it lines up with that destination's
-// slowest input, the same rule DelayLine applies to audio.
+// Delays a MIDI source to match the slowest input.
 //
-// DESIGN NOTE, MIDI PDC: juce::AudioProcessorGraph compensates audio only.
-// A MIDI cable from a path with less latency than the destination's
-// slowest input (a latent plugin, the sandbox's one frame) used to arrive
-// early by the difference: two MIDI paths merging into one synth drifted
-// apart, and a synth fed MIDI direct plus audio through a latent plugin was
-// misaligned with it. Events wait in `pending`, stamped relative to the
-// current block's start; each block takes those due inside it and shifts
-// the rest back by the block length, so it works for any pass length. The
-// storage is preallocated and bounded: past the soft limit only Note Offs
-// still get in, past the hard limit nothing does.
+// DESIGN NOTE: JUCE compensates audio only.
+// Faster MIDI paths would arrive early and misalign.
+// Pending events are stamped relative to block start.
+// So any pass length works. Storage is bounded.
+// Past the soft limit only Note Offs get in.
 //
-// Not covered: MIDI that crosses a node through shared state rather than
-// a MidiBuffer (MIDI Clips inputs, ScaleFit Key/Chord, MIDI Splitter
-// outputs). Their ordering connections carry no events.
+// Not covered: MIDI passed through shared state.
+// That includes MIDI Clips, ScaleFit and MIDI Splitter.
 struct MidiDelayLine
 {
-    // (destUid << 32 | midiChannelIndex), (srcUid << 32 | midiChannelIndex).
+    // Each key is uid << 32 | midiChannelIndex.
     std::uint64_t destKey = 0, sourceKey = 0;
     int delay = 0;
     juce::MidiBuffer pending, scratch;
@@ -158,8 +128,7 @@ struct MidiDelayLine
         usedBytes = 0;
     }
 
-    // Adds one event `delay` samples later than `samplePosition` (relative
-    // to the current block). False if there was no room.
+    // False if there was no room.
     bool push (const juce::uint8* data, int numBytes, int samplePosition) noexcept
     {
         const int need = numBytes + eventOverhead;
@@ -172,8 +141,7 @@ struct MidiDelayLine
         return true;
     }
 
-    // Feeds this block's `source` events in, and appends to `out` those
-    // now due in [0, numSamples).
+    // Feeds `source`, appends events due this block to `out`.
     void process (const juce::MidiBuffer& source, int numSamples, juce::MidiBuffer& out) noexcept
     {
         for (const auto meta : source)
@@ -204,9 +172,7 @@ struct MidiDelayLine
 // One latency compensation delay, exactly JUCE's DelayChannelOp.
 struct DelayLine
 {
-    // Identifies the same compensation path across plans, so a rebuild that
-    // leaves a path's delay unchanged can carry its contents over instead of
-    // resetting it. (destUid << 32 | destChannel), (srcUid << 32 | srcChannel).
+    // Matches paths across plans, so contents carry over.
     std::uint64_t destKey = 0, sourceKey = 0;
     int delay = 0;
     std::vector<float> ring;
@@ -243,7 +209,7 @@ struct DelayLine
     }
 };
 
-// A unit of scheduling: one node, or (Phase 3) a fused linear chain.
+// Scheduling unit: one node or a fused linear chain.
 struct PlanTask
 {
     int nodeBegin = 0, nodeCount = 0;   // RenderPlan::taskNodes, in render order
@@ -262,7 +228,7 @@ struct RenderPlan
     RenderPlan (const RenderPlan&) = delete;
     RenderPlan& operator= (const RenderPlan&) = delete;
 
-    // Plans alive right now, process-wide. The churn test checks none leak.
+    // The churn test checks no plans leak.
     static int liveCount() noexcept { return instances().load (std::memory_order_relaxed); }
 
     double sampleRate = 0.0;
@@ -278,7 +244,7 @@ struct RenderPlan
     std::vector<std::pair<std::uint32_t, int>> nodeIndexByUid;   // sorted by uid
     juce::AudioBuffer<float> scratch;       // one channel per node with delayed fan-in
 
-    std::vector<PlanTask> tasks;            // a valid serial (topological) order
+    std::vector<PlanTask> tasks;            // valid topological order
     std::vector<int> taskNodes;
     std::vector<int> successors;
     std::vector<int> initialReady;          // tasks with no predecessor, by priority
@@ -286,16 +252,14 @@ struct RenderPlan
     std::unique_ptr<std::atomic<float>[]> cost;   // per task, microseconds, moving average
     std::unique_ptr<std::atomic<float>[]> nodeCost;   // per node, same average, diagnostics only
 
-    // Audio thread scratch for the parallelism estimate (one float per task).
+    // Audio thread scratch, one float per task.
     std::vector<float> pathScratch;
 
     std::vector<int> audioOutNodes;         // JUCE order: the pass sums them in this order
     std::vector<int> midiOutNodes;
     int numAudioThreadOnlyTasks = 0;
 
-    // True when some nodes are fine and some non-IO nodes are not: only
-    // then does a segment render in phases. Tasks per phase, for the
-    // parallel/serial choice of each phase's run.
+    // Phased only with both fine and other nodes.
     bool phased = false;
     int phaseTaskCount[numRenderPhases] {};
 

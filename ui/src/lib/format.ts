@@ -1,18 +1,11 @@
 /**
- * Display-formatting helpers shared across the whole UI: one function per
- * kind of value (dB, Hz, time, percent, pitch, pan, size...), so the same
- * kind of number reads the same way on every node, knob, tooltip and
- * readout. Every unit except "%" and "°" is separated from its number by a
- * single space ("120 ms", "1.20 kHz", "-3.0 dB").
- *
- * lib/paramFormat.ts maps each native param onto one of these.
+ * One formatter per value kind, used UI wide.
+ * Units take a leading space, except "%" and "°".
+ * lib/paramFormat.ts maps params to these.
  */
 import { SIXTEENTHS_PER_BAR, SIXTEENTHS_PER_BEAT } from "@/lib/length/lengthUnits";
 
-// mm:ss — a coarser readout than TransportBar.tsx's own mm:ss.ms transport
-// clock (that one's sub-second precision matters for beat-syncing; this one
-// is just "how long has this take been running so far"). Clamped at 0
-// defensively, same reasoning that file's own formatter uses.
+// mm:ss, coarser than the transport clock. Clamped at 0.
 export function formatElapsed(totalSeconds: number): string {
   const clamped = Math.max(0, totalSeconds);
   const minutes = Math.floor(clamped / 60);
@@ -20,7 +13,7 @@ export function formatElapsed(totalSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-// Plain hyphen-minus, the same glyph every meter readout already uses.
+// Plain hyphen-minus, like the meter readouts.
 const MINUS = "-";
 
 function signed(text: string, value: number, forcePlus: boolean): string {
@@ -28,14 +21,14 @@ function signed(text: string, value: number, forcePlus: boolean): string {
   return forcePlus && value > 0 ? `+${text}` : text;
 }
 
-// Rounds first so a value that displays as zero never shows a sign.
+// Round first, so zero never shows a sign.
 function roundTo(value: number, decimals: number): number {
   const f = 10 ** decimals;
   const r = Math.round(value * f) / f;
   return r === 0 ? 0 : r;
 }
 
-// Fewer decimals as the magnitude grows: 1.25, 12.5, 125.
+// Fewer decimals as values grow.
 function adaptiveDecimals(abs: number): number {
   if (abs < 10) return 2;
   if (abs < 100) return 1;
@@ -48,8 +41,7 @@ export function formatNumber(value: number): string {
   return signed(Math.abs(r).toFixed(d), r, false);
 }
 
-// `silent` renders the value as -inf: a range whose floor means true
-// silence (ModulatableParam.h's DecibelRange::silentAtMin).
+// `silent` shows -inf: see DecibelRange::silentAtMin.
 export function formatDb(db: number, options: { silent?: boolean } = {}): string {
   if (options.silent || !Number.isFinite(db)) return `${MINUS}∞ dB`;
   const r = roundTo(db, 1);
@@ -65,7 +57,7 @@ export function formatHz(hz: number): string {
   return `${formatNumber(hz)} Hz`;
 }
 
-// Time given in milliseconds. Switches to seconds from 1 s up.
+// Milliseconds in, seconds shown from 1 s up.
 export function formatMs(ms: number): string {
   const abs = Math.abs(ms);
   if (abs >= 1000) return formatSeconds(ms / 1000);
@@ -76,7 +68,7 @@ export function formatMs(ms: number): string {
   return `${signed(Math.abs(r).toFixed(d), r, false)} ms`;
 }
 
-// Time given in seconds. Below 1 s it reads in ms.
+// Seconds in, ms shown below 1 s.
 export function formatSeconds(seconds: number): string {
   if (!Number.isFinite(seconds)) return "0 ms";
   if (Math.abs(seconds) < 1) return formatMs(seconds * 1000);
@@ -85,9 +77,8 @@ export function formatSeconds(seconds: number): string {
   return `${signed(Math.abs(r).toFixed(d), r, false)} s`;
 }
 
-// A musical length in beats as Bars.Beat.16th counts, the split LengthField
-// shows: 6.5 beats reads "1.2.2". Floors to the sixteenth, so a take in
-// progress never reads ahead of itself.
+// Bars.Beat.16th, like LengthField.
+// Floors, so live takes never read ahead.
 export function formatBarsBeat16(beats: number): string {
   const ticks = Math.max(0, Math.floor(beats * SIXTEENTHS_PER_BEAT + 1e-6));
   const bars = Math.floor(ticks / SIXTEENTHS_PER_BAR);
@@ -96,19 +87,18 @@ export function formatBarsBeat16(beats: number): string {
   return `${bars}.${beat}.${rem - beat * SIXTEENTHS_PER_BEAT}`;
 }
 
-// A 0..1 fraction shown as a whole percent. `signedPlus` adds "+" to
-// positive values, for bipolar amounts.
+// 0..1 as percent. `signedPlus` is for bipolar amounts.
 export function formatPercent(fraction: number, signedPlus = false): string {
   return formatPercentValue(fraction * 100, signedPlus);
 }
 
-// A value already expressed in percent (e.g. Delay's 0..95 Feedback).
+// Input already in percent.
 export function formatPercentValue(percent: number, signedPlus = false): string {
   const r = roundTo(percent, 0);
   return `${signed(Math.abs(r).toFixed(0), r, signedPlus)}%`;
 }
 
-// Whole semitones read as "+7 st"; a fractional tune keeps two decimals.
+// "+7 st". Fractions keep two decimals.
 export function formatSemitones(st: number): string {
   const d = Number.isInteger(roundTo(st, 2)) ? 0 : 2;
   const r = roundTo(st, d);
@@ -120,17 +110,17 @@ export function formatCents(cents: number): string {
   return `${signed(Math.abs(r).toFixed(0), r, true)} ct`;
 }
 
-// A frequency ratio: three decimals, so one semitone (1.059) reads.
+// Three decimals, so one semitone reads.
 export function formatPitchRatio(ratio: number): string {
   return `×${ratio.toFixed(3)}`;
 }
 
-// A 0..1 cycle fraction shown in degrees.
+// 0..1 cycle as degrees.
 export function formatDegrees(fraction: number): string {
   return `${roundTo(fraction * 360, 0).toFixed(0)}°`;
 }
 
-// -1..1 stereo position: "50L", "C", "50R".
+// -1..1 as "50L", "C", "50R".
 export function formatPan(pan: number): string {
   const r = roundTo(pan * 100, 0);
   if (r === 0) return "C";
@@ -139,8 +129,7 @@ export function formatPan(pan: number): string {
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-// A MIDI note number as a note name. MIDI 60 is "C3", the convention
-// Cubase, Logic, Ableton and Bitwig default to, not scientific "C4".
+// MIDI 60 is "C3", as major DAWs do.
 export function formatPitch(pitch: number): string {
   const p = Math.round(pitch);
   return `${NOTE_NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 2}`;

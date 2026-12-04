@@ -1,16 +1,7 @@
 /**
- * "Drop node on wire" splicing (Canvas.tsx). Pure geometry + port-matching —
- * no React/store dependency, same shape as portColors.ts. Two responsibilities:
- *
- * 1. Does a node's bounding rect actually overlap an edge's rendered bezier
- *    path? Sampled against the exact same curve LevelEdge.tsx draws (built
- *    via the same getBezierPath call), not a straight-line approximation —
- *    so the highlighted/spliced wire always agrees with what's on screen.
- * 2. Given a candidate edge, does the node have a free input port and a free
- *    output port matching that edge's kind (audio/midi/control)? If not, the
- *    edge doesn't qualify — e.g. a MIDI-only node can never splice onto an
- *    audio wire, an LFO (control-out only, no inputs) can never splice onto
- *    anything, no special-casing needed for either.
+ * Drop-on-wire splicing: pure geometry and port matching.
+ * Samples the same bezier LevelEdge.tsx draws.
+ * Needs a free input and output of the edge's kind.
  */
 import { Position, getBezierPath, type InternalNode } from "@xyflow/react";
 import { handleCenter } from "@/lib/handleGeometry";
@@ -43,13 +34,7 @@ export function portKindOfPort(nodes: NodeDescriptor[], nodeId: number, portId: 
   return nodes.find((n) => n.id === nodeId)?.ports.find((p) => p.id === portId)?.kind;
 }
 
-// Same lookup as portKindOfPort, but against a NodeId -> NodeDescriptor map
-// instead of a raw array — for a caller that's resolving this for every edge
-// in the graph in one pass (store.ts's refresh()), building the map once
-// turns an O(edges * nodes) scan into O(edges + nodes). findSpliceCandidate
-// above only ever resolves a handful of ports per drag-hover frame, so it
-// stays on the array-based version rather than paying to build a map it'd
-// barely use.
+// Map variant for whole-graph passes: avoids O(edges * nodes).
 export function portKindOfPortMap(
   nodesById: Map<number, NodeDescriptor>,
   nodeId: number,
@@ -58,16 +43,9 @@ export function portKindOfPortMap(
   return nodesById.get(nodeId)?.ports.find((p) => p.id === portId)?.kind;
 }
 
-// One hidden SVGPathElement, reused across calls. getPointAtLength/
-// getTotalLength are pure geometry queries that don't need layout, so a
-// fully detached element used to be enough for them — but getBBox() is not:
-// in Chromium (WebView2), getBBox() needs a real layout object to compute
-// from, and silently returns an empty {0,0,0,0} rect for an element that was
-// never attached to the document, rather than computing it from the path's
-// `d` data the way getTotalLength/getPointAtLength do. So the path lives
-// inside a zero-size, overflow-hidden <svg> that IS attached to
-// document.body — invisible and out of normal layout flow, but still a real
-// rendered node, which is all getBBox() needs.
+// One hidden SVGPathElement, reused.
+// getBBox() returns zeros on detached elements in Chromium.
+// So it sits in a zero size, attached <svg>.
 let scratchPath: SVGPathElement | null = null;
 function getScratchPath(): SVGPathElement {
   if (!scratchPath) {
@@ -88,8 +66,7 @@ function rectsIntersect(a: Rect, b: { x: number; y: number; width: number; heigh
   return a.x <= b.x + b.width && a.x + a.width >= b.x && a.y <= b.y + b.height && a.y + a.height >= b.y;
 }
 
-// The four control points of getBezierPath's "M x,y C x,y x,y x,y" string,
-// as 8 numbers. Null for any other shape, which falls back to the DOM path.
+// Control points of getBezierPath's string. Null falls back.
 const PATH_NUMBER = /-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi;
 function cubicOf(path: string): number[] | null {
   const nums = path.match(PATH_NUMBER);
@@ -103,16 +80,13 @@ function controlBounds(c: number[]): Rect {
   return { x: minX, y: minY, width: Math.max(c[0], c[2], c[4], c[6]) - minX, height: Math.max(c[1], c[3], c[5], c[7]) - minY };
 }
 
-// Fine enough that a polyline of this many pieces is within a fraction of a
-// pixel of the curve for any wire on a canvas.
+// Fine enough to be subpixel on any wire.
 const CUBIC_PIECES = 64;
 
 /**
- * Points every SAMPLE_STEP_PX of arc length along a cubic, plus its end, the
- * same set getPointAtLength gives. Pure arithmetic: the DOM version had to
- * set a path's `d` and query it, and each query forced a style and layout
- * pass of the whole document, which a node drag dirties on every frame
- * (about 8 ms per hit test on a 90-node project).
+ * Samples every SAMPLE_STEP_PX of arc length, plus the end.
+ * Pure math: DOM queries forced layout each drag frame.
+ * That cost about 8 ms on 90 nodes.
  */
 function sampleCubic(c: number[]): { x: number; y: number }[] {
   const at = (t: number) => {
@@ -161,9 +135,7 @@ function sampleEdgePath(
   const target = handleCenter(targetNode, edge.targetHandle, "target");
   if (!source || !target) return null;
 
-  // Every port handle is Position.Right (source) / Position.Left (target) —
-  // PortRow's one fixed convention (DeviceNode.tsx), reused verbatim by
-  // every node renderer in the app, so this never needs to vary per node.
+  // Handles are always Right source, Left target.
   const [path] = getBezierPath({
     sourceX: source.x,
     sourceY: source.y,
@@ -175,13 +147,12 @@ function sampleEdgePath(
 
   const cubic = cubicOf(path);
   if (cubic !== null) {
-    // A cubic bezier never leaves the bounds of its four control points, so an
-    // edge whose control bounds miss the rect is rejected on arithmetic alone.
+    // A bezier stays inside its control bounds: reject early.
     if (!rectsIntersect(rect, controlBounds(cubic))) return null;
     return sampleCubic(cubic);
   }
 
-  // Any other path shape: let the DOM measure it.
+  // Other path shapes: let the DOM measure.
   const pathEl = getScratchPath();
   pathEl.setAttribute("d", path);
   const bbox = pathEl.getBBox();
@@ -199,9 +170,7 @@ function rectContains(rect: Rect, point: { x: number; y: number }): boolean {
   );
 }
 
-// Best free-or-first port of a given kind/direction on the node, excluding
-// whichever of the node's own ports are already wired to something else —
-// mirrors what dragging a fresh wire onto that node by hand would land on.
+// Free port first, like a hand-dragged wire.
 function pickPort(
   candidates: NodeDescriptor["ports"],
   connectedPortIds: Set<number>
@@ -209,11 +178,7 @@ function pickPort(
   return candidates.find((p) => !connectedPortIds.has(p.id)) ?? candidates[0];
 }
 
-// Palette double-click placement (Canvas.tsx's pendingCenterAdd effect) —
-// does this candidate rect cross any existing edge's rendered path? Same
-// sampled-point test findSpliceCandidate runs per edge below, minus the
-// splice-specific port matching/scoring: this only needs a plain yes/no
-// "does it cross a cable," not a best candidate to splice onto.
+// Yes or no cable crossing test, for palette placement.
 export function rectIntersectsAnyEdge(
   rect: Rect,
   edges: EdgeLike[],
@@ -245,7 +210,7 @@ export function findSpliceCandidate(params: {
   let best: (SpliceCandidate & { score: number }) | null = null;
 
   for (const edge of edges) {
-    // A node can't splice onto one of its own existing wires.
+    // Never splice onto the node's own wires.
     if (edge.source === nodeIdStr || edge.target === nodeIdStr) continue;
 
     const points = sampleEdgePath(edge, getInternalNode, rect);

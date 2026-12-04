@@ -16,9 +16,7 @@ namespace
     using NodeAndChannel = Graph::NodeAndChannel;
     constexpr int midiChannel = Graph::midiChannelIndex;
 
-    // The graph's connections, indexed the ways the builder needs them.
-    // Source lists are kept in std::set order (node uid, then channel), the
-    // order JUCE's Connections hands them to its own builder.
+    // Source lists keep JUCE's std::set order.
     struct Topology
     {
         explicit Topology (const Graph& graph) : nodes (graph.getNodes())
@@ -74,8 +72,7 @@ namespace
         std::vector<std::vector<int>> sourceNodes;
     };
 
-    // Every node's full ancestor set as a bitset row, via an iterative
-    // post-order walk (a deep serial chain would overflow a recursive one).
+    // Ancestor bitsets, iterative: deep chains overflow recursion.
     std::vector<std::uint64_t> computeAncestors (const Topology& topo, int& wordsPerRow)
     {
         const int n = topo.nodes.size();
@@ -128,9 +125,7 @@ namespace
         return bits;
     }
 
-    // RenderSequenceBuilder::createOrderedNodeList: walk the nodes in id
-    // order, inserting each before the first already-placed node that has
-    // it as an ancestor.
+    // Mirrors createOrderedNodeList: insert before first descendant.
     std::vector<int> orderNodes (const Topology& topo)
     {
         int words = 0;
@@ -306,7 +301,7 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
                 int first = reuse;
                 if (first < 0)
                 {
-                    first = 0;   // JUCE copies the first source, or clears if it is missing
+                    first = 0;   // JUCE copies the first source, else clears
                     pin.cleared = ! isRenderedAudio (srcs.front(), step);
                 }
                 else
@@ -338,8 +333,7 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
                 const int srcGraph = topo.index (src.nodeID);
                 PlanMidiSource ms { position[(size_t) srcGraph], allEvents, -1 };
 
-                // MIDI PDC, see MidiDelayLine: the same alignment rule the
-                // audio sources above get.
+                // Same alignment rule as audio, see MidiDelayLine.
                 const int srcLatency = nodeLatency[(size_t) srcGraph];
                 if (options.compensateMidiLatency && srcLatency < maxInputLatency)
                 {
@@ -389,8 +383,7 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
         for (int ch = 0; ch < pn.audio.getNumChannels(); ++ch)
             pn.channels[(size_t) ch] = pn.audio.getWritePointer (ch);
 
-        // In-place reuse: a single-source pin whose source channel has no
-        // other destination at all takes over the source's memory.
+        // A sole destination takes over its source's memory.
         for (int ch = 0; ch < pn.numIns; ++ch)
         {
             auto& pin = plan->pins[(size_t) (pn.pinBegin + ch)];
@@ -413,8 +406,7 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
             plan->midiOutNodes.push_back (step);
     }
 
-    // Delay lines, sorted by key so adoption can match them against the
-    // previous plan's with one merge pass.
+    // Sorted by key, so adoption merges in one pass.
     {
         std::vector<int> perm (pendingDelays.size());
         for (size_t i = 0; i < perm.size(); ++i)
@@ -446,7 +438,7 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
                 s.delayLine = remap[(size_t) s.delayLine];
     }
 
-    // MIDI delay lines, sorted the same way for the same reason.
+    // Sorted likewise.
     {
         std::vector<int> perm (pendingMidiDelays.size());
         for (size_t i = 0; i < perm.size(); ++i)
@@ -476,7 +468,7 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
                 ms.delayLine = remap[(size_t) ms.delayLine];
     }
 
-    // For carrying a vanished MIDI delay line's events to its destination.
+    // For orphaned MIDI delay events.
     plan->nodeIndexByUid.reserve ((size_t) n);
     for (int step = 0; step < n; ++step)
         plan->nodeIndexByUid.push_back ({ plan->nodes[(size_t) step].uid, step });
@@ -485,15 +477,12 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
     plan->scratch.setSize (juce::jmax (1, scratchChannels), plan->blockSize);
     plan->scratch.clear();
 
-    // Dependencies, in plan (serial) indices. Every connection orders its
-    // two ends; every RenderOrderingGroup chains its members in serial order.
+    // Connections order ends. Ordering groups chain members serially.
     std::vector<std::vector<int>> preds ((size_t) n), succs ((size_t) n);
     {
-        // A backward edge exists only on a cycle GraphModel failed to stop.
-        // The serial render never reads such a source (isRenderedAudio and
-        // isRenderedMidi need it earlier in the order), and as a dependency
-        // its counter would never reach zero: the worker pool would wait on
-        // it forever, hanging the audio thread. So it orders nothing.
+        // Backward edges mean a cycle slipped past GraphModel.
+        // As dependencies they would hang the audio thread.
+        // Serial render never reads them, so skip.
         const auto addEdge = [&] (int from, int to)
         {
             if (from >= to)
@@ -524,13 +513,10 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
             }
     }
 
-    // Phases (RenderPhase). A node is fine when it has a sub-block node at
-    // or above it AND at or below it, so everything wedged between two
-    // sub-block nodes renders with them. That makes every edge go pre ->
-    // anything, fine -> fine or post, post -> post: each phase only reads
-    // phases already rendered. A family or ordering group split across
-    // phases is pulled whole into fine and the closure rerun; seeds only
-    // grow, so this ends.
+    // Fine: sub-block nodes both at or above and below.
+    // So edges never point back to earlier phases.
+    // Split families or groups move wholly to fine.
+    // Seeds only grow, so the rerun loop ends.
     if (options.subBlockFamilies != nullptr && ! options.subBlockFamilies->empty())
     {
         const auto familyKey = [&] (int step)
@@ -645,11 +631,9 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
                && options.audioThreadOnly->count (plan->nodes[(size_t) step].uid) > 0;
     };
 
-    // Tasks. Visiting in serial order means a chain's head is always met
-    // before its members (an edge always points forward), so each task's
-    // nodes are a contiguous chain and tasks come out in a valid serial
-    // order: a task's external inputs all enter at its head and its
-    // external outputs all leave from its tail.
+    // Serial order meets chain heads first.
+    // So tasks are contiguous chains in valid order.
+    // Inputs enter at heads, outputs leave from tails.
     std::vector<int> taskOf ((size_t) n, -1);
     for (int step = 0; step < n; ++step)
     {

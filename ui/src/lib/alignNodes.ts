@@ -1,13 +1,7 @@
 /**
- * Multi-selection context menu (ContextMenu.tsx's SelectionMenuContent):
- * pure layout math behind its Align / Distribute submenu. Takes the selected
- * nodes' current positions and measured sizes, returns only the nodes whose
- * position actually changes, so the store's moveNodes never pays a bridge
- * round trip (and an undo step) for a node already in place.
- *
- * A node React Flow hasn't measured yet counts as 0x0. That only happens for
- * a node created in the same frame, which can't be part of a selection the
- * user just right-clicked.
+ * Pure layout math for Align and Distribute.
+ * Returns only moved nodes, avoiding needless undo steps.
+ * Unmeasured nodes count as 0x0.
  */
 import type { LoomNode } from "@/store";
 
@@ -33,9 +27,7 @@ function toBox(n: LoomNode): Box {
   };
 }
 
-// Even gaps between neighbours, outermost two nodes stay put. Gaps go
-// negative when the nodes overlap more than the span allows; they then
-// overlap evenly instead, which still reads as "distributed".
+// Even gaps with outer nodes fixed. Crowded gaps go negative.
 function distribute(boxes: Box[], axis: "x" | "y"): Map<string, number> {
   const size = axis === "x" ? "w" : "h";
   const sorted = [...boxes].sort((a, b) => a[axis] + a[size] / 2 - (b[axis] + b[size] / 2));

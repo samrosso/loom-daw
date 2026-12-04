@@ -1,41 +1,14 @@
 /**
- * Node background color: the canvas context menu's "Color" submenu
- * (ContextMenu.tsx's NodeColorMenu) lets the user pick a per-node accent —
- * a curated palette plus a free-form custom color, per that feature's own
- * brief. Stored as a literal hex string (NodeDescriptor::nodeColor), unlike
- * NoteNode.tsx's own `noteColor`, which is deliberately a token KEY, not a
- * value (see that file's own comment on why a free-form picker was rejected
- * there) — this feature explicitly wants the opposite, so there is no fixed
- * token table to stay opaque against.
+ * Per node color from the context menu, stored as hex.
+ * Set as CSS variables on the React Flow wrapper.
+ * They inherit, so node components need no changes.
  *
- * Applied as CSS custom properties on the React Flow node wrapper itself
- * (store.ts's toFlowNode sets `style`, which @xyflow/react spreads directly
- * onto its own `.react-flow__node` wrapper div) rather than inside any
- * individual node component: custom properties inherit down through
- * children regardless of which component renders them, so nodes.css's
- * shared `.node-box`/`.node-box__header` rules (composed by nearly every
- * node renderer) can read them with zero per-component changes.
- *
- * Both tints are LOW-ratio blends toward the app's own dark neutral
- * background — not the raw picked hue — mirroring NoteNode's own
- * `oklch(var(--note-color) / 0.1)` body treatment: every existing on-node
- * color (param text, port dots, knob rings) was tuned against a near-black
- * backdrop, so keeping the blended result near-black too is what keeps
- * their contrast intact regardless of which hue gets picked, including an
- * arbitrary custom one this file has no way to curate for. The header tint
- * is blended stronger, so the color reads as a clear per-node accent at a
- * glance, and its own text color is chosen — not fixed — by a real WCAG
- * contrast check against the resulting background, so header legibility
- * never depends on the picked hue's own lightness either.
+ * Tints stay low over near-black, keeping contrast.
+ * Header text color comes from a WCAG contrast check.
  */
 import type { CSSProperties } from "react";
 
-// A general-purpose, evenly-spaced-hue palette for organizing/labeling
-// nodes by color — deliberately independent of this app's existing
-// semantic colors (the accent = selected, red = crashed/danger, the
-// audio/MIDI/control port colors in portColors.ts, MIDI Learn's amber) so a
-// node's own color reads as the user's own choice, not as an accidental
-// collision with a meaning the app already assigns elsewhere.
+// Evenly spaced hues, avoiding clashes with semantic colors.
 export const NODE_COLOR_PALETTE: readonly string[] = [
   "#ef4444", // red
   "#f97316", // orange
@@ -50,25 +23,20 @@ export const NODE_COLOR_PALETTE: readonly string[] = [
   "#8b5cf6", // violet
   "#d946ef", // fuchsia
   "#ec4899", // pink
-  "#78716c", // stone (a muted, low-saturation option)
+  "#78716c", // stone, muted
 ];
 
 type Rgb = [number, number, number];
 
-// tokens.css's --loom-color-neutral-900/800 (oklch, chroma 0) are exactly
-// Tailwind's own neutral-900/neutral-800 values — #171717 / #262626 — so
-// these are literal RGB, not an approximation, and match .node-box/
-// .node-box__header's own default background exactly.
+// Exactly neutral-900 and 800, matching .node-box defaults.
 const BODY_BASE: Rgb = [23, 23, 23];
 const HEADER_BASE: Rgb = [38, 38, 38];
 
-// Kept low enough that every existing on-node element's own color (tuned
-// against a near-black backdrop) stays legible regardless of the picked
-// hue — see this file's own top comment.
+// Low enough that node text stays legible.
 const BODY_TINT_RATIO = 0.16;
 const HEADER_TINT_RATIO = 0.45;
 
-const LIGHT_TEXT = "#e5e5e5"; // matches .node-box__header's own default text (neutral-200)
+const LIGHT_TEXT = "#e5e5e5"; // .node-box__header's default text
 const DARK_TEXT = "#0a0a0a"; // neutral-950
 
 function hexToRgb(hex: string): Rgb | null {
@@ -86,10 +54,7 @@ function toRgbString([r, g, b]: Rgb): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-// WCAG relative luminance / contrast ratio — used to pick the header's own
-// text color per-pick rather than by a fixed lightness cutoff on the hue
-// itself, since a lightness-only rule gets some hues wrong (a saturated
-// pure blue reads darker to the eye than a same-lightness yellow).
+// WCAG contrast, not a lightness cutoff: hues differ.
 function relativeLuminance([r, g, b]: Rgb): number {
   const linear = (c: number) => {
     const s = c / 255;
@@ -110,11 +75,7 @@ function contrastingHeaderText(headerBg: Rgb): string {
   return contrastRatio(bgLum, lightLum) >= contrastRatio(bgLum, darkLum) ? LIGHT_TEXT : DARK_TEXT;
 }
 
-// Returns undefined for an absent/invalid color so toFlowNode can omit
-// `style` entirely rather than pass an empty object — no inline style at
-// all is indistinguishable from "this node has never had a color," and
-// avoids adding an object identity that would otherwise change every
-// refresh() even when nothing did.
+// Undefined omits `style`, so uncolored nodes never churn.
 export function nodeColorStyleVars(color: string | undefined): CSSProperties | undefined {
   const rgb = color ? hexToRgb(color) : null;
   if (!rgb) return undefined;

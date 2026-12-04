@@ -1,10 +1,7 @@
 /**
- * The time grid behind the Arrangement lanes and the docked Audio Loop
- * editor: bars, beats and finer steps as stacked gradients, not one element
- * per line, so a long song stays cheap at any zoom. Each level fades in as
- * the zoom gives it room (gridLevels). The gradients repeat from the
- * element's left edge, so a song with time signature changes draws one
- * element per meter run (ArrangementTimeline), each with its own bar length.
+ * Time grid as stacked gradients, cheap at any zoom.
+ * Gradients repeat from the left edge.
+ * So each meter run needs its own element.
  */
 import { gridLevels } from "@/arrangement/arrangementMath";
 

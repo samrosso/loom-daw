@@ -1,14 +1,11 @@
 /**
- * The Arrangement panel's one popup menu: the segment value menu, the
- * section right-click menu and the lane label menu all use it. Portaled to
- * document.body at fixed client coordinates, closed by an outside pointer
- * press or Escape. A submenu opens to the right on hover.
+ * The Arrangement panel's one popup menu, portaled to document.body.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ColorSwatchGrid } from "@/lib/ColorSwatchGrid";
 
-// A Color submenu: the node menu's palette grid plus a custom pick.
+// Palette grid plus a custom pick.
 export interface ArrangementColorPicker {
   current: string | null;             // the color the targets share, null when they disagree
   onPick: (hex: string) => void;      // commits, one undo step
@@ -20,14 +17,14 @@ export interface ArrangementMenuItem {
   onSelect?: () => void;
   disabled?: boolean;
   danger?: boolean;
-  // Greyed secondary text after the label ("not connected").
+  // Greyed text after the label.
   detail?: string;
   detailMuted?: boolean;
   checked?: boolean;
   children?: ArrangementMenuItem[];
-  // Lays `children` out in columns: for a long flat list with no submenus.
+  // Columns for long flat lists without submenus.
   childGrid?: boolean;
-  // Opens the shared color grid as this item's submenu instead of `children`.
+  // Opens the color grid as the submenu, replacing `children`.
   colorPicker?: ArrangementColorPicker;
   separatorBefore?: boolean;
 }
@@ -39,10 +36,9 @@ interface Props {
   onClose: () => void;
 }
 
-// The swatch grid, then "Custom..." behind a hidden native color input.
-// Its input event only previews; the native change event, fired once when
-// the OS picker closes, commits, so a drag through the picker is one undo
-// step. A preview still pending when the menu goes away is committed then.
+// Native input events only preview. The change event commits.
+// So a picker drag is one undo step.
+// Closing the menu commits a pending preview.
 function ColorPanel({ picker, onClose }: { picker: ArrangementColorPicker; onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const pending = useRef<string | null>(null);
@@ -93,8 +89,7 @@ function ColorPanel({ picker, onClose }: { picker: ArrangementColorPicker; onClo
   );
 }
 
-// A submenu beside its row, lifted when it would run past the window's
-// bottom edge, so a long list opened low in the panel stays reachable.
+// Lifted near the window's bottom edge, to stay reachable.
 function SubMenu({ grid, children }: { grid?: boolean; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [lift, setLift] = useState(0);
@@ -167,8 +162,7 @@ export function ArrangementMenu({ x, y, items, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
 
-  // Keep the menu on screen: measured after mount, nudged in from the
-  // window's right and bottom edges.
+  // Measured after mount, then nudged on screen.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;

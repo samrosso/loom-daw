@@ -1,10 +1,6 @@
 /**
- * Frontend mirror of Source/Nodes/Analysis/AutoGainCompensation: the gain
- * in dB that brings a response curve's power, averaged equally per octave
- * over 20 Hz..20 kHz, back to unity, clamped to +-12 dB. FilterNode and
- * ParametricEqNode use it to draw the curve the node really outputs while
- * Auto Gain is on. Same probe layout as the backend; hand-synced, see
- * AGENTS.md's types.ts gotcha.
+ * Mirrors Source/Nodes/Analysis/AutoGainCompensation. Keep in step.
+ * Gain returning average per-octave power to unity, within 12 dB.
  */
 const PROBE_COUNT = 256;
 const MIN_HZ = 20;
