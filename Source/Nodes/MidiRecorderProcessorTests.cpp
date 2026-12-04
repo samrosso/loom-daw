@@ -10,10 +10,7 @@ namespace loom
 
 namespace
 {
-    // Same tuning PianoRollProcessorTests.cpp uses and for the same reason:
-    // samplesPerBeat = (60/bpm)*sampleRate = 800 exactly, so every beat
-    // position this file asserts against lands on a whole sample - no
-    // floating-point slack to account for in the expected values below.
+    // samplesPerBeat is 800, so beats land on samples.
     constexpr double sampleRate = 800.0;
     constexpr int blockSize = 200;   // a quarter beat per block
     constexpr double bpm = 60.0;
@@ -29,10 +26,7 @@ namespace
         }
     };
 
-    // Same collection idiom PianoRollProcessorTests.cpp's own collect()
-    // uses, generalized to raw message bytes rather than just note-on/off,
-    // since this file needs to catch ANY mutation (a stray CC/pitch-bend
-    // drop, a reordered event), not just note events.
+    // Raw bytes, to catch ANY mutation.
     std::vector<RawEvent> collectRaw (const juce::MidiBuffer& buffer)
     {
         std::vector<RawEvent> events;
@@ -52,15 +46,8 @@ namespace
 }
 
 /**
-    §2.3: an offline, deterministic harness for MidiRecorderProcessor's own
-    novel logic - sample-accurate capture timing derived from a playhead's
-    ppq position (mirroring PianoRollProcessorTests.cpp's own precedent), the
-    structurally-guaranteed passthrough, and the note-on/note-off pairing
-    finalizeActiveTake() does entirely on the message thread. Drives
-    TransportState directly (setPlayHead()/advance()) rather than going
-    through GraphModel/AudioProcessorGraph, same precedent
-    PianoRollProcessorTests.cpp/RecorderProcessorTests.cpp already set - the
-    behaviour under test only depends on AudioProcessor::getPlayHead().
+    MidiRecorderProcessor harness: capture timing,
+    passthrough and note pairing, without a graph.
 */
 class MidiRecorderProcessorTests final : public juce::UnitTest
 {
@@ -99,10 +86,7 @@ private:
         expect (proc.isArmed(), "arming should be reflected immediately");
         expect (proc.armAndPrepare(), "armAndPrepare should succeed - see ProjectController::prepareArmedMidiRecorderTakes' own call site");
 
-        // Note-on at sample 40 (0.05 beat), note-off at sample 150 (0.1875
-        // beat) - both well inside this first (and only) block, so both
-        // land at absolute beat 0.05/0.1875 (captureStartBeatPosition is 0,
-        // the transport's own starting ppq).
+        // On at 0.05 beat, off at 0.1875.
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
         midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 40);
@@ -151,8 +135,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Disarmed - the trivial passthrough case (armed=false alone
-        // prevents capture regardless of transport state).
+        // Disarmed passthrough.
         {
             const auto reference = buildReferenceMidi();
             auto midi = buildReferenceMidi();
@@ -161,9 +144,7 @@ private:
             expect (eventsEqual (midi, reference), "disarmed: the forwarded buffer must be byte-for-byte unchanged");
         }
 
-        // Armed and playing - the case that actually captures, which is
-        // exactly the case most likely to accidentally mutate the buffer
-        // (e.g. an errant midi.clear()/swapWith()/addEvent()).
+        // Armed and playing: likeliest to mutate the buffer.
         {
             proc.setParamValue (MidiRecorderProcessor::armParamId, 1.0f);
             transport.play();
@@ -196,11 +177,11 @@ private:
 
         midi.clear();
         proc.processBlock (buffer, midi);   // a block with nothing else happening
-        transport.advance (blockSize);       // now at absolute beat 0.5
+        transport.advance (blockSize);       // now beat 0.5
 
         transport.stop();
         midi.clear();
-        proc.processBlock (buffer, midi);   // falling edge - captureEndBeatPosition = 0.5
+        proc.processBlock (buffer, midi);   // falling edge: capture ends
 
         const auto result = proc.finalizeActiveTake();
         expect (result.committed);
@@ -232,13 +213,13 @@ private:
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);   // now at beat 0.25
 
-        // Retrigger the SAME pitch with no note-off in between, at absolute beat 0.25.
+        // Retrigger the SAME pitch at beat 0.25.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 64), 0);
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);   // now at beat 0.5
 
-        // A real note-off for the second instance.
+        // Note-off for the second instance.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
         proc.processBlock (buffer, midi);
@@ -277,10 +258,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Take 1: pitch 60, left ON at the end (force-closed) - deliberately
-        // never gets an explicit note-off, so a bug that leaked pairing
-        // state into take 2 would show up as a spurious/incorrectly-shaped
-        // note there.
+        // Take 1 leaves 60 on, to expose pairing leaks.
         proc.setParamValue (MidiRecorderProcessor::armParamId, 1.0f);
         proc.armAndPrepare();
         midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
@@ -296,11 +274,7 @@ private:
         if (take1.notes.size() == 1)
             expectEquals (take1.notes[0].pitch, 60);
 
-        // Take 2: a different pitch, cleanly closed with a real note-off -
-        // should NOT see any leftover "still open" state from take 1's
-        // pitch 60 (it wouldn't even matter if it did, since it's a
-        // different pitch, but the note-count/shape below still catches a
-        // pairing-state leak of any kind).
+        // Take 2 must see no leftover state.
         proc.setParamValue (MidiRecorderProcessor::armParamId, 1.0f);
         proc.armAndPrepare();
         transport.play();

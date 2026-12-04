@@ -10,22 +10,10 @@ namespace loom
 {
 
 /**
-    What a MIDI stream holds down at whatever receives it, per channel:
-    sounding notes (counted, so two Note Ons on one pitch need two Offs),
-    the Sustain and Sostenuto pedals, and a pitch bend away from centre.
-    And the messages that release all of it.
+    Held notes, pedals and bend per channel, plus their releases.
 
-    DESIGN NOTE, shared tracker: four places kept their own copy of this
-    bookkeeping, each with a different subset: a MIDI cable's tap
-    (notes as bits plus pedals), Piano Input (notes plus Sustain), MIDI
-    Clips (notes, pedals, bend) and MIDI Output's sender (counted notes plus
-    Sustain). They disagreed on what a release sends. This is the one
-    version, used by all four.
-
-    One writer at a time. Storage is relaxed atomics, so a later reader on
-    another thread (a MidiReleaseProcessor reading what a removed cable's tap
-    recorded, on whichever render worker runs it) is well defined. A relaxed
-    load or store is a plain move on x86, so single-thread users pay nothing.
+    DESIGN NOTE: one shared version, used by four places.
+    One writer. Relaxed atomics allow later cross-thread reads.
     Never allocates.
 */
 class MidiStateTracker
@@ -33,8 +21,7 @@ class MidiStateTracker
 public:
     static constexpr int numChannels = 16;
 
-    // Raw bytes of one message. Anything that is not a channel message is
-    // ignored.
+    // Non-channel messages are ignored.
     void observe (const juce::uint8* data, int size) noexcept
     {
         if (data == nullptr || size < 2 || data[0] < 0x80 || data[0] >= 0xF0)
@@ -111,8 +98,7 @@ public:
         bool bend = true;     // a centred bend where bent
     };
 
-    // Calls `emit (const juce::MidiMessage&)` for every release: one Note
-    // Off per held Note On, then the pedals and bend, channel by channel.
+    // Emits every release, channel by channel.
     template <typename Emit>
     void forEachRelease (Emit&& emit, ReleaseOptions options = {}) const
     {
@@ -131,8 +117,7 @@ public:
         }
     }
 
-    // The releases into `out`, all at `sample`. Audio-thread safe: three-
-    // byte messages only, nothing allocates once `out` has room.
+    // Audio-safe if `out` has room.
     void appendReleases (juce::MidiBuffer& out, int sample, ReleaseOptions options = {}) const noexcept
     {
         forEachRelease ([&] (const juce::MidiMessage& m) { out.addEvent (m, sample); }, options);

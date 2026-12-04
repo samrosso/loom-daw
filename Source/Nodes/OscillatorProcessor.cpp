@@ -22,10 +22,8 @@ enum Row
     NumRows
 };
 
-// The Custom mip level for a sub-oscillator stepping `increment` cycles per
-// sample: the first level whose top harmonic, 1024 >> L, sits at or under
-// Nyquist, 0.5 / increment. That is L >= 11 + log2 (increment), read off
-// frexp so it costs no log. See the Custom band-limiting DESIGN NOTE.
+// Custom mip level whose top harmonic fits Nyquist.
+// See the Custom band-limiting DESIGN NOTE.
 forcedinline int mipLevelFor (double increment) noexcept
 {
     int e = 0;
@@ -34,15 +32,8 @@ forcedinline int mipLevelFor (double increment) noexcept
     return juce::jlimit (0, OscillatorProcessor::kMipLevels - 1, level);
 }
 
-// PolyBLEP (polynomial band-limited step) correction, applied at each
-// discontinuity a naive Square/Saw/Triangle waveform has - t is the phase
-// position, normalized to [0, 1), of the sample nearest the discontinuity;
-// dt is the oscillator's per-sample phase increment (cycles/sample), which
-// also sets how many samples either side of the discontinuity get
-// corrected. Reference: Valimaki & Huovilainen, "Antialiasing Oscillators
-// in Subtractive Synthesis" (IEEE Signal Processing Magazine, 2007) - the
-// standard, widely-used closed-form 2-sample correction, needing no extra
-// state beyond phase/increment a naive oscillator already tracks.
+// PolyBLEP step correction. t is phase, dt increment.
+// Valimaki & Huovilainen, 2007.
 forcedinline float polyBlep (double t, double dt)
 {
     if (t < dt)
@@ -58,12 +49,8 @@ forcedinline float polyBlep (double t, double dt)
     return 0.0f;
 }
 
-// PolyBLAMP: the integral of polyBlep() above, the matching 2-sample
-// correction for a corner (a slope change) instead of a step. Same t/dt
-// convention. Scaled like polyBlep (a step of 2), so a slope change of
-// s per cycle is corrected by (s / 2) * dt * polyBlamp. Peaks at 1/3 on the
-// corner itself. Esqueda, Valimaki & Bilbao, "Rounding Corners with BLAMP"
-// (DAFx-16).
+// PolyBLAMP corner correction, scaled like polyBlep.
+// Esqueda, Valimaki & Bilbao, DAFx-16.
 forcedinline double polyBlamp (double t, double dt)
 {
     if (t < dt)
@@ -79,14 +66,8 @@ forcedinline double polyBlamp (double t, double dt)
     return 0.0;
 }
 
-// sin (2 pi phase) for a phase in [0, 1], as a polynomial instead of
-// std::sin: the Sine waveform's whole per-sample cost was that one library
-// call, and the 4x oversampled FM path pays it four times over. The phase is
-// folded onto a quarter wave (sin (2 pi p) == -sin (2 pi t) for t = p - 0.5,
-// and sin is symmetric about a quarter turn), then a degree-15 odd Taylor
-// series runs on [-pi/2, pi/2], where its truncation error is below 1e-11:
-// far inside float precision, so the result is std::sin to within one ulp
-// (OscillatorProcessorTests' sine accuracy test holds it to 1e-6).
+// Polynomial sine: std::sin dominated the cost.
+// Within one ulp, tested to 1e-6.
 forcedinline float fastSine (double phase) noexcept
 {
     double t = phase - 0.5;
@@ -107,18 +88,13 @@ forcedinline float fastSine (double phase) noexcept
     return (float) -poly;
 }
 
-// (phase + offset) wrapped into [0, 1), for a phase in [0, 1] and an offset
-// in [0, 1). Bit-identical to the std::fmod (x, 1.0) it replaces: for x in
-// [1, 2) both are the exact x - 1.
+// Bit-identical to fmod for this range.
 forcedinline double wrapPhaseSum (double x) noexcept
 {
     return x >= 1.0 ? x - 1.0 : x;
 }
 
-// The highest per-sample phase step any sub-oscillator may take: just under
-// Nyquist. Nothing used to bound the pitch at all, and note 127 with Coarse
-// Tune up asks for more than the sample rate itself. Above half the sample
-// rate every waveform is pure aliasing.
+// Above Nyquist everything is aliasing.
 constexpr double maxPhaseIncrement = 0.49;
 
 forcedinline double clampIncrement (double increment) noexcept
@@ -126,26 +102,20 @@ forcedinline double clampIncrement (double increment) noexcept
     return increment < maxPhaseIncrement ? increment : maxPhaseIncrement;
 }
 
-// Where each unison sub-oscillator's phase starts on a fresh note, added to
-// the Phase knob: the fractional parts of u times the golden ratio's
-// conjugate. Irregular on purpose: an even 1/N spread would cancel every
-// harmonic but multiples of N for a saw at zero detune, turning the stack
-// into a saw at N times the pitch. Sub-oscillator 0 starts at offset 0, so a
-// single-voice oscillator is unchanged.
+// Golden-ratio phase offsets. An even spread
+// would cancel harmonics. Voice 0 stays at 0.
 constexpr std::array<double, (size_t) OscillatorProcessor::maxUnisonVoices> unisonStartPhase {
     0.0, 0.6180339887, 0.2360679775, 0.8541019662, 0.4721359550, 0.0901699437, 0.7082039325
 };
 
-// 1 / sqrt (N) for N unison sub-oscillators, see the class doc comment.
-// How a voice renders this block once the FM pre-pass has run for it. See
-// processBlock's FM DESIGN NOTE.
+// How a voice renders after the FM pre-pass.
 enum class FmRender : uint8_t
 {
-    None,      // the plain render alone; the pre-pass did not run for it
-    Warming,   // plain audible while the decimator is fed for the first time
-    Engaged,   // the decimated FM render alone
-    FadeIn,    // crossfading plain -> FM, then FM
-    FadeOut    // crossfading FM -> plain, then plain
+    None,      // plain only.
+    Warming,   // feeding the decimator.
+    Engaged,   // FM only.
+    FadeIn,    // plain to FM.
+    FadeOut    // FM to plain.
 };
 
 forcedinline float unisonGainFor (int count) noexcept
@@ -153,8 +123,7 @@ forcedinline float unisonGainFor (int count) noexcept
     return 1.0f / std::sqrt ((float) count);
 }
 
-// One read of a single-cycle table: wrapped linear interpolation. Shared
-// by renderWaveform and the Custom block run, so both stay bit-identical.
+// Shared, so both paths stay bit-identical.
 forcedinline float tableSample (const float* table, double phase) noexcept
 {
     constexpr int mask = OscillatorProcessor::kWavetableSize - 1;
@@ -165,19 +134,9 @@ forcedinline float tableSample (const float* table, double phase) noexcept
                     + table[(i0 + 1) & mask] * frac);
 }
 
-// `polyBlepDt` is the MAGNITUDE of the real per-sample phase delta actually
-// taken this sample - the nominal increment outside FM, but under FM
-// routinely much larger, and for part of every modulator cycle the
-// underlying step is negative (the pre-pass takes its absolute value before
-// passing it here). The PolyBLEP/BLAMP correction window and magnitude are
-// defined in terms of the actual step being corrected - see the FM
-// pre-pass's own call site for why the sign is stripped there.
-// `customTable` points at one cycle of OscillatorProcessor::kWavetableSize
-// float samples - only read by the Waveform::Custom case, ignored by every
-// other, but passed unconditionally by all three call sites so the block's
-// published wavetable snapshot doesn't have to be re-loaded per sample.
-// forcedinline so the block render path, which calls this with a constant
-// `wave`, gets one tight loop per waveform with the switch folded away.
+// `polyBlepDt` is the real step's magnitude.
+// `customTable` is only for Custom.
+// forcedinline folds the switch away.
 forcedinline float renderWaveform (OscillatorProcessor::Waveform wave, double phase, double polyBlepDt,
                                    double pulseWidth, juce::Random& noiseRandom, const float* customTable)
 {
@@ -201,13 +160,7 @@ forcedinline float renderWaveform (OscillatorProcessor::Waveform wave, double ph
 
         case OscillatorProcessor::Waveform::Triangle:
         {
-            // Naive triangle, sine-aligned: 0 at phase 0, +1 at a quarter,
-            // -1 at three quarters. Its slope flips by 8 per cycle at each
-            // corner, so each gets a 4 * dt PolyBLAMP rounding: down at the
-            // peak, up at the trough. This replaced a leaky-integrated
-            // square, which peaked at only +-0.76 with curved ramps, started
-            // every note on a DC offset, and under FM integrated with the
-            // nominal step so it was no longer a modulated triangle.
+            // Sine-aligned naive triangle with BLAMP corners.
             double value = phase < 0.25 ? 4.0 * phase
                          : phase < 0.75 ? 2.0 - 4.0 * phase
                                         : 4.0 * phase - 4.0;
@@ -222,11 +175,7 @@ forcedinline float renderWaveform (OscillatorProcessor::Waveform wave, double ph
 
         case OscillatorProcessor::Waveform::Custom:
         {
-            // Wrapped linear interpolation into the pre-rendered single-cycle
-            // table, from the mip level band-limited for this step (see the
-            // Custom band-limiting DESIGN NOTE). `phase` is already [0, 1)
-            // at every call site; the mask still guards the i0+1 read
-            // wrapping the cycle.
+            // Mip-limited table; the mask guards i0+1.
             if (customTable == nullptr)
                 return 0.0f;
 
@@ -239,10 +188,7 @@ forcedinline float renderWaveform (OscillatorProcessor::Waveform wave, double ph
     }
 }
 
-// One sub-oscillator's run of `count` plain (non-FM) samples, added into
-// `dst`, for the block render path. Exactly the per-sample path's own
-// arithmetic in its own order: render at the current phase, then advance and
-// wrap. `pulseWidth` is per sample, only read by Square.
+// Block path, matching per-sample arithmetic exactly.
 template <OscillatorProcessor::Waveform wave>
 forcedinline void renderPlainRun (float* dst, int count, double& phaseInOut, double increment,
                                   const float* pulseWidth, juce::Random& noiseRandom,
@@ -250,7 +196,7 @@ forcedinline void renderPlainRun (float* dst, int count, double& phaseInOut, dou
 {
     double ph = phaseInOut;
 
-    // Custom: the increment is fixed for the run, so its mip level is too.
+    // Fixed increment, so the mip level is fixed.
     if constexpr (wave == OscillatorProcessor::Waveform::Custom)
     {
         if (customTable == nullptr)
@@ -279,8 +225,7 @@ forcedinline void renderPlainRun (float* dst, int count, double& phaseInOut, dou
     phaseInOut = ph;
 }
 
-// renderPlainRun with the waveform picked at run time. Noise falls back to
-// Sine: every caller keeps Noise off the block render path.
+// Noise falls back to Sine; it never gets here.
 forcedinline void renderRun (OscillatorProcessor::Waveform wave, float* dst, int count, double& phase, double increment,
                              const float* pulseWidth, juce::Random& noiseRandom, const float* customTable) noexcept
 {
@@ -297,10 +242,8 @@ forcedinline void renderRun (OscillatorProcessor::Waveform wave, float* dst, int
     }
 }
 
-// Unison Blend's two weights and the gain that normalises them: the centre
-// sub(s) fade out above Blend 0.5, the outer ones below it. Blend 0.5 is
-// weight 1 everywhere and gain 1/sqrt(N), today's sound. With no outer
-// subs (1 or 2 voices) the centre weight stays 1, or Blend 1 would mute.
+// Blend weights and normalising gain.
+// Without outer subs, centre stays 1.
 forcedinline void blendWeights (float blend, int centreCount, int outerCount,
                                 float& centreW, float& outerW, float& gain) noexcept
 {
@@ -310,9 +253,7 @@ forcedinline void blendWeights (float blend, int centreCount, int outerCount,
     gain = sumSq > 0.0f ? 1.0f / std::sqrt (sumSq) : 0.0f;
 }
 
-// One sub's left/right weight: its Blend weight, panned by Spread with the
-// node's linear balance law, so the centre sub (spread fraction 0) is
-// exactly its Blend weight on both sides.
+// Sub's left/right weight, Blend then Spread.
 forcedinline void subWeights (double spreadFraction, float spread, float blendW, float& wL, float& wR) noexcept
 {
     const float x = (float) (2.0 * spreadFraction) * spread;
@@ -320,8 +261,7 @@ forcedinline void subWeights (double spreadFraction, float spread, float blendW,
     wR = blendW * (1.0f + juce::jmin (0.0f, x));
 }
 
-// A voice's layers on one channel: A/B Mix, then Ring toward A x B, then
-// the Sub on top. `a` and `b` are the normalised unison sums.
+// A/B Mix, then Ring, then Sub.
 forcedinline float combineLayers (float a, float b, float sub, float mix, float ring, float subG) noexcept
 {
     float v = a + (b - a) * mix;
@@ -329,9 +269,7 @@ forcedinline float combineLayers (float a, float b, float sub, float mix, float 
     return v + sub * subG;
 }
 
-// Per block, how the unison subs spread: each sub's spread fraction in
-// [-0.5, 0.5] after Detune Curve, and which form the centre group Blend
-// keeps (the one or two closest to the voice's own pitch).
+// Per-block unison spread layout.
 struct UnisonLayout
 {
     int count = 1;
@@ -348,8 +286,7 @@ UnisonLayout makeUnisonLayout (int count, bool superCurve) noexcept
     double smallest = 1.0;
     for (int u = 0; u < count; ++u)
     {
-        // The linear fraction is exactly the expression every pitch site
-        // used before the overhaul, so Linear stays bit-identical.
+        // Linear matches older builds bit for bit.
         double f = count > 1 ? ((double) u / (double) (count - 1) - 0.5) : 0.0;
         if (superCurve && f != 0.0)
             f = (f < 0.0 ? -0.5 : 0.5) * std::pow (std::abs (2.0 * f), 1.5);
@@ -366,14 +303,13 @@ UnisonLayout makeUnisonLayout (int count, bool superCurve) noexcept
     return l;
 }
 
-// A param is moving this block: a router ramp is pending or its smoother
-// has not reached its target.
+// Ramp pending or smoother not settled.
 forcedinline bool isMoving (const ModulatableParam& p) noexcept
 {
     return p.rampSamplesThisBlock() > 0 || p.getCurrentValue() != p.getTargetValue();
 }
 
-// Away from its `off` value, or moving: the feature it drives is engaged.
+// Not at `off`, or moving.
 forcedinline bool isEngaged (const ModulatableParam& p, float off) noexcept
 {
     return isMoving (p) || p.getCurrentValue() != off;
@@ -383,9 +319,7 @@ forcedinline bool isEngaged (const ModulatableParam& p, float off) noexcept
 
 std::vector<CurveLfoPoint> OscillatorProcessor::defaultWaveformCurve()
 {
-    // A bipolar, DC-free triangle: 0 -> +1 -> 0 -> -1 across the cycle, with
-    // the closing segment carrying -1 back to 0. Zero tension everywhere, so
-    // it reads as a plain connect-the-dots shape the moment the editor opens.
+    // DC-free triangle with zero tension.
     return { { 0.0f, 0.0f, 0.0f }, { 0.25f, 1.0f, 0.0f },
              { 0.5f, 0.0f, 0.0f }, { 0.75f, -1.0f, 0.0f } };
 }
@@ -399,10 +333,7 @@ OscillatorProcessor::OscillatorProcessor()
       mipWork ((size_t) kWavetableSize * 2)
 {
     static_assert (kWavetableSize == 2048, "mipFft's order and mipLevelFor assume a 2048 table");
-    // Publish the default shape so the first block already has a real
-    // Custom wavetable to read - GraphModel::addLiveNode overwrites it with
-    // the descriptor's own oscillatorWaveform right after construction, but a
-    // bare processor in a test never gets that call.
+    // Default table, for processors without a descriptor.
     setWaveformCurve (defaultWaveformCurve());
 }
 
@@ -456,10 +387,7 @@ void OscillatorProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     lastPmOffset = 0.0f;
     fmEngagedLastBlock = false;
 
-    // No latency is reported, though the FM path's decimation filter delays
-    // that path by roughly half the Oversampling round-trip figure (only
-    // the DOWN half of each per-voice instance is in the signal path). See
-    // the latency DESIGN NOTE in the header.
+    // Unreported FM latency, see the header.
     setLatencySamples (0);
 }
 
@@ -510,7 +438,7 @@ void OscillatorProcessor::setParamValue (uint32_t paramId, float value)
 void OscillatorProcessor::setWaveformCurve (const std::vector<CurveLfoPoint>& points)
 {
     if (points.empty())
-        return;   // a curve can never have zero points to evaluate - see CurveLfoProcessor::setCurve's own contract
+        return;   // curves need points
 
     const int count = juce::jmin (static_cast<int> (points.size()), CurveLfoProcessor::maxPoints);
 
@@ -522,9 +450,7 @@ void OscillatorProcessor::setWaveformCurve (const std::vector<CurveLfoPoint>& po
             evaluateCurve (points.data(), count, phase));
     }
 
-    // The mip set, see the Custom band-limiting DESIGN NOTE. Bins come out
-    // interleaved re/im, 0 to N/2; the inverse reads only those and scales
-    // by 1/N itself, in every JUCE FFT engine.
+    // Mip set. Bins are interleaved re/im; JUCE scales 1/N.
     std::fill (mipSpectrum.begin(), mipSpectrum.end(), 0.0f);
     std::copy (target.table.begin(), target.table.begin() + kWavetableSize, mipSpectrum.begin());
     mipFft->performRealOnlyForwardTransform (mipSpectrum.data(), true);
@@ -611,8 +537,8 @@ void OscillatorProcessor::removeHeldNote (int note) noexcept
     numHeldNotes = kept;
 }
 
-// Points `v` at `note`, sliding there from `fromPitch` over the Glide time,
-// or landing at once when Glide is 0 or there is nowhere to slide.
+// Points `v` at `note`, gliding from `fromPitch`.
+// Glide 0 lands at once.
 void OscillatorProcessor::glideVoiceTo (Voice& v, int note, double fromPitch) noexcept
 {
     v.note = note;
@@ -641,8 +567,7 @@ void OscillatorProcessor::seedDrift (Voice& v) noexcept
     v.driftCountdown = (int) (currentSampleRate * (0.4 + 0.6 * driftRandom.nextDouble()));
 }
 
-// Drift's wander, once per block: each sub eases toward its target with a
-// 250 ms time constant, and the targets are redrawn every 0.4-1 s.
+// Once per block, 250 ms easing.
 void OscillatorProcessor::updateDrift (int numSamples, int unisonCount) noexcept
 {
     if (driftAmount.load (std::memory_order_relaxed) <= 0.0f)
@@ -667,9 +592,7 @@ void OscillatorProcessor::updateDrift (int numSamples, int unisonCount) noexcept
     }
 }
 
-// Mono and Legato: one held voice moves from key to key, last note
-// priority. With nothing held the note starts a voice the Poly way, so
-// released tails ring out on their own slots.
+// Mono and Legato: one voice, last note priority.
 void OscillatorProcessor::handleMonoNoteOn (int note, float velocity)
 {
     pushHeldNote (note);
@@ -685,7 +608,7 @@ void OscillatorProcessor::handleMonoNoteOn (int note, float velocity)
     glideVoiceTo (*held, note, held->pitch);
     if (static_cast<VoiceMode> (voiceMode.load (std::memory_order_relaxed)) == VoiceMode::Mono)
     {
-        // Retrigger from the current level, like a Reset Phase off retrigger.
+        // Retrigger from the current level.
         held->phase = EnvelopePhase::Attack;
         held->velocityTarget = velocity;
     }
@@ -697,7 +620,7 @@ void OscillatorProcessor::handleMonoNoteOn (int note, float velocity)
 
 void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
 {
-    // Velocity amount 1 passes the note's velocity through unchanged.
+    // Amount 1 passes velocity unchanged.
     const float amount = juce::jlimit (0.0f, 1.0f, velocityAmount.load (std::memory_order_relaxed));
     const float velocity = (1.0f - amount) + amount * rawVelocity;
 
@@ -716,9 +639,7 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
         pushHeldNote (note);
     }
 
-    // Glide source: the newest voice's sounding pitch while it still plays,
-    // else the last note played. Legato glide mode slides only while some
-    // other key is still held.
+    // Glide from the newest voice, else last note.
     bool otherHeld = false;
     for (const auto& v : voices)
         if (v.active && v.phase != EnvelopePhase::Release && v.note != note) { otherHeld = true; break; }
@@ -731,19 +652,13 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
     // Voices caps how many slots a new note may take.
     const int limit = juce::jlimit (1, numVoices, polyphony.load (std::memory_order_relaxed));
 
-    // Same retrigger-in-place / free-voice / oldest-steal priority as
-    // SamplerProcessor::handleNoteOn - see that function's own comment for
-    // the rationale - EXCEPT when Reset Phase is on (see below).
+    // Retrigger, free voice, then steal, as Sampler does.
     const bool resetPhaseOn = resetPhaseEnabled.load (std::memory_order_relaxed) != 0;
 
     Voice* target = nullptr;
 
-    // Always On is monophonic, last note wins. handleNoteOff swallows every
-    // note-off while it is set, so without this each played note would hold
-    // forever and stack on top of the previous ones. Every other still-
-    // sounding voice is released here on Always On's fixed declick fade (see
-    // processBlock), crossfading into the new note. A same-pitch voice is
-    // left alone: the paths below retrigger or release it themselves.
+    // Always On is mono: release other voices,
+    // else notes stack forever.
     if (alwaysOnEnabled.load (std::memory_order_relaxed) != 0)
         for (auto& v : voices)
             if (v.active && v.note != note && v.phase != EnvelopePhase::Release)
@@ -751,18 +666,8 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
 
     if (resetPhaseOn)
     {
-        // Reset Phase on: never retrigger a still-sounding voice in place.
-        // Any voice already sounding this pitch is sent to Release so its
-        // tail rings out naturally on its own slot, and the new note always
-        // starts on a fresh (or, only when every voice is busy, a stolen)
-        // voice via the freshStart path below. That makes the note-on onset
-        // identical every time - unisonPhase snaps to the Phase knob with
-        // the envelope masking the snap from 0. The previous approach
-        // (retrigger in place, then crossfade the new phase in over ~0.7ms)
-        // could not: it blended the reset phase against wherever the old
-        // note's free-running phase happened to be - unpredictable, and
-        // partially cancelling mid-crossfade, so the onset clicked by a
-        // different amount on every note.
+        // DESIGN NOTE: Reset Phase never retriggers in place.
+        // Crossfading old phases clicked unpredictably.
         for (auto& v : voices)
             if (v.active && v.note == note && v.phase != EnvelopePhase::Release)
                 v.phase = EnvelopePhase::Release;
@@ -777,8 +682,7 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
         for (int i = 0; i < limit; ++i)
             if (! voices[(size_t) i].active) { target = &voices[(size_t) i]; break; }
 
-    // Every voice busy: steal the quietest releasing voice first, since it
-    // is already on its way out, and only then the oldest held one.
+    // Steal releasing voices before held ones.
     if (target == nullptr)
     {
         float quietest = std::numeric_limits<float>::max();
@@ -809,27 +713,14 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
     target->voiceOrder = ++nextVoiceOrder;
     target->heldByPedal = false;
 
-    // freshStart: this voice begins from scratch - unisonPhase snapped to
-    // the Phase knob, envelope from 0. True for a genuinely idle voice
-    // always, and for EVERY Reset-Phase note-on (including the rare
-    // all-voices-busy steal), which is what gives Reset Phase its
-    // identical-every-time onset.
-    //
-    // A Reset Phase OFF retrigger-in-place or steal is NOT a fresh start:
-    // it deliberately leaves unisonPhase running for waveform continuity
-    // (LfoProcessor's MIDI retrigger is the only precedent that resets
-    // phase - a different musical choice there) and keeps its current
-    // envelopeLevel as the Attack stage's starting point. Forcing the
-    // envelope to 0 there is a one-sample amplitude jump the Attack knob
-    // can never mask - a click; starting Attack from wherever the envelope
-    // already sits makes it a slope change instead, the way Serum's
-    // envelope avoids the same click on retrigger.
+    // freshStart snaps phase and zeroes envelope.
+    // Otherwise phase runs on. And Attack starts
+    // from the current level, avoiding a click.
     const bool freshStart = ! wasActive || resetPhaseOn;
 
     if (freshStart)
     {
-        // Each sub-oscillator at the Phase knob plus its own fixed spread
-        // offset - see unisonStartPhase.
+        // Phase knob plus each sub's offset.
         const double startPhase = (double) phaseOffset.load (std::memory_order_relaxed);
         for (size_t u = 0; u < target->unisonPhase.size(); ++u)
         {
@@ -839,23 +730,13 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
         target->subPhase = startPhase;
         seedDrift (*target);
 
-        // Envelope from 0 so snapping unisonPhase is silent at the instant
-        // it happens (the raw waveform value there is multiplied by 0). For
-        // an idle voice this is just prior behavior; for a Reset-Phase
-        // steal of a still-sounding voice it briefly cuts that voice's tail
-        // - the accepted cost of an identical onset when every voice is
-        // busy. An idle voice can still arrive here with a tiny non-zero
-        // level from floating-point Release overshoot; this pins it to 0.
-        // The velocity can jump with it, the level being 0.
+        // Zero level hides the phase snap.
         target->envelopeLevel = 0.0f;
         target->velocityGain = velocity;
     }
 
-    // A new phase trajectory: a fresh start, or a steal by a different
-    // note. Its FM decimator must not carry the old trajectory's history,
-    // and any crossfade in flight belonged to the old one. The voice
-    // renders plain until the FM pre-pass has warmed it again. A same-pitch
-    // retrigger in place keeps both: the same tone continues.
+    // New trajectory: reset the FM decimator and fades.
+    // Same-pitch retrigger keeps them.
     if (freshStart || previousNote != note)
     {
         target->fmOversamplerWarm = false;
@@ -872,14 +753,11 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
 
 void OscillatorProcessor::handleNoteOff (int note)
 {
-    // Always On: note-off no longer gates volume - the voice keeps sounding
-    // until the transport itself stops (see processBlock's own alwaysOn
-    // handling). See alwaysOnEnabled's own doc comment in the header.
+    // Always On ignores note-off.
     if (alwaysOnEnabled.load (std::memory_order_relaxed) != 0)
         return;
 
-    // Mono and Legato: releasing the sounding key falls back to the newest
-    // key still held, gliding there; Mono retriggers on the way.
+    // Mono and Legato fall back to the newest held key.
     if (static_cast<VoiceMode> (voiceMode.load (std::memory_order_relaxed)) != VoiceMode::Poly)
     {
         removeHeldNote (note);
@@ -921,30 +799,10 @@ void OscillatorProcessor::handleSustainPedal (bool down)
             }
 }
 
-// DESIGN NOTE, FM render: with FM off, every voice renders inline in the
-// per-sample loop (or the block render path), exactly as before FM existed.
-// With FM on, a pre-pass renders each active voice's own carrier at 4x the
-// sample rate, phase-modulated by the shared upsampled FM In, and decimates
-// it through that voice's own persistent Oversampling instance (decimating
-// the unison sum equals decimating each sub-oscillator, the filter being
-// linear). juce::dsp::Oversampling has no "decimate this" entry point, so
-// each voice's instance is fed a silent block through processSamplesUp() to
-// get the oversampled buffer to write into. See the removed spec
-// 2026-08-24-oscillator-fm-design (git history) for why the factor is fixed
-// and why FM In and each voice have separate Oversampling instances.
-//
-// The carrier phase (Voice::unisonPhase) only ever advances at the plain
-// rate, in the per-sample loop. The pre-pass renders from a copy of it. So
-// a voice's plain and FM renders share one carrier at all times, and moving
-// between them needs no phase bookkeeping, only two things:
-//   - warming: a cold decimator outputs near silence for its own length,
-//     so a voice that is not warm (Voice::fmOversamplerWarm) spends one
-//     block feeding it while the plain render stays audible;
-//   - crossfading: the decimator delays its output by ~30 samples, so even
-//     warm, switching paths outright is a jump. Both directions crossfade
-//     over fmCrossfadeSamples, spanning blocks when they are shorter
-//     (Voice::fmCrossfadeSamplesRemaining).
-// While FM is on, a voice's pitch is its pitch at the start of the block.
+// DESIGN NOTE: FM renders at 4x in a pre-pass.
+// Only the per-sample loop advances the carrier.
+// Cold decimators warm first. Switches crossfade.
+// FM voices hold block-start pitch.
 void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     const int numSamples = buffer.getNumSamples();
@@ -955,8 +813,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         return;
     }
 
-    // Reconcile any de-smooth mode change and reset each param's per-block
-    // ramp cursor before anything reads a value this block.
+    // Reconcile modes and cursors before any read.
     gain.beginBlock();
     pan.beginBlock();
     coarseTune.beginBlock();
@@ -967,31 +824,17 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     for (auto* p : { &unisonSpread, &unisonBlend, &bCoarseTune, &bFineTune, &abMix, &ringAmount, &subGain })
         p->beginBlock();
 
-    // FM engagement is FM Amount alone, not bus-connected state - see the
-    // spec's DSP design section for why: Bus::isEnabled() reflects static
-    // bus layout, not whether an AudioProcessorGraph connection actually
-    // feeds it, so it can't tell "wired" from "not," and a
-    // silence-sniffing alternative risks its own audible click. FM Amount
-    // > 0 with nothing wired in deliberately still takes this path -
-    // silently un-modulated, not a bug.
+    // FM Amount alone engages, never bus state:
+    // that can't tell whether anything is wired.
     const float fmAmountTarget = fmAmount.getCurrentValue();
     const bool fmEngaged = fmAmountTarget != 0.0f && numSamples <= maxBlockSizeSeen;
 
-    // See processBlock's own DESIGN NOTEs above: fmJustEngaged catches the
-    // exact block FM Amount's ramp first leaves zero (rather than a
-    // note-on, which handleNoteOn already catches on its own), e.g. a
-    // user turning FM Amount up while notes are already held.
-    // fmJustDisengaged is its mirror image, catching the exact block FM
-    // Amount's ramp settles back to exactly zero on an already-engaged
-    // voice - what kicks off the fade-out crossfade below.
+    // Catch the blocks where FM engages or disengages.
     const bool fmJustEngaged = fmEngaged && ! fmEngagedLastBlock;
     const bool fmJustDisengaged = ! fmEngaged && fmEngagedLastBlock;
     fmEngagedLastBlock = fmEngaged;
 
-    // The processBlock buffer is shared in-place between input and output
-    // channels (JUCE convention: channel 0 starts as FM In's mono input,
-    // and must become the Left output by the time this function returns) -
-    // FM In MUST be read before anything clears/overwrites the buffer.
+    // Shared buffer: read FM In before overwriting.
     if (fmEngaged)
     {
         auto* fmBus = getBus (true, 0);
@@ -1010,14 +853,10 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const double subOctaves = subOctave.load (std::memory_order_relaxed) == 1 ? 2.0 : 1.0;
     const auto layout = makeUnisonLayout (voiceUnisonCount, detuneCurve.load (std::memory_order_relaxed) == 1);
 
-    // The wheel is stored normalised, so a Bend Range change re-scales a
-    // bend already held.
+    // Stored normalised, so Bend Range rescales held bends.
     pitchBendSemitones = pitchWheelNormalised * (double) bendRange.load (std::memory_order_relaxed);
 
-    // Waveform::Custom's mip set for this whole block - one claim of the
-    // latest snapshot, then read-only. Passed to every renderWaveform call
-    // unconditionally; only the Custom case dereferences it (see that
-    // function's own comment).
+    // Claim the mip set once per block.
     waveformTables.acquireLatest();
     const float* const customTable = waveformTables.readBuffer().table.data();
 
@@ -1026,40 +865,25 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float sustain = juce::jlimit (0.0f, 1.0f, sustainLevel.load (std::memory_order_relaxed));
     const float releaseSec = releaseMs.load (std::memory_order_relaxed) / 1000.0f;
     const float attackInc = attackSec > 0.0f ? (float) (1.0 / (attackSec * currentSampleRate)) : 1.0f;
-    // Same "size the decrement to Decay's own (1 - sustain) range" trick as
-    // SamplerProcessor::processBlock - see its own comment.
+    // As in SamplerProcessor::processBlock.
     const float decayRange = juce::jmax (0.0f, 1.0f - sustain);
     const float decayInc = decaySec > 0.0f && decayRange > 0.0f ? (float) (decayRange / (decaySec * currentSampleRate)) : decayRange;
     const float releaseInc = releaseSec > 0.0f ? (float) (1.0 / (releaseSec * currentSampleRate)) : 1.0f;
-    // A full-scale Sustain change glides over 5 ms - see the Sustain stage.
+    // Full-scale Sustain changes glide over 5 ms.
     const float sustainGlideInc = (float) (1.0 / (0.005 * currentSampleRate));
 
-    // Always On (see alwaysOnEnabled's own doc comment in the header): reads
-    // the transport's own isPlaying state - same getPlayHead()/getPosition()
-    // pattern LfoProcessor::processBlock already establishes, defaulting to
-    // "playing" when no host position is available at all (a bare processor
-    // outside the live graph, e.g. most of this file's own unit tests) so
-    // that default matches TransportState's own class-level default instead
-    // of silently never sounding.
+    // No host position means playing, as TransportState defaults.
     const bool alwaysOn = alwaysOnEnabled.load (std::memory_order_relaxed) != 0;
     bool isPlayingNow = true;
     if (auto* transportPlayHead = getPlayHead())
         if (const auto position = transportPlayHead->getPosition(); position.hasValue())
             isPlayingNow = position->getIsPlaying();
 
-    // A small, fixed (not user-adjustable) declick fade Always On uses in
-    // place of the bypassed Attack/Release knobs - see the per-sample
-    // envelope stage below and the two blocks just below this one.
+    // Always On's fixed declick fade.
     constexpr float alwaysOnFadeSeconds = 0.01f;
     const float alwaysOnRateInc = (float) (1.0 / (alwaysOnFadeSeconds * currentSampleRate));
 
-    // Always On was just switched off. Every note-off that arrived while it
-    // was on got swallowed (handleNoteOff), and the free-triggered drone
-    // never had one coming at all, so nothing would ever release these
-    // voices again: they sat in Sustain forever, a stuck note. Release them
-    // here, on the user's own Release knob now that the ADSR is back in
-    // charge. A key genuinely still held at this instant is released too;
-    // its swallowed note-off cannot be told apart from one still to come.
+    // Always On swallowed note-offs, so release now.
     if (! alwaysOn && alwaysOnLastBlock)
     {
         for (auto& v : voices)
@@ -1073,10 +897,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         if (! isPlayingNow)
         {
-            // Transport stopped: every currently-sounding voice fades out on
-            // the fixed declick rate above, regardless of how it got
-            // triggered (MIDI or the free-trigger below) - see
-            // alwaysOnEnabled's own doc comment.
+            // Stopped: fade every voice.
             for (auto& v : voices)
                 if (v.active && v.phase != EnvelopePhase::Release)
                     v.phase = EnvelopePhase::Release;
@@ -1084,26 +905,17 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
         else
         {
-            // Transport running and nothing is currently ramping up or
-            // holding (every active voice, if any, is already fading out) -
-            // free-trigger a voice at a fixed default pitch so this node
-            // plays with no MIDI input at all, same as a real note-on would
-            // (including the FM pre-pass below picking it up from the start).
+            // Running with nothing sustaining: start a drone.
             bool anySustaining = false;
             for (auto& v : voices)
                 if (v.active && v.phase != EnvelopePhase::Release) { anySustaining = true; break; }
             if (! anySustaining)
-                handleNoteOn (60, 1.0f);   // middle C - an arbitrary but fixed drone pitch
+                handleNoteOn (60, 1.0f);   // fixed drone pitch
         }
     }
 
-    // FM's engage and disengage edges. Done before anyVoiceNeedsPrePass is
-    // computed, since a fade-out is what keeps the pre-pass running once FM
-    // is off. Either edge can land while the opposite crossfade is still in
-    // flight (FM Amount is a modulation target, so an LFO can sweep it
-    // through zero). The crossfade then reverses in place: the new countdown
-    // is the complement of the old one, so the blend weight carries on from
-    // where it was. One that has not blended anything yet reverses into none.
+    // FM edges, before anyVoiceNeedsPrePass.
+    // An edge mid-crossfade reverses it in place.
     if (fmJustEngaged || fmJustDisengaged)
         for (size_t voiceIdx = 0; voiceIdx < voices.size(); ++voiceIdx)
         {
@@ -1115,8 +927,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
             if (fmJustDisengaged)
             {
-                // Only a warm voice had FM output on the air. A crossfade in
-                // flight here is a fade-in, since FM was on.
+                // Only warm voices had FM audible.
                 if (v.fmOversamplerWarm)
                 {
                     v.fmCrossfadeSamplesRemaining = fmCrossfadeSamples - remaining;
@@ -1125,20 +936,20 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
             else if (remaining > 0 && ! v.fmCrossfadeIsFadeIn)
             {
-                // Mid fade-out: its decimator was fed last block, still warm.
+                // Mid fade-out: still warm.
                 v.fmCrossfadeSamplesRemaining = fmCrossfadeSamples - remaining;
                 v.fmCrossfadeIsFadeIn = true;
             }
             else
             {
-                // Its decimator sat idle while FM was off, holding stale history.
+                // Idle decimator holds stale history.
                 voiceOversamplers[voiceIdx]->reset();
                 v.fmOversamplerWarm = false;
                 v.fmCrossfadeSamplesRemaining = 0;
             }
         }
 
-    // Env Out and Gate Out, written per sample into router-owned cells.
+    // Env Out and Gate Out cells, per sample.
     const int cellSamples = juce::jlimit (0, SourceValueBlock::maxSamples, numSamples);
     auto finishCells = [&] ()
     {
@@ -1150,8 +961,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
     };
 
-    // Gate Out: 1 while any voice is held, i.e. not yet released. It only
-    // moves on MIDI and at the block start, never inside the envelope.
+    // Gate is 1 while any voice is unreleased.
     auto computeGate = [this] () -> float
     {
         for (const auto& v : voices)
@@ -1160,11 +970,8 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         return 0.0f;
     };
 
-    // Idle fast path: nothing sounding, no MIDI to start anything, and FM
-    // not engaged (an engaged block still has to keep the shared FM In
-    // upsampler's filter fed). The buffer is already cleared; all that is
-    // left of the general path is advancing each param's smoother exactly
-    // as its per-sample loop would have.
+    // Idle fast path: only advance smoothers.
+    // Engaged FM must still feed its upsampler.
     if (! fmEngaged && midi.isEmpty())
     {
         bool anyActive = false;
@@ -1191,22 +998,15 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
     }
 
-    // Which overhaul stages run this block. Each is engaged while its param
-    // sits away from its "off" value or is still moving there, so a stage
-    // switching off has always faded to a no-op first. With all three off,
-    // both render paths run exactly their pre-overhaul arithmetic.
-    //   weighted: Unison Spread or Blend, so the A (and B) sums are stereo;
-    //   bOn:      A/B Mix or Ring, so Osc B renders;
-    //   subOn:    Sub Level.
+    // Stages run while off their "off" value or moving.
+    // All off keeps the original arithmetic.
     const bool weighted = voiceUnisonCount > 1 && (isEngaged (unisonSpread, 0.0f) || isEngaged (unisonBlend, 0.5f));
     const bool bOn = isEngaged (abMix, 0.0f) || isEngaged (ringAmount, 0.0f);
     const bool subOn = isEngaged (subGain, 0.0f);
     const bool layered = bOn || subOn;
 
-    // The stages' per-sample values, read off their smoothers up front so the
-    // FM pre-pass and both render paths see one sequence. A stage that is
-    // off only advances its smoothers. An oversize block cannot hold rows:
-    // the per-sample loop reads the smoothers directly instead.
+    // Read stage values up front, so all paths agree.
+    // Oversize blocks read smoothers directly.
     const bool rowsFilled = numSamples <= blockScratch.getNumSamples();
     float* const spreadRow = blockScratch.getWritePointer (RowSpread);
     float* const blendRow = blockScratch.getWritePointer (RowBlend);
@@ -1240,8 +1040,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 blendWeights (blendRow[i], layout.centreCount, layout.outerCount, centreWRow[i], outerWRow[i], unisonGainRow[i]);
     }
 
-    // Drift, once per block. Its cents feed the per-block pitch cache and
-    // the FM pre-pass; its ratios feed per-sample pitch.
+    // Drift, once per block.
     updateDrift (numSamples, voiceUnisonCount);
     const double driftDepth = (double) driftAmount.load (std::memory_order_relaxed) * maxDriftCents;
     std::array<std::array<double, (size_t) maxUnisonVoices>, (size_t) numVoices> driftCents {};
@@ -1262,11 +1061,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
         }
 
-    // What the FM pre-pass below produced for each voice this block. None
-    // means the voice takes the plain render. fmOut is the decimated FM
-    // render per channel, fmIncrement the block-start carrier increments it
-    // used, and the crossfade pair places this block's samples within a
-    // crossfade.
+    // Pre-pass results per voice. None renders plain.
     std::array<FmRender, numVoices> fmRender {};
     std::array<const float*, numVoices> fmOutL {};
     std::array<const float*, numVoices> fmOutR {};
@@ -1275,10 +1070,8 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     std::array<std::array<double, (size_t) maxUnisonVoices>, (size_t) numVoices> fmIncrement {};
     bool fmAmountConsumed = false;
 
-    // The pre-pass runs while FM is engaged, and after it disengages until
-    // every fade-out is done. An oversize block skips it: the scratch and
-    // the Oversampling instances are sized to maxBlockSizeSeen, and their
-    // bounds checks are jassert-only.
+    // Runs until every fade-out ends. Skips oversize blocks:
+    // their bounds checks are jassert-only.
     bool anyVoiceNeedsPrePass = fmEngaged;
     if (! anyVoiceNeedsPrePass && numSamples <= maxBlockSizeSeen)
         for (auto& v : voices)
@@ -1289,21 +1082,18 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const int factor = 1 << fmOversampleFactorExponent;
         const int osSamples = numSamples * factor;
 
-        // FM Amount per sample, so a drag or a modulation route sweeps the
-        // depth instead of stepping it at each block, which phase modulation
-        // would turn into a jump in the waveform. Consumed here, so the
-        // per-sample loop must not advance it again.
+        // Per sample, so depth sweeps don't jump.
+        // Consumed here: don't advance it again.
         float* const fmAmountRun = blockScratch.getWritePointer (RowFmAmount);
         for (int i = 0; i < numSamples; ++i)
             fmAmountRun[i] = fmAmount.getNextValue();
         fmAmountConsumed = true;
 
-        // The phase offset every voice reads, in cycles. Zero through a
-        // fade-out, where the pre-pass only keeps the decimators fed.
+        // Zero during fade-out, only feeding decimators.
         float* const pm = pmScratch.getWritePointer (0);
         if (fmEngaged)
         {
-            // Its history is stale from whenever FM was last on.
+            // Stale from whenever FM was last on.
             if (fmJustEngaged)
                 fmInUpsampler->reset();
 
@@ -1318,8 +1108,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             std::fill (pm, pm + osSamples, 0.0f);
         }
 
-        // 12-TET, A4=440Hz, plus Coarse/Fine Tune and the wheel, one
-        // block-level snapshot for the whole pre-pass.
+        // 12-TET plus tunes and wheel, once per pre-pass.
         const double tuneSemitones = (double) coarseTune.getCurrentValue()
                                    + (double) fineTune.getCurrentValue() / 100.0 + pitchBendSemitones;
         const double detuneCents = (double) unisonDetuneCents.getCurrentValue();
@@ -1350,7 +1139,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 fmIncrement[(size_t) voiceIdx][(size_t) u] = increment;
                 const double osIncrement = increment / (double) factor;
 
-                // A copy: the per-sample loop advances the real carrier.
+                // A copy: the real carrier advances elsewhere.
                 double ph = v.unisonPhase[(size_t) u];
                 double previousOffset = (double) lastPmOffset;
 
@@ -1360,13 +1149,9 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                     double rendered = ph + offset;
                     rendered -= std::floor (rendered);
                     if (rendered >= 1.0)
-                        rendered = 0.0;   // a tiny negative sum rounds up to exactly 1
+                        rendered = 0.0;   // tiny negatives can round to 1
 
-                    // PolyBLEP's window is the real phase step into this
-                    // sample, which the modulation can widen, shrink or
-                    // reverse. abs() keeps the window positive, and the
-                    // floor avoids dividing by ~0 where it cancels the
-                    // carrier's own step.
+                    // Window is the real step, kept positive and nonzero.
                     const double polyBlepDt = juce::jmax (1.0e-6, std::abs (osIncrement + offset - previousOffset));
                     previousOffset = offset;
 
@@ -1405,11 +1190,10 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             {
                 for (int k = 0; k < osSamples; ++k)
                     genL[k] *= unisonGain;
-                std::copy (genL, genL + osSamples, genR);   // keeps the right decimator warm
+                std::copy (genL, genL + osSamples, genR);   // right decimator stays warm
             }
 
-            // processSamplesDown takes a non-const lvalue reference, so the
-            // sub-block view needs a name.
+            // processSamplesDown needs an lvalue.
             auto downBlock = genBlock.getSubBlock (0, (size_t) numSamples);
             os.processSamplesDown (downBlock);
             fmOutL[(size_t) voiceIdx] = genBlock.getChannelPointer (0);
@@ -1417,7 +1201,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
             if (fmEngaged && ! v.fmOversamplerWarm)
             {
-                // Its output is discarded this block; the fade-in starts next.
+                // Discarded; the fade-in starts next block.
                 fmRender[(size_t) voiceIdx] = FmRender::Warming;
                 v.fmCrossfadeSamplesRemaining = fmCrossfadeSamples;
                 v.fmCrossfadeIsFadeIn = true;
@@ -1445,13 +1229,8 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         lastPmOffset = 0.0f;
     }
 
-    // Plain path pitch cache: coarse/fine/detune are smoothed and static
-    // most blocks, so std::pow runs once per voice and sub-oscillator here
-    // instead of every sample. Recomputed again whenever a note-on or the
-    // wheel changes a voice's pitch mid-block (handleMidiUpTo), since a
-    // freshly triggered voice must not play its previous note's pitch. A
-    // voice whose FM trajectory a note-on just replaced falls back to this
-    // path too. Osc B and the Sub get theirs only while they render.
+    // Pitch cache, avoiding per-sample std::pow.
+    // Recomputed when MIDI changes pitch mid-block.
     std::array<std::array<double, (size_t) maxUnisonVoices>, (size_t) numVoices> nonFmIncrement {};
     std::array<std::array<double, (size_t) maxUnisonVoices>, (size_t) numVoices> nonFmIncrementB {};
     std::array<double, (size_t) numVoices> nonFmIncrementSub {};
@@ -1466,8 +1245,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         {
             auto& v = voices[(size_t) voiceIdx];
 
-            // Only a sounding voice ever reads its entry, and a voice can
-            // only become active through a note-on, which re-runs this.
+            // Voices only activate via note-on, which recomputes.
             if (! v.active)
                 continue;
 
@@ -1494,14 +1272,8 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     };
     recomputeNonFmIncrement();
 
-    // DESIGN NOTE, per-sample pitch: whenever pitch moves inside this block
-    // - a router ramp or a smoother still gliding on Coarse/Fine/Detune or
-    // B's tuning, a voice mid-glide, or MIDI that may start a glide - every
-    // plain increment is recomputed per sample on the general loop. One
-    // exp2 per voice and sample gives the base increment; unison detune,
-    // drift and B's offset are ratios on top, the detune and B ones per
-    // sample only while they move. This closes status.md's old known gap:
-    // a knob drag or a Low quality route used to step pitch once per block.
+    // DESIGN NOTE: moving pitch is recomputed per sample.
+    // Static pitch uses the per-block cache.
     bool anyGliding = false;
     for (const auto& v : voices)
         if (v.active && v.glideSamplesLeft > 0) { anyGliding = true; break; }
@@ -1528,12 +1300,10 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         bRatio = std::exp2 (((double) bCoarseTune.getCurrentValue() + (double) bFineTune.getCurrentValue() / 100.0) / 12.0);
     }
 
-    // One sample of a voice's envelope. Returns false when the voice just
-    // finished its Release: it is now inactive and renders nothing for this
-    // sample or any later one. Shared by both render paths below.
+    // One envelope sample. False once Release finishes.
     auto advanceEnvelope = [&] (Voice& v) -> bool
     {
-        // A retrigger's new velocity glides in at the Sustain glide rate.
+        // Retrigger velocity glides in.
         if (v.velocityGain != v.velocityTarget)
         {
             const float delta = v.velocityTarget - v.velocityGain;
@@ -1545,13 +1315,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         if (alwaysOn)
         {
-            // The Attack/Decay/Sustain knobs are bypassed entirely - a
-            // voice just ramps to full level on the fixed declick rate
-            // and holds there (Attack/Decay/Sustain all collapse into
-            // this one branch; a voice already at 1.0 just stays
-            // there). Release still runs, on the same fixed rate rather
-            // than the user's Release knob - see alwaysOnRateInc's own
-            // comment above.
+            // Always On skips ADSR, using the declick rate.
             if (v.phase == EnvelopePhase::Release)
             {
                 v.envelopeLevel -= alwaysOnRateInc;
@@ -1593,16 +1357,13 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
             else
             {
-                // Sustain was raised above the level mid-Decay. The Sustain
-                // stage glides up to it rather than this snapping there.
+                // Sustain raised mid-Decay: glide, don't snap.
                 v.phase = EnvelopePhase::Sustain;
             }
         }
         else if (v.phase == EnvelopePhase::Sustain)
         {
-            // Glides to a changed Sustain instead of jumping: the knob is a
-            // plain atomic read once per block, so a drag or a modulation
-            // route used to step the level at every block boundary.
+            // Glide to a changed Sustain, avoiding steps.
             const float delta = sustain - v.envelopeLevel;
             if (std::abs (delta) <= sustainGlideInc)
                 v.envelopeLevel = sustain;
@@ -1627,9 +1388,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const bool monoMode = static_cast<VoiceMode> (voiceMode.load (std::memory_order_relaxed)) != VoiceMode::Poly;
     bool midiTouched = false;
 
-    // Applies every MIDI event due at or before sample `i`. Returns true if
-    // a note-on or the pitch wheel changed some voice's pitch. Shared by
-    // both render paths. See the MIDI DESIGN NOTE in the header.
+    // Applies events due by sample `i`. True if pitch changed.
     auto handleMidiUpTo = [&] (int i) -> bool
     {
         bool pitchChanged = false;
@@ -1639,8 +1398,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             const auto msg = (*midiIt).getMessage();
             if (msg.isNoteOn())
             {
-                // Always On with the transport stopped would release this
-                // voice again on the next block: a ~10 ms blip, never useful.
+                // Stopped Always On would only blip.
                 if (! alwaysOn || isPlayingNow)
                 {
                     handleNoteOn (msg.getNoteNumber(), msg.getFloatVelocity());
@@ -1655,7 +1413,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
             else if (msg.isPitchWheel())
             {
-                // 0..16383, centre 8192. Up and down reach the same range.
+                // 0..16383, centre 8192.
                 pitchWheelNormalised = (double) (msg.getPitchWheelValue() - 8192) / 8192.0;
                 pitchBendSemitones = pitchWheelNormalised * (double) bendRange.load (std::memory_order_relaxed);
                 pitchChanged = true;
@@ -1679,9 +1437,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
             else if (msg.isAllNotesOff())
             {
-                // Always On: see handleNoteOff's own comment - a mass
-                // note-off is still a note-off, so it doesn't gate the
-                // always-on voice either.
+                // Always On ignores mass note-offs too.
                 if (! alwaysOn)
                 {
                     for (auto& v : voices)
@@ -1695,8 +1451,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
             else if (msg.isAllSoundOff())
             {
-                // A panic: every voice cut on the spot, Always On included.
-                // The click is the accepted cost of a hard stop.
+                // Panic cuts everything; the click is accepted.
                 for (auto& v : voices)
                 {
                     v.active = false;
@@ -1711,31 +1466,10 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     float gateNow = computeGate();
 
-    // DESIGN NOTE, block render path: the per-sample loop further below
-    // walks every voice and every unison sub-oscillator once per SAMPLE,
-    // through a waveform switch and the FM blend bookkeeping. With no FM
-    // pre-pass this block, that is all overhead: each sub-oscillator is an
-    // independent recurrence. This path renders the same block voice by
-    // voice instead, one tight loop per sub-oscillator (renderPlainRun),
-    // cutting the block only where a MIDI event lands so events stay
-    // sample-accurate.
-    //
-    // It is bit-identical to the per-sample loop, by construction and by
-    // test (OscillatorProcessorTests' render path parity test, which
-    // forces the per-sample loop through forceGeneralRenderPath and
-    // compares every sample). Each float is produced by the same
-    // operations in the same order: sub-oscillators summed in index order,
-    // each through its Spread/Blend weights when weighted, then the unison
-    // gain, the layer mix, velocity and envelope, voices summed into the
-    // mix in index order, then gain/pan. Only the loop nesting changed.
-    //
-    // Excluded, and left on the per-sample loop:
-    //   - any block with an FM pre-pass (engaged, warming or crossfading);
-    //   - per-sample pitch (see its DESIGN NOTE above);
-    //   - Noise on A, or on a rendering B, whose voices share one
-    //     juce::Random, so its output depends on the order the voices draw
-    //     from it;
-    //   - a block larger than prepareToPlay() sized the scratch for.
+    // DESIGN NOTE: block path renders voice by voice.
+    // Bit-identical to the per-sample loop, tested.
+    // Excludes FM, moving pitch and oversize blocks.
+    // Also Noise: voices share one Random.
     const bool noiseInBlock = wave == Waveform::Noise || (bOn && bWave == Waveform::Noise);
     const bool useBlockPath = ! anyVoiceNeedsPrePass && ! perSamplePitch && ! noiseInBlock
                               && rowsFilled && ! forceGeneralRenderPath;
@@ -1757,7 +1491,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         float* const velocityRun = blockScratch.getWritePointer (RowVel);
         const float* const halfRun = blockScratch.getReadPointer (RowHalf);
 
-        // The smoothers advance once per sample whatever the voices do.
+        // Smoothers advance every sample regardless.
         for (int i = 0; i < numSamples; ++i)
         {
             const auto g = gain.getNextValue();
@@ -1770,8 +1504,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
         fmAmount.skip (numSamples);
 
-        // One oscillator's unison subs (A, or B) for `count` samples from
-        // `pos`, summed into dstL (and dstR when weighted) un-normalised.
+        // Sums one unison stack, un-normalised.
         auto renderStack = [&] (Waveform w, std::array<double, (size_t) maxUnisonVoices>& phases,
                                 const std::array<double, (size_t) maxUnisonVoices>& increments,
                                 float* dstL, float* dstR, int pos, int count)
@@ -1813,7 +1546,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 midiTouched = false;
             }
 
-            // The next event is strictly after `pos` now.
+            // The next event is strictly after `pos`.
             const int segmentEnd = midiIt != midiEnd ? juce::jmin (numSamples, (*midiIt).samplePosition)
                                                      : numSamples;
 
@@ -1830,8 +1563,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 if (! v.active)
                     continue;
 
-                // The envelope first: it decides how many samples of this
-                // segment the voice lives for.
+                // Envelope first: it decides the voice's sample count.
                 int count = 0;
                 for (int i = pos; i < segmentEnd; ++i)
                 {
@@ -1907,9 +1639,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 }
             }
 
-            // The pitch smoothers advance segment by segment, not up front:
-            // a note-on's recomputeNonFmIncrement() reads their current
-            // value, which has to be the value as of that note-on's sample.
+            // Skip per segment: note-ons read current values.
             coarseTune.skip (segmentEnd - pos);
             fineTune.skip (segmentEnd - pos);
             unisonDetuneCents.skip (segmentEnd - pos);
@@ -1942,13 +1672,8 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         // The general per-sample path.
         for (int i = 0; i < numSamples; ++i)
         {
-            // Sample-accurate MIDI, the same merged shape SamplerProcessor
-            // and LfoProcessor use: batching a block's events to sample 0
-            // would collapse a note-off and a same-pitch note-on into one
-            // instant, the new note doubling up over the old one's tail.
-            //
-            // A note-on or a wheel move changes some voice's pitch, so the
-            // plain pitch cache is refreshed before this sample reads it.
+            // Sample-accurate: batching would overlap same-pitch notes.
+            // Pitch changes refresh the cache.
             if (handleMidiUpTo (i))
                 recomputeNonFmIncrement();
             if (midiTouched)
@@ -2030,9 +1755,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                         v.pitch += v.glideStep;
                 }
 
-                // A note-on since the pre-pass that gave this voice a new
-                // trajectory cleared fmOversamplerWarm (handleNoteOn), so
-                // the voice drops back to the plain render.
+                // A new trajectory since the pre-pass renders plain.
                 const FmRender mode = v.fmOversamplerWarm ? fmRender[(size_t) voiceIdx] : FmRender::None;
 
                 const double base = perSamplePitch
@@ -2041,9 +1764,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                     : 0.0;
                 const auto& drifts = driftRatio[(size_t) voiceIdx];
 
-                // One oscillator's unison stack this sample, normalised,
-                // into outL (and outR when weighted). `render` false only
-                // advances the phases.
+                // `render` false only advances phases.
                 auto stack = [&] (Waveform w, std::array<double, (size_t) maxUnisonVoices>& phases,
                                   auto incrementForSub, bool render, float& outL, float& outR)
                 {
@@ -2079,8 +1800,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
                 if (mode == FmRender::None)
                 {
-                    // Symmetric unison spread around the voice's pitch, see
-                    // recomputeNonFmIncrement.
+                    // See recomputeNonFmIncrement for the spread.
                     stack (wave, v.unisonPhase,
                            [&] (int u) { return perSamplePitch ? clampIncrement (base * detuneRatio[(size_t) u] * drifts[(size_t) u])
                                                                : nonFmIncrement[(size_t) voiceIdx][(size_t) u]; },
@@ -2088,10 +1808,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 }
                 else
                 {
-                    // The pre-pass rendered the FM side from this carrier at
-                    // its block-start pitch, so the carrier advances at that
-                    // pitch here too. The plain side renders only where it
-                    // is heard.
+                    // Carrier matches the pre-pass's block-start pitch.
                     const bool crossfading = i < fmCrossfadeCount[(size_t) voiceIdx];
                     const bool plainHeard = mode == FmRender::Warming || mode == FmRender::FadeOut || crossfading;
 
@@ -2167,9 +1884,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     finishCells();
 
-    // UI envelope readout - see getCurrentEnvelopeLevel()'s doc comment.
-    // Picks the newest-triggered still-active voice by voiceOrder; -1 when
-    // none is active.
+    // Envelope of the newest active voice, else -1.
     const Voice* newest = nullptr;
     for (const auto& v : voices)
         if (v.active && (newest == nullptr || v.voiceOrder > newest->voiceOrder))

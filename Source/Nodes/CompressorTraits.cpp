@@ -8,19 +8,8 @@ namespace loom
 
 namespace
 {
-// M11 nodes: dynamics compressor, see CompressorProcessor.h. "Audio
-// In" (bus 0) then "Sidechain" (bus 1); order matters:
-// GraphModel::audioChannelRangeForPort assigns channel ranges by
-// walking `ports` in this exact declaration order, and JUCE numbers a
-// processor's channels contiguously by bus index, so bus 0's port
-// must be declared before bus 1's (same ordering contract
-// buildPluginAudioPorts's DESIGN NOTE documents for the plugin
-// sidechain case below). Unlike a plugin's optional bus, this one has
-// no enable/disable toggle: always declared, always live, silently
-// ignored by CompressorProcessor when nothing's wired into it (see
-// that class's "sidechain bus" DESIGN NOTE). Detect (Peak/RMS) is a
-// 2-choice stepped param; STEPPED_OPTION_LABELS["compressor"]["Detect"]
-// must match CompressorProcessor::DetectionMode's declaration order.
+// "Audio In" MUST precede "Sidechain": ranges follow declaration order.
+// Detect labels must match CompressorProcessor::DetectionMode order.
 void buildCompressor (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

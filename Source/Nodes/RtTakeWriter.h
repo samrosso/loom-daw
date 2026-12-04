@@ -10,29 +10,14 @@ namespace loom
 {
 
 /**
-    A take file writer the audio thread can feed without ever taking a lock.
-    Replaces juce::AudioFormatWriter::ThreadedWriter for the Recorder and
-    the Mixer's channel takes.
+    Lock-free take writer fed from the audio thread.
 
-    DESIGN NOTE, why not ThreadedWriter: its write() ends in
-    TimeSliceThread::notify(), which signals a juce::WaitableEvent, and that
-    locks a std::mutex. So every recording block took a lock on the audio
-    thread, one the writer thread also waits on. Here write() is a plain
-    AbstractFifo push and nothing more; the background thread finds new data
-    by polling every few milliseconds (useTimeSlice's return value), which
-    the 32768-sample FIFO (about 0.7 s at 48 kHz) absorbs easily.
+    DESIGN NOTE: ThreadedWriter::write() locks a mutex
+    via notify(). So this one polls instead.
+    DESIGN NOTE: dropped blocks become silence,
+    keeping the timeline.
 
-    DESIGN NOTE, a full FIFO keeps the timeline: when the disk falls behind
-    long enough to fill the FIFO, the block that does not fit is dropped as
-    before, but its length is remembered and written as silence once there
-    is room again. The take keeps its length and everything after the stall
-    stays in time, where the old drop made the file shorter and slid the
-    rest early. getDroppedSamples() reports the total for the log.
-
-    Ownership follows ThreadedWriter: the constructor takes the
-    AudioFormatWriter, the destructor (message thread, once the audio thread
-    has handed the writer back) drains the FIFO, writes any silence still
-    owed, and closes the file.
+    The destructor, on the message thread, drains and closes.
 */
 class RtTakeWriter final : private juce::TimeSliceClient
 {
@@ -54,7 +39,7 @@ public:
         while (writePendingData() == 0)
         {}
 
-        // Silence still owed from a stall the FIFO never had room to cover.
+        // Silence still owed from a stall.
         if (pendingGap > 0)
         {
             buffer.clear();
@@ -69,8 +54,7 @@ public:
         writer.reset();   // flushes and closes the file
     }
 
-    // Audio thread only. Never locks, allocates or blocks. Returns false
-    // when this block did not fit; it is then written later as silence.
+    // Audio thread. False means written later as silence.
     bool write (const float* const* data, int numSamples) noexcept
     {
         if (numSamples <= 0)
@@ -114,13 +98,11 @@ public:
         return true;
     }
 
-    // Any thread. Samples dropped by a full FIFO over this take's life.
+    // Any thread.
     [[nodiscard]] int64_t getDroppedSamples() const noexcept { return droppedSamples.load (std::memory_order_relaxed); }
 
 private:
-    // Background thread (and the destructor's final drain). Returns 0 when
-    // it wrote something, so the thread calls again at once, else the wait
-    // in ms before the next poll.
+    // 0 after writing, else ms before polling.
     int useTimeSlice() override { return writePendingData(); }
 
     int writePendingData()
@@ -148,9 +130,7 @@ private:
     juce::AbstractFifo fifo;
     juce::AudioBuffer<float> buffer;
 
-    // Audio-thread owned while the take records; the destructor reads it
-    // only after the writer was handed back through an acquire/release
-    // pointer exchange (RecorderProcessor / StereoTakeWriter mailboxes).
+    // Audio-owned while recording; destructor reads after handback.
     int64_t pendingGap = 0;
     std::atomic<int64_t> droppedSamples { 0 };
 

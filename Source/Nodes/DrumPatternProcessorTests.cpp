@@ -39,11 +39,7 @@ namespace
     }
 }
 
-/**
-    Offline harness for DrumPatternProcessor, SequencerProcessorTests'
-    setup: 800 Hz at 60 BPM puts one beat on 800 samples, so every step
-    boundary lands on a whole sample.
-*/
+/** DrumPatternProcessor harness: one beat is 800 samples. */
 class DrumPatternProcessorTests final : public juce::UnitTest
 {
 public:
@@ -119,7 +115,7 @@ private:
     void runTriggerLoopTest()
     {
         Rig rig;
-        // One long hit on lane 1, still sounding when the trigger lands.
+        // One long hit on lane 1. Still sounding when the trigger lands.
         rig.proc.setPattern ({ { 37, 0.0, 2.0, 1.0f } }, 4.0);
 
         rig.block();

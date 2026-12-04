@@ -6,15 +6,9 @@ namespace loom
 
 namespace
 {
-// A canvas annotation, see GraphTypes.h's NodeKind::Note comment.
-// No ports, no params; the five noteText/noteFontSize/noteColor/
-// noteWidth/noteHeight fields already carry their struct defaults,
-// so there's nothing for this case to do. Listed explicitly, empty
-// on purpose, not an oversight.
-// No ports or params to build.
+// Canvas annotation: nothing to build.
 
-// All five fields written unconditionally: a note with empty text still
-// needs its size and color.
+// All fields written, even for empty notes.
 void saveNote (const NodeDescriptor& d, juce::ValueTree& vt)
 {
     vt.setProperty (VT::noteText, d.noteText, nullptr);
@@ -24,8 +18,7 @@ void saveNote (const NodeDescriptor& d, juce::ValueTree& vt)
     vt.setProperty (VT::noteHeight, static_cast<double> (d.noteHeight), nullptr);
 }
 
-// Each read behind its own hasProperty guard, so a note saved before a field
-// existed keeps the struct default.
+// Guarded reads keep defaults for old saves.
 void loadNote (NodeDescriptor& d, const juce::ValueTree& vt)
 {
     if (vt.hasProperty (VT::noteText))
@@ -40,7 +33,7 @@ void loadNote (NodeDescriptor& d, const juce::ValueTree& vt)
         d.noteHeight = static_cast<float> (static_cast<double> (vt.getProperty (VT::noteHeight)));
 }
 
-// See NodeDescriptor::noteColor for why noteColor is a key, not a color.
+// noteColor is a key, not a color.
 void writeNoteBridge (const NodeDescriptor& d, juce::DynamicObject& obj, bool)
 {
     obj.setProperty ("noteText", d.noteText);

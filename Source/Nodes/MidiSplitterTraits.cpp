@@ -6,12 +6,8 @@ namespace loom
 
 namespace
 {
-// One MIDI In, 2..8 MIDI Outs, see MidiSplitterProcessor.h. Starts with two
-// outputs split at middle C (60) and velocity 64, on channels 1 and 2.
-// Outputs are added and removed with the node's own buttons
-// (GraphModel::addMidiSplitterOutput/removeMidiSplitterOutput). The live
-// side is wired by GraphModel::addLiveMidiSplitterOutputs after the main
-// processor joins the graph.
+// Starts with two outputs, split at 60 and velocity 64.
+// Hidden outputs are wired after the main node.
 void buildMidiSplitter (NodeDescriptor& d)
 {
     using P = MidiSplitterProcessor;

@@ -6,8 +6,7 @@ namespace loom
 
 namespace
 {
-// Stereo in -> independent Left/Right mono outs — see
-// StereoSplitterProcessor.h. Pure channel routing, no params.
+// See StereoSplitterProcessor.h.
 void buildStereoSplitter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

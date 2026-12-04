@@ -59,9 +59,8 @@ void BandSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     if (lowMidFreqHzValue != appliedLowMidFreqHz || midHighFreqHzValue != appliedMidHighFreqHz || order != appliedSlopeOrder)
     {
-        // Plain arrays, written into each cascade's own coefficient object:
-        // no allocation (see the block-rate coefficients DESIGN NOTE). Mid/
-        // High Freq reaches 20 kHz, past Nyquist below 40 kHz rates.
+        // In-place plain arrays: no allocation.
+        // Clamp: 20 kHz can exceed Nyquist.
         using IirArrays = juce::dsp::IIR::ArrayCoefficients<float>;
         constexpr float q = 0.7071f;
         const auto nyquistGuard = (float) (currentSampleRate * 0.45);
@@ -81,9 +80,7 @@ void BandSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             lowCompLowPass[ch].setCoefficients (midHighLp);
             lowCompHighPass[ch].setCoefficients (midHighHp);
 
-            // A steeper Slope wakes stages that last ran at some earlier
-            // setting. appliedSlopeOrder is -1 after prepare, which already
-            // cleared every stage.
+            // Steeper Slope wakes stale stages: clear them.
             if (appliedSlopeOrder > 0 && order > appliedSlopeOrder)
                 for (auto* cascade : { &lowMidLowPass[ch], &lowMidHighPass[ch], &midHighLowPass[ch],
                                        &midHighHighPass[ch], &lowCompLowPass[ch], &lowCompHighPass[ch] })
@@ -95,9 +92,7 @@ void BandSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         appliedSlopeOrder = order;
     }
 
-    // Read the input into independent scratch copies BEFORE writing any
-    // output below — output bus 0 (Low) aliases these same buffer channels
-    // (see this class's own "multi-output buses" DESIGN NOTE).
+    // Copy input BEFORE writing: Low's bus aliases it.
     for (int ch = 0; ch < channels; ++ch)
     {
         lowScratch.copyFrom (ch, 0, inBus, ch, 0, numSamples);
@@ -117,9 +112,7 @@ void BandSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         midHighHighPass[ch].processFrom (midHighScratch.getReadPointer (ch), highScratch.getWritePointer (ch),
                                          numSamples, order);
 
-        // Low through the Mid/High crossover's LP + HP sum, the phase shift
-        // Mid and High already carry - see the phase compensation DESIGN
-        // NOTE.
+        // Low gets the Mid/High allpass phase too.
         auto* low = lowScratch.getWritePointer (ch);
         auto* lowHigh = lowCompScratch.getWritePointer (ch);
         lowCompHighPass[ch].processFrom (low, lowHigh, numSamples, order);
@@ -183,8 +176,7 @@ void BandSplitterProcessor::setParamValueRamp (uint32_t paramId, const float* va
         return;
     }
 
-    // The router's ramp is in this param's descriptor dB units; the
-    // SmoothedValue behind `target` holds post-decibelsToGain LINEAR gain.
+    // Router ramps are dB; the smoother holds linear gain.
     const int n = juce::jmin (numSamples, (int) dbToGainScratch.size());
     for (int i = 0; i < n; ++i)
         dbToGainScratch[(size_t) i] = juce::Decibels::decibelsToGain (juce::jlimit (-24.0f, 24.0f, values[i]));

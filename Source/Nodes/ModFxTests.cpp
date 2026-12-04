@@ -32,9 +32,7 @@ namespace
         return 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) t / sampleRate);
     }
 
-    // Runs `numSamples` through `processor` in whole blocks, both channels
-    // from `left` / `right` (right defaults to left), and returns the
-    // output as two vectors.
+    // Renders whole blocks. Right defaults to left.
     std::array<std::vector<float>, 2> renderFx (juce::AudioProcessor& processor, int numSamples,
                                               const std::function<float (int64_t)>& left,
                                               const std::function<float (int64_t)>& right = {})
@@ -81,14 +79,14 @@ public:
         phaser.setParamValue (PhaserProcessor::mixParamId, 1.0f);
         phaser.setParamValue (PhaserProcessor::stagesParamId, (float) PhaserProcessor::maxStagesIndex);
 
-        // Load all 12 stages with a loud tone.
+        // Load all 12 stages.
         renderFx (phaser, blockSize * 20, [] (int64_t t) { return sine (t, 300.0); });
 
-        // Two stages over silence until those two have rung out.
+        // Let two stages ring out.
         phaser.setParamValue (PhaserProcessor::stagesParamId, 0.0f);
         renderFx (phaser, blockSize * 20, [] (int64_t) { return 0.0f; });
 
-        // Back to 12 over silence: the woken stages must add nothing.
+        // Woken stages must add nothing.
         phaser.setParamValue (PhaserProcessor::stagesParamId, (float) PhaserProcessor::maxStagesIndex);
         const auto out = renderFx (phaser, blockSize, [] (int64_t) { return 0.0f; });
         float peak = 0.0f;
@@ -98,7 +96,7 @@ public:
         expect (peak < 1.0e-6f, "silence stays silent after a Stages increase, peak " + juce::String (peak));
     }
 
-    // One word, so test.ps1 -Filter can name it (Main.cpp splits on spaces).
+    // One word: -Filter splits on spaces.
     ModFxTests() : juce::UnitTest ("ModFx", "Nodes") {}
 
     void runTest() override
@@ -135,7 +133,7 @@ private:
         lfo.prepare (sampleRate);
         expectWithinAbsoluteError (lfo.beginBlock (nullptr, blockSize, false, 2.0f, 4.0f), 2.0 / sampleRate, 1.0e-12);
 
-        // No play head: synced falls back to 120 BPM. 4 beats = 2 s cycle.
+        // No play head: 120 BPM. 4 beats is 2 s.
         expectWithinAbsoluteError (lfo.beginBlock (nullptr, blockSize, true, 2.0f, 4.0f), 0.5 / sampleRate, 1.0e-12);
 
         TestPlayHead head;
@@ -153,19 +151,19 @@ private:
             lfo.next (inc);
         const double afterBlock = lfo.getPhase();
 
-        // Continuous next block: no re-lock, phase keeps integrating.
+        // Continuous block: no re-lock.
         head.info.setTimeInSamples (blockSize);
         head.info.setPpqPosition (9.0);   // ignored, not a jump
         lfo.beginBlock (&head, blockSize, true, 1.0f, 4.0f);
         expectWithinAbsoluteError (lfo.getPhase(), afterBlock, 1.0e-9, "no re-lock without a jump");
 
-        // A seek: re-lock to the new ppq.
+        // A seek re-locks.
         head.info.setTimeInSamples (100000);
         head.info.setPpqPosition (3.0);
         lfo.beginBlock (&head, blockSize, true, 1.0f, 4.0f);
         expectWithinAbsoluteError (lfo.getPhase(), 0.75, 1.0e-9, "a jump re-locks");
 
-        // Stopped: phase keeps moving, it is not pinned to 0.
+        // Stopped: phase keeps moving.
         head.info.setIsPlaying (false);
         const double stoppedInc = lfo.beginBlock (&head, blockSize, true, 1.0f, 4.0f);
         const double before = lfo.getPhase();
@@ -233,8 +231,7 @@ private:
             expectEquals (maxDiff, 0.0f, "Mix 0 is bit-exact dry");
         }
 
-        // 1 ms at 48 kHz = 48 samples, an integer delay: the Hermite read
-        // returns the stored sample exactly.
+        // 1 ms is an integer delay, read exactly.
         constexpr int delaySamples = 48;
         {
             FlangerProcessor flanger;
@@ -279,8 +276,7 @@ private:
             expectEquals (maxDiff, 0.0f, "Mix 0 is bit-exact dry");
         }
 
-        // The legacy 7 ms centre is 336 samples at 48 kHz, an integer delay,
-        // so the Hermite read and JUCE's linear one both return it exactly.
+        // 7 ms is 336 samples, read exactly.
         constexpr int delaySamples = 336;
         const auto impulse = [] (int64_t t) { return t == 0 ? 1.0f : 0.0f; };
         ChorusProcessor chorus;
@@ -293,8 +289,7 @@ private:
         expectWithinAbsoluteError (out[0][(size_t) (2 * delaySamples)], -0.5f, 1.0e-5f,
                                    "positive Feedback returns the echo inverted");
 
-        // The same settings through the class this node used to wrap. Its
-        // loop carries one extra sample, so its second echo is one later.
+        // JUCE's loop is one sample longer.
         juce::dsp::Chorus<float> legacy;
         legacy.setDepth (0.0f);
         legacy.setFeedback (0.5f);
@@ -341,7 +336,7 @@ private:
 
     void runChorusMigrationTest()
     {
-        // A Chorus as the juce::dsp::Chorus build saved it: params 1..4.
+        // As saved by the juce::dsp::Chorus build.
         NodeDescriptor old;
         old.id = 1;
         old.kind = NodeKind::Chorus;

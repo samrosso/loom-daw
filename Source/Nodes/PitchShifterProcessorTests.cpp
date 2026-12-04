@@ -43,8 +43,7 @@ namespace
         return out;
     }
 
-    // Hann-windowed single-bin DFT: the amplitude of a sinusoid at `hz`
-    // in v[from, from + length).
+    // Single-bin DFT amplitude at `hz`.
     float amplitudeAt (const std::vector<float>& v, size_t from, size_t length, double hz)
     {
         double re = 0.0, im = 0.0, windowSum = 0.0;
@@ -156,8 +155,7 @@ private:
         setup (p, P::Mode::HighQuality, 0.0f);
         const auto out = renderShifter (p, 48000, input);
 
-        // Past the first fftSize of output, every sample has all four
-        // overlapping frames behind it.
+        // Past fftSize, all four frames overlap.
         float maxDiff = 0.0f;
         for (size_t i = 2 * P::fftSize; i < out[0].size(); ++i)
             maxDiff = juce::jmax (maxDiff, std::abs (out[0][i] - input ((int64_t) i - P::fftSize)));
@@ -199,7 +197,7 @@ private:
         for (auto mode : { P::Mode::Live, P::Mode::HighQuality })
         {
             const juce::String name = mode == P::Mode::Live ? "Live" : "HQ";
-            // Every pass through the engine has gone by once this much has.
+            // Every engine pass has gone by.
             const size_t settled = (size_t) (burst + 2 * P::fftSize + 8000);
             const size_t end = settled + 4096;
 

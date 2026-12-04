@@ -9,20 +9,8 @@ namespace loom
 
 namespace
 {
-// M11 nodes: multi-mode resonant filter, see FilterProcessor.h.
-// Mode's range (0..5) covers Low/High/Band-pass plus Low-shelf/
-// High-shelf/Peak, in FilterProcessor::Mode's declaration order;
-// ui/src/nodes/FilterNode.tsx's STEPPED_OPTION_LABELS["filter"]["Mode"]
-// list must match. Gain (dB) is only audible on the three shelf/peak
-// modes (ignored for Low/High/Band-pass) but always declared, same
-// "always a real param, frontend decides when to show it" precedent
-// as LfoProcessor's rateHzParamId/syncDivisionParamId pair. Slope's
-// range (0..2) covers 6/12/24 dB/oct, in FilterProcessor::Slope's
-// declaration order; STEPPED_OPTION_LABELS["filter"]["Slope"] must
-// match. Only meaningful for Low/High/Band-pass (ignored for the
-// shelf/peak modes); its default (1 = 12dB/oct) reproduces this
-// node's exact pre-Slope behaviour on Low/High-pass, NOT on
-// Band-pass, see FilterProcessor.h's Slope DESIGN NOTE.
+// Mode and Slope order must match FilterNode.tsx labels.
+// Gain applies to shelf/peak, Slope to the others.
 void buildFilter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -32,7 +20,7 @@ void buildFilter (NodeDescriptor& d)
     d.params.push_back ({ FilterProcessor::modeParamId, "Mode", 0.0f, { 0.0f, 5.0f }, true, std::nullopt, true });
     d.params.push_back ({ FilterProcessor::gainParamId, "Gain", 0.0f, { -24.0f, 24.0f }, true });
     d.params.push_back ({ FilterProcessor::slopeParamId, "Slope", 1.0f, { 0.0f, 2.0f }, true, std::nullopt, true });
-    // See FilterProcessor.h's Auto Gain DESIGN NOTE.
+    // See FilterProcessor.h's Auto Gain note.
     d.params.push_back (FilterProcessor::makeAutoGainParam());
 }
 

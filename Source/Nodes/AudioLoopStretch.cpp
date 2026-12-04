@@ -7,16 +7,8 @@ namespace loom
 
 namespace
 {
-    // Reads `count` samples at the project's own sample rate, linearly
-    // resampled from `source` starting at `startSourceSample` (in SOURCE-
-    // sample units) and advancing by `naturalRatio` (= sourceSampleRate /
-    // currentSampleRate) source samples per output sample — the exact same
-    // formula AudioLoopProcessor::renderWindow's own Natural/Resample path
-    // uses per output sample, extracted here so both stretch engines below
-    // can pull an analysis frame with it too. Out-of-range reads (before
-    // the start or past the source's real length) write silence rather
-    // than reading out of bounds, same defensive posture as the caller's
-    // own per-sample loop.
+    // Reads `count` project-rate samples, linearly resampled from `source`.
+    // Out-of-range reads write silence.
     void extractResampledFrame (const juce::AudioBuffer<float>& source, int sourceChannelR,
                                 double startSourceSample, double naturalRatio,
                                 float* dstL, float* dstR, int count)
@@ -49,9 +41,9 @@ namespace
     }
 }
 
-// ============================================================================
+// ===
 // OlaAccumulator
-// ============================================================================
+// ===
 
 void OlaAccumulator::reset()
 {
@@ -73,9 +65,7 @@ void OlaAccumulator::addGrain (const float* l, const float* r, int grainLen, int
         bufferR[(size_t) idx] += r[i];
     }
 
-    // Grains are added in non-decreasing hopPosition order (see this
-    // class's own addGrain doc comment), so everything before this grain's
-    // own start will never be touched again.
+    // Grains arrive in order, so earlier samples are final.
     completeLocal = juce::jmax (completeLocal, juce::jmin (hopPosition, capacity));
 }
 
@@ -94,17 +84,13 @@ void OlaAccumulator::consume (float* outL, float* outR, int count)
     completeLocal = juce::jmax (0, completeLocal - count);
 }
 
-// ============================================================================
+// ===
 // WsolaEngine
-// ============================================================================
+// ===
 
 WsolaEngine::WsolaEngine()
 {
-    // One-time table fill at construction (message thread — this engine
-    // only ever lives inside a StretchVoice, which only ever lives inside
-    // AudioLoopProcessor's own StretchVoicePool member, constructed with
-    // the processor itself) — never touched again, so render()/reset() on
-    // the audio thread only ever READ it.
+    // Filled once at construction. Audio thread only reads.
     juce::dsp::WindowingFunction<float>::fillWindowingTables (
         windowTable.data(), (size_t) grainLength, juce::dsp::WindowingFunction<float>::hann, false);
 }
@@ -124,20 +110,8 @@ void WsolaEngine::render (const juce::AudioBuffer<float>& source, int sourceChan
                           double idealNaturalSourceStart, double naturalRatio, double lengthRatio,
                           float* outL, float* outR, int numSamples, double pitchRatio)
 {
-    // Continuity by inference: this engine never needs to be told "this is
-    // a new clip" or "the transport just looped" explicitly. Two
-    // time-adjacent render() calls for the SAME continuously-playing clip
-    // always satisfy idealNaturalSourceStart(now) == idealNaturalSourceStart
-    // (prev) + numSamples(prev) * naturalRatio(prev), regardless of
-    // lengthRatio, because idealNaturalSourceStart is purely a relabeling of
-    // the caller's own OUTPUT TIMELINE position in source-sample units (see
-    // AudioLoopProcessor::renderWindow's sourceStartSample formula) — it
-    // does not depend on how this engine's internal (stretched) read cursor
-    // is actually advancing. So any gap beyond a couple of source samples
-    // means a real discontinuity happened upstream (a loop wrap, a MIDI
-    // retrigger, a One-Shot restart, or simply a window becoming inaudible
-    // and skipping this clip for a while) — reset and reseek from the new
-    // position rather than producing garbage by pretending nothing moved.
+    // Continuity is inferred from adjacent positions.
+    // A gap means a wrap or retrigger: reseek.
     if (! hasPrior || std::abs (idealNaturalSourceStart - expectedNextIdealNaturalSource) > continuityToleranceSamples)
     {
         accum.reset();
@@ -149,11 +123,8 @@ void WsolaEngine::render (const juce::AudioBuffer<float>& source, int sourceChan
     hasPrior = true;
     expectedNextIdealNaturalSource = idealNaturalSourceStart + (double) numSamples * naturalRatio;
 
-    // Bounded by construction in ordinary use (capacity is generous versus
-    // any real block size) — this guard exists purely so a pathological
-    // block size can never spin the audio thread indefinitely; if it ever
-    // trips, consume() below simply returns whatever finished audio exists
-    // and pads the rest with silence rather than reading garbage.
+    // Guard against a pathological block size spinning.
+    // consume() then pads with silence.
     const int maxIterations = OlaAccumulator::capacity / hop + 2;
     int guard = 0;
     while (accum.completeAvailable() < numSamples && guard++ < maxIterations)
@@ -161,41 +132,25 @@ void WsolaEngine::render (const juce::AudioBuffer<float>& source, int sourceChan
 
     accum.consume (outL, outR, numSamples);
 
-    // consume() just shifted the accumulator's own coordinate frame down by
-    // numSamples - nextHopLocal (the next grain's write position, in that
-    // SAME local frame) must shift with it, or it grows unboundedly across
-    // calls until it exceeds OlaAccumulator::capacity, at which point
-    // addGrain's own bounds check silently stops placing new grains at all
-    // (a real bug this pass's own tests caught: at 44.1kHz this would go
-    // silent after well under a second of continuous playback).
+    // consume() shifted the frame, so shift this too.
+    // Otherwise grains stop being placed.
     nextHopLocal = juce::jmax (0, nextHopLocal - numSamples);
 }
 
 void WsolaEngine::synthesizeGrain (const juce::AudioBuffer<float>& source, int sourceChannelR,
                                    double naturalRatio, double lengthRatio, double pitchRatio)
 {
-    // Grains are read pitchRatio times faster than natural, which is the
-    // whole transpose. Everything measured in grain samples (search
-    // radius, template position, chosen offset) scales with it; the ideal
-    // cursor's advance below does not, so timing is left alone.
+    // Reading grains pitchRatio faster transposes. Timing unchanged.
     const double grainReadRatio = naturalRatio * pitchRatio;
 
-    // The search window is centered on the IDEAL position, never on where
-    // the previous grain ended up - see idealReadCursor's own comment.
+    // Centred on the IDEAL position, never the last grain.
     const double candidateStart = idealReadCursor - (double) searchRadius * grainReadRatio;
     extractResampledFrame (source, sourceChannelR, candidateStart, grainReadRatio,
                            candidateL.data(), candidateR.data(), grainLength + 2 * searchRadius);
 
-    // Cross-correlation search (left channel only — see this class's own
-    // doc comment), the "similarity" half of Waveform Similarity
-    // Overlap-Add. The template is the previous grain's natural
-    // continuation: the source that grain would have played next, starting
-    // one synthesis hop past where it really read. A candidate matching it
-    // lines up in phase with the previous grain across their overlap.
-    // Scores are normalized by the candidate's own energy so a louder
-    // offset can't win on level alone. Ties keep the center (zero offset),
-    // so flat or silent material never nudges at all. Skipped for the
-    // first grain after a reset, which has nothing to continue.
+    // Left-channel cross-correlation against the previous continuation.
+    // Normalized, so loudness can't win. Ties keep zero offset.
+    // Skipped after a reset.
     int bestOffset = searchRadius;
 
     if (hasPrevGrain)
@@ -240,10 +195,7 @@ void WsolaEngine::synthesizeGrain (const juce::AudioBuffer<float>& source, int s
 
     accum.addGrain (grainL.data(), grainR.data(), grainLength, nextHopLocal);
 
-    // Remember where this grain really read, for the next template, but
-    // advance the ideal cursor by the analysis hop alone. The offset never
-    // accumulates, so the read position stays within searchRadius of the
-    // exact stretched timeline position for the whole clip.
+    // Offsets never accumulate into the ideal cursor.
     chosenGrainStart = candidateStart + (double) bestOffset * grainReadRatio;
     hasPrevGrain = true;
 
@@ -253,20 +205,14 @@ void WsolaEngine::synthesizeGrain (const juce::AudioBuffer<float>& source, int s
     nextHopLocal += hop;
 }
 
-// ============================================================================
+// ===
 // PhaseVocoderEngine
-// ============================================================================
+// ===
 
 namespace
 {
-    // Shared by both channels' worth of work in synthesizeGrain below —
-    // standard phase-vocoder bin processing: re-estimate each bin's true
-    // instantaneous frequency from how far its phase drifted beyond what a
-    // stationary sinusoid at the bin's own center frequency would predict
-    // over one analysis hop, then accumulate a synthesis phase advancing at
-    // THAT frequency but spaced by the (generally different) synthesis hop.
-    // Magnitude passes through unmodified — only phase is re-timed, which is
-    // what keeps pitch independent of the stretch ratio.
+    // Estimate each bin's true frequency from phase drift.
+    // Only phase is re-timed, keeping pitch.
     void pvProcessChannel (const float* frame, std::array<float, (size_t) (2 * PhaseVocoderEngine::fftSize)>& scratch,
                            std::array<float, (size_t) PhaseVocoderEngine::numBins>& prevPhase,
                            std::array<float, (size_t) PhaseVocoderEngine::numBins>& synPhase,
@@ -306,7 +252,7 @@ namespace
         fft.performRealOnlyInverseTransform (scratch.data());
 
         for (int i = 0; i < fftSize; ++i)
-            outGrain[i] = scratch[(size_t) i] * window[(size_t) i];   // synthesis window too - Hann/Hann is COLA-exact at this class's 75% overlap
+            outGrain[i] = scratch[(size_t) i] * window[(size_t) i];   // synthesis window: Hann/Hann is COLA-exact at 75% overlap
     }
 }
 
@@ -328,8 +274,7 @@ void PhaseVocoderEngine::render (const juce::dsp::FFT& fft, const std::array<flo
                                  double idealNaturalSourceStart, double naturalRatio, double lengthRatio,
                                  float* outL, float* outR, int numSamples, double pitchRatio)
 {
-    // Same continuity-by-inference contract as WsolaEngine::render — see
-    // that method's own comment for the full reasoning.
+    // Same continuity contract as WsolaEngine::render.
     if (! hasPrior || std::abs (idealNaturalSourceStart - expectedNextIdealNaturalSource) > continuityToleranceSamples)
     {
         accum.reset();
@@ -351,9 +296,7 @@ void PhaseVocoderEngine::render (const juce::dsp::FFT& fft, const std::array<flo
 
     accum.consume (outL, outR, numSamples);
 
-    // See WsolaEngine::render's own comment - nextHopLocal must shift with
-    // the accumulator's own coordinate frame every time consume() shifts it,
-    // or it grows unboundedly until it exceeds OlaAccumulator::capacity.
+    // Shift with consume(), see WsolaEngine::render.
     nextHopLocal = juce::jmax (0, nextHopLocal - numSamples);
 }
 
@@ -361,11 +304,8 @@ void PhaseVocoderEngine::synthesizeGrain (const juce::dsp::FFT& fft, const std::
                                           const juce::AudioBuffer<float>& source, int sourceChannelR,
                                           double naturalRatio, double lengthRatio, double pitchRatio)
 {
-    // Transpose = read the frame pitchRatio times faster (every partial
-    // moves up by pitchRatio), then stretch by pitchRatio on top of
-    // lengthRatio so the source is still consumed at the stretched rate
-    // alone: haSource below works out to hop * naturalRatio / lengthRatio
-    // whatever pitchRatio is.
+    // Read pitchRatio faster, stretch by pitchRatio too.
+    // Source consumption stays unaffected.
     const double frameReadRatio = naturalRatio * pitchRatio;
     const double totalStretch = lengthRatio * pitchRatio;
 
@@ -373,12 +313,8 @@ void PhaseVocoderEngine::synthesizeGrain (const juce::dsp::FFT& fft, const std::
     extractResampledFrame (source, sourceChannelR, sourceReadCursor, frameReadRatio,
                            frameL.data(), frameR.data(), fftSize);
 
-    // Two hop lengths, in two different domains: the phase math operates on
-    // an already-resampled-to-project-rate frame (extractResampledFrame's
-    // own naturalRatio correction already applied), so the phase-domain hop
-    // must NOT include naturalRatio again — only lengthRatio, the genuine
-    // time-stretch factor. Advancing the SOURCE read cursor, on the other
-    // hand, needs the real source-sample distance, which does include it.
+    // Phase hop excludes naturalRatio: frames are already resampled.
+    // The source cursor includes it.
     const double haPhaseDomain = totalStretch > 1.0e-6 ? (double) hop / totalStretch : (double) hop;
     const double haSource = haPhaseDomain * frameReadRatio;
 
@@ -392,9 +328,9 @@ void PhaseVocoderEngine::synthesizeGrain (const juce::dsp::FFT& fft, const std::
     nextHopLocal += hop;
 }
 
-// ============================================================================
+// ===
 // StretchVoicePool
-// ============================================================================
+// ===
 
 void StretchVoicePool::prepare()
 {
@@ -420,9 +356,7 @@ StretchVoice& StretchVoicePool::acquire (int trackIndex, int clipIndex, const ju
         {
             if (v.sampleTag != sampleTag)
             {
-                // Same array position, genuinely different clip content
-                // (setTracks() replaced what's there) - the old grain/phase
-                // history must not leak into the new clip's audio.
+                // Different clip here: drop old history.
                 v.wsola.reset();
                 v.phaseVocoder.reset();
                 v.sampleTag = sampleTag;

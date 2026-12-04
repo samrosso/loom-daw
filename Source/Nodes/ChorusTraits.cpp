@@ -6,11 +6,9 @@ namespace loom
 
 namespace
 {
-// Audio In -> Audio Out, plain params only, from ChorusProcessor::makeParams
-// in id order. The M11 params keep ids 1..4, so Sync and the synced Rate
-// sit at 5 and 6, not at 1 and 3 like Phaser/Flanger;
-// ui/src/nodes/ModFxNode.tsx maps the ids per kind and orders the knobs.
-// ProjectState::migrateLegacyParams appends 5..8 to an older save.
+// Ids 1..4 are legacy, so Sync sits at 5.
+// ModFxNode.tsx maps ids per kind.
+// migrateLegacyParams appends 5..8 to old saves.
 void buildChorus (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

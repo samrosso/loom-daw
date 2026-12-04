@@ -15,13 +15,7 @@ namespace loom
 
 namespace
 {
-    // Fills a full block's worth of constant samples into `port`'s own
-    // channel pair — the offline harness's stand-in for a real upstream
-    // node's output, same role publishInput() plays in
-    // MidiSwitchProcessorTests.cpp. Must be called fresh before every
-    // processBlock() for a port whose channel pair the output may have
-    // just overwritten (port 1's pair aliases channels 0/1 — see
-    // AudioSwitchProcessor::processBlock's own aliasing-hazard comment).
+    // Fill before every block: port 1 aliases the output.
     void fillConstantInput (juce::AudioBuffer<float>& buffer, PortId port, float valueL, float valueR)
     {
         const int chL = static_cast<int> (port - 1) * 2;
@@ -35,23 +29,8 @@ namespace
 }
 
 /**
-    Offline, deterministic tests for AudioSwitchProcessor, mirroring
-    MidiSwitchProcessorTests.cpp's own style: drive a TransportState + the
-    processor directly rather than a live AudioProcessorGraph (that's
-    GraphModelTests.cpp::runAudioSwitchWiringTest's job). Structurally
-    simpler than MidiSwitch's own harness needs to be — AudioSwitchProcessor
-    is one ordinary processor, so there's no separate per-input
-    publish/exchange step to stand in for: known constant sample values are
-    written directly into each input port's own channel pair
-    (fillConstantInput), and the result read straight off output channels
-    0/1.
-
-    Covers the same grid-crossing/manual-queue/Rotation/Random/Trigger mode-
-    resolution behaviour MidiSwitchProcessorTests.cpp already covers for
-    MidiSwitch (a straight port of the same logic — see
-    AudioSwitchProcessor::resolveNextInput's own comment), plus the
-    genuinely new piece MidiSwitch never needed: the two-rail equal-power
-    crossfade (AudioSwitchProcessor::switchActiveInput).
+    Offline AudioSwitchProcessor tests: mode resolution and
+    the equal-power crossfade.
 */
 class AudioSwitchProcessorTests final : public juce::UnitTest
 {
@@ -102,8 +81,7 @@ private:
     static constexpr int blockSize = 200;
     static constexpr double bpm = 60.0;   // samplesPerBeat = 800 at this rate/tempo
 
-    // Matches MidiSwitchProcessorTests.cpp's own 1-beat-grid convenience —
-    // a crossing lands every 800 samples / 4 blocks.
+    // 1-beat grid: a crossing every 4 blocks.
     static void setOneBeatGrid (AudioSwitchProcessor& proc, AudioSwitchMode mode,
                                 std::vector<AudioSwitchRotationStep> rotation = {},
                                 std::vector<AudioSwitchInputWeight> weights = {},
@@ -112,10 +90,7 @@ private:
         proc.setSwitchState (mode, 1, 1, rotation, weights, inputPorts);
     }
 
-    // Every test uses a fixed-width buffer sized to the processor's real
-    // maxInputs*2 input bus width, matching how the live graph always
-    // allocates it (MixerProcessor's own "always-there but unconnected"
-    // precedent) — never a per-test-shrunk size.
+    // Full-width buffer, as the live graph allocates.
     static juce::AudioBuffer<float> makeBuffer()
     {
         return juce::AudioBuffer<float> (AudioSwitchProcessor::maxInputs * 2, blockSize);
@@ -138,9 +113,7 @@ private:
         auto buffer = makeBuffer();
         juce::MidiBuffer midi;
 
-        // Block 0: [0, 0.25) beats - well before the 1-beat grid point.
-        // The very first sound is a hard snap (nothing to fade from), so
-        // output should equal input 1 exactly at every sample.
+        // First sound snaps, so output equals input 1.
         fillConstantInput (buffer, 1, a, a);
         fillConstantInput (buffer, 2, b, b);
         proc.processBlock (buffer, midi);
@@ -162,17 +135,14 @@ private:
 
         fillConstantInput (buffer, 1, a, a);
         fillConstantInput (buffer, 2, b, b);
-        proc.processBlock (buffer, midi);   // block 3: [0.75, 1.0) - the grid boundary at beat 1.0 lands at this block's very end (sample 199)
+        proc.processBlock (buffer, midi);   // block 3: beat 1.0 lands at sample 199
         expectEquals (proc.getActiveInput(), (PortId) 2, "the queued switch should land exactly on the grid boundary, and report active immediately");
-        // Every sample strictly before the crossing must still be input 1 exactly.
+        // Samples before the crossing stay exactly input 1.
         for (int i = 0; i < blockSize - 1; ++i)
             expectWithinAbsoluteError (buffer.getSample (0, i), a, 1.0e-5f, "before the crossing sample, output must still be input 1 exactly");
         transport.advance (blockSize);
 
-        // Block 4: the crossfade plays out over its first ~6 samples
-        // (crossfadeSeconds * sampleRate = 0.008 * 800 = 6.4, floored to 6
-        // steps) - well past that, output must have fully settled on
-        // input 2.
+        // The 6-sample crossfade has long settled by now.
         fillConstantInput (buffer, 1, a, a);
         fillConstantInput (buffer, 2, b, b);
         proc.processBlock (buffer, midi);
@@ -310,7 +280,7 @@ private:
         expectEquals (activeAfterEachCrossing[3], (PortId) 1, "crossing 4: step 0 (input 1) is mid-run again, must not advance early");
     }
 
-    // Steps 0.5 + 1.5 beats (a 2-beat loop), Quantize 1 beat, quarter-beat blocks.
+    // A 2-beat loop in quarter-beat blocks.
     void runSequenceLiveModeTest()
     {
         TransportState transport;
@@ -340,7 +310,7 @@ private:
         proc.queueInput (1);
         runBlocks (2);   // up to beat 1: lands on Quantize
         expect (proc.isSequenceLive(), "a manual pick puts the node live");
-        runBlocks (6);   // up to beat 2.5, where the sequence would be back on step 1
+        runBlocks (6);   // up to beat 2.5
         expectEquals (proc.getActiveInput(), (PortId) 1, "live holds input 1");
 
         proc.queueInput (switchResumeSequencePortId);
@@ -419,10 +389,7 @@ private:
         expectWithinAbsoluteError (buffer.getSample (0, 0), 0.8f, 1.0e-5f, "resuming Play snaps straight back to full presence, no fade-in");
     }
 
-    // Reported bug (stale step pointer): editing the rotation step list (or
-    // changing Mode) while playing left rotationStepIndex pointing into the
-    // OLD list, so the next crossing landed on the wrong input. A schedule
-    // change must restart the sequence at step 0.
+    // Schedule edits must restart Rotation at step 0.
     void runRotationRestartsOnStepListEditTest()
     {
         TransportState transport;
@@ -452,14 +419,8 @@ private:
                       "an edit takes effect at once: beat 2 is the new list's step 0 (input 2)");
     }
 
-    // A Trigger In Note On only ARMS the next rotation step - the actual
-    // switch commits at the next grid boundary, exactly like a manual
-    // click-to-queue (GraphTypes.h's AudioSwitchMode comment; this is the
-    // fix for the reported bug where triggering ignored the grid entirely).
-    // Grid is 1 beat = 4 blocks (see setOneBeatGrid's own comment), so each
-    // trigger fires early in a bar and its commit is checked on the bar's
-    // own last block. Mirrors MidiSwitchProcessorTests.cpp's own
-    // runTriggerAdvancesOnNoteOnTest exactly.
+    // Trigger Note On arms; the grid boundary commits.
+    // Grid is 1 beat, 4 blocks.
     void runTriggerAdvancesOnNoteOnTest()
     {
         TransportState transport;
@@ -474,13 +435,12 @@ private:
         auto buffer = makeBuffer();
         juce::MidiBuffer midi;
 
-        // Block 0: [0, 0.25) - before any trigger, step 0 (input 1) is active.
+        // Block 0, before any trigger: input 1.
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 1, "before any trigger, the first declared input is active by default");
 
-        // Block 1: [0.25, 0.5) - a Note Off on the Trigger port must NOT arm
-        // anything.
+        // Block 1: Note Off must not arm.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOff (1, 1), 20);
         proc.processBlock (buffer, midi);
@@ -488,9 +448,7 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 1, "a Trigger In Note Off must not advance the step");
         expectEquals (proc.getPendingInput(), (PortId) 0, "a Trigger In Note Off must not arm a step either");
 
-        // Block 2: [0.5, 0.75) - the first real Note On arms step 1 (input 2)
-        // but must NOT switch immediately - well before the 1-beat grid
-        // boundary at beat 1.0.
+        // Block 2: Note On arms but doesn't switch yet.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 1, 1.0f), 20);
         proc.processBlock (buffer, midi);
@@ -498,16 +456,13 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 1, "a Trigger In Note On must arm the next step, not switch immediately");
         expectEquals (proc.getPendingInput(), (PortId) 2, "the armed step should read as pending, like a manual queue");
 
-        // Block 3: [0.75, 1.0) - the grid boundary at beat 1.0 lands at this
-        // block's very end, committing the armed step.
+        // Block 3: boundary commits the step.
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 2, "the armed step should commit exactly on the next grid boundary");
         expectEquals (proc.getPendingInput(), (PortId) 0, "nothing should still be pending once the armed step has committed");
 
-        // Second Note On (start of the next bar): arms a wrap back to step 0
-        // (input 1), committed on the boundary at beat 2.0 (the bar's own
-        // last block).
+        // Second Note On wraps to step 0 at beat 2.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 1, 1.0f), 20);
         proc.processBlock (buffer, midi);
@@ -521,8 +476,7 @@ private:
         }
         expectEquals (proc.getActiveInput(), (PortId) 1, "the second Note On should wrap the list back to step 0 (input 1) on the next boundary");
 
-        // Third Note On (start of the next bar): arms step 1 (input 2) again,
-        // committed on the boundary at beat 3.0.
+        // Third arms input 2, committed at beat 3.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 1, 1.0f), 20);
         proc.processBlock (buffer, midi);
@@ -536,10 +490,7 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 2, "the third Note On should advance to step 1 (input 2) again on the next boundary");
     }
 
-    // Manual click-to-queue still works as a one-off override in Trigger
-    // mode, landing immediately at sample 0 rather than waiting for a grid
-    // boundary - unlike the Trigger In note handling above (fixed to wait
-    // for the grid), this path is unchanged.
+    // Manual pick in Trigger mode lands at sample 0.
     void runTriggerManualOverrideTest()
     {
         TransportState transport;
@@ -577,13 +528,12 @@ private:
         setOneBeatGrid (proc, AudioSwitchMode::Manual);
 
         constexpr float a = 1.0f;
-        constexpr float b = 1.0f;   // same magnitude, so any point during the fade directly reveals the two gains
+        constexpr float b = 1.0f;   // equal level, revealing the gains
 
         auto buffer = makeBuffer();
         juce::MidiBuffer midi;
 
-        // Establish input 1, then queue input 2 and cross the grid boundary
-        // in the same shape as runManualQueueLandsOnGridAndCrossfadesTest.
+        // Establish input 1, queue 2, cross the grid.
         fillConstantInput (buffer, 1, a, a);
         fillConstantInput (buffer, 2, b, b);
         proc.processBlock (buffer, midi);
@@ -603,18 +553,7 @@ private:
         proc.processBlock (buffer, midi);   // block 3: crosses at sample 199
         transport.advance (blockSize);
 
-        // Block 4 carries the bulk of the ~6-sample crossfade. Since both
-        // inputs share the same magnitude `a`==`b`==1, output[i] at any
-        // point during the fade is exactly (gainIn + gainOut) - both gains
-        // are individually recoverable from the fact that gainIn ==
-        // sin(phase*halfPi) and gainOut == cos(phase*halfPi) for the SAME
-        // shared phase, so the sum of their squares is what a true
-        // equal-power crossfade guarantees: gainIn^2 + gainOut^2 == 1
-        // throughout. Verify this indirectly: output must never drop below
-        // 1.0 (a linear/non-equal-power crossfade would dip in the middle,
-        // since gainIn+gainOut < sqrt(gainIn^2+gainOut^2)=1 unless one of
-        // them is 0) and must never exceed sqrt(2) (both gains can't
-        // simultaneously exceed what unit power allows).
+        // Equal power: summed gains stay within [1, sqrt 2].
         fillConstantInput (buffer, 1, a, a);
         fillConstantInput (buffer, 2, b, b);
         proc.processBlock (buffer, midi);
@@ -632,21 +571,8 @@ private:
                                   "(pure equal-power's signature, distinct from a hard cut which would never exceed 1.0)");
     }
 
-    // AudioSwitch's own crossfade needed a THIRD rail because a third switch
-    // landing inside one still-in-flight ~8ms crossfade window used to snap
-    // the oldest rail silent (an audible click) - see status.md's
-    // "Trigger-mode double-advance guard + AudioSwitch crossfade fix" row.
-    // That regression was originally reproduced via Trigger mode's old
-    // immediate-per-Note-On switching (three Note Ons a few samples apart,
-    // each an instant switch). Trigger mode no longer switches immediately
-    // (this file's own Trigger tests above cover the grid-gated fix, which
-    // caps Trigger at one committed switch per block), so the regression is
-    // reproduced here instead via Rotation mode with a grid short enough
-    // that 3 boundaries land within one tiny block, spaced exactly 3 samples
-    // apart (matching the old Trigger-based spacing) - well inside the
-    // ~6.4-sample crossfade window (crossfadeSeconds * sampleRate =
-    // 0.008 * 800 = 6.4) - exercising the exact same switchActiveInput()/
-    // rail-retargeting code the old Trigger-based version did.
+    // A third switch mid-fade once clicked.
+    // Reproduced with three boundaries, 3 samples apart.
     void runRapidRequeueMidFadeTest()
     {
         TransportState transport;
@@ -656,9 +582,7 @@ private:
         AudioSwitchProcessor proc;
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
-        // Rotation order starts with input 2, so establishing it is a plain
-        // instant snap (AudioSwitchProcessor::processBlock's schedule-change
-        // branch), matching the old Trigger-based test's own starting point.
+        // Starting on input 2 is an instant snap.
         proc.setSwitchState (AudioSwitchMode::Sequence, 1, 1, { { 2, 1 }, { 3, 1 }, { 1, 1 } }, {}, { 1, 2, 3 });
 
         constexpr float v1 = 0.5f;
@@ -671,18 +595,11 @@ private:
         fillConstantInput (buffer, 1, v1, v1);
         fillConstantInput (buffer, 2, v2, v2);
         fillConstantInput (buffer, 3, v3, v3);
-        proc.processBlock (buffer, midi);   // establishes input 2 (step 0) as active
+        proc.processBlock (buffer, midi);   // input 2 becomes active
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 2, "input 2 active by default before any switching");
 
-        // Grid = 3/800 beat = exactly 3 samples. At the current transport
-        // position (sample 200, ppq 0.25), MidiSwitchOutputProcessor::
-        // processBlock's own boundary-index formula gives startGrid =
-        // floor(0.25 * 800 / 3) = 66, so boundary b lands at sample offset
-        // ((66 + 1 + b) * 3 / 800 - 0.25) * 800 - exactly 1, 4, 7 for
-        // b = 0, 1, 2 (hand-verified, not guessed) - each advancing one
-        // rotation step: 2->3, then 3->1 (while the 2->3 fade is still in
-        // flight), then 1->2 (while the 3->1 fade is still in flight too).
+        // Grid 3/800 beat: boundaries at samples 1, 4, 7.
         proc.setSwitchState (AudioSwitchMode::Sequence, 3, 800, { { 2, 1 }, { 3, 1 }, { 1, 1 } }, {}, { 1, 2, 3 });
 
         juce::AudioBuffer<float> rapidBuffer (AudioSwitchProcessor::maxInputs * 2, 9);
@@ -694,10 +611,7 @@ private:
 
         expectEquals (proc.getActiveInput(), (PortId) 2, "the third, most recent switch (wrapping back to input 2) must be what's active");
 
-        // A hard, uncrossfaded cut anywhere in this sequence could jump by
-        // up to |v1 - v3| == 1.4 in a single sample - verify every
-        // single-sample step throughout the block stays far smaller than
-        // that, proving the rapid switching never produced a click.
+        // Steps must stay far below 1.4: no click.
         float previous = v2;   // the true previous block's steady output
         float maxJump = 0.0f;
         for (int i = 0; i < rapidBuffer.getNumSamples(); ++i)
@@ -708,9 +622,7 @@ private:
         }
         expect (maxJump < 0.3f, "three rapid switches inside one crossfade window must never produce a single-sample jump anywhere near a hard cut's size");
 
-        // Settle back onto a huge grid (no further boundaries in this next
-        // block) so the still-in-flight crossfade from the third switch has
-        // room to fully complete before checking the final target.
+        // Huge grid so the last crossfade completes.
         proc.setSwitchState (AudioSwitchMode::Sequence, 1, 1, { { 2, 1 }, { 3, 1 }, { 1, 1 } }, {}, { 1, 2, 3 });
         fillConstantInput (buffer, 1, v1, v1);
         fillConstantInput (buffer, 2, v2, v2);
@@ -726,10 +638,8 @@ private:
 static AudioSwitchProcessorTests audioSwitchProcessorTests;
 
 /**
-    Mod Clips (NodeKind::ModSwitch): AudioSwitchProcessor in Signal::Control.
-    The scheduling is AudioSwitch's own, covered above; these pin what the
-    Control mode changes: the linear glide, Off/Stop gliding to 0, output
-    held through transport Stop, and the node's ports, params and routes.
+    ModSwitch: linear glide, Off to 0, held through Stop.
+    plus ports, params and routes.
 */
 class ModSwitchTests final : public juce::UnitTest
 {
@@ -776,7 +686,7 @@ private:
         {
             transport.setSampleRate (sampleRate);
             transport.setTempo (bpm);
-            // Before prepareToPlay, so the input smoothers start settled.
+            // Before prepare, so smoothers start settled.
             proc.setParamValue (A::inputParamId (1), in1);
             proc.setParamValue (A::inputParamId (2), in2);
             proc.setParamValue (A::fadeMsParamId, fadeMs);
@@ -822,7 +732,7 @@ private:
         if (start < 1)
             return;
 
-        // out = 0.5 * (1 - p) - 0.5 * p = 0.5 - p, p stepping 1/80 per sample.
+        // `out = 0.5 - p`, p stepping 1/80.
         for (int k = 0; k <= glideSamples; k += 10)
             expectWithinAbsoluteError (rig.out[(size_t) (start - 1 + k)], 0.5f - (float) k / glideSamples, 0.02f,
                                        "linear, not equal-power, at step " + juce::String (k));

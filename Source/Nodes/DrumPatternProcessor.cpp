@@ -13,7 +13,7 @@ DrumPatternProcessor::DrumPatternProcessor()
 {
     soundingNoteIndex.fill (-1);
     lockedNoteEnd.fill (std::numeric_limits<double>::quiet_NaN());
-    // At most one on and one off per hit per window, two windows a block.
+    // One on and off per hit, two windows.
     events.resize ((size_t) maxNotes * 4);
 }
 
@@ -22,7 +22,7 @@ void DrumPatternProcessor::prepareToPlay (double sampleRate, int)
     currentSampleRate = sampleRate;
     releaseAllOnNextBlock = true;
     soundingNoteIndex.fill (-1);
-    // Every lane stolen then retriggered in one block, plus a release-all.
+    // Worst case: every lane restolen plus release-all.
     scratchOutput.ensureSize (4096);
 }
 
@@ -67,8 +67,7 @@ void DrumPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 {
     buffer.clear();
 
-    // Trigger: any Note On on the one MIDI input, last one wins. Scanned
-    // before the shared buffer is cleared, SequencerProcessor's order.
+    // Scan Trigger before the buffer is cleared.
     bool triggerFired = false;
     int triggerSampleOffset = 0;
     for (const auto metadata : midiOut)
@@ -97,8 +96,7 @@ void DrumPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool isOneShot = oneShot.load (std::memory_order_relaxed) != 0;
     const bool jumped = jumpDetector.update (position, buffer.getNumSamples());
 
-    // SequencerProcessor's transport-start / seek re-arm and its stale
-    // anchor reset, see that class's DESIGN NOTEs.
+    // Re-arm on start or seek, as in SequencerProcessor.
     if ((! wasPlayingLastBlock || jumped) && isPlayingNow && isOneShot)
         triggerAnchorPpq = *ppqOpt;
     if (wasOneShotLastBlock && ! isOneShot)
@@ -206,7 +204,7 @@ void DrumPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (note.pitch < firstNote || note.pitch >= firstNote + numLanes)
                 continue;
 
-            // Swing: odd steps start (and end) late, see the class comment.
+            // Swing delays odd steps.
             const auto stepIndex = (long long) std::llround (note.startBeat / stepBeats);
             const double delay = (stepIndex & 1) != 0 ? swingBeats : 0.0;
             const double start = juce::jmin (note.startBeat + delay, lengthBeats);
@@ -219,8 +217,7 @@ void DrumPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 events[(size_t) numEvents++] = { juce::jlimit (0, numSamples - 1, offset), true, note.pitch,
                                                  juce::jlimit (0.0f, 1.0f, note.velocity), i };
 
-                // Never past the pattern length, and never at the hit's own
-                // start, which would sort the off before the on.
+                // Stay within the pattern, off after on.
                 const double minEnd = start + juce::jmin (0.01 * stepBeats, lengthBeats - start);
                 lockedNoteEnd[(size_t) i] = juce::jlimit (minEnd, lengthBeats, start + note.lengthBeats);
             }

@@ -14,7 +14,7 @@ namespace
     constexpr double sampleRate = 48000.0;
     constexpr int blockSize = 512;
     constexpr double bpm = 120.0;
-    // 1/16 at 120 BPM and 48 kHz: a quarter beat, 6000 samples.
+    // 1/16 at 120 BPM, 48 kHz.
     constexpr int sixteenth = 6000;
 
     using Arp = ArpeggiatorProcessor;
@@ -27,16 +27,14 @@ namespace
         float velocity = 0.0f;
     };
 
-    // Input scheduled at an absolute sample, routed into whichever block holds it.
+    // Input at an absolute sample.
     struct Input
     {
         int64_t at = 0;
         juce::MidiMessage message;
     };
 
-    // Drives one processor through `totalSamples` of blocks against
-    // `transport`, feeding `inputs` at their absolute samples, and returns
-    // every note event it emitted (plus the count of non-note messages).
+    // Feeds `inputs` through blocks and collects emitted notes.
     struct Harness
     {
         TransportState transport;
@@ -213,7 +211,7 @@ private:
             Harness h (false);
             h.arp.setParamValue (Arp::gateParamId, 1.0f);
             h.run (sixteenth + 10, { noteOn (0, 60) });
-            // On@0, Off@6000, On@6000: Off strictly before the re-fire.
+            // Off strictly before the re-fire.
             expectEquals ((int) h.events.size(), 3);
             if (h.events.size() == 3)
             {
@@ -244,8 +242,7 @@ private:
         expect (pitchesOf (h.ons()) == std::vector<int> { 60, 64, 60, 64 }, "latched notes keep cycling");
 
         h.events.clear();
-        // Pressed exactly on the next step: input is handled before that
-        // sample's step, so the old set never gets it.
+        // Input precedes the step, so old set misses it.
         const auto t = h.rendered;
         h.run (sixteenth * 3, { noteOn (t, 67), noteOff (t + 100, 67) });
         expect (pitchesOf (h.ons()) == std::vector<int> { 67, 67, 67 }, "a fresh press replaces the latched set");

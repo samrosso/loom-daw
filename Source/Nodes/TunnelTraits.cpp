@@ -7,8 +7,7 @@ namespace loom
 
 namespace
 {
-// Tunnel: one Audio port to start with. addNode picks the channel,
-// and setTunnelKind retypes it. See GraphTypes.h's NodeKind::TunnelIn.
+// Starts as Audio. setTunnelKind retypes it.
 void buildTunnelIn (NodeDescriptor& d)
 {
     d.ports.push_back (tunnelPortDescriptor (d.kind, PortKind::Audio));
@@ -19,8 +18,7 @@ void writeTunnelInBridge (const NodeDescriptor& d, juce::DynamicObject& obj, boo
     writeTunnelBridgeState (d, obj);
 }
 
-// Tunnel: one Audio port to start with. addNode picks the channel,
-// and setTunnelKind retypes it. See GraphTypes.h's NodeKind::TunnelIn.
+// Starts as Audio. setTunnelKind retypes it.
 void buildTunnelOut (NodeDescriptor& d)
 {
     d.ports.push_back (tunnelPortDescriptor (d.kind, PortKind::Audio));

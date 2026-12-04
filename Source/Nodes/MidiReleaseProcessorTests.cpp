@@ -16,7 +16,7 @@ namespace loom
 
 namespace
 {
-    // A MIDI sink standing in for a hosted synth: records what reaches it.
+    // Records what reaches a stand-in synth.
     class RecordingSink final : public juce::AudioPluginInstance
     {
     public:
@@ -68,8 +68,7 @@ namespace
         std::vector<juce::MidiMessage> received;
     };
 
-    // A plugin MIDI source: one Note On in its first block, then silence,
-    // like a synth-side arp that dies before sending its Note Off.
+    // One Note On, then silence.
     class HoldingSource final : public juce::AudioPluginInstance
     {
     public:
@@ -109,8 +108,7 @@ namespace
     constexpr double sampleRate = 800.0;
     constexpr int blockSize = 200;   // a quarter beat at 60 BPM
 
-    // A GraphModel with a looping PianoRoll whose notes start a quarter beat
-    // in, past block 0's connect-time CC 123.
+    // Looping PianoRoll with notes past block 0.
     struct Rig
     {
         GraphModel model;

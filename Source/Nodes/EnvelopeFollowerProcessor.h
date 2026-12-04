@@ -16,47 +16,13 @@ namespace loom
 struct SourceValueBlock;
 
 /**
-    Envelope follower, backing NodeKind::EnvelopeFollower. Audio in,
-    Control out: the input's level, smoothed by Attack/Release ballistics,
-    published as a unipolar [0, 1] modulation value. No audio output; the
-    input is only analysed, like PitchTracker.
+    Audio in, [0, 1] Control out.
 
-    DESIGN NOTE, detector: the channels are combined per sample, either as
-    the largest absolute value (Peak) or the mean of squares (RMS). One
-    one-pole smoother runs on that value: the Attack coefficient while the
-    input is above the current envelope, the Release coefficient while it
-    is below. RMS mode smooths the mean square and takes the square root
-    after, so Attack/Release mean the same time constants in both modes.
-    A time of 0 ms is a coefficient of 0, so the envelope jumps straight to
-    the input.
-
-    DESIGN NOTE, output scale: the envelope is converted to dB, Gain is
-    added, and the result is mapped linearly from Floor (0) to 0 dBFS (1),
-    clamped. A dB scale keeps quiet material usable as a modulation source;
-    a linear amplitude barely moves below -20 dB. Gain is applied at this
-    stage rather than to the samples, so a Gain change never disturbs the
-    ballistics.
-
-    DESIGN NOTE, output range: unipolar [0, 1], like Envelope, declared
-    through this kind's NodeKindTraits::controlRange. Silence is exactly 0.
-
-    DESIGN NOTE, latency: the output reaches its targets the way every
-    Control source does, through ModulationRouter::deliverBlock after the
-    graph pass. A target can therefore sit anywhere in the graph, even
-    upstream of this node's own input, with no cycle: a Control edge is
-    never an AudioProcessorGraph connection.
-
-    DESIGN NOTE, output cell ownership: identical to LfoProcessor.h's.
-
-    DESIGN NOTE, display history: the node's scrolling level view
-    (ui/src/nodes/EnvelopeFollowerNode.tsx) needs the input level and the
-    output at a finer step than the 30Hz tick, or a 10 ms Attack would never
-    show. Every displayHopSeconds the audio thread writes one frame into a
-    ring of plain atomics: the largest detector input and the largest
-    envelope of that hop, the output as Mod Out maps it. The message thread
-    reads the frames new since its last poll, the Pitch Tracker's scheme.
-    A torn frame draws one stale point; no frame is ever a lock or an
-    allocation. The display reads the envelope, never feeds it.
+    DESIGN NOTE: RMS smooths mean square.
+    DESIGN NOTE: maps Floor..0 dBFS after Gain.
+    DESIGN NOTE: delivery follows the graph pass,
+    so upstream targets are acyclic.
+    DESIGN NOTE: display ring of atomics. Tearing is harmless.
 */
 class EnvelopeFollowerProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
@@ -83,7 +49,7 @@ public:
     static constexpr float maxFloorDb = -6.0f;
     static constexpr float defaultFloorDb = -60.0f;
 
-    // One-pole coefficient for a time constant, 0 for a time of 0.
+    // One-pole coefficient for a time constant. 0 for a time of 0.
     [[nodiscard]] static float coefficientFor (float ms, double sampleRate) noexcept;
 
     // The output mapping: envelope amplitude to [0, 1].
@@ -102,14 +68,13 @@ public:
     // null, guarded in processBlock().
     void setOutputCell (SourceValueBlock* cell) noexcept { outputCell = cell; }
 
-    // --- UI display (audio thread writes, message thread reads) -----------
-    // Defined in NodeDisplayTypes.h, so NodeStateSnapshot.h needs no processor.
+    // --- UI display, audio writes, message reads ---
+    // Types live in NodeDisplayTypes.h.
     static constexpr double displayHopSeconds = 0.005;
     static constexpr int displayFrames = kEnvelopeFollowerDisplayFrames;
     using DisplayState = EnvelopeFollowerDisplayState;
 
-    // Message thread only, one reader: returns the hops written since the
-    // previous call, at most displayFrames of them.
+    // Message thread, single reader. New hops only.
     [[nodiscard]] DisplayState readDisplayState() noexcept;
 
     const juce::String getName() const override { return "Envelope Follower"; }
@@ -136,17 +101,15 @@ private:
 
     SourceValueBlock* outputCell = nullptr;   // never owned, see LfoProcessor.h
 
-    // Audio thread only. In RMS mode `detector` holds the smoothed mean
-    // square, flagged by detectorIsPower.
+    // Audio thread. RMS mode holds mean square.
     double hostRate = 44100.0;
     float detector = 0.0f;
     bool detectorIsPower = false;
 
-    // --- UI display -------------------------------------------------------
+    // --- UI display ---
     void publishFrame (float input, float output) noexcept;
 
-    // Audio thread only. The hop maxima live in the detector's domain
-    // (amplitude in Peak mode, power in RMS mode), like `detector`.
+    // Hop maxima, in the detector's domain.
     int displayHopSize = 1;
     int displayHopPhase = 0;
     float hopInputMax = 0.0f;

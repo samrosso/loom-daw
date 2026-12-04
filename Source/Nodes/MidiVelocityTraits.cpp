@@ -8,9 +8,7 @@ namespace loom
 
 namespace
 {
-// MIDI-in, MIDI-out velocity reshaper, see MidiVelocityProcessor.h. Four
-// plain knobs. Offset/Min/Max are whole numbers, rounded by
-// MidiVelocityProcessor::setParamValue and snapped by DeviceNode.tsx.
+// Offset, Min and Max are whole numbers.
 void buildMidiVelocity (NodeDescriptor& d)
 {
     using P = MidiVelocityProcessor;
@@ -24,8 +22,7 @@ void buildMidiVelocity (NodeDescriptor& d)
                            { (float) P::minVelocity, (float) P::maxVelocity }, true });
 }
 
-// Reading consumes the Note Ons since the previous poll, so this must stay
-// the only reader.
+// Reading consumes Note Ons: stay the only reader.
 void pollMidiVelocity (const NodePollContext& ctx)
 {
     if (auto* node = dynamic_cast<MidiVelocityProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

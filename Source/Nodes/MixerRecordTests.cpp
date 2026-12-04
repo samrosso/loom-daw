@@ -20,8 +20,7 @@ namespace
     constexpr int blockSize = 512;
     constexpr int busChannels = MixerProcessor::maxInputs * 2;
 
-    // Test-thread-only bounded wait, same shape RecorderProcessorTests.cpp
-    // uses for the background writer to flush.
+    // Bounded wait for the background writer.
     bool waitUntil (const std::function<bool()>& predicate, int timeoutMs)
     {
         const auto deadline = juce::Time::getMillisecondCounter() + static_cast<uint32_t> (timeoutMs);
@@ -42,8 +41,7 @@ namespace
         return dir;
     }
 
-    // Pair p (0-based) carries the constant value (p + 1) * 0.1 on both
-    // channels, so each take file can be told apart by its content.
+    // Pair p carries `(p + 1) * 0.1`.
     void fillPairs (juce::AudioBuffer<float>& buffer)
     {
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -91,8 +89,7 @@ namespace
         return file.existsAsFile() && file.getSize() > 44;
     }
 
-    // A saved project pins ProjectController's recordings folder to a temp
-    // sibling instead of the real per-machine one. Removes both on exit.
+    // Temp project and recordings folder, removed on exit.
     struct TempProject
     {
         juce::File file { juce::File::createTempFile (".loomproj") };
@@ -104,12 +101,7 @@ namespace
     };
 }
 
-/**
-    Mixer record buttons: the per-channel take path in MixerProcessor/
-    StereoTakeWriter, driven with a real TransportState play head and real
-    WAV files on disk (RecorderProcessorTests.cpp's precedent), plus the
-    ProjectController wiring that names, opens and closes those files.
-*/
+/** Mixer per-channel recording, with real WAV files. */
 class MixerRecordTests final : public juce::UnitTest
 {
 public:
@@ -134,8 +126,7 @@ public:
     }
 
 private:
-    // processBlock then advance, the order LoomAudioEngine runs them in, so
-    // each block reads the position of its own first sample.
+    // Process then advance, as LoomAudioEngine does.
     static void runBlocksAdvancing (MixerProcessor& mixer, TransportState& transport, int numBlocks)
     {
         for (int b = 0; b < numBlocks; ++b)
@@ -145,7 +136,7 @@ private:
         }
     }
 
-    // One block through the mixer, then advance; returns the left output.
+    // Returns the left output.
     static std::vector<float> runBlockOut (MixerProcessor& mixer, TransportState& transport)
     {
         juce::MidiBuffer midi;
@@ -158,9 +149,7 @@ private:
 
     void runMuteAtNextBarTest()
     {
-        // Same grid as runStartAtNextBarTest: the bar line is sample 136 of
-        // block 172. Only pair 1 (constant 0.1) stays unmuted, so the left
-        // output is exactly its gain times 0.1.
+        // Only pair 1 unmuted, so output shows its gain.
         constexpr int barBlock = 172;
         constexpr int barOffset = 136;
         constexpr uint32_t mute1 = MixerProcessor::muteParamBase + 1;
@@ -197,7 +186,7 @@ private:
             out = runBlockOut (mixer, transport);
         expectEquals (out.back(), 0.0f, "silent once the 20 ms fade is done");
 
-        // A plain click while waiting cancels: the pair never goes silent.
+        // A plain click cancels the pending mute.
         mixer.quantizeNextMute (0);
         mixer.setParamValue (mute1, 0.0f);
         expect (mixer.isChannelMuteWaitingForBar (0), "a Ctrl+click unmute waits");
@@ -207,7 +196,7 @@ private:
             out = runBlockOut (mixer, transport);
         expectEquals (out.back(), 0.0f, "the bar line passed and nothing switched");
 
-        // Stopped: no bar line to wait for, the switch is immediate.
+        // Stopped: switches immediately.
         transport.stop();
         mixer.quantizeNextMute (0);
         mixer.setParamValue (mute1, 0.0f);
@@ -225,8 +214,7 @@ private:
         const auto fileA = dir.getChildFile ("a.wav");
         const auto fileB = dir.getChildFile ("b.wav");
 
-        // 120 BPM, 4/4: one bar is 2 s = 88200 samples, which lands 136
-        // samples into block 172 - mid-block on purpose.
+        // The bar line lands mid-block 172.
         constexpr int barSamples = 88200;
         constexpr int totalBlocks = 183;
 
@@ -281,11 +269,11 @@ private:
             MixerProcessor mixer;
             TransportState transport;
             transport.setSampleRate (sampleRate);
-            transport.stop();   // TransportState starts out playing
+            transport.stop();   // starts out playing
             mixer.setPlayHead (&transport);
             mixer.prepareToPlay (sampleRate, blockSize);
 
-            // Channel 2 is floored and muted: a pre-fader take must not care.
+            // Pre-fader takes ignore level and mute.
             mixer.setParamValue (2, MixerProcessor::minLevelDb);
             mixer.setParamValue (MixerProcessor::muteParamBase + 2, 1.0f);
 
@@ -331,7 +319,7 @@ private:
         MixerProcessor mixer;
         TransportState transport;
         transport.setSampleRate (sampleRate);
-        transport.stop();   // TransportState starts out playing
+        transport.stop();   // starts out playing
         mixer.setPlayHead (&transport);
         mixer.prepareToPlay (sampleRate, blockSize);
 
@@ -345,8 +333,7 @@ private:
         transport.play();
         runBlocks (mixer, 2);
 
-        // Run the audio side on its own thread while finalize waits, the
-        // way the real device callback would.
+        // Run audio concurrently while finalize waits.
         std::atomic<bool> keepRunning { true };
         std::thread audio ([&]
         {
@@ -388,7 +375,7 @@ private:
 
         TransportState transport;
         transport.setSampleRate (sampleRate);
-        transport.stop();   // TransportState starts out playing
+        transport.stop();   // starts out playing
         live->setPlayHead (&transport);
         live->prepareToPlay (sampleRate, blockSize);
 
@@ -409,7 +396,7 @@ private:
         expect (waitUntil ([&] { return takeFlushed (kick) && takeFlushed (second); }, 5000),
                 "both channel takes land in the recordings folder under their channel names");
 
-        // Still armed: the next pass gets the next take number.
+        // Still armed: next take number.
         controller.play();
         expect (live->hasChannelTakeInFlight (0), "play reopens a take for a still-armed channel");
         controller.stop();

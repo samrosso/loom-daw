@@ -21,7 +21,7 @@ namespace loom
 
 namespace
 {
-    constexpr double sampleRate = 800.0;   // 800 samples a beat at 60 BPM, see PianoRollProcessorTests.cpp
+    constexpr double sampleRate = 800.0;   // 800 samples a beat.
     constexpr int blockSize = 200;         // a quarter beat
     constexpr double bpm = 60.0;
 
@@ -48,13 +48,7 @@ namespace
     }
 }
 
-/**
-    Arrangement panel, phase 1: the held-state audit. Every ppq-driven
-    processor whose state could hang or drift after a backward or forward
-    jump of the transport clock gets one regression test here, next to
-    the PlayheadJumpDetector that drives each fix. Each test fails on the
-    pre-fix code.
-*/
+/** One regression test per jump-sensitive processor. */
 class TransportJumpTests final : public juce::UnitTest
 {
 public:
@@ -163,7 +157,7 @@ private:
 
         expect (pitch >= 0, "the step must have started");
 
-        jumpTo (t, 3.0);   // past the gate's own off at beat 2, before the next step
+        jumpTo (t, 3.0);   // past the gate's own off.
         midi.clear();
         proc.processBlock (buffer, midi);
         expect (hasNoteOffAt (midi, pitch, 0), "the jump must close the step whose off it skipped");
@@ -199,9 +193,7 @@ private:
                                    "after a jump the phase must match the new position");
     }
 
-    // SyncRelock.h: a user edit of the synced Rate re-locks the phase to
-    // ppq / length, crossfaded from the last output; a modulated Rate moving
-    // with its base value untouched keeps integrating; flipping Sync re-locks.
+    // Checks the SyncRelock.h edit rules.
     template <typename Modulator>
     void runModulatorRelockTest()
     {
@@ -231,7 +223,7 @@ private:
         for (int i = 0; i < 10; ++i)   // 2.5 beats
             runBlock();
 
-        // An unmodulated edit: re-lock to (2.5 + 0.25) / 4, not 0.5 + 0.25 / 4.
+        // An unmodulated edit: re-lock to `(2.5 + 0.25) / 4`.
         const float before = cell->samples[(size_t) blockSize - 1];
         proc.setParamValue (Modulator::syncDivisionParamId, 4.0f);
         runBlock();

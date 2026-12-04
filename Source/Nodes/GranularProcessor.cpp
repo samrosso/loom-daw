@@ -8,8 +8,7 @@ namespace loom
 
 namespace
 {
-    // SamplerProcessor.cpp's exponentialFall: the Decay/Release curve, and
-    // the Perc window's tail. fallFloor is std::exp (-fallCurvature).
+    // Same curve as SamplerProcessor's exponentialFall.
     constexpr float fallCurvature = 3.0f;
     constexpr float fallFloor = 0.049787068f;
 
@@ -18,9 +17,9 @@ namespace
         return (std::exp (-fallCurvature * x) - fallFloor) / (1.0f - fallFloor);
     }
 
-    // Perc window: a linear rise over this much of the grain, then the fall.
+    // Perc window: a linear rise over this fraction, then fall.
     constexpr float percAttack = 0.04f;
-    // Tukey window: the cosine taper at each end, as a fraction of the grain.
+    // Tukey window: the cosine taper at each end, as a fraction.
     constexpr float tukeyTaper = 0.25f;
 }
 
@@ -255,8 +254,7 @@ void GranularProcessor::startVoice (int index, int note, float velocity, bool ke
         v.envelopeLevel = 0.0f;
     }
 
-    // Attack is linear, so starting its progress at the current level picks
-    // the ramp up from there instead of from silence.
+    // Start attack from the current level.
     v.active = true;
     v.note = note;
     v.velocity = velocity;
@@ -265,16 +263,14 @@ void GranularProcessor::startVoice (int index, int note, float velocity, bool ke
     v.releaseStartLevel = 0.0f;
     v.heldByPedal = false;
     v.voiceOrder = ++nextVoiceOrder;
-    // The first grain starts at once, so a note speaks on its own sample.
+    // The first grain starts at once. So a note speaks on its own sample.
     if (! keepLevel)
         v.spawnPhase = 1.0;
 }
 
 void GranularProcessor::handleNoteOn (int note, float velocity)
 {
-    // Same choice order as SamplerProcessor::handleNoteOn: the same note
-    // retriggers in place, then a free voice, then the oldest releasing
-    // voice, then the oldest overall. The Drone voice is never a candidate.
+    // SamplerProcessor's choice order. Never the Drone voice.
     int target = -1;
 
     for (int i = 0; i < numVoices; ++i)
@@ -345,8 +341,7 @@ void GranularProcessor::spawnGrain (int voiceIndex, const SpawnParams& p, const 
     for (auto& candidate : grains)
         if (! candidate.active) { g = &candidate; break; }
 
-    // A full pool drops the new grain: the sound is already as dense as it
-    // can get, and stealing a sounding grain would click.
+    // Full pool drops the grain: stealing would click.
     if (g == nullptr)
         return;
 
@@ -368,8 +363,7 @@ void GranularProcessor::spawnGrain (int voiceIndex, const SpawnParams& p, const 
             return;
 
         const double ringLength = (double) liveRingLength;
-        // A grain too long to fit between the write head and the far end is
-        // shortened - see this class's DESIGN NOTE, live reads.
+        // Shorten grains too long for the ring.
         if ((double) length * (ratio + 1.0) + 8.0 > ringLength)
             length = juce::jmax (1, (int) ((ringLength - 8.0) / (ratio + 1.0)));
 
@@ -423,8 +417,7 @@ void GranularProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     if (samples.acquireLatest())
     {
-        // A new file can be shorter than the one sample grains measured
-        // their positions against. A load is rare: silence them.
+        // A shorter new file invalidates grain positions.
         for (auto& g : grains)
             if (! g.live)
                 g.active = false;

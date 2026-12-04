@@ -12,9 +12,7 @@ GainProcessor::GainProcessor()
 
 void GainProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    // 20ms: long enough that a knob move doesn't zipper, short enough that
-    // the level change still feels immediate. ModulatableParam drops that to
-    // 10ms / 0ms while this param is modulated — see its header.
+    // 20ms: no zipper, still immediate.
     gain.prepare (sampleRate, samplesPerBlock);
 }
 

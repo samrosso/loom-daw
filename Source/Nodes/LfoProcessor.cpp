@@ -8,7 +8,7 @@ namespace loom
 {
 
 LfoProcessor::LfoProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see this class's header comment
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
 }
 
@@ -29,10 +29,7 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     if (numSamples <= 0 || currentSampleRate <= 0.0)
         return;
 
-    // Falls back to 120 BPM / unconditional free-running with no host
-    // position rather than staying silent - see this class's header DESIGN
-    // NOTE. A real host position additionally drives the stop-resets/
-    // placed-nodes-start-in-phase behaviour that same DESIGN NOTE describes.
+    // No host position: free-run at 120 BPM.
     double bpm = 120.0;
     bool havePosition = false;
     bool isPlayingNow = true;
@@ -79,20 +76,14 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
     const auto wave = static_cast<Waveform> (juce::jlimit (0, 3, waveform.load (std::memory_order_relaxed)));
     const double phaseOffsetNow = (double) phaseOffset.load (std::memory_order_relaxed);
-    // Output-stage transform, sampled once per block like everything above -
-    // see this class's "output amount/offset" DESIGN NOTE.
+    // Output stage, sampled once per block.
     const float amountNow = amount.load (std::memory_order_relaxed);
     const float offsetNow = offset.load (std::memory_order_relaxed);
 
-    // See this class's "tempo sync" DESIGN NOTE: stopped pins phase to 0
-    // (mirroring TransportState::stop()'s own reset-to-zero, not just
-    // freeze); the first block back from Stop, or the first block for a
-    // freshly-placed node, locks phase onto the transport's own absolute
-    // position instead of this processor's own construction moment.
+    // Stopped pins phase to 0. Play locks onto the transport.
     const bool transportStopped = havePosition && ! isPlayingNow;
 
-    // A user edit of the synced Rate or Sync re-locks onto the grid like a
-    // jump, with a short crossfade. See SyncRelock.h.
+    // Rate or Sync edits re-lock, see SyncRelock.h.
     const bool rateEdited = syncRelock.update (synced, lengthBeats);
     const bool relockForEdit = rateEdited && havePosition && ! transportStopped && phaseLockedToTransport && ! jumped;
 
@@ -101,10 +92,8 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         phase = 0.0;
         phaseLockedToTransport = false;
     }
-    // DESIGN NOTE, arrangement panel held-state audit: phase integrates
-    // per sample once locked, so after a seek or loop wrap it kept running
-    // from where it was instead of matching the new position. A jump now
-    // re-locks onto the transport exactly like the first block after Play.
+    // DESIGN NOTE: a jump re-locks like Play.
+    // Integrated phase would otherwise run on.
     else if (havePosition && (! phaseLockedToTransport || jumped || relockForEdit))
     {
         const double basePhase = synced ? (ppqPosition / lengthBeats)
@@ -118,28 +107,15 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     auto midiIt = midi.begin();
     const auto midiEnd = midi.end();
 
-    // Phase integrates every sample regardless of block size, for accurate
-    // low-frequency waveform shape - and, as of the per-sample modulation
-    // work, every sample's value is now actually published too (see the
-    // cellCapacity-guarded store inside the loop below), not just the
-    // block's final one - see ModulationRouter::SourceValueBlock's own
-    // comment for why a fast LFO needs its real per-sample shape, not a
-    // single collapsed scalar.
+    // Every sample's value is published, see SourceValueBlock.
     const int cellCapacity = outputCell != nullptr ? SourceValueBlock::maxSamples : 0;
 
-    // effectivePhase (raw `phase` plus the Phase param's constant offset,
-    // wrapped) is what every waveform formula below actually reads, and
-    // what's published at the end of the block - see this class's "phase
-    // offset" DESIGN NOTE. Declared outside the loop so the last sample's
-    // value survives to the publish step after it.
+    // effectivePhase adds the Phase offset.
     double effectivePhase = 0.0;
 
     for (int i = 0; i < numSamples; ++i)
     {
-        // Sample-accurate retrigger: reset phase right at a Note On's own
-        // offset within the block rather than batching every event to
-        // sample 0 - same reason SamplerProcessor::processBlock's identical
-        // merge loop gives.
+        // Sample-accurate retrigger.
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
         {
             if ((*midiIt).getMessage().isNoteOn())
@@ -147,10 +123,7 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             ++midiIt;
         }
 
-        // Frozen at 0 while genuinely stopped (transportStopped) - see this
-        // class's "tempo sync" DESIGN NOTE - rather than continuing to
-        // integrate underneath a position the transport itself isn't
-        // advancing either.
+        // Frozen at 0 while stopped.
         if (! transportStopped)
         {
             phase += increment;
@@ -184,9 +157,7 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 break;
         }
 
-        // Output-stage attenuverter + DC bias, clamped back into the Mod Out
-        // port's declared bipolar range - see the "output amount/offset"
-        // DESIGN NOTE.
+        // Amount and Offset, clamped to [-1, 1].
         value = relockDeclick.process (juce::jlimit (-1.0f, 1.0f, value * amountNow + offsetNow));
 
         if (i < cellCapacity)
@@ -195,11 +166,7 @@ void LfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
     if (outputCell != nullptr)
         outputCell->numSamples = juce::jmin (numSamples, SourceValueBlock::maxSamples);
-    // Published as raw phase, NOT effectivePhase - see this class's "phase
-    // offset" DESIGN NOTE. currentPhase is the visualizer's playhead
-    // position, meant to keep tracking the LFO's underlying running cycle
-    // regardless of Phase - it's the drawn WAVEFORM that translates to show
-    // the offset, not this readout.
+    // Raw phase, so the playhead ignores Phase.
     currentPhase.store ((float) phase, std::memory_order_relaxed);
 }
 

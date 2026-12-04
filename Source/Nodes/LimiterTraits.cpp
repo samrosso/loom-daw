@@ -8,12 +8,8 @@ namespace loom
 
 namespace
 {
-// Lookahead brickwall limiter, see LimiterProcessor.h. Lookahead is
-// stepped (whole ms, 0..10) so it can never be modulated: every
-// write lands on the message thread, where GraphModel::setParam
-// re-reports the node's latency (syncNodeLatency, through the latency
-// hooks below). STEPPED_OPTION_LABELS["limiter"]["Lookahead"] holds
-// its labels.
+// Lookahead is stepped, so writes are message-thread only.
+// setParam then re-reports latency.
 void buildLimiter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -24,10 +20,7 @@ void buildLimiter (NodeDescriptor& d)
     d.params.push_back ({ LimiterProcessor::lookaheadParamId, "Lookahead", 2.0f, { 0.0f, LimiterProcessor::maxLookaheadMs }, true, std::nullopt, true });
 }
 
-// Its Lookahead decides its latency, which the graph reads while addNode()
-// prepares the node and builds the render sequence. Pushing it before the
-// node joins the graph means a loaded or duplicated Limiter reports the
-// right latency from the start, with no second rebuild.
+// Push Lookahead before addNode(), so latency is right.
 std::unique_ptr<juce::AudioProcessor> createLimiter (const NodeDescriptor& d)
 {
     auto limiter = std::make_unique<LimiterProcessor>();
@@ -49,8 +42,7 @@ bool syncLimiterLatency (juce::AudioProcessor& processor)
     return limiter != nullptr && limiter->syncLatencyToLookahead();
 }
 
-// Shares the Compressor's GR channel: one value per node id, and node ids
-// never collide across kinds.
+// Shares the Compressor's GR channel.
 void pollLimiter (const NodePollContext& ctx)
 {
     if (auto* limiter = dynamic_cast<LimiterProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

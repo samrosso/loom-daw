@@ -8,39 +8,25 @@ namespace loom
 
 namespace
 {
-// A bank of 1..16 user-named momentary buttons, see
-// ButtonMacroButtonProcessor.h and the button-macro design spec
-// (the removed spec 2026-08-18-button-macro-node-design (git history)).
-// Starts with exactly ONE button; the user adds more (up to
-// ButtonMacroButtonProcessor::maxButtons) explicitly via
-// addButtonMacroButton, mirroring Macro's "start at one, grow
-// explicitly" precedent above. Each button mints its own Control Out
-// + Midi Out port pair (ids derived from the button's id, see
-// ButtonMacroButtonProcessor::controlOutPortId/midiOutPortId),
-// tracked separately in d.buttonMacroButtons since a button's
-// identity (id + name) doesn't fit a ParamDescriptor the way a Macro
-// knob's value does, see GraphTypes.h's NodeKind::ButtonMacro
-// comment.
+// 1..16 named momentary buttons, starting with one.
+// Each mints Control Out and Midi Out ports.
+// Ids and names live in buttonMacroButtons, not params.
 void buildButtonMacro (NodeDescriptor& d)
 {
     d.name = "Button Macro";
     d.buttonMacroButtons.push_back ({ 1, "Button 1" });
 
     const auto controlRange = controlSourceRange (NodeKind::ButtonMacro);
-    // false = sumsWiderSources - see the matching comment on
-    // NodeKind::Envelope's own Control port above.
+    // false = sumsWiderSources, as for Envelope.
     d.ports.push_back ({ ButtonMacroButtonProcessor::controlOutPortId (1), "Button 1",
                           PortKind::Control, PortDirection::Out, 0,
                           false, controlRange.getStart(), controlRange.getEnd() });
-    // "(MIDI)"-suffixed so a generic port list can tell this
-    // button's two ports apart at a glance - see GraphModel::
-    // addButtonMacroButton's own matching comment.
+    // "(MIDI)" suffix tells the two ports apart.
     d.ports.push_back ({ ButtonMacroButtonProcessor::midiOutPortId (1), "Button 1 (MIDI)",
                           PortKind::Midi, PortDirection::Out, 0 });
 }
 
-// Ports (each button's Control Out/Midi Out pair) already round-trip through
-// the generic Port children; this only carries each button's id + name.
+// Ports round-trip generically; only id and name here.
 void saveButtonMacro (const NodeDescriptor& d, juce::ValueTree& vt)
 {
     for (const auto& button : d.buttonMacroButtons)

@@ -9,13 +9,7 @@ namespace loom
 
 namespace
 {
-// An "advanced" dB meter, see GraphTypes.h's NodeKind::Meter and
-// MeterNode.tsx. Plain audio in -> out, same shape every M11 effect
-// node above declares. Nothing here is a knob the user tunes DSP
-// with; every param is display-only (exposed=false), read by the
-// bespoke widget rather than DeviceNode's generic one-knob-per-row
-// list. View additionally selects which of the seven tab-strip views
-// MeterProcessor's live analysis feeds.
+// Every param is display-only. View selects the analysis.
 void buildMeter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -72,9 +66,7 @@ void pollMeter (const NodePollContext& ctx)
     }
     else if (view == (int) MeterProcessor::View::Scope)
     {
-        // Length is ScopeQuality-dependent (128 or 512) - copyScopeFrame
-        // always writes exactly this many, so sizing the vectors from it up
-        // front means no resize/reallocation happens mid-copy.
+        // 128 or 512: size vectors up front.
         const int frameCount = meter->getScopeFrameCount();
         std::vector<float> scopeMin ((size_t) frameCount), scopeMax ((size_t) frameCount);
         meter->copyScopeFrame (scopeMin.data(), scopeMax.data());

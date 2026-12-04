@@ -8,11 +8,9 @@ namespace loom
 
 namespace
 {
-    // SamplerProcessor.cpp's Decay/Release shape, copied rather than shared:
-    // that one sits in an anonymous namespace, and the two must stay
-    // numerically identical only by intent, not by contract.
+    // Copy of SamplerProcessor.cpp's Decay/Release shape.
     constexpr float fallCurvature = 3.0f;
-    constexpr float fallFloor = 0.049787068f;   // std::exp (-fallCurvature)
+    constexpr float fallFloor = 0.049787068f;   // `std::exp (-fallCurvature)`
 
     inline float exponentialFall (float x) noexcept
     {
@@ -95,7 +93,7 @@ void DrumKitProcessor::setParamValue (uint32_t id, float value)
         case modeLocal:     p.mode.store (value >= 0.5f ? 1 : 0); break;
         case chokeLocal:    p.choke.store (juce::jlimit (0, numChokeGroups, (int) std::lround (value))); break;
         case outputLocal:   p.output.store (value >= 0.5f ? 1 : 0); break;
-        case reverseLocal:  break;   // resolved by ProjectController, see the class comment
+        case reverseLocal:  break;   // resolved by ProjectController
         default: break;
     }
 }
@@ -166,8 +164,7 @@ void DrumKitProcessor::startFade (Voice& v, int samples)
     if (v.fadeTotal > 0 && v.fadeLeft <= samples)
         return;
 
-    // A slower fade in flight: fold where it got to into the voice's gain,
-    // so the new, faster fade starts from the level heard right now.
+    // Fold the slower fade's level into the gain.
     if (v.fadeTotal > 0)
         v.velocityGain *= (float) v.fadeLeft / (float) v.fadeTotal;
 
@@ -203,15 +200,14 @@ void DrumKitProcessor::handleNoteOn (int pad, float velocity)
     if (length <= 0)
         return;
 
-    // Choke: every other sounding voice in this pad's group fades from this
-    // note-on's own offset (renderSegment has already rendered up to it).
+    // Choke the group from this note-on's offset.
     const int group = p.choke.load (std::memory_order_relaxed);
     if (group > 0)
         for (auto& v : voices)
             if (v.active && v.pad != pad && v.chokeGroup == group)
                 startFade (v, chokeFadeSamples);
 
-    // Retrigger cuts this pad's sounding voice through the steal fade.
+    // Retrigger cuts this pad through the steal fade.
     for (auto& v : voices)
         if (v.active && v.pad == pad)
             startFade (v, stealFadeSamples);
@@ -222,7 +218,7 @@ void DrumKitProcessor::handleNoteOn (int pad, float velocity)
 
     if (target == nullptr)
     {
-        // Pool full: the oldest voice already fading, else the oldest.
+        // Pool full: steal oldest fading, else oldest.
         uint64_t oldest = std::numeric_limits<uint64_t>::max();
         for (auto& v : voices)
             if (v.fadeTotal > 0 && v.order < oldest) { oldest = v.order; target = &v; }
@@ -337,7 +333,7 @@ void DrumKitProcessor::renderSegment (int from, int to)
         const float* srcR = sample->getReadPointer (juce::jmin (1, sample->getNumChannels() - 1));
         const double baseRate = slot->sourceSampleRate / currentSampleRate;
 
-        // Linear-interpolated stereo read; a mono source feeds both ears.
+        // Interpolated stereo read; mono feeds both.
         const auto read = [length, srcL, srcR] (double position, float& outL, float& outR)
         {
             const int p0 = juce::jlimit (0, length - 1, (int) position);
@@ -369,7 +365,7 @@ void DrumKitProcessor::renderSegment (int from, int to)
             }
 
             const double rate = baseRate * p.tuneRatio;
-            // PanProcessor's linear balance, as the Sampler uses.
+            // PanProcessor's linear balance.
             const float leftGain = g * (1.0f - juce::jmax (0.0f, pan));
             const float rightGain = g * (1.0f + juce::jmin (0.0f, pan));
 
@@ -493,10 +489,8 @@ void DrumKitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     for (int c = 0; c < blockOutChannels; ++c)
         outPointers[(size_t) c] = buffer.getWritePointer (c);
 
-    // Each pad's latest slot is claimed once and held for the block. A new
-    // sample can be shorter than the one a ringing voice measured its
-    // position against, so that pad's voices and tails stop, as in
-    // SamplerProcessor.
+    // Claim each pad's slot once per block.
+    // A shorter new sample stops ringing voices.
     for (int pad = 0; pad < numPads; ++pad)
     {
         auto& p = pads[(size_t) pad];
@@ -517,8 +511,7 @@ void DrumKitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         p.tune.beginBlock();
     }
 
-    // Audition hits from the UI, applied at offset 0 ahead of the block's
-    // own MIDI, see the class's audition DESIGN NOTE.
+    // UI auditions apply at offset 0.
     if (const int ready = auditionFifo.getNumReady(); ready > 0)
     {
         const auto scope = auditionFifo.read (ready);
@@ -535,8 +528,7 @@ void DrumKitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             apply (auditionRing[(size_t) (scope.startIndex2 + i)]);
     }
 
-    // Render up to each MIDI event's own offset, then apply it, so a choke
-    // or retrigger starts exactly at its note-on.
+    // Render up to each event, then apply it.
     int cursor = 0;
     for (const auto metadata : midi)
     {

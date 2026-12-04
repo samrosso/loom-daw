@@ -5,69 +5,42 @@
 namespace loom
 {
 
-// The shared "Quality" (Low / High) stepped param every Control-rate
-// modulation source carries, see kControlSourceQualityParamId. Low (0,
-// default) keeps the router's auto delivery; High (1) forces per-sample
-// delivery into the target and bypasses its smoothing.
+// Shared Control-rate Quality param. High forces per-sample.
 ParamDescriptor makeControlQualityParam()
 {
     return { kControlSourceQualityParamId, "Quality", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true };
 }
 
-// Shared by MeterTraits.cpp and OutputTraits.cpp: one shared AdvancedDbMeter widget (ui/src/nodes/meterShared.tsx)
-// reads the same three param ids regardless of which node kind it's
-// rendering for. See kMeterScaleParamId's comment (GraphTypes.h) for why
-// these ids are shared rather than declared per-kind.
+// Meter and Output share these widget param ids.
 ParamDescriptor makeMeterScaleParam()
 {
-    // 4 choices: -60, -90, -48, -36. Stepped index 0..3, labels owned
-    // frontend-side (meterShared.tsx), same "backend just carries the index"
-    // convention every other labeled stepped param uses. (The design spec's
-    // original list had three K-System scales at indices 2..4; those were
-    // dropped for -48/-36, index 0 kept as "-60" so an existing project's
-    // saved index 0 still resolves.)
+    // Index 0 stays -60 for saved projects.
     return { kMeterScaleParamId, "Scale", 0.0f, { 0.0f, 3.0f }, false, std::nullopt, true };
 }
 
 ParamDescriptor makeMeterBallisticsParam()
 {
-    // 3 choices: Digital, VU, PPM. Real on the Meter node: MeterProcessor
-    // integrates the gauge level per sample (VU as an average, PPM as a
-    // quasi-peak), see its processBlock. The Output node declares the id
-    // for its shared widget but shows the plain peak. Defaults to index 2
-    // (PPM, user-reported preference), so a fresh Meter opens in PPM; an
-    // existing project's saved index is unaffected.
+    // Only MeterProcessor applies it. Defaults to PPM.
     return { kMeterBallisticsParamId, "Ballistics", 2.0f, { 0.0f, 2.0f }, false, std::nullopt, true };
 }
 
 ParamDescriptor makeMeterTargetParam()
 {
-    // The draggable dB reference line: a continuous value across this app's
-    // fixed dBFS span (kMeterFloorDb/kMeterCeilingDb), defaulting to -18dB
-    // to match the design spec's mockup.
+    // Draggable reference line, default -18dB.
     return { kMeterTargetParamId, "Target", -18.0f, { kMeterFloorDb, kMeterCeilingDb }, false };
 }
 
-// NodeKind::Meter only, see makeMeterViewParam's comment. Output never
-// declares this id (no tab strip, per the design spec's scope cut).
+// Meter only; Output has no tabs.
 ParamDescriptor makeMeterViewParam()
 {
-    // 5 choices: Level, Spectrum, Loudness, Stereo, Scope. Stepped index
-    // 0..4, labels owned frontend-side (ui/src/nodes/meter/MeterViewTabs.tsx),
-    // same "backend just carries the index" convention every other labeled
-    // stepped param uses. A project saved with the old seven views (0..6)
-    // is remapped on load: ProjectState::migrateMeterParams.
+    // Old seven views remap in migrateMeterParams.
     return { kMeterViewParamId, "View", 0.0f, { 0.0f, 4.0f }, false, std::nullopt, true };
 }
 
-// NodeKind::Meter only, same scope cut as makeMeterViewParam, see
-// GraphTypes.h's kMeterSpectrumSlopeParamId comment. Both purely frontend
-// re-shapings of the already-pushed `bands` array (ui/src/nodes/meter/
-// SpectrumView.tsx), no backend DSP.
+// Frontend-only reshaping of `bands`.
 ParamDescriptor makeMeterSpectrumSlopeParam()
 {
-    // 4 choices: 0, 3, 4.5, 6 dB/oct. Stepped index 0..3, labels
-    // frontend-side.
+    // 0, 3, 4.5, 6 dB/oct.
     return { kMeterSpectrumSlopeParamId, "Spectrum Slope", 0.0f, { 0.0f, 3.0f }, false, std::nullopt, true };
 }
 
@@ -77,25 +50,13 @@ ParamDescriptor makeMeterSpectrumHoldParam()
     return { kMeterSpectrumHoldParamId, "Spectrum Hold", 0.0f, { 0.0f, 1.0f }, false, std::nullopt, true };
 }
 
-// NodeKind::Meter only, same scope cut as makeMeterViewParam, Phase 4
-// ("Remaining views"). Unlike every other Meter param, this one has real
-// backend behaviour: MeterProcessor::setParamValue forwards it straight to
-// ScopeCapture::setWindowMs while ScopeSync is Off (see that class's comment
-// for the clamp range this mirrors, raised 500 -> 2000 in Meter node polish
-// round 2 so a tempo-synced 1/1 window at 120bpm still fits).
+// Forwarded to ScopeCapture while ScopeSync is Off.
 ParamDescriptor makeMeterScopeWindowParam()
 {
     return { kMeterScopeWindowParamId, "Scope Window", 30.0f, { 5.0f, 2000.0f }, false };
 }
 
-// Meter node polish round 2 (user-reported): Scope tempo sync. The same
-// Sync/Division/Mod trio DelayProcessor's params establish
-// (ui/src/lib/length/lengthUnits.ts's NOTE_DIVISIONS_BEATS/
-// NOTE_MOD_MULTIPLIER tables). Real backend behaviour, see
-// kMeterScopeSyncParamId's GraphTypes.h comment. Defaults to On/"1/4"/
-// Straight so a freshly-dropped Meter node's Scope view opens tempo-synced,
-// matching MeterProcessor's scopeSyncEnabled/scopeDivision/scopeMod field
-// defaults.
+// Scope tempo sync, like Delay's. Defaults to 1/4.
 ParamDescriptor makeMeterScopeSyncParam()
 {
     return { kMeterScopeSyncParamId, "Scope Sync", 1.0f, { 0.0f, 1.0f }, false, std::nullopt, true };
@@ -103,9 +64,7 @@ ParamDescriptor makeMeterScopeSyncParam()
 
 ParamDescriptor makeMeterScopeDivisionParam()
 {
-    // 10 choices, 1/32..16/1. Stepped index 0..9, labels frontend-side
-    // (ui/src/lib/length/lengthUnits.ts's NOTE_DIVISION_LABELS). Defaults to
-    // index 3 ("1/4").
+    // 1/32..16/1, default "1/4".
     return { kMeterScopeDivisionParamId, "Scope Division", 3.0f, { 0.0f, 9.0f }, false, std::nullopt, true };
 }
 
@@ -115,47 +74,32 @@ ParamDescriptor makeMeterScopeModParam()
     return { kMeterScopeModParamId, "Scope Mod", 0.0f, { 0.0f, 2.0f }, false, std::nullopt, true };
 }
 
-// Meter node polish round 2: forwarded to ScopeCapture::setResolution (see
-// that class's comment for the 128/512 point counts this selects).
+// Selects 128 or 512 scope points.
 ParamDescriptor makeMeterScopeQualityParam()
 {
     // 2 choices: Low, High. Stepped index 0..1.
     return { kMeterScopeQualityParamId, "Scope Quality", 0.0f, { 0.0f, 1.0f }, false, std::nullopt, true };
 }
 
-// Meter node polish round 2: selects which of MeterProcessor's two
-// SpectrumAnalyzer instances (order 11/2048-point, order 13/8192-point) is
-// fed/read, see kMeterSpectrumQualityParamId's GraphTypes.h comment.
+// Selects the 2048 or 8192 point analyzer.
 ParamDescriptor makeMeterSpectrumQualityParam()
 {
     // 2 choices: Low, High. Stepped index 0..1.
     return { kMeterSpectrumQualityParamId, "Spectrum Quality", 0.0f, { 0.0f, 1.0f }, false, std::nullopt, true };
 }
 
-// Meter node polish round 2: purely a frontend redraw of the
-// already-published `bands` array (ui/src/nodes/meter/SpectrumView.tsx),
-// same "known id, deliberately no-op" contract SpectrumSlope/SpectrumHold
-// use. Defaults to Curve (user-reported preference).
+// Frontend-only, defaults to Curve.
 ParamDescriptor makeMeterSpectrumShapeParam()
 {
-    // 3 choices: Curve, Bars, Sono (the scrolling spectrogram, once its own
-    // view). Stepped index 0..2, appended so saved indices keep their meaning.
+    // Appended Sono keeps saved indices.
     return { kMeterSpectrumShapeParamId, "Spectrum Shape", 0.0f, { 0.0f, 2.0f }, false, std::nullopt, true };
 }
 
-// NodeKind::Meter only, same scope cut as makeMeterViewParam. Purely a
-// display target line for LoudnessView.tsx; LoudnessMeter's integration
-// runs unconditionally regardless of which target the user is comparing it
-// against, so this carries no backend DSP, same "known id, deliberately
-// no-op" contract Scale/Ballistics/Target use.
+// Display-only target line.
 ParamDescriptor makeMeterLoudnessTargetParam()
 {
-    // 4 choices: -14, -16, -23, -24 LUFS (streaming, Apple, EBU R128,
-    // ATSC A/85). Stepped index 0..3, labels and each target's true-peak
-    // ceiling frontend-side; -24 was appended so saved indices keep their
-    // meaning. Defaults to index 2 (-23 LUFS, the EBU R128 broadcast
-    // reference and the value MeterProcessorTests/LoudnessMeterTests' -23
-    // LUFS fixture targets).
+    // -14, -16, -23, -24 LUFS. Default -23.
+    // -24 appended to keep saved indices.
     return { kMeterLoudnessTargetParamId, "Loudness Target", 2.0f, { 0.0f, 3.0f }, false, std::nullopt, true };
 }
 
@@ -275,7 +219,7 @@ void savePatternState (const NodeDescriptor& d, juce::ValueTree& vt)
         nvt.setProperty (VT::noteStart, note.startBeat, nullptr);
         nvt.setProperty (VT::noteLength, note.lengthBeats, nullptr);
         nvt.setProperty (VT::noteVelocity, static_cast<double> (note.velocity), nullptr);
-        // Absent means 1, so a pattern without Chance saves exactly as before.
+        // Absent means 1, keeping old saves identical.
         if (note.chance < 1.0f)
             nvt.setProperty (VT::noteChance, static_cast<double> (note.chance), nullptr);
         if (note.ratchet != 1)
@@ -527,8 +471,7 @@ void loadSampleState (NodeDescriptor& d, const juce::ValueTree& vt)
 
 void writeSampleBridgeState (const NodeDescriptor& d, juce::DynamicObject& obj)
 {
-    // Empty on a freshly-added, not-yet-picked node, same "no sample yet"
-    // empty-state contract as PluginDeviceNode.tsx's `!data.pluginIdentifier`.
+    // Empty until a sample is picked.
     obj.setProperty ("samplePath", d.samplePath);
     obj.setProperty ("sampleFileName", d.sampleFileName);
 }

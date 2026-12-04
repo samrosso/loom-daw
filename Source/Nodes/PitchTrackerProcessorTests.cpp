@@ -26,7 +26,7 @@ namespace
 
     float gainFor (float db) { return std::pow (10.0f, db / 20.0f); }
 
-    // A signal as a function of the absolute sample index.
+    // Signal by absolute sample index.
     using Signal = std::function<float (int64_t)>;
 
     Signal sine (double hz, float db)
@@ -35,7 +35,7 @@ namespace
         return [hz, g] (int64_t n) { return g * (float) std::sin (juce::MathConstants<double>::twoPi * hz * (double) n / sampleRate); };
     }
 
-    // Band-unlimited sawtooth: strong harmonics, the classic octave-error trap.
+    // Naive saw, the octave-error trap.
     Signal saw (double hz, float db)
     {
         const float g = gainFor (db);

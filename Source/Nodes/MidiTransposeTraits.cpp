@@ -8,11 +8,7 @@ namespace loom
 
 namespace
 {
-// MIDI-in, MIDI-out semitone shifter — see MidiTransposeProcessor.h.
-// Semitones is a single plain (not stepped) knob, same "continuous
-// knob over an integer-ish quantity" precedent Oscillator's own
-// Coarse Tune already established, rounded to a whole semitone
-// internally by MidiTransposeProcessor::setParamValue.
+// Semitones is continuous, rounded by the processor.
 void buildMidiTranspose (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });
@@ -21,8 +17,7 @@ void buildMidiTranspose (NodeDescriptor& d)
                            { (float) MidiTransposeProcessor::minSemitones, (float) MidiTransposeProcessor::maxSemitones }, true });
 }
 
-// Reading consumes the Note Ons since the previous poll, so this must stay
-// the only reader.
+// Reading consumes Note Ons: stay the only reader.
 void pollMidiTranspose (const NodePollContext& ctx)
 {
     if (auto* node = dynamic_cast<MidiTransposeProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

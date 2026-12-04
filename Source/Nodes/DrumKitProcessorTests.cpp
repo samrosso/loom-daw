@@ -33,7 +33,7 @@ namespace
         juce::MidiMessage message;
     };
 
-    // Every channel of the render, as one flat run per channel.
+    // One flat run per channel.
     using Render = std::vector<std::vector<float>>;
 
     Render render (DK& kit, int totalSamples, const std::vector<TimedMessage>& events = {})
@@ -173,7 +173,7 @@ private:
         DK kit;
         for (int pad : { 0, 1, 2 })
             kit.setPadSample (pad, constantSample (0.5f, 44100), sampleRate);
-        // Each pad on its own port, so each voice can be read alone.
+        // Each pad on its own port. So each voice can be read alone.
         for (int pad : { 0, 1, 2 })
             setPad (kit, pad, DK::outputLocal, 1.0f);
         setPad (kit, 0, DK::chokeLocal, 1.0f);   // open hat

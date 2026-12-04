@@ -12,7 +12,7 @@ namespace
     constexpr double twoPi = juce::MathConstants<double>::twoPi;
     constexpr int dryRingMask = 2 * PitchShifterProcessor::fftSize - 1;
 
-    // Sum of the squared periodic Hann over four hops is exactly 1.5.
+    // Squared periodic Hann over four hops sums to 1.5.
     constexpr float olaGain = 1.0f / 1.5f;
 
     double wrapPhase (double x) noexcept
@@ -26,7 +26,7 @@ PitchShifterProcessor::PitchShifterProcessor()
                            .withInput ("In", juce::AudioChannelSet::stereo())
                            .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
-    // Periodic, not symmetric: the hop-spaced squares then sum to a constant.
+    // Periodic, so squares sum to a constant.
     for (int i = 0; i < fftSize; ++i)
         window[(size_t) i] = (float) (0.5 - 0.5 * std::cos (twoPi * (double) i / (double) fftSize));
 }
@@ -52,7 +52,7 @@ void PitchShifterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     for (auto* p : { &semitones, &fineCents, &windowMs, &feedback, &mix })
         p->prepare (currentSampleRate, samplesPerBlock);
 
-    // Longest tap plus the Hermite window's two samples either side.
+    // Plus the Hermite window.
     const auto longest = (int) std::ceil (maxWindowMs * 0.001 * currentSampleRate) + (int) minDelaySamples + 4;
     const auto size = juce::nextPowerOfTwo (longest);
     for (auto& line : lines)
@@ -91,7 +91,7 @@ void PitchShifterProcessor::resetEngines() noexcept
 
 float PitchShifterProcessor::readDelayed (int channel, float delaySamples) const noexcept
 {
-    // FlangerProcessor::readDelayed's 4-point Hermite read.
+    // 4-point Hermite, as in FlangerProcessor.
     const auto& line = lines[(size_t) channel];
     const int whole = (int) delaySamples;
     const float frac = delaySamples - (float) whole;
@@ -110,7 +110,7 @@ float PitchShifterProcessor::readDelayed (int channel, float delaySamples) const
 
 void PitchShifterProcessor::processVocoderFrame (VocoderChannel& ch, float ratio) noexcept
 {
-    // Phase a stationary sinusoid at bin k advances over one hop, per k.
+    // Expected phase advance per hop for bin k.
     constexpr double expected = twoPi * (double) hop / (double) fftSize;
 
     for (int i = 0; i < fftSize; ++i)
@@ -132,8 +132,7 @@ void PitchShifterProcessor::processVocoderFrame (VocoderChannel& ch, float ratio
         anaBin[(size_t) k] = (float) ((double) k + drift / expected);
     }
 
-    // Shift: bin k lands on round(k * ratio). Magnitudes sum, the loudest
-    // contributor sets the landing bin's frequency.
+    // Bin k lands on round(k * ratio); loudest sets frequency.
     std::fill (synMag.begin(), synMag.end(), 0.0f);
     std::fill (synPeak.begin(), synPeak.end(), 0.0f);
     for (int k = 0; k < numBins; ++k)
@@ -180,7 +179,7 @@ void PitchShifterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int numSamples = buffer.getNumSamples();
     const int numChannels = juce::jmin (2, buffer.getNumChannels());
     if (lineMask == 0)
-        return;   // not prepared: pass the input through untouched
+        return;   // not prepared: pass through
 
     const int requested = mode.load (std::memory_order_relaxed);
     if (requested != activeMode)

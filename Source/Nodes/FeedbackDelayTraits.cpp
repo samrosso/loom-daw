@@ -6,12 +6,7 @@ namespace loom
 
 namespace
 {
-// §4.2. Not in the UI palette yet: M4's acceptance criteria are
-// entirely unit-test-level (cycle rejection/acceptance,
-// GraphModel/NodeProcessorTests), unlike M3's Output. GraphModel::
-// addLiveFeedbackDelayNode already backs this kind fully, so a
-// future palette entry is just this ports declaration plus a bridge
-// string mapping.
+// Not in the UI palette yet.
 void buildFeedbackDelay (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

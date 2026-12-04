@@ -8,7 +8,7 @@ namespace loom
 
 namespace
 {
-// M11 nodes: mid/side width + invert + trim, see StereoUtilityProcessor.h.
+// See StereoUtilityProcessor.h.
 void buildStereoUtility (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

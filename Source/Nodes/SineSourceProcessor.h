@@ -6,20 +6,8 @@ namespace loom
 {
 
 /**
-    Generates a sine tone on both output channels. Not a NodeKind, not in the
-    M2 palette, not reachable from the UI — a test fixture only, used by:
-
-      - the offline deterministic render test (§2.3's CI-safe gate for the
-        real-time path), as the "known input" feeding a Gain node;
-      - --audio-selftest (Main.cpp), which seeds a real Sine -> Gain -> Output
-        chain to prove LoomAudioEngine/AudioDeviceManager actually produce
-        sound through a real device — the one thing the offline test can't
-        cover, since it never touches AudioDeviceManager.
-
-    "Sine-wave -> Gain -> Output" is M3's acceptance-test scenario, not a
-    product feature — nothing in the guide's node catalogue calls for a
-    user-facing oscillator, so this deliberately isn't wired into
-    ProjectController::buildDescriptor.
+    Sine test fixture, not a NodeKind.
+    Used by render tests and --audio-selftest.
 */
 class SineSourceProcessor final : public juce::AudioProcessor
 {

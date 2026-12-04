@@ -7,31 +7,19 @@
 namespace loom
 {
 
-// Maps a Curve param, [-1, 1], to the exponent a stage's linear progress
-// fraction is raised to before use (see EnvelopeProcessor.h's "per-stage
-// curve shape" DESIGN NOTE). 0 -> exponent 1 (unchanged linear ramp);
-// +1 -> 0.25 (fast rise/fall that eases into the target); -1 -> 4 (slow
-// start, sudden finish). Smooth/continuous in curve, no piecewise branch,
-// same "pow-based knob shaping" idiom the rest of this codebase already
-// uses for logarithmic-aware scaling.
+// Curve [-1, 1] to progress exponent.
+// 0 is linear, +1 is 0.25, -1 is 4.
 static float curveExponent (float curve) noexcept
 {
     return std::pow (2.0f, -2.0f * juce::jlimit (-1.0f, 1.0f, curve));
 }
 
-// Fixed share of the UI playhead's [0, 1] visual layout reserved for the
-// Sustain plateau - Sustain has no real duration to derive a fraction from
-// (it holds for as long as a note is held), so the visualizer draws it as a
-// fixed-width flat segment between Decay and Release, same convention most
-// synth-plugin ADSR displays use. Identical constant duplicated in
-// ui/src/nodes/EnvelopeNode.tsx's own adsrBreakpoints() - see this class's
-// header "held-note counting and phase readout" DESIGN NOTE, same
-// duplicated-table precedent beatsPerDivision already sets in
-// processBlock() below.
+// Fixed Sustain plateau share in the playhead layout.
+// Duplicated in EnvelopeNode.tsx.
 static constexpr double kSustainPlateauFraction = 0.15;
 
 EnvelopeProcessor::EnvelopeProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see LfoProcessor.cpp's identical constructor
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
 }
 
@@ -53,13 +41,7 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (numSamples <= 0 || currentSampleRate <= 0.0)
         return;
 
-    // Unlike LfoProcessor.cpp, the host position is read ONLY for Sync
-    // mode's BPM - never for play/stop state or absolute position. This
-    // node no longer free-runs or phase-locks onto the transport at all;
-    // starting, holding, and stopping the shape is entirely MIDI-gated -
-    // see this class's header "why gated rather than free-running" DESIGN
-    // NOTE. Falls back to 120 BPM with no host position, same default every
-    // other Control source here uses.
+    // Host position is read for BPM only: MIDI gated.
     double bpm = 120.0;
 
     if (auto* playHead = getPlayHead())
@@ -71,33 +53,17 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // Identical table to LfoProcessor.cpp's own beatsPerDivision - see that
-    // file's comment for why this exact order/values. Kept as a separate
-    // copy rather than a shared constant since the processors have no
-    // other coupling and this table is small/stable.
+    // Copy of LfoProcessor.cpp's table.
     static constexpr double beatsPerDivision[10] =
     {
         0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0
     };
-    // Matches DelayProcessor::NoteMod's own multiplier table exactly
-    // (Straight/Dotted/Triplet).
+    // Matches DelayProcessor::NoteMod.
     static constexpr double noteModMultiplier[3] = { 1.0, 1.5, 2.0 / 3.0 };
 
     const bool synced = syncEnabled.load (std::memory_order_relaxed) != 0;
 
-    // Resolves one stage's own duration in seconds - Free mode reads its
-    // literal ms value, Sync mode resolves its own division+mod against the
-    // current BPM, exactly DelayProcessor::resolveDelayMs's sync/free split,
-    // just returning seconds rather than a clamped absolute-ms delay time.
-    // Each of Attack/Decay/Release calls this independently - see this
-    // class's header "stage timing" DESIGN NOTE for why there is no longer
-    // a single shared period the three are carved out of.
-    // Floor dropped from 0.001s (1ms) to 0.0s so Attack can genuinely reach
-    // instant-on (its own param range now allows ms == 0 - see
-    // EnvelopeProcessor.h's "per-stage curve shape and a 0ms Attack" DESIGN
-    // NOTE). Decay/Release's own ms range still bottoms out at 1ms and Sync
-    // mode's division/mod table can never resolve to 0 either, so this is a
-    // no-op for every other caller of this lambda.
+    // One stage's seconds. Floor 0 allows instant Attack.
     const auto resolveStageSeconds = [synced, bpm] (float ms, int division, int noteMod) -> double
     {
         if (! synced)
@@ -119,35 +85,19 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                                                      releaseDivision.load (std::memory_order_relaxed),
                                                      releaseNoteMod.load (std::memory_order_relaxed));
 
-    // Per-stage progress increments - each stage now resolves its own
-    // independent duration (see this class's header "stage timing" DESIGN
-    // NOTE), rather than a shared fraction of one overall period. A
-    // near-zero stage (Attack's own floor was opened to 0, see the header's
-    // "per-stage curve shape and a 0ms Attack" DESIGN NOTE) gets a >=1.0
-    // increment so it overflows its own [0, 1] progress on the very first
-    // sample rather than dividing by ~0.
+    // A ~0s stage gets increment >= 1, finishing at once.
     const double attackInc = attackSec > 1.0e-9 ? 1.0 / (attackSec * currentSampleRate) : 2.0;
     const double decayInc = decaySec > 1.0e-9 ? 1.0 / (decaySec * currentSampleRate) : 2.0;
     const double releaseInc = releaseSec > 1.0e-9 ? 1.0 / (releaseSec * currentSampleRate) : 2.0;
 
     const float sustainLevelNow = juce::jlimit (0.0f, 1.0f, sustainLevel.load (std::memory_order_relaxed));
 
-    // Per-stage curve shape - see EnvelopeProcessor.h's "per-stage curve
-    // shape" DESIGN NOTE and curveExponent()'s own comment above. Resolved
-    // once per block, not per sample, same rationale as the increments
-    // above.
+    // Once per block.
     const float attackExponent = curveExponent (attackCurve.load (std::memory_order_relaxed));
     const float decayExponent = curveExponent (decayCurve.load (std::memory_order_relaxed));
     const float releaseExponent = curveExponent (releaseCurve.load (std::memory_order_relaxed));
 
-    // Visual-layout breakpoints for the UI playhead - mirrors
-    // EnvelopeNode.tsx's own adsrBreakpoints() exactly, including the
-    // fixed-width Sustain plateau (kSustainPlateauFraction is an identical
-    // constant duplicated in both files, same "identical table" precedent
-    // beatsPerDivision above already sets). Needed because the playhead is
-    // a single [0, 1] fraction of the drawn curve, and Sustain has no real
-    // duration of its own to derive a fraction from - see this class's
-    // header "held-note counting and phase readout" DESIGN NOTE.
+    // Playhead breakpoints, mirroring adsrBreakpoints() in EnvelopeNode.tsx.
     const double totalADR = juce::jmax (1.0e-9, attackSec + decaySec + releaseSec);
     const double drawableFrac = 1.0 - kSustainPlateauFraction;
     const double visualAttackEnd = (attackSec / totalADR) * drawableFrac;
@@ -159,41 +109,19 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     auto midiIt = midi.begin();
     const auto midiEnd = midi.end();
 
-    // Every sample's value is published, not just the block's final one -
-    // see LfoProcessor.cpp's identical comment/rationale.
+    // Publishes every sample, as LfoProcessor does.
     const int cellCapacity = outputCell != nullptr ? SourceValueBlock::maxSamples : 0;
 
-    // Snapshot, before this block's own MIDI is processed, of whether
-    // anything was genuinely held already - see this class's header
-    // "held-pitch tracking" DESIGN NOTE. GraphModel::wireLiveConnection
-    // unconditionally flushes a real MIDI All Notes Off through a MIDI
-    // edge's tap the instant it's wired, even a brand new one with nothing
-    // sounding yet - deliberately meant to be a no-op then
-    // (LevelTapProcessor.cpp's own comment: "harmless... CC 123 is a no-op
-    // for a receiver with nothing held"). That flush and a genuine Note On
-    // for the same freshly-wired connection can land in the SAME block; by
-    // the time the flush is examined below, a Note On processed earlier in
-    // this same loop would already have set heldPitches, making the flush
-    // wrongly look like "something IS held" and killing the note that just
-    // started. Gating All Notes Off on this snapshot instead of the live,
-    // same-block-mutating heldPitches keeps a genuine stuck-note cleanup
-    // (the note was held from an EARLIER block) working exactly as
-    // intended, while a same-block coincidence is correctly a no-op.
+    // DESIGN NOTE: snapshot before this block's MIDI.
+    // Wiring flushes All Notes Off, possibly alongside a Note On.
+    // Live heldPitches would let it kill the note.
     const bool anyHeldAtBlockStart = heldPitches.any();
 
     for (int i = 0; i < numSamples; ++i)
     {
-        // Sample-accurate gate handling, identical merge-loop shape to
-        // LfoProcessor::processBlock's own. A Note On always (re)starts the
-        // shape from Attack at its own sample offset, whatever the current
-        // stage - matches SamplerProcessor::handleNoteOn's own "retrigger
-        // resets envelopeLevel to 0" contract. A Note Off only matters once
-        // the LAST held pitch lifts (heldPitches empty) - see this class's
-        // header "held-pitch tracking" DESIGN NOTE for why a set, keyed by
-        // pitch, rather than a plain count. All Notes Off is treated the
-        // same as the last Note Off - an emergency stop, not per-note
-        // phrasing, matching SamplerProcessor::processBlock's own
-        // isAllNotesOff handling.
+        // Note On restarts Attack at its sample.
+        // Release starts once no pitch is held.
+        // All Notes Off acts as the last Note Off.
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
         {
             const auto msg = (*midiIt).getMessage();
@@ -226,13 +154,7 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             ++midiIt;
         }
 
-        // Native [0, 1] envelope shape - see this class's header "output
-        // range" DESIGN NOTE for why this is published as-is, with no
-        // bipolar remap, unlike Lfo/NoiseModulator/Macro. Each stage's own
-        // linear progress fraction (0 at the stage's start, 1 at its end)
-        // is raised to that stage's own curveExponent before use - see this
-        // class's "per-stage curve shape" header DESIGN NOTE. An exponent
-        // of exactly 1 (Curve == 0) reduces this back to plain linear.
+        // Unipolar [0, 1], progress raised to curveExponent.
         float value = 0.0f;
 
         switch (stage)
@@ -271,8 +193,7 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 break;
 
             case EnvelopeStage::Sustain:
-                // A level, not a ramp - tracks the live Sustain knob
-                // directly, same as SamplerProcessor::EnvelopePhase::Sustain.
+                // Tracks the live Sustain knob.
                 value = sustainLevelNow;
                 envelopeLevel = value;
                 break;

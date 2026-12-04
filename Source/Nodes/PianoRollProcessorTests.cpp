@@ -36,21 +36,7 @@ namespace
     }
 }
 
-/**
-    §2.3: an offline, deterministic harness for PianoRollProcessor's own
-    novel logic — sample-accurate MIDI timing derived from a playhead's ppq
-    position, loop wraparound splitting a block into two windows, and the
-    stuck-note guard when a pattern is edited mid-sustain. Manual listening
-    is not a CI-safe correctness test for any of this (§2.3's own rule), and
-    it's the riskiest new code M10 adds — reason enough for its own test
-    file rather than folding a couple of cases into NodeProcessorTests.cpp.
-
-    Drives TransportState directly (setPlayHead()/advance()) rather than
-    going through GraphModel/AudioProcessorGraph — the timing math under
-    test only depends on AudioProcessor::getPlayHead(), not on being
-    scheduled inside a real graph (that live-wiring path is covered
-    separately, in GraphModelTests.cpp's own MIDI-edge test).
-*/
+/** PianoRollProcessor timing, wraps and stuck notes. */
 class PianoRollProcessorTests final : public juce::UnitTest
 {
 public:
@@ -155,7 +141,7 @@ public:
         expectEquals (ccCount, 1, "a flat CC lane sends once");
         expectEquals (bendCount, 1, "a flat bend lane sends once");
         expectEquals (cell.numSamples, blockSize);
-        // Block 0 covers beats [0, 0.25): the ramp is at 0 .. 1/16.
+        // Block 0: ramp 0 .. 1/16.
         expectWithinAbsoluteError (cell.samples[0], 0.0f, 1e-4f);
         expectWithinAbsoluteError (cell.samples[(size_t) blockSize - 1], (float) ((blockSize - 1) / 800.0 / 4.0), 1e-3f);
 
@@ -169,7 +155,7 @@ public:
         expectEquals (ccAgain, 0, "an unchanged CC is not resent");
     }
 
-    // Counts this buffer's pitch-bend messages; `last` gets the final value.
+    // Counts pitch bends; `last` gets the final value.
     static int countBends (const juce::MidiBuffer& midi, int& last)
     {
         int n = 0;
@@ -221,8 +207,7 @@ public:
         proc.processBlock (buffer, midi);
         expectEquals (countBends (midi, last), 0, "a second stopped block sends nothing");
 
-        // Play again: the lane bends up again. Then the lane is removed while
-        // playing: centred, since nothing will ever move it back.
+        // Removing a bent lane while playing recentres.
         transport.play();
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -236,7 +221,7 @@ public:
         expectEquals (countBends (midi, last), 1, "removing the bend lane sends one bend");
         expectEquals (last, 8192, "and it is centred");
 
-        // A lane that ends on centre leaves nothing to undo on Stop.
+        // A lane that ends on centre needs no Stop undo.
         bend.points = { { 0.0, 0.5f, 0.0f } };
         proc.setLanes ({ bend });
         transport.advance (blockSize);
@@ -261,7 +246,7 @@ public:
         MidiNoteDescriptor never { 60, 0.0, 0.1, 1.0f };
         never.chance = 0.0f;
         MidiNoteDescriptor always { 62, 0.0, 0.1, 1.0f };
-        proc.setPattern ({ never, always }, 0.25);   // one pattern pass per block
+        proc.setPattern ({ never, always }, 0.25);   // one pass per block
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
@@ -360,9 +345,7 @@ public:
         expect (proc.takeCapturedNotes (1.0, true).empty(), "nothing captured unarmed");
         transport.advance (blockSize);
 
-        // Armed: still passes through, and the note is captured. Block 1
-        // starts at beat 0.25; sample 100 is beat 0.375. The off at block
-        // 2's sample 0 is beat 0.5.
+        // Armed: passes through and captures.
         proc.setParamValue (PianoRollProcessor::armParamId, 1.0f);
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 62, 0.75f), 100);
@@ -384,7 +367,7 @@ public:
             expectWithinAbsoluteError (notes[0].velocity, 0.75f, 0.01f);
         }
 
-        // After a take is read, the next block rewinds the capture.
+        // The next block rewinds the capture.
         transport.advance (blockSize);
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -461,7 +444,7 @@ private:
         expectEquals (loaded.midiNotes[0].id, 3);
         expectEquals (loaded.midiNotes[1].id, 11);
 
-        // An older file: no noteId properties at all.
+        // Older files have no noteId.
         for (auto child : vt)
             child.removeProperty (VT::noteId, nullptr);
         NodeDescriptor old;
@@ -471,9 +454,9 @@ private:
         expectEquals (old.midiNotes[1].id, 2);
     }
 
-    static constexpr double sampleRate = 800.0;   // chosen so beats land on whole samples - see file comment
+    static constexpr double sampleRate = 800.0;   // beats land on samples
     static constexpr int blockSize = 200;
-    static constexpr double bpm = 60.0;           // samplesPerBeat = 800 at this rate/tempo
+    static constexpr double bpm = 60.0;           // 800 samples per beat
 
     void runSingleNoteTest()
     {
@@ -485,11 +468,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // samplesPerBeat = 800, blockBeats = 200/800 = 0.25. A quarter-beat
-        // note starting at beat 0 lasts exactly one block (400 samples) -
-        // note-on in block 0, nothing in block 1, note-off at the very
-        // start of block 2, nothing in block 3. patternLengthBeats (4) is
-        // large enough that none of this wraps.
+        // On in block 0, off at block 2's start.
         proc.setPattern ({ { 60, 0.0, 0.5, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -537,14 +516,10 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // patternLengthBeats = 0.4, blockBeats = 0.25: block 0 covers
-        // [0, 0.25), block 1 covers [0.25, 0.5) - which is past the loop
-        // point, so it splits into [0.25, 0.4) (the tail of this pass) and
-        // [0, 0.1) (the head of the next pass). Note A sits near the tail,
-        // note B near the head, so block 1 should show all four of their
-        // events; block 0 should show only note B's (its first pass).
-        proc.setPattern ({ { 61, 0.35, 0.03, 1.0f },    // note A: end 0.38, in the tail window
-                           { 62, 0.05, 0.03, 1.0f} },   // note B: end 0.08, in the head window (and block 0's first pass)
+        // Block 1 splits at the loop point 0.4.
+        // A sits in the tail, B in the head.
+        proc.setPattern ({ { 61, 0.35, 0.03, 1.0f },    // note A: ends in tail
+                           { 62, 0.05, 0.03, 1.0f} },   // note B: ends in head
                           0.4);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -568,13 +543,11 @@ private:
         expectEquals ((int) events.size(), 4, "block 1 spans the loop point - both notes' on/off should appear");
         if (events.size() == 4)
         {
-            // Sorted by sample offset - note A's pair (tail window, offset
-            // base 0) comes first, then note B's pair (head window, offset
-            // base 120 = (0.4 - 0.25) beats * 800).
+            // Tail window first, head base 120.
             expect (events[0].isNoteOn && events[0].pitch == 61);
-            expectEquals (events[0].samplePosition, 80);    // (0.35 - 0.25) * 800
+            expectEquals (events[0].samplePosition, 80);    // `(0.35 - 0.25) * 800`
             expect (! events[1].isNoteOn && events[1].pitch == 61);
-            expectEquals (events[1].samplePosition, 104);   // (0.38 - 0.25) * 800
+            expectEquals (events[1].samplePosition, 104);   // `(0.38 - 0.25) * 800`
             expect (events[2].isNoteOn && events[2].pitch == 62);
             expectEquals (events[2].samplePosition, 160);   // 120 + 0.05 * 800
             expect (! events[3].isNoteOn && events[3].pitch == 62);
@@ -592,8 +565,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // A long note (2 beats, patternLength 4) that's still sounding when
-        // the pattern is replaced out from under it.
+        // Still sounding when the pattern is replaced.
         proc.setPattern ({ { 60, 0.0, 2.0, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -603,8 +575,7 @@ private:
         expect (collect (midi).size() == 1);
         transport.advance (blockSize);
 
-        // Replace the pattern entirely - the new one has no note 60 at all,
-        // so there's nothing left that would naturally emit its note-off.
+        // The new pattern lacks note 60.
         proc.setPattern ({ { 72, 0.0, 0.1, 1.0f } }, 4.0);
 
         midi.clear();
@@ -627,11 +598,8 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Regression test: the pattern's first note and its last note share
-        // a pitch, and the last note is still sounding right as playback
-        // wraps back to the first note's own start. patternLengthBeats =
-        // 0.4, blockBeats = 0.25: block 1 spans the loop point, tail window
-        // [0.25, 0.4) then head window [0, 0.1).
+        // Regression: the last note overlaps
+        // the first at the wrap.
         proc.setPattern ({ { 60, 0.0, 0.05, 1.0f },    // first note: end 0.05, non-wrapping
                            { 60, 0.3, 0.1, 1.0f } },    // last note: end 0.4 -> wraps to phase 0.0
                           0.4);
@@ -639,7 +607,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: [0, 0.25) - first note's own on/off, unrelated to the wrap
+        proc.processBlock (buffer, midi);   // block 0: first note only
         auto events = collect (midi);
         expectEquals ((int) events.size(), 2, "block 0 should show only the first note's own on/off");
         transport.advance (blockSize);
@@ -654,7 +622,7 @@ private:
         if (events.size() == 4)
         {
             expect (events[0].isNoteOn && events[0].pitch == 60, "the last note's on must fire");
-            expectEquals (events[0].samplePosition, 40);        // (0.3 - 0.25) * 800
+            expectEquals (events[0].samplePosition, 40);        // `(0.3 - 0.25) * 800`
             expect (! events[1].isNoteOn && events[1].pitch == 60,
                     "the last note must get an explicit steal-off before the first note retriggers it");
             expectEquals (events[1].samplePosition, 120);       // 120 + 0.0 * 800
@@ -675,13 +643,8 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Regression test for a variant runWrapSamePitchAsFirstNoteTest
-        // didn't cover: the wrapping note (index 0 here, unlike that test)
-        // ends *strictly after* the loop point (phase 0.05, not exactly
-        // 0.0), so it's still genuinely sounding when the first note (index
-        // 1) retriggers the same pitch. patternLengthBeats = 0.4, blockBeats
-        // = 0.25, block 1 spans the loop point: tail window [0.25, 0.4),
-        // head window [0, 0.1).
+        // Regression: the wrapping note ends past
+        // the loop point. It overlaps the retrigger.
         proc.setPattern ({ { 60, 0.3, 0.15, 1.0f },    // wraps: end 0.45 -> phase 0.05, index 0
                            { 60, 0.0, 0.05, 1.0f } },   // first note: end 0.05, index 1
                           0.4);
@@ -689,7 +652,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: [0, 0.25) - only the first note's own on/off
+        proc.processBlock (buffer, midi);   // block 0: first note only
         auto events = collect (midi);
         expectEquals ((int) events.size(), 2, "block 0 should show only the first note's own on/off");
         transport.advance (blockSize);
@@ -704,9 +667,9 @@ private:
         if (events.size() == 4)
         {
             expect (events[0].isNoteOn && events[0].pitch == 60, "the wrapping note's on must fire");
-            expectEquals (events[0].samplePosition, 40);         // (0.3 - 0.25) * 800
+            expectEquals (events[0].samplePosition, 40);         // `(0.3 - 0.25) * 800`
             expect (! events[1].isNoteOn && events[1].pitch == 60, "the wrapping note's own off must fire next");
-            expectEquals (events[1].samplePosition, 120);        // 120 + 0.05 * 800... wrapped end lands at 0.05 phase
+            expectEquals (events[1].samplePosition, 120);        // wrapped end at 0.05 phase
             expect (events[2].isNoteOn && events[2].pitch == 60, "the first note's retriggering on must follow");
             expectEquals (events[2].samplePosition, 120);        // 120 + 0.0 * 800
             expect (! events[3].isNoteOn && events[3].pitch == 60, "the first note's own note-off must still fire");
@@ -724,8 +687,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // A long-sustained note (3 of the pattern's 4 beats) so it's still
-        // sounding when playback stops mid-note.
+        // Still sounding when playback stops.
         proc.setPattern ({ { 60, 0.0, 3.0, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -738,11 +700,7 @@ private:
 
         transport.stop();
 
-        // A frozen ppq position (stop() resets it to 0, and advance() no
-        // longer moves it) must not make processBlock re-evaluate the same
-        // window and re-fire note-ons every block - the whole reason
-        // processBlock gates on getIsPlaying() rather than only reacting to
-        // position no longer changing.
+        // A frozen ppq must not re-fire notes.
         midi.clear();
         proc.processBlock (buffer, midi);   // first stopped block: release, once
         auto events = collect (midi);
@@ -754,38 +712,14 @@ private:
         proc.processBlock (buffer, midi);   // second stopped block: must stay silent
         expect (collect (midi).empty(), "a stopped transport must not re-fire the note-off, let alone a note-on");
 
-        transport.advance (blockSize);   // no-op while stopped - see TransportState::advance
+        transport.advance (blockSize);   // no-op while stopped
         midi.clear();
         proc.processBlock (buffer, midi);
         expect (collect (midi).empty(), "still silent after an advance() call that stop() made a no-op");
     }
 
-    // Regression test for the reported bug: a note starting at beat 0 whose
-    // lengthBeats equals the pattern's own lengthBeats spans the whole
-    // pattern. Its wrapped end (see processBlock()'s "wraps onto its own
-    // start" DESIGN NOTE) lands at exactly the same phase as its own start,
-    // so the note-on and note-off checks both match in the very same
-    // window/note iteration - naively that either drops the retrigger
-    // entirely or emits it as a degenerate same-sample on-then-off pair a
-    // downstream synth reads as an aborted attack, not a clean retrigger.
-    // Manual listening reported this as "it just keeps playing like it
-    // never stopped" rather than a glitch, which a same-sample on-then-off
-    // is also consistent with once a synth's envelope release tail is
-    // involved - either way, this test pins the actual wire contract:
-    // sample-accurate off *before* on at the loop point, not merged, not
-    // dropped, not reordered.
-    //
-    // patternLengthBeats = 0.4, blockBeats = 0.25 (same constants as
-    // runLoopWrapTest above): block 0 is a plain, un-split [0, 0.25) pass -
-    // just the note's own first note-on, nothing else (no note-off should
-    // ever fire for a note that hasn't sounded before). Block 1 spans the
-    // loop point (tail window [0.25, 0.4), head window [0, 0.1)) - the
-    // note-off/note-on retrigger pair should land together at the head
-    // window's first sample, 120 (= (0.4 - 0.25) beats * 800). Block 2 is
-    // mid-pattern ([0.1, 0.35)) and must stay completely silent - the note
-    // is still sustaining. Block 3 spans the loop point again (tail
-    // [0.35, 0.4), head [0, 0.2)) to prove the retrigger recurs on every
-    // pass, not just the first one, at offset 40 (= (0.4 - 0.35) * 800).
+    // Regression: a pattern-length note must retrigger.
+    // as off then on, at every wrap.
     void runFullPatternLengthNoteRetriggerTest()
     {
         TransportState transport;
@@ -801,7 +735,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: [0, 0.25) - the note's first-ever note-on
+        proc.processBlock (buffer, midi);   // block 0: first note-on.
         auto events = collect (midi);
         expectEquals ((int) events.size(), 1, "block 0 should contain only the note's first note-on, no spurious note-off");
         if (! events.empty())
@@ -812,7 +746,7 @@ private:
         transport.advance (blockSize);
 
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 1: spans the loop point - the retrigger
+        proc.processBlock (buffer, midi);   // block 1: wrap retrigger
         events = collect (midi);
         expectEquals ((int) events.size(), 2,
                        "the loop point must produce exactly a note-off and a fresh note-on - not dropped, "
@@ -829,12 +763,12 @@ private:
         transport.advance (blockSize);
 
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 2: [0.1, 0.35) - mid-pattern, still sustaining
+        proc.processBlock (buffer, midi);   // block 2: sustaining.
         expect (collect (midi).empty(), "the note is sustaining through the middle of the pattern - no events");
         transport.advance (blockSize);
 
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 3: spans the loop point again - the retrigger recurs
+        proc.processBlock (buffer, midi);   // block 3: retrigger recurs
         events = collect (midi);
         expectEquals ((int) events.size(), 2,
                        "the retrigger must recur on every loop pass, not just the first one");
@@ -847,7 +781,7 @@ private:
         }
     }
 
-    // Runs `blocks` blocks and returns every event with its absolute sample.
+    // Returns events with absolute samples.
     std::vector<RecordedEvent> runBlocks (PianoRollProcessor& proc, TransportState& transport, int blocks)
     {
         std::vector<RecordedEvent> all;
@@ -879,9 +813,7 @@ private:
         proc.setArrangementMode (true);
         expect (proc.isArrangementMode());
 
-        // A 1-beat pattern with a note at beat 0.5 and one at beat 2.5,
-        // past the pattern's own end. Looping, beat 0.5 would come round
-        // every beat; in arrangement mode it plays once and so does 2.5.
+        // Arrangement mode plays 0.5 and 2.5 once each.
         proc.setPattern ({ { 60, 0.5, 0.25, 1.0f }, { 64, 2.5, 0.5, 1.0f } }, 1.0);
 
         const auto events = runBlocks (proc, transport, 16);   // 4 beats

@@ -33,13 +33,7 @@ namespace
         return events;
     }
 
-    // Feeds a note-on/note-off pair (or either alone) directly into one
-    // input slot's exchange, standing in for that input's own
-    // MidiSwitchInputProcessor::processBlock - offline/deterministic, same
-    // "drive the state/processor directly, no live AudioProcessorGraph"
-    // style SequencerProcessorTests.cpp/PianoRollProcessorTests.cpp already
-    // use (live-graph wiring is covered separately in
-    // GraphModelTests.cpp::runMidiSwitchWiringTest).
+    // Stands in for an input's capture processor.
     void publishInput (MidiSwitchState& state, PortId inputPort, int numSamples,
                        std::vector<MidiSwitchInputSlot::Event> events)
     {
@@ -52,15 +46,8 @@ namespace
         state.inputSlots[(size_t) (inputPort - 1)].publish (slot);
     }
 
-    // Trigger mode's own counterpart to publishInput above - feeds events
-    // directly into the shared state's dedicated triggerSlot, standing in
-    // for the Trigger In port's own hidden MidiSwitchInputProcessor
-    // (constructed with triggerCapture=true). MidiSwitchInputExchange::
-    // read() keeps returning the last-published slot until a new one
-    // arrives, so a block meant to see NO event still needs an explicit
-    // empty publish - the real live processor does this automatically
-    // every block (even an empty one), but this offline harness only
-    // publishes when told to.
+    // Publishes to triggerSlot. A silent block
+    // needs an explicit empty publish.
     void publishTrigger (MidiSwitchState& state, int numSamples, std::vector<MidiSwitchInputSlot::Event> events)
     {
         MidiSwitchInputSlot slot;
@@ -73,17 +60,7 @@ namespace
     }
 }
 
-/**
-    Offline, deterministic tests for MidiSwitchOutputProcessor, mirroring
-    SequencerProcessorTests.cpp's own style: drive a TransportState +
-    MidiSwitchState directly rather than a live AudioProcessorGraph (that's
-    GraphModelTests.cpp::runMidiSwitchWiringTest's job - the one test that
-    proves the multi-real-node MIDI disambiguation actually works end to
-    end). Covers grid-crossing timing, manual queue landing on the next grid
-    point, Rotation step advancing/wrapping/respecting bar length, Random
-    weighting, forced note-off on switch, no double note-off, and stopped-
-    transport silence.
-*/
+/** MidiSwitchOutputProcessor driven offline, without a graph. */
 class MidiSwitchProcessorTests final : public juce::UnitTest
 {
 public:
@@ -143,13 +120,9 @@ public:
 private:
     static constexpr double sampleRate = 800.0;
     static constexpr int blockSize = 200;
-    static constexpr double bpm = 60.0;   // samplesPerBeat = 800 at this rate/tempo
+    static constexpr double bpm = 60.0;   // 800 samples per beat
 
-    // 1 beat grid (gridNumerator/Denominator express the grid directly as a
-    // fraction of a beat - see MidiSwitchOutputProcessor::setSwitchState's
-    // own comment - so 1/1 here means exactly 1 beat) so a crossing lands
-    // every 800 samples / 4 blocks - convenient, easily-reasoned
-    // block-boundary math for every test below.
+    // 1 beat grid: a crossing every 4 blocks.
     static void setOneBeatGrid (MidiSwitchOutputProcessor& proc, MidiSwitchMode mode,
                                 std::vector<MidiSwitchRotationStep> rotation = {},
                                 std::vector<MidiSwitchInputWeight> weights = {},
@@ -170,40 +143,40 @@ private:
         proc.prepareToPlay (sampleRate, blockSize);
         setOneBeatGrid (proc, MidiSwitchMode::Manual);
 
-        // Input 1 has a note sounding from before block 0; input 2 is quiet.
+        // Input 1 holds a note; input 2 is quiet.
         publishInput (*state, 1, blockSize, { { 0, true, 60, 1.0f } });
         publishInput (*state, 2, blockSize, {});
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: [0, 0.25) beats - well before the 1-beat grid point
+        proc.processBlock (buffer, midi);   // block 0: [0, 0.25)
         expectEquals (proc.getActiveInput(), (PortId) 1, "input 1 should be active by default (first declared input)");
         auto events = collect (midi);
         expect (! events.empty() && events[0].isNoteOn && events[0].pitch == 60,
                "input 1's already-sounding note should pass through");
         transport.advance (blockSize);
 
-        proc.queueInput (2);   // queue a manual switch to input 2
+        proc.queueInput (2);   // manual switch
 
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // block 1: [0.25, 0.5) - still before the grid point at beat 1.0
+        proc.processBlock (buffer, midi);   // block 1
         expectEquals (proc.getActiveInput(), (PortId) 1, "queuing mid-cycle must not switch before the next grid point");
         transport.advance (blockSize);
 
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // block 2: [0.5, 0.75)
+        proc.processBlock (buffer, midi);   // block 2
         expectEquals (proc.getActiveInput(), (PortId) 1, "still before the grid point");
         transport.advance (blockSize);
 
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // block 3: [0.75, 1.0) - the grid boundary at beat 1.0 lands at this block's very end
+        proc.processBlock (buffer, midi);   // block 3: boundary at its end
         expectEquals (proc.getActiveInput(), (PortId) 2, "the queued switch should land exactly on the grid boundary");
         events = collect (midi);
         const bool sawForcedNoteOff = std::any_of (events.begin(), events.end(), [] (const RecordedEvent& e)
@@ -234,8 +207,7 @@ private:
 
     void runFullMessagePassAndMidBlockRoutingTest()
     {
-        // 300-sample blocks against an 800-sample grid: the crossing lands
-        // at sample 200 of block 2, inside the block.
+        // The crossing lands at sample 200 of block 2.
         constexpr int block = 300;
 
         TransportState transport;
@@ -337,18 +309,14 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Two-step rotation, one grid-unit (1 bar's worth of "lengthBars",
-        // but the grid itself is set to 1 beat below so "1 bar" here means
-        // 1 grid crossing) each - input 1 then input 2, looping.
+        // Two steps, one grid unit each.
         setOneBeatGrid (proc, MidiSwitchMode::Sequence,
                         { { 1, 1 }, { 2, 1 } });
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Two-step rotation, one grid unit each (grid = 1 beat, so 4 blocks per
-        // crossing). Step 0 (input 1) is active from the very first block; each
-        // grid crossing then advances to the next step and wraps at the end.
+        // Steps advance each crossing and wrap.
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 1, "on step 0 (input 1) from the very first block");
@@ -382,9 +350,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Input 1 at weight 0, input 2 at full weight - deterministic even
-        // though the pick itself is randomized, since there's only one
-        // nonzero-weight input to ever land on.
+        // Only one nonzero weight, so deterministic.
         setOneBeatGrid (proc, MidiSwitchMode::Random, {}, { { 1, 0.0f }, { 2, 1.0f } });
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -423,9 +389,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Input 1 sounds a note in block 0 that never gets its own note-off
-        // from the source - it's still "sounding" as far as this processor
-        // can tell when the switch happens.
+        // Input 1's note never gets its own Off.
         publishInput (*state, 1, blockSize, { { 10, true, 64, 1.0f } });
         publishInput (*state, 2, blockSize, {});
         proc.processBlock (buffer, midi);
@@ -460,10 +424,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Input 1's note both starts AND naturally ends within block 0 -
-        // soundingPitchOwner should already read "not sounding" by the time
-        // any later switch happens, so no forced note-off should fire for
-        // it on top of its own real one.
+        // Note ends before the switch: no forced Off.
         publishInput (*state, 1, blockSize, { { 5, true, 67, 1.0f }, { 50, false, 67, 0.0f } });
         publishInput (*state, 2, blockSize, {});
         proc.processBlock (buffer, midi);
@@ -492,13 +453,7 @@ private:
                       "a note that already ended naturally must not get a second, forced note-off when its input later loses activity");
     }
 
-    // Reported bug: changing which input is active could leave a note stuck
-    // sounding if the user tried to fix it by removing the wire feeding the
-    // still-active input - nothing watched for the link itself going away,
-    // only for the active PORT changing (which a bare disconnect never
-    // does). GraphModel::unwireLiveConnection now calls
-    // notifyInputDisconnected() for exactly this case; this test drives that
-    // hand-off directly, without a live AudioProcessorGraph.
+    // Unplugging the active input must release its notes.
     void runNotifyInputDisconnectedTest()
     {
         TransportState transport;
@@ -514,16 +469,14 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Input 1's note sounds and never gets its own note-off - same
-        // "still sounding as far as this processor can tell" setup as
-        // runForcedNoteOffOnSwitchTest.
+        // Input 1's note never gets its own Off.
         publishInput (*state, 1, blockSize, { { 10, true, 64, 1.0f } });
         publishInput (*state, 2, blockSize, {});
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 1, "input 1 active by default");
 
-        // Disconnecting the INACTIVE input (2) must be a no-op.
+        // Disconnecting the inactive input is a no-op.
         proc.notifyInputDisconnected (2);
         midi.clear();
         publishInput (*state, 1, blockSize, {});
@@ -532,8 +485,7 @@ private:
         transport.advance (blockSize);
         expect (collect (midi).empty(), "disconnecting an inactive input must not force-release anything");
 
-        // Disconnecting the ACTIVE input (1) must force a note-off for its
-        // still-sounding pitch on the very next block.
+        // Disconnecting the active input forces a Note Off.
         proc.notifyInputDisconnected (1);
         midi.clear();
         publishInput (*state, 1, blockSize, {});
@@ -547,7 +499,7 @@ private:
         });
         expect (sawForcedNoteOff, "disconnecting the active input must force-release its still-sounding note");
 
-        // Must not keep re-firing on every subsequent block.
+        // Must fire only once.
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
@@ -573,7 +525,7 @@ private:
 
         publishInput (*state, 1, blockSize, { { 0, true, 60, 1.0f } });
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // note-on passes through, still playing
+        proc.processBlock (buffer, midi);   // note-on passes, still playing
         expect (! collect (midi).empty());
         transport.advance (blockSize);
 
@@ -582,7 +534,7 @@ private:
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // first stopped block: release, once
+        proc.processBlock (buffer, midi);   // first stopped block releases
         auto events = collect (midi);
         expectEquals ((int) events.size(), 1, "the sounding note must be released exactly once when playback stops");
         if (! events.empty())
@@ -591,13 +543,10 @@ private:
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // second stopped block: must stay silent
+        proc.processBlock (buffer, midi);   // must stay silent
         expect (collect (midi).empty(), "a stopped transport must not re-fire the note-off");
     }
 
-    // Reported bug: Rotation never reset when the transport stopped - it
-    // just froze wherever it happened to be, so resuming Play continued
-    // mid-sequence instead of restarting from the top.
     void runStopPickPausesUntilInputPickTest()
     {
         TransportState transport;
@@ -622,7 +571,7 @@ private:
             transport.advance (blockSize);
         };
 
-        runBlock ({ { 0, true, 60, 1.0f } });   // block 0: input 1 active, note 60 starts sounding
+        runBlock ({ { 0, true, 60, 1.0f } });   // block 0: note 60 starts
         expectEquals (proc.getActiveInput(), (PortId) 1, "step 0 (input 1) active from the first block");
 
         proc.queueInput (switchStopPortId);
@@ -634,7 +583,7 @@ private:
         midi.clear();
         publishInput (*state, 1, blockSize, {});
         publishInput (*state, 2, blockSize, {});
-        proc.processBlock (buffer, midi);   // block 3: the boundary at beat 1.0
+        proc.processBlock (buffer, midi);   // block 3: boundary at beat 1
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 0, "Stop should land on the grid boundary");
         expectEquals (proc.getPendingInput(), (PortId) 0, "nothing pending once Stop has landed");
@@ -642,7 +591,7 @@ private:
         expect (std::any_of (events.begin(), events.end(), [] (const RecordedEvent& e) { return ! e.isNoteOn && e.pitch == 60; }),
                 "Stop must release the still-sounding note");
 
-        // Several more grid crossings: Rotation stays paused, nothing passes.
+        // Stays paused across crossings.
         for (int b = 0; b < 12; ++b)
         {
             runBlock ({ { 0, true, 64, 1.0f } });
@@ -663,9 +612,8 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 2, "an input pick should start the node again on the boundary");
     }
 
-    // Blocks of 300 samples (0.375 beats), so step boundaries fall inside
-    // blocks. Steps 0.5 + 1.25 beats loop every 1.75: boundaries at 0.5,
-    // 1.75, 2.25. The Quantize grid (1 beat) never lines up with them.
+    // 0.375 beat blocks put boundaries mid-block.
+    // Boundaries 0.5, 1.75, 2.25 miss the Quantize grid.
     void runSequenceFreeLengthsTest()
     {
         constexpr int block = 300;
@@ -691,22 +639,22 @@ private:
             transport.advance (block);
         };
 
-        runBlock ({ { 0, true, 60, 1.0f } });   // [0, 0.375): step 0, a note starts on input 1
+        runBlock ({ { 0, true, 60, 1.0f } });   // [0, 0.375): step 0
         expectEquals (proc.getActiveInput(), (PortId) 1);
 
-        runBlock();   // [0.375, 0.75): the 0.5 boundary is 100 samples in
+        runBlock();   // 0.5 boundary at sample 100
         expectEquals (proc.getActiveInput(), (PortId) 2, "step 1 starts at beat 0.5");
         const auto events = collect (midi);
         expect (std::any_of (events.begin(), events.end(), [] (const RecordedEvent& e)
                 { return ! e.isNoteOn && e.pitch == 60 && e.samplePosition == 100; }),
                 "input 1's note is released on the step boundary's own sample");
 
-        runBlock();   // [0.75, 1.125): a Quantize boundary, nothing happens
+        runBlock();   // a Quantize boundary, nothing happens
         expectEquals (proc.getActiveInput(), (PortId) 2, "Quantize boundaries do not move a Sequence");
         runBlock();   // [1.125, 1.5)
-        runBlock();   // [1.5, 1.875): the loop ends at 1.75
+        runBlock();   // loop ends at 1.75
         expectEquals (proc.getActiveInput(), (PortId) 1, "the sequence loops back to step 0 at beat 1.75");
-        runBlock();   // [1.875, 2.25]: 2.25 lands on this block's last sample
+        runBlock();   // 2.25 is the last sample
         expectEquals (proc.getActiveInput(), (PortId) 2, "and step 1 again at 2.25");
     }
 
@@ -725,7 +673,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        transport.requestSeekBeats (4.0);   // index 4 of a 3-step list: step 1
+        transport.requestSeekBeats (4.0);   // index 4 of 3: step 1
         transport.applyPendingSeek();
         proc.processBlock (buffer, midi);
         expectEquals (proc.getActiveInput(), (PortId) 2, "while stopped, the node shows the step at the playhead");
@@ -741,7 +689,7 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 3, "a seek while playing jumps to the step there");
     }
 
-    // Steps of 1 beat, Quantize 1 beat, quarter-beat blocks.
+    // Steps and Quantize 1 beat, quarter-beat blocks.
     void runSequenceLiveModeTest()
     {
         TransportState transport;
@@ -767,15 +715,15 @@ private:
         };
 
         runBlocks (1);
-        proc.queueInput (1);   // pick the step that is already playing
-        runBlocks (3);         // up to beat 1: the pick lands on Quantize
+        proc.queueInput (1);   // the step already playing
+        runBlocks (3);         // to beat 1: pick lands
         expect (proc.isSequenceLive(), "a manual pick puts the node live");
         expectEquals (proc.getActiveInput(), (PortId) 1, "live holds the picked input over step 1");
-        runBlocks (8);         // up to beat 3
+        runBlocks (8);         // to beat 3
         expectEquals (proc.getActiveInput(), (PortId) 1, "live ignores every step boundary");
 
         proc.queueInput (switchStopPortId);
-        runBlocks (4);         // up to beat 4
+        runBlocks (4);         // to beat 4
         expectEquals (proc.getActiveInput(), (PortId) 0, "Stop in live mode silences the node");
         expect (proc.isSequenceLive(), "and stays live");
 
@@ -783,14 +731,14 @@ private:
         runBlocks (1);
         expectEquals (proc.getPendingInput(), switchResumeSequencePortId, "Resume shows as pending until Quantize");
         expectEquals (proc.getActiveInput(), (PortId) 0, "nothing changes before the boundary");
-        runBlocks (5);         // up to beat 5.5, Resume landed at beat 5
+        runBlocks (5);         // Resume landed at beat 5
         expect (! proc.isSequenceLive(), "Resume ends live mode");
         expectEquals (proc.getActiveInput(), (PortId) 2, "and plays the step at the song position: beat 5 is step 1, input 2");
-        runBlocks (2);         // up to beat 6
+        runBlocks (2);         // to beat 6
         expectEquals (proc.getActiveInput(), (PortId) 1, "the sequence follows again");
 
         proc.queueInput (2);
-        runBlocks (4);         // the pick lands at beat 7... and goes live
+        runBlocks (4);         // pick lands at beat 7, going live
         expect (proc.isSequenceLive());
         setOneBeatGrid (proc, MidiSwitchMode::Manual, { { 1, 1.0 }, { 2, 1.0 } });
         runBlocks (1);
@@ -812,8 +760,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Four blocks (one 1-beat grid crossing): block 0 starts on step 0
-        // (input 1), the crossing at block 3 advances to step 1 (input 2).
+        // Block 3's crossing advances to step 1.
         for (int b = 0; b < 4; ++b)
         {
             proc.processBlock (buffer, midi);
@@ -822,27 +769,20 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 2, "should be mid-sequence, on step 1 (input 2), before stopping");
 
         transport.stop();
-        proc.processBlock (buffer, midi);   // the stop transition itself
+        proc.processBlock (buffer, midi);   // the stop transition
         expectEquals (proc.getActiveInput(), (PortId) 1,
                       "Stop rewinds to bar 1, where the sequence plays its first step (input 1)");
 
-        proc.processBlock (buffer, midi);   // a further stopped block
+        proc.processBlock (buffer, midi);   // another stopped block
         expectEquals (proc.getActiveInput(), (PortId) 1, "staying stopped must not change the just-reset state again");
 
         transport.play();
-        proc.processBlock (buffer, midi);   // first block after resuming, well before the next crossing
+        proc.processBlock (buffer, midi);   // resumed, before the next crossing
         expectEquals (proc.getActiveInput(), (PortId) 1, "resuming Play must restart the sequence from its own first step");
     }
 
-    // Trigger mode reuses Rotation's own authored step list
-    // (MidiSwitchScheduleSnapshot::rotation), but a Trigger In Note On only
-    // ARMS the next step - the actual switch commits at the next grid
-    // boundary, exactly like a manual click-to-queue (GraphTypes.h's
-    // MidiSwitchMode comment; this is the fix for the reported bug where
-    // triggering ignored the grid entirely). Step 0 is active before any
-    // trigger; grid is 1 beat = 4 blocks (see this file's own setOneBeatGrid
-    // comment), so each trigger fires early in a bar and its commit is
-    // checked on the bar's own last block.
+    // A Trigger note only arms; the grid commits.
+    // 1 beat grid, 4 blocks.
     void runTriggerAdvancesOnNoteOnTest()
     {
         TransportState transport;
@@ -858,13 +798,12 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        // Block 0: [0, 0.25) - before any trigger, step 0 (input 1) is active.
+        // Block 0: step 0 is active.
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 1, "before any trigger, the first declared input is active by default");
 
-        // Block 1: [0.25, 0.5) - a Note Off on the Trigger port must NOT arm
-        // anything.
+        // Block 1: a Note Off must not arm.
         publishTrigger (*state, blockSize, { { 20, false, 1, 0.0f } });
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -872,10 +811,7 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 1, "a Trigger In Note Off must not advance the step");
         expectEquals (proc.getPendingInput(), (PortId) 0, "a Trigger In Note Off must not arm a step either");
 
-        // Block 2: [0.5, 0.75) - the first real Note On arms step 1 (input 2)
-        // but must NOT switch immediately - well before the 1-beat grid
-        // boundary at beat 1.0. getPendingInput() surfaces the armed target
-        // the same way a manual queue click already does.
+        // Block 2: arms step 1 without switching.
         publishTrigger (*state, blockSize, { { 20, true, 1, 1.0f } });
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -883,16 +819,13 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 1, "a Trigger In Note On must arm the next step, not switch immediately");
         expectEquals (proc.getPendingInput(), (PortId) 2, "the armed step should read as pending, like a manual queue");
 
-        // Block 3: [0.75, 1.0) - the grid boundary at beat 1.0 lands at this
-        // block's very end, committing the armed step - a real, visible switch.
+        // Block 3: the boundary commits it.
         proc.processBlock (buffer, midi);
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 2, "the armed step should commit exactly on the next grid boundary");
         expectEquals (proc.getPendingInput(), (PortId) 0, "nothing should still be pending once the armed step has committed");
 
-        // Second Note On (block 4, start of the next bar): arms a wrap back
-        // to step 0 (input 1), committed on the boundary at beat 2.0 (block 7,
-        // the bar's own last block).
+        // Arms a wrap to step 0, committed at beat 2.
         publishTrigger (*state, blockSize, { { 20, true, 1, 1.0f } });
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -906,8 +839,7 @@ private:
         }
         expectEquals (proc.getActiveInput(), (PortId) 1, "the second Note On should wrap the list back to step 0 (input 1) on the next boundary");
 
-        // Third Note On (start of the next bar): arms step 1 (input 2) again,
-        // committed on the boundary at beat 3.0.
+        // Arms step 1, committed at beat 3.
         publishTrigger (*state, blockSize, { { 20, true, 1, 1.0f } });
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -921,10 +853,7 @@ private:
         expectEquals (proc.getActiveInput(), (PortId) 2, "the third Note On should advance to step 1 (input 2) again on the next boundary");
     }
 
-    // Manual click-to-queue still works as a one-off override in Trigger
-    // mode (MidiSwitchMode's own comment), but lands immediately at sample 0
-    // instead of waiting for a grid boundary - unlike the Trigger In note
-    // handling above (fixed to wait for the grid), this path is unchanged.
+    // In Trigger mode a manual pick lands immediately.
     void runTriggerManualOverrideTest()
     {
         TransportState transport;
@@ -940,7 +869,7 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // establishes input 1 as active
+        proc.processBlock (buffer, midi);   // input 1 becomes active
         transport.advance (blockSize);
         expectEquals (proc.getActiveInput(), (PortId) 1, "input 1 active by default");
 

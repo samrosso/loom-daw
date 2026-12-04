@@ -7,15 +7,7 @@
 namespace loom
 {
 
-/** Independent Left/Right mono ins -> one stereo out, backing
-    NodeKind::StereoMerger. No params, no DSP — pure channel routing, the
-    mirror image of StereoSplitterProcessor.
-
-    DESIGN NOTE, mono input buses: same "declaration order decides the live
-    channel range, GraphModel needs no changes" precedent as Compressor's
-    Sidechain bus (CompressorProcessor.h) and Oscillator's mono "FM In"
-    (OscillatorProcessor.h), just two mono buses instead of one mono + one
-    stereo. */
+/** Two mono ins to stereo, NodeKind::StereoMerger. */
 class StereoMergerProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -44,11 +36,7 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
-    // Scratch copy of both inputs, sized once in prepareToPlay, never
-    // reallocated on the audio thread — same precedent StereoSplitterProcessor
-    // and BandSplitterProcessor's own scratch buffers establish. Read
-    // defensively before writing Audio Out rather than relying on Audio Out
-    // happening to alias the same buffer channels as the two input buses.
+    // Sized once in prepareToPlay.
     juce::AudioBuffer<float> inputScratch;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StereoMergerProcessor)

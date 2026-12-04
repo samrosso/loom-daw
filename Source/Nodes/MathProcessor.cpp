@@ -8,7 +8,7 @@ namespace loom
 {
 
 MathProcessor::MathProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see LfoProcessor.cpp's identical constructor
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
 }
 
@@ -101,8 +101,7 @@ float MathProcessor::combine (Op opToApply, const float* in, int count, int step
 
         case Op::Quantize:
         {
-            // stepCount evenly spaced levels across [-1, 1], ends included:
-            // 2 levels is a sign function, 3 adds the centre.
+            // Evenly spaced levels across [-1, 1], ends included.
             const float levels = (float) (juce::jlimit (stepsMin, stepsMax, stepCount) - 1);
             const float x = juce::jlimit (-1.0f, 1.0f, sumAll());
             return std::round ((x + 1.0f) * 0.5f * levels) / levels * 2.0f - 1.0f;
@@ -159,8 +158,7 @@ void MathProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             outputCell->samples[(size_t) s] = out;
     }
 
-    // Keep an unused input's smoother/ramp cursor in step with the block so
-    // growing it back later doesn't replay a stale ramp.
+    // Advance unused inputs so regrowth has no stale ramp.
     for (int i = count; i < maxInputs; ++i)
         inputs[(size_t) i].skip (numSamples);
 

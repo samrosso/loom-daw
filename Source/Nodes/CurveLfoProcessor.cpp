@@ -17,11 +17,8 @@ float evaluateCurve (const CurveLfoPoint* points, int count, float phase) noexce
 
     phase -= std::floor (phase);   // fold into [0, 1)
 
-    // See CurveLfoProcessor.h's "closing the loop" DESIGN NOTE: a phase
-    // before the first point belongs to the wrap segment coming IN from the
-    // last point one cycle earlier, so it's searched as if it were
-    // (phase + 1) against segments whose x-range is expressed in that same
-    // shifted frame - see the loop below.
+    // Phase before the first point is in the wrap segment.
+    // Search it as phase + 1.
     const float firstX = points[0].x;
     const double phaseForSearch = phase < firstX ? (double) phase + 1.0 : (double) phase;
 
@@ -32,30 +29,24 @@ float evaluateCurve (const CurveLfoPoint* points, int count, float phase) noexce
         const auto& p1 = isLast ? points[0] : points[i + 1];
 
         const double x0 = p0.x;
-        // The closing segment's far endpoint is the first point, one full
-        // cycle later - see this class's "closing the loop" DESIGN NOTE.
+        // Closing segment ends one cycle later.
         const double x1 = isLast ? (double) p1.x + 1.0 : (double) p1.x;
 
         if (phaseForSearch < x1 || isLast)
         {
-            // See CurveLfoProcessor.h's "tension-bend shape" DESIGN NOTE:
-            // the same exponential bend the arrangement automation lanes
-            // use. Guarding span against ~0 covers two points landing on
-            // (numerically) the same x.
+            // Same bend as automation lanes. Guard zero span.
             const double span = juce::jmax (1.0e-6, x1 - x0);
             const float t = (float) juce::jlimit (0.0, 1.0, (phaseForSearch - x0) / span);
             return p0.y + (p1.y - p0.y) * automationTensionShape (t, p0.curve);
         }
     }
 
-    return points[count - 1].y;   // unreachable in practice - defensive fallback
+    return points[count - 1].y;   // unreachable in practice: defensive fallback
 }
 
 float legacyCurveToTension (float y0, float y1, float legacyCurve) noexcept
 {
-    // The old quadratic Bezier put the segment's midpoint at
-    // avg(y0, y1) + legacyCurve / 2. Pick the tension whose own midpoint
-    // lands there: shape(0.5, k) = 1 / (1 + e^(-k/2)).
+    // Match the old Bezier midpoint: shape(0.5, k) = 1/(1 + e^(-k/2)).
     const float dy = y1 - y0;
     if (std::abs (dy) < 1.0e-4f || std::abs (legacyCurve) < 1.0e-6f)
         return 0.0f;   // a flat segment cannot bend with the new shape
@@ -85,11 +76,7 @@ float sampleCurveTable (const float* table, int tableSize, float phase) noexcept
     if (table == nullptr || tableSize <= 0)
         return 0.0f;
 
-    // Wrap into [0, 1) then scale to a table position - the fractional part
-    // is the interpolation weight between the two neighboring entries.
-    // Masking (not modulo) wraps i0+1 past the last entry back to index 0,
-    // which requires tableSize to be a power of two - see this function's
-    // own header comment.
+    // Masking wraps, so tableSize must be a power of two.
     const int mask = tableSize - 1;
     const double pos = ((double) phase - std::floor ((double) phase)) * (double) tableSize;
     const int i0 = (int) pos;
@@ -105,8 +92,7 @@ float evaluateOneShotCurve (const CurveLfoPoint* points, int count, float phase)
         return points[0].y;
     if (phase >= points[count - 1].x)
         return points[count - 1].y;
-    // Strictly between the first and last point: an ordinary segment,
-    // never the closing one, so the looping evaluator gives the same value.
+    // Between end points: matches the looping evaluator.
     return evaluateCurve (points, count, phase);
 }
 
@@ -123,11 +109,7 @@ float sampleOneShotTable (const float* table, int tableSize, float phase) noexce
 
 namespace
 {
-    // Rasterizes `points` into one full [0, 1) cycle of `table` via
-    // evaluateCurve(), and the same curve as One Shot plays it into
-    // `oneShotTable` - the shared build step both the constructor's default
-    // curve and setCurve() use. See CurveLfoProcessor's "precomputed table"
-    // DESIGN NOTE.
+    // Rasterizes into the loop and one-shot tables.
     void buildCurveTables (const CurveLfoPoint* points, int count,
                            std::array<float, (size_t) CurveLfoProcessor::tableSize>& table,
                            std::array<float, (size_t) CurveLfoProcessor::tableSize + 1>& oneShotTable) noexcept
@@ -164,8 +146,7 @@ std::vector<ParamDescriptor> CurveLfoProcessor::makeOutputParams()
         { slewMsParamId, "Slew", 0.0f, { 0.0f, maxSlewMs }, true },
         { unipolarParamId, "Unipolar", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true },
     };
-    // A backfilled param keeps whatever resetValue it is written with, and
-    // Amount's is not 0.
+    // Amount's resetValue isn't 0, so don't assume it.
     for (auto& p : params)
         p.resetValue = p.defaultValue;
     return params;
@@ -180,14 +161,9 @@ std::vector<ParamDescriptor> CurveLfoProcessor::makeAddedParams()
 }
 
 CurveLfoProcessor::CurveLfoProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see LfoProcessor.cpp's identical constructor
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
-    // A meaningful default shape rather than a silent flat line: two points
-    // with zero tension form a symmetric triangle wave (0 -> 1 over the
-    // first half via the ordinary linear segment, 1 -> 0 back to the start
-    // over the closing segment) - something immediately visible/audible to
-    // edit from, not an empty canvas. Rasterized and published via the same
-    // build step setCurve() uses.
+    // Default: a triangle, so there's something to edit.
     static constexpr std::array<CurveLfoPoint, 2> defaultPoints
         { { { 0.0f, 0.0f, 0.0f }, { 0.5f, 1.0f, 0.0f } } };
     auto& slot = curves.writeBuffer();
@@ -211,7 +187,7 @@ void CurveLfoProcessor::releaseResources() {}
 void CurveLfoProcessor::setCurve (const std::vector<CurveLfoPoint>& points)
 {
     if (points.empty())
-        return;   // a curve can never have zero points to evaluate - see this method's own header contract
+        return;   // a curve needs at least one point
 
     const int count = juce::jmin (static_cast<int> (points.size()), maxPoints);
     auto& slot = curves.writeBuffer();
@@ -225,8 +201,7 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (numSamples <= 0 || currentSampleRate <= 0.0)
         return;
 
-    // Falls back to 120 BPM / unconditional free-running with no host
-    // position - see LfoProcessor.cpp's identical rationale.
+    // No host position: free-run at 120 BPM.
     double bpm = 120.0;
     bool havePosition = false;
     bool isPlayingNow = true;
@@ -273,9 +248,7 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const double phaseOffsetNow = (double) phaseOffset.load (std::memory_order_relaxed);
     const bool isOneShot = oneShot.load (std::memory_order_relaxed) != 0;
 
-    // Delay/Rise in samples, from ms or beats depending on Sync - see the
-    // "Delay/Rise" DESIGN NOTE. Re-derived every block so a tempo change
-    // applies at once.
+    // Re-derived every block, so tempo changes apply.
     const double samplesPerBeat = currentSampleRate * 60.0 / bpm;
     const double delaySamples = synced ? (double) delayBeats.load (std::memory_order_relaxed) * samplesPerBeat
                                        : (double) delayMs.load (std::memory_order_relaxed) * 0.001 * currentSampleRate;
@@ -287,16 +260,14 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const float amountNow = amount.load (std::memory_order_relaxed);
     const float offsetNow = offset.load (std::memory_order_relaxed);
     const double slewSamples = (double) slewMs.load (std::memory_order_relaxed) * 0.001 * currentSampleRate;
-    // One-pole: y += (x - y) * (1 - e^(-1/tau)). Slew under one sample is
-    // a pass-through.
+    // One-pole. Under one sample passes through.
     const float slewCoeff = slewSamples >= 1.0 ? (float) (1.0 - std::exp (-1.0 / slewSamples)) : 1.0f;
 
     // See LfoProcessor.cpp's identical "tempo sync" gating.
     const bool transportStopped = havePosition && ! isPlayingNow;
 
-    // A user edit of the synced Rate or Sync re-locks a looping curve onto
-    // the grid, with a short crossfade (SyncRelock.h). One Shot is not
-    // re-locked: a re-lock there is a retrigger, and an edit is not one.
+    // Rate or Sync edits re-lock loops only.
+    // For One Shot that would be a retrigger.
     const bool rateEdited = syncRelock.update (synced, lengthBeats);
     const bool relockForEdit = rateEdited && havePosition && ! transportStopped && phaseLockedToTransport
                                && ! jumped && ! isOneShot;
@@ -315,11 +286,8 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         phaseLockedToTransport = false;
         slewPrimed = false;
     }
-    // DESIGN NOTE, arrangement panel held-state audit: phase integrates
-    // per sample once locked, so after a seek or loop wrap it kept running
-    // from where it was instead of matching the new position. A jump now
-    // re-locks onto the transport exactly like the first block after Play.
-    // Both are also a trigger, see the "trigger" DESIGN NOTE.
+    // DESIGN NOTE: a jump re-locks and retriggers.
+    // Integrated phase would otherwise run on.
     else if (havePosition && (! phaseLockedToTransport || jumped))
     {
         if (isOneShot)
@@ -342,16 +310,14 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     auto midiIt = midi.begin();
     const auto midiEnd = midi.end();
 
-    // Every sample's value is published, not just the block's final one -
-    // see LfoProcessor.cpp's identical comment/rationale.
+    // Publish every sample, see LfoProcessor.cpp.
     const int cellCapacity = outputCell != nullptr ? SourceValueBlock::maxSamples : 0;
 
     double effectivePhase = 0.0;
 
     for (int i = 0; i < numSamples; ++i)
     {
-        // Sample-accurate retrigger - identical shape to LfoProcessor::
-        // processBlock's own merge loop.
+        // Sample-accurate retrigger.
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
         {
             if ((*midiIt).getMessage().isNoteOn())
@@ -364,7 +330,7 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
         if (! transportStopped)
         {
-            // One Shot waits out the Delay before its single pass starts.
+            // One Shot waits out the Delay before its pass.
             const bool holdForDelay = isOneShot && samplesSinceTrigger < delaySamples;
             if (! holdForDelay)
             {
@@ -390,8 +356,7 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             raw = sampleCurveTable (pattern.table.data(), tableSize, (float) effectivePhase);
         }
 
-        // Delay/Rise amplitude envelope: 0 through the Delay, then a linear
-        // ramp to full over the Rise.
+        // Delay/Rise envelope.
         float gain = 1.0f;
         if (samplesSinceTrigger <= delaySamples && delaySamples > 0.0)
             gain = 0.0f;
@@ -403,8 +368,7 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
         float value = relockDeclick.process (juce::jlimit (-1.0f, 1.0f, raw * gain * amountNow + offsetNow));
 
-        // a + (b - a) need not round back to b exactly, hence the
-        // explicit pass-through for Slew 0.
+        // Explicit pass-through: `a + (b - a)` may differ from `b`.
         if (! slewPrimed || slewCoeff >= 1.0f)
         {
             slewState = value;
@@ -422,8 +386,7 @@ void CurveLfoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 
     if (outputCell != nullptr)
         outputCell->numSamples = juce::jmin (numSamples, SourceValueBlock::maxSamples);
-    // Published as raw phase, NOT effectivePhase - see LfoProcessor.h's
-    // identical "phase offset"/"phase readout" DESIGN NOTEs.
+    // Raw phase, NOT effectivePhase, see LfoProcessor.h.
     currentPhase.store ((float) phase, std::memory_order_relaxed);
 }
 

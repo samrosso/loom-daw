@@ -19,11 +19,7 @@ namespace
     constexpr double sampleRate = 44100.0;
     constexpr int blockSize = 512;
 
-    // Same "message-thread-only, wall-clock-bounded, not iteration-count-
-    // bounded" bounded-wait shape RecorderProcessor::finalizeActiveTake()
-    // and PluginSandboxTests.cpp's own waitUntil() already use — this poll
-    // runs on the test thread, not the audio thread, so it's allowed to
-    // wait (§2.3's rule is specifically about the audio thread).
+    // Bounded wait on the test thread.
     bool waitUntil (const std::function<bool()>& predicate, int timeoutMs)
     {
         const auto deadline = juce::Time::getMillisecondCounter() + static_cast<uint32_t> (timeoutMs);
@@ -43,12 +39,7 @@ namespace
                 buffer.setSample (ch, i, value);
     }
 
-    // A fresh, real, empty temp directory for a single test to write real
-    // take files into - see this file's own class comment for why a real
-    // background thread/real file I/O is tested directly rather than
-    // mocked away (conventions.md's PluginScannerTests.cpp/
-    // PluginSandboxTests.cpp precedent). Cleaned up (deleteRecursively) by
-    // every test that creates one.
+    // Fresh temp directory for real take files.
     juce::File makeTempDir()
     {
         auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
@@ -58,28 +49,7 @@ namespace
     }
 }
 
-/**
-    §2.3: an offline-as-possible harness for RecorderProcessor's own novel
-    territory - a real background juce::TimeSliceThread and real WAV file
-    I/O reachable from a graph node, the first node in this codebase to
-    touch a filesystem anywhere near the audio path. Per conventions.md's
-    testing section ("integration tests that involve a process boundary use
-    a real one" - PluginScannerTests.cpp/PluginSandboxTests.cpp's
-    precedent, generalized here to a real background thread/real disk I/O
-    rather than a real child process), this drives the real
-    juce::AudioFormatWriter::ThreadedWriter end to end: feed known buffers
-    through processBlock() while "recording" is active, stop, bounded-poll
-    (wall-clock-bounded - see waitUntil() above) for the background writer
-    to finish flushing, then read the resulting WAV file back with a real
-    juce::AudioFormatReader and assert its sample content matches what was
-    fed in, within float tolerance - not a mock of the write path.
-
-    Drives TransportState directly (setPlayHead()) rather than going
-    through GraphModel/AudioProcessorGraph, same precedent
-    PianoRollProcessorTests.cpp already set - the behaviour under test only
-    depends on AudioProcessor::getPlayHead(), not on being scheduled inside
-    a real graph.
-*/
+/** RecorderProcessor with a real writer thread and WAV files. */
 class RecorderProcessorTests final : public juce::UnitTest
 {
 public:
@@ -114,10 +84,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // 32-bit float, to compare the round-tripped file against the fed-in
-        // values with as little quantization slack as possible - the point
-        // of this test is proving the write path is correct, not
-        // re-deriving 16-bit PCM's own well-known quantization error.
+        // Float, to avoid quantization slack.
         proc.setParamValue (RecorderProcessor::bitDepthParamId, 2.0f);
         proc.setParamValue (RecorderProcessor::armParamId, 1.0f);
 
@@ -138,11 +105,7 @@ private:
         expect (proc.isRecording(), "should be actively recording after processing blocks while armed and playing");
         expectWithinAbsoluteError (proc.getElapsedRecordSeconds(), (numBlocks * blockSize) / sampleRate, 1.0e-9);
 
-        // The falling edge (record condition -> false) is detected INSIDE
-        // processBlock() itself, same as every other transport-aware node
-        // here (PianoRollProcessor et al.) - stop transport, then run one
-        // more block so the processor's own edge detection hands its
-        // writer back before finalizeActiveTake() tries to reclaim it.
+        // One more block hands the writer back.
         transport.stop();
         juce::AudioBuffer<float> tailBuffer (2, blockSize);
         fillBlock (tailBuffer, 0.0f);
@@ -151,9 +114,7 @@ private:
 
         proc.finalizeActiveTake();
 
-        // Bounded, wall-clock poll for the take file to appear with real
-        // content - see waitUntil()'s own comment above for why this is a
-        // legitimate (test-thread-only) wait, not a violation of §2.3.
+        // Wait for the file to have content.
         juce::File takeFile;
         const bool found = waitUntil ([&]
         {
@@ -186,7 +147,7 @@ private:
             {
                 for (int ch = 0; ch < 2 && allMatch; ++ch)
                 {
-                    for (int i = 0; i < blockSize; i += 64)   // sparse-sampled - every sample would be slow, not more informative
+                    for (int i = 0; i < blockSize; i += 64)   // sparse
                     {
                         const auto expected = blockValues[(size_t) b];
                         const auto actual = readBack.getSample (ch, b * blockSize + i);
@@ -202,9 +163,7 @@ private:
             expect (allMatch, "every sampled point of the round-tripped file should match what was fed into processBlock()");
         }
 
-        // Take history — see RecorderProcessor.h's own "take history" DESIGN
-        // NOTE. Populated by disposeCurrentWriter() (called from
-        // finalizeActiveTake() above) once the take is confirmed non-empty.
+        // History fills once the take closes.
         const auto history = proc.getTakeHistory();
         expectEquals ((int) history.size(), 1);
         if (history.size() == 1)
@@ -230,9 +189,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Input Gain only ever affects the captured copy, never Audio Out -
-        // exercised here with no take even armed, purely a pass-through/
-        // gain-isolation check, no file I/O needed for this one.
+        // Input Gain must not affect Audio Out.
         proc.setParamValue (RecorderProcessor::inputGainParamId, 2.0f);
 
         juce::MidiBuffer midi;
@@ -287,8 +244,7 @@ private:
             proc.prepareToPlay (sampleRate, blockSize);
             runBlocks (proc, 2);
 
-            // ProjectController::setParam's own order: the arm flag lands
-            // first, the file opens afterwards, while blocks keep running.
+            // setParam's order: arm, then open.
             proc.setParamValue (RecorderProcessor::armParamId, 1.0f);
             runBlocks (proc, 2);
             expect (! proc.isRecording(), "nothing to record into before the file is open");
@@ -308,7 +264,7 @@ private:
         tempDir.deleteRecursively();
     }
 
-    // processBlock then advance, the order LoomAudioEngine runs them in.
+    // Process then advance, as the engine does.
     static void runBlocksAdvancing (RecorderProcessor& proc, TransportState& transport, int numBlocks)
     {
         for (int b = 0; b < numBlocks; ++b)
@@ -322,8 +278,7 @@ private:
     {
         const auto tempDir = makeTempDir();
 
-        // 120 BPM, 4/4: the second bar line is at 4 s = 176400 samples, 272
-        // samples into block 344. Arming 1.5 bars in waits for it.
+        // Bar line 176400 is inside block 344.
         constexpr int barLine = 176400;
         constexpr int totalBlocks = 360;
 
@@ -391,8 +346,7 @@ private:
             runBlocks (*b, 2);
             expect (a->isRecording() && b->isRecording(), "both record");
 
-            // The audio side keeps running on its own thread while the
-            // message thread disarms A, the way the device callback would.
+            // Keep audio running while disarming.
             std::atomic<bool> keepRunning { true };
             std::thread audio ([&]
             {

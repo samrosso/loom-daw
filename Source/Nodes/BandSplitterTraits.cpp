@@ -7,15 +7,8 @@ namespace loom
 
 namespace
 {
-// A 3-band frequency splitter: Audio In -> Low/Mid/High Audio Out,
-// each its own stereo bus, declared in this exact order — see
-// GraphModel::audioChannelRangeForPort's own comment for why
-// declaration order is what assigns each output port its live
-// channel range — see BandSplitterProcessor.h. Low/Mid Freq are the
-// two crossover points; Slope is a shared crossover-slope-
-// steepness knob (rounds to a cascaded-Butterworth stage count
-// internally); Low/Mid/High Gain are independent per-band output
-// gains, in dB.
+// 3-band splitter, see BandSplitterProcessor.h.
+// Output declaration order assigns channel ranges.
 void buildBandSplitter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

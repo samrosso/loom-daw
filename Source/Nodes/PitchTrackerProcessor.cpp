@@ -24,8 +24,7 @@ namespace
         a2 = (float) ((1.0 - alpha) / a0);
     }
 
-    // Level at commit time -> velocity: Threshold maps to 0.2, -6 dB and up
-    // to 1.0. A threshold already near full scale still gets a usable span.
+    // Threshold maps to 0.2, -6 dB and up to 1.
     float velocityForLevel (float levelDb, float thresholdDb) noexcept
     {
         const float top = juce::jmax (thresholdDb + 6.0f, -6.0f);
@@ -61,8 +60,7 @@ PitchTrackerProcessor::Estimate PitchTrackerProcessor::estimatePitch (const floa
     if (x == nullptr || scratch == nullptr || minLag < 1 || maxLag <= minLag + 1 || sampleRate <= 0.0)
         return result;
 
-    // Raw difference in the first half of scratch, its cumulative mean
-    // normalised form in the second.
+    // Difference, then its cumulative mean normalised form.
     const int window = maxLag;
     float* raw = scratch;
     float* cmndf = scratch + maxLag + 1;
@@ -90,10 +88,8 @@ PitchTrackerProcessor::Estimate PitchTrackerProcessor::estimatePitch (const floa
         return denom > 1.0e-12 ? b - (a - c) * (a - c) / (8.0 * denom) : b;
     };
 
-    // The first local minimum whose interpolated depth clears the pick
-    // threshold. Testing the interpolated depth, not the sample, matters
-    // high up: a period of 4.5 samples falls between two lags, neither of
-    // which dips far enough, and the plain sample test lands an octave low.
+    // Test the interpolated depth. Else high notes
+    // land an octave low.
     int best = -1;
     double bestDepth = 1.0;
     for (int tau = juce::jmax (minLag, 2); tau < maxLag; ++tau)
@@ -118,8 +114,7 @@ PitchTrackerProcessor::Estimate PitchTrackerProcessor::estimatePitch (const floa
         bestDepth = best > 1 ? vertexDepth (cmndf[best - 1], cmndf[best], cmndf[best + 1]) : cmndf[best];
     }
 
-    // Parabola through the raw difference: the normalisation's tau factor
-    // skews the dip's shape at short lags.
+    // Raw difference: normalisation skews short lags.
     double period = best;
     if (best > 1 && best < maxLag)
     {
@@ -266,8 +261,7 @@ void PitchTrackerProcessor::analyse (int sample, juce::MidiBuffer& out) noexcept
     const int low = juce::jmin (a, b);
     const int high = juce::jmax (a, b);
 
-    // Half a semitone of slack each side so a note at the range edge, a
-    // little flat or sharp, is still inside the lag search.
+    // Half semitone slack keeps edge notes in range.
     const int minLag = juce::jmax (2, (int) std::floor (analysisRate / noteToHz (high + 0.5)));
     const int maxLag = juce::jlimit (minLag + 2, maxLagCapacity,
                                      (int) std::ceil (analysisRate / noteToHz (low - 0.5)));

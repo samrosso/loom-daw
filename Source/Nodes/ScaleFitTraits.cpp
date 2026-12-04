@@ -7,19 +7,8 @@ namespace loom
 
 namespace
 {
-// MIDI-in, MIDI-out scale quantizer — see ScaleFitProcessor.h.
-// Root/Scale are ordinary stepped params, matching Lfo's own
-// Waveform/MidiSwitch's own Mode precedent — ui/src/nodes/
-// DeviceNode.tsx's STEPPED_OPTION_LABELS["scaleFit"] must list both
-// in the exact same order as ScaleFitProcessor.h's own Root
-// numbering (C..B) and Scale enum. "Custom Notes" is the Custom
-// scale's 12-bit note mask: not exposed (no auto-knob — the bespoke
-// ui/src/nodes/ScaleFitNode.tsx keyboard strip edits it), stepped
-// (never a modulation target), otherwise an ordinary param that the
-// generic setParam path persists and undo-tracks. Same shape as
-// MixerProcessor's own non-exposed stepped mute params above.
-// Snap/Degrees are stepped like Root/Scale. Key and Chord are extra
-// Midi-In ports, each backed by a hidden graph node (ScaleFitSideInputs).
+// Labels in DeviceNode.tsx must match enum order.
+// "Custom Notes" is hidden: ScaleFitNode.tsx edits it.
 void buildScaleFit (NodeDescriptor& d)
 {
     d.ports.push_back ({ ScaleFitProcessor::midiInPortId, "MIDI In", PortKind::Midi, PortDirection::In, 0 });

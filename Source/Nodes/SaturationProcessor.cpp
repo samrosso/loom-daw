@@ -19,13 +19,12 @@ namespace
     constexpr float gateReleaseSeconds = 0.08f;
     constexpr float gateDetectorDecaySeconds = 0.01f;
     constexpr float autoGainSmoothSeconds = 0.05f;
-    // Same ~300 ms integration CompressorProcessor's RMS detector and
-    // LevelTapProcessor's RMS smoothing use.
+    // Matches Compressor and LevelTap RMS integration.
     constexpr float rmsSmoothingSeconds = 0.3f;
     // +-24 dB, as linear gain.
     const float autoGainMax = juce::Decibels::decibelsToGain (24.0f);
     const float autoGainMin = 1.0f / autoGainMax;
-    // -70 dBFS as mean square: Auto Gain freezes below it (spec 4.4).
+    // -70 dBFS as mean square: Auto Gain freezes below.
     constexpr float autoGainFreezeMs = 1.0e-7f;
     constexpr float dynamicsMaxDb = 24.0f;
     constexpr float sagMaxDriveDropDb = 12.0f;
@@ -39,8 +38,7 @@ namespace
         return 1.0f - (float) std::exp (-1.0 / (seconds * sampleRate));
     }
 
-    // CompressorProcessor's "reaches 0.1% after `seconds`" one-pole, so the
-    // RMS window means the same thing as the rest of the app's metering.
+    // Reaches 0.1% after `seconds`, like the compressor.
     float windowCoeff (double sampleRate, float seconds) noexcept
     {
         if (sampleRate <= 0.0 || seconds <= 0.0f)
@@ -88,8 +86,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
     if (! (x == x))
         return 0.0f;   // NaN
 
-    // Every mode saturates or folds long before this, and it keeps pow()
-    // and the fold's floor() well inside float range for any input.
+    // Keeps pow() and floor() inside float range.
     x = juce::jlimit (-1.0e4f, 1.0e4f, x);
     const float s = juce::jlimit (0.0f, 1.0f, shapeAmount);
     const float a = std::abs (x);
@@ -99,7 +96,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
     {
         case Mode::Soft:
         {
-            // x / (1 + |x|^k)^(1/k): k = 1 is a gentle knee, k = 8 nearly hard.
+            // `x / (1 + |x|^k)^(1/k)`: k 1 gentle, 8 hard.
             const float k = 1.0f + 7.0f * s;
             y = x / std::pow (1.0f + std::pow (a, k), 1.0f / k);
             break;
@@ -107,7 +104,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
 
         case Mode::Hard:
         {
-            // Clip at 1 with a quadratic knee of half-width `s` around it.
+            // Clip at 1 with a quadratic knee, half-width `s`.
             float m;
             if (a <= 1.0f - s)
                 m = a;
@@ -124,9 +121,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
 
         case Mode::Tube:
         {
-            // tanh on the positive half; the negative half saturates
-            // earlier, to a lower ceiling, with the same unit slope at 0 so
-            // quiet signals stay clean. The asymmetry makes even harmonics.
+            // Negative half saturates earlier, for even harmonics.
             const float k = 1.0f + 2.0f * s;
             y = x >= 0.0f ? std::tanh (x) : std::tanh (k * x) / k;
             break;
@@ -142,8 +137,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
 
         case Mode::Fold:
         {
-            // Triangle wavefolder; Shape rounds the fold peaks with a cubic
-            // that flattens to zero slope at +-1.
+            // Wavefolder. Shape rounds the fold peaks.
             const float t = foldTriangle (x);
             y = t + s * (0.5f * t - 0.5f * t * t * t);
             break;
@@ -187,8 +181,7 @@ int SaturationProcessor::engineIndexFor (int osIndex, int filter) noexcept
 
 int SaturationProcessor::latencyFor (int osIndex, int filter)
 {
-    // Measured once off a throwaway engine of each FIR factor, so the figure
-    // is exactly what prepareToPlay's real engines will report.
+    // Measured off a throwaway engine, so latency matches.
     static const std::array<int, (size_t) maxOversamplingIndex> firLatency = []
     {
         std::array<int, (size_t) maxOversamplingIndex> out {};
@@ -222,7 +215,7 @@ SaturationProcessor::SaturationProcessor()
     for (const auto& spec : paramSpecs)
         setParamValue (spec.id, spec.defaultValue);
 
-    // Defaults land as the starting value, not a ramp from 0.
+    // Defaults land as the starting value. Not a ramp from 0.
     for (const auto& spec : paramSpecs)
     {
         if (spec.stepped)
@@ -423,7 +416,7 @@ void SaturationProcessor::swapEngine (int newEngine) noexcept
     if (newEngine >= 0)
         engines[(size_t) newEngine]->reset();
     activeLatency = newEngine >= 0 ? engineLatency[(size_t) newEngine] : 0;
-    // A loop tuned for the old OS rate would ring through the new one.
+    // A loop tuned for the old rate would ring.
     fbLp.fill (0.0f);
     fbOut.fill (0.0f);
 }
@@ -448,7 +441,7 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     customTables.acquireLatest();
     activeCustomTable = customTables.readBuffer().data();
 
-    // Key In: the detector while wired, silent or not (KeyInputNode).
+    // Key In detects while wired, silent or not.
     const int keyChannels = juce::jmin (numChannels, keyBus.getNumChannels());
     const bool hasKey = keyChannels > 0 && isKeyInputWired();
 
@@ -481,8 +474,7 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
 
         int length = juce::jmin (numSamples - done, maxBlock);
-        // Split the block where the fade-out lands at silence, so the swap
-        // happens at that exact sample rather than a block later.
+        // Split the block so the swap is sample-exact.
         if (engineFade == EngineFade::Out)
             length = juce::jmin (length, juce::jmax (1, (int) std::lround (engineGain / engineFadeStep)));
 
@@ -504,9 +496,7 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 void SaturationProcessor::updateBlockFilters (int numSamples) noexcept
 {
-    // Block-rate params: the chunk's first smoothed value sets the
-    // coefficients, the smoother still advances per sample (see the
-    // "block-rate filters" DESIGN NOTE).
+    // Block-rate params, see the DESIGN NOTE.
     const auto blockValue = [this, numSamples] (uint32_t id)
     {
         auto& p = params[(size_t) id];
@@ -537,9 +527,8 @@ void SaturationProcessor::updateBlockFilters (int numSamples) noexcept
     }
     toneActive = toneOn;
 
-    // Emphasis: an RBJ high shelf before the shaper, its exact inverse
-    // (numerator and denominator swapped) after. Both are minimum phase, so
-    // the inverse is stable, and with no shaper in between they cancel.
+    // High shelf, inverted after the shaper.
+    // Both are minimum phase, so they cancel.
     const float emphasisDb = blockValue (emphasisParamId);
     const float emphasisFreq = blockValue (emphasisFreqParamId);
     const bool emphasisOn = std::abs (emphasisDb) > 1.0e-3f;
@@ -613,7 +602,7 @@ void SaturationProcessor::runShaper (float* const* data, int numBaseSamples, int
     auto& feedbackP = params[feedbackParamId];
     auto& sagP = params[sagParamId];
 
-    // A mode change starts its crossfade only from a settled slot.
+    // A mode change crossfades only from settled slots.
     const auto pickUp = [] (ModeSlot& slot, const std::atomic<int>& target)
     {
         const auto wanted = (Mode) target.load (std::memory_order_relaxed);
@@ -643,11 +632,9 @@ void SaturationProcessor::runShaper (float* const* data, int numBaseSamples, int
         const float feedback = feedbackP.getNextValue();
         const float sag = sagP.getNextValue();
 
-        // Sag: the shaper output's slow power envelope pulls drive down and
-        // bias with it, like a supply rail drooping under load.
+        // Sag pulls drive and bias down under load.
         const float sagLevel = sag > 0.0f ? juce::jmin (1.0f, std::sqrt (sagEnv)) * sag : 0.0f;
-        // dB to gain only when the total moved: it holds still for most
-        // samples (no ramp, no Dynamics, no Sag).
+        // Convert only when the total moved.
         const float totalDb = driveDb + dynDb[(size_t) i] - sagMaxDriveDropDb * sagLevel;
         if (totalDb != cachedDriveDb)
         {
@@ -737,7 +724,7 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
         wet[ch] = work.getWritePointer (ch);
     }
 
-    // --- Input gain, detectors (base rate) --------------------------------
+    // --- Input gain, base-rate detectors --------------------------------
     float peakIn = 0.0f;
     for (int i = 0; i < numSamples; ++i)
     {
@@ -925,7 +912,7 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
         {
             engineGain -= engineFadeStep;
             if (engineGain < 0.5f * engineFadeStep)
-                engineGain = 0.0f;   // land on true silence, not float dust
+                engineGain = 0.0f;   // true silence, not float dust
         }
         else if (engineFade == EngineFade::In)
         {
@@ -985,8 +972,7 @@ void SaturationProcessor::setParamValue (uint32_t paramId, float value)
 
         default:
             params[(size_t) paramId].setTargetValue (v);
-            // Keeps the transfer display right with no audio running; the
-            // audio thread overwrites these with post-modulation values.
+            // Updates the display with no audio running.
             if (paramId == driveParamId)       liveDriveDb.store (v, std::memory_order_relaxed);
             else if (paramId == biasParamId)   liveBias.store (v, std::memory_order_relaxed);
             else if (paramId == shapeAParamId) liveShapeA.store (v, std::memory_order_relaxed);

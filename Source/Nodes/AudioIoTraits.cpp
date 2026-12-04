@@ -7,11 +7,7 @@ namespace loom
 
 namespace
 {
-// M3 (§8): the device's output, backed by a real
-// AudioProcessorGraph::AudioGraphIOProcessor(audioOutputNode), see
-// NodeKindTraits::createProcessor. In the M2 palette alongside
-// Gain/Pan/Mixer since M3's acceptance test needs a real, UI-wireable
-// destination for audio to reach the device.
+// The device output. See NodeKindTraits::createProcessor.
 void buildOutput (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -20,18 +16,15 @@ void buildOutput (NodeDescriptor& d)
     d.params.push_back (makeMeterTargetParam());
 }
 
-// The device's output: a real AudioGraphIOProcessor(audioOutputNode).
+// A real AudioGraphIOProcessor(audioOutputNode).
 std::unique_ptr<juce::AudioProcessor> createOutput (const NodeDescriptor&)
 {
     using IO = juce::AudioProcessorGraph::AudioGraphIOProcessor;
     return std::make_unique<IO> (IO::audioOutputNode);
 }
 
-// Still not in the palette: a bare hardware-input-device source
-// node, distinct from NodeKind::Recorder (which taps a signal
-// already flowing through the graph, not a hardware input device).
-// The live-processor factory already supports Input at no extra
-// cost, see NodeKindTraits::createProcessor.
+// Hardware input source, not in the palette.
+// Recorder instead taps a signal inside the graph.
 void buildInput (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });

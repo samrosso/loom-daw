@@ -12,7 +12,7 @@ MidiSplitterOutputs::MidiSplitterOutputs()
 }
 
 MidiSplitterProcessor::MidiSplitterProcessor()
-    : juce::AudioProcessor (BusesProperties()),   // no audio buses - pure MIDI effect
+    : juce::AudioProcessor (BusesProperties()),   // pure MIDI effect
       outputs (std::make_shared<MidiSplitterOutputs>())
 {
     for (int i = 0; i < maxOutputs; ++i)
@@ -52,9 +52,8 @@ std::vector<ParamDescriptor> MidiSplitterProcessor::makeOutputParams (int output
     const auto n = (std::uint32_t) outputNumber;
     const auto prefix = "Out " + juce::String (outputNumber) + " ";
 
-    // Unexposed: MidiSplitterNode.tsx draws each output's row itself.
-    // Key and Velocity are whole numbers, rounded in setParamValue, and
-    // stay continuous so they can be modulated or automated.
+    // Unexposed: the node draws rows itself.
+    // Continuous despite rounding, so modulatable.
     ParamDescriptor keyParam { keyParamBase + n, prefix + "Key", (float) key, { 0.0f, 127.0f }, false };
     ParamDescriptor velocityParam { velocityParamBase + n, prefix + "Velocity", (float) velocity, { 1.0f, 127.0f }, false };
     ParamDescriptor channelParam { channelParamBase + n, prefix + "Channel", (float) channel, { 0.0f, 16.0f }, false };
@@ -102,8 +101,7 @@ MidiSplitterProcessor::Mask MidiSplitterProcessor::allOutputsMask (int count) co
 MidiSplitterProcessor::Mask MidiSplitterProcessor::splitMask (int value, const std::array<std::atomic<int>, maxOutputs>& splits,
                                                                int count) const noexcept
 {
-    // Out 1 always starts at the bottom; each later output takes over from
-    // its own split upward.
+    // Out 1 starts at the bottom.
     int target = 0;
     for (int i = 1; i < count; ++i)
         if (value >= splits[(size_t) i].load (std::memory_order_relaxed))
@@ -142,8 +140,7 @@ void MidiSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int count = outputCount.load (std::memory_order_relaxed);
     const auto currentMode = (Mode) mode.load (std::memory_order_relaxed);
 
-    // A shrink renumbers outputs, so recorded owners point at the wrong
-    // ones. GraphModel flushed every rewired edge, so forgetting is safe.
+    // Shrinks renumber, so forget owners. Edges were flushed.
     if (count < lastOutputCount)
         for (auto& channelOwners : owners)
             channelOwners.fill (0);
@@ -180,8 +177,7 @@ void MidiSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 case Mode::Velocity: mask = splitMask (msg.getVelocity(), velocitySplits, count); break;
                 case Mode::Channel:  mask = channelMask (channel, count); break;
                 case Mode::RoundRobin:
-                    // A pitch still held keeps its output, so its one Note
-                    // Off releases exactly one voice.
+                    // A held pitch keeps its output.
                     mask = (Mask) (channelOwners[(size_t) pitch] & all);
                     if (mask == 0)
                     {
@@ -202,8 +198,7 @@ void MidiSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             const int pitch = msg.getNoteNumber();
             const Mask owner = (Mask) (channelOwners[(size_t) pitch] & all);
             channelOwners[(size_t) pitch] = 0;
-            // Unowned (its Note On predates the node or the last shrink):
-            // send it wherever a Note On would have been allowed to go.
+            // Unowned: send where a Note On could go.
             const Mask fallback = currentMode == Mode::Channel ? channelMask (channel, count) : all;
             emit (owner != 0 ? owner : fallback, msg, pos);
             continue;
@@ -219,8 +214,7 @@ void MidiSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             }
         }
 
-        // An All Notes Off / All Sound Off releases everything on the
-        // channel, so nothing is owned there any more.
+        // Panic leaves nothing owned.
         if (msg.isAllNotesOff() || msg.isAllSoundOff())
             channelOwners.fill (0);
 
@@ -245,7 +239,7 @@ void MidiSplitterOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer
 
     const auto serial = outputs->blockSerial.load (std::memory_order_acquire);
     if (serial == lastSerial)
-        return;   // the splitter did not run this pass (frozen): emit nothing
+        return;   // frozen splitter: emit nothing
 
     lastSerial = serial;
     midi.addEvents (outputs->buffers[(size_t) index], 0, -1, 0);

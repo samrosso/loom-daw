@@ -10,22 +10,11 @@ namespace loom
 {
 
 /**
-    A block's start and end in song beats, through the arrangement's tempo
-    map, for processors that need the exact END of their block: the
-    switches, PianoRoll, Sequencer and Resampler all count grid or note
-    boundaries between the two, and drop or double one if a block's end
-    and the next block's start disagree by even an ulp.
+    Block start and end beats through the tempo map.
+    Boundary counters need exactly telescoping ends.
 
-    Each of them rebuilds both ends from the play head's absolute sample
-    position with `samples / sampleRate * bpm / 60`, which only holds for
-    one tempo from the song start. Under a tempo map this asks Loom's own
-    TransportState instead: ppqAtSample() is the very function getPosition()
-    computes the next block's ppq with, so the ends telescope exactly.
-
-    DESIGN NOTE, empty while the song has one tempo: each caller then keeps
-    its own formula untouched, so a project without tempo points renders
-    bit for bit as before, including tests that prepare a processor at a
-    different sample rate than the bare TransportState they bind to.
+    DESIGN NOTE: empty with a single tempo.
+    Callers keep their formula, bit for bit.
 */
 struct BlockPpqRange
 {
@@ -49,26 +38,18 @@ struct BlockPpqRange
 }
 
 /**
-    Bar-aware grid boundaries for the switches' Rotation/Trigger grid.
-
-    A grid that is a whole number of 4-beat bars is read as that many REAL
-    bars, counted through the meter map: "every bar" in 3/4 crosses every 3
-    beats, and "every 2 bars" crosses at every other bar line however long
-    the bars are. Any other grid stays a plain multiple of beats from the
-    song start. In 4/4 both readings put every boundary on the same beat,
-    so a project with no time signature changes switches exactly as before.
-
-    Only Loom's own TransportState knows the meter map; any other play head
-    gets the plain beat grid.
+    Bar-aware grid boundaries for switch grids.
+    Whole 4-beat multiples count REAL bars via the meter map.
+    Other grids are plain beat multiples.
+    Other play heads get the plain grid.
 */
 struct GridCrossing
 {
     bool crossed = false;
-    double boundaryBeat = 0.0;   // the first boundary in (start, end], when crossed
-    int count = 0;               // how many boundaries lie in (start, end]
+    double boundaryBeat = 0.0;   // first boundary in `(start, end]`.
+    int count = 0;               // boundaries crossed.
 
-    // The `index`-th boundary in (start, end], 0 being boundaryBeat. Valid
-    // for the block it was found in (it reads the transport's live map).
+    // Boundary `index`. Valid only for its block.
     [[nodiscard]] double boundaryAt (int index) const noexcept
     {
         if (map != nullptr)
@@ -97,11 +78,7 @@ struct GridCrossing
         if (! map.hasUniformBars (4.0))
         {
             const int every = juce::jmax (1, (int) std::lround (gridBars));
-            // Boundaries are bar lines whose index is a multiple of `every`,
-            // from the first bar line strictly after the block start. No
-            // epsilon in the bar lookup: block ends telescope exactly, and
-            // a tolerance would let a boundary an ulp past one block's end
-            // fall before the next block's start, lost to both.
+            // No epsilon: ends telescope, and tolerance loses boundaries.
             int bar = map.barAt (startPpq, 0.0).bar + 1;
             bar += (every - bar % every) % every;
             const double first = map.beatOfBar (bar);
@@ -122,8 +99,7 @@ struct GridCrossing
         }
     }
 
-    // The plain grid: exactly the switches' original floor-index formulas,
-    // so a 4/4 project counts the same boundaries to the bit.
+    // Original floor formulas, so 4/4 matches bit for bit.
     const double startGrid = std::floor (startPpq / gridBeats);
     const double endGrid = std::floor (endPpq / gridBeats);
     GridCrossing result;

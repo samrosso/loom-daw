@@ -6,11 +6,7 @@
 namespace loom
 {
 
-/**
-    The node-side helpers that follow the tempo/meter map: bar-quantized
-    record starts, the switches' bar grid, and exact block ends under a
-    tempo map (BlockPpq.h).
-*/
+/** Node helpers that follow the tempo and meter map. */
 class MeterAwareNodeTests final : public juce::UnitTest
 {
 public:
@@ -18,7 +14,7 @@ public:
 
     void runTest() override
     {
-        // 48kHz at 120 BPM: one beat is exactly 24000 samples.
+        // 48kHz at 120 BPM: 24000 samples a beat.
         constexpr double sampleRate = 48000.0;
 
         auto makeTransport = [&] (TransportState& t)

@@ -8,10 +8,7 @@ namespace loom
 
 namespace
 {
-// Internal clock pulse generator, see MidiClockProcessor.h. Both Rate
-// params are named "Rate" on purpose, like Lfo: MidiClockNode.tsx shows
-// one or the other in the same slot, toggled by Sync. The synced one is a
-// beat length picked with SyncLengthRow, same range as Lfo's.
+// Both Rate params share one UI slot, toggled by Sync.
 void buildMidiClock (NodeDescriptor& d)
 {
     using P = MidiClockProcessor;
@@ -27,8 +24,7 @@ void buildMidiClock (NodeDescriptor& d)
                            { (float) P::minVelocity, (float) P::maxVelocity }, true });
 }
 
-// The ms Rate spans 10 ms to 5 s, so it sweeps logarithmically. Its name
-// says nothing to the name heuristic, hence this hook.
+// ms Rate sweeps logarithmically; the name heuristic misses it.
 void deriveMidiClockParamFlags (NodeDescriptor& d)
 {
     for (auto& p : d.params)

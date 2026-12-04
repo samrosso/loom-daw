@@ -20,7 +20,7 @@ namespace
     constexpr double sampleRate = 48000.0;
     constexpr int blockSize = 480;
     constexpr double bpm = 120.0;
-    // One clock tick at 120 BPM, 24 per beat, at 48 kHz.
+    // One clock tick at 120 BPM. 24 per beat, at 48 kHz.
     constexpr int64_t tickSamples = 1000;
     constexpr double tickMs = 1000.0 * (double) tickSamples / sampleRate;
 
@@ -32,8 +32,7 @@ namespace
         juce::MidiMessage message;
     };
 
-    // One processor in test capture mode against a TransportState, rendered
-    // block by block. Every queued message lands in `sent`, in queue order.
+    // Test capture against a TransportState.
     struct Harness
     {
         TransportState transport;
@@ -165,9 +164,7 @@ private:
         DeviceOutputLatency::set (0.0);
 
         Harness h (false);
-        // Block 1: no compensation. Block 2: 480 samples (10 ms) of graph
-        // latency still ahead of this node plus 5 ms device latency plus a
-        // 3 ms Offset. Block 3: an Offset below the rest clamps to zero.
+        // Blocks check none, summed, and clamped latency.
         h.run (blockSize, { { 0, juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100) } });
         h.out.setPlanLatency (960, 480);
         DeviceOutputLatency::set (0.005);

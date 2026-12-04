@@ -9,12 +9,7 @@ namespace loom
 
 namespace
 {
-// M10 polish: a MIDI-triggered instrument, same shape a hosted synth
-// plugin would have (one MIDI In, one Audio Out, no audio input),
-// see SamplerProcessor.h. Spawns with no sample loaded (empty
-// samplePath); the user picks a file afterward via loadSample(),
-// same "spawns empty, filled in later" flow as the Plugin palette
-// entry.
+// MIDI instrument. Spawns with no sample loaded.
 void buildSampler (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });

@@ -7,23 +7,14 @@
 namespace loom
 {
 
-// Sequence mode's timing for MidiSwitch and AudioSwitch (GraphTypes.h's
-// MidiSwitchMode comment): the step list is anchored at bar 1 (ppq 0) and
-// loops forever, so which step plays is a pure function of the song
-// position. Both processors read their own snapshot arrays through
-// `stepAt (index) -> { PortId, lengthBeats }`, which also lets an empty
-// authored list fall back to "every declared input, one Quantize length
-// each" without materialising a second array.
-//
-// Step lengths are multiples of a sixteenth (snapSequenceStepBeats), exact in
-// binary floating point, so the boundaries computed here land on exactly the
-// same ppq values block after block.
+// Sequence timing for both switches, anchored at ppq 0.
+// Step lengths are sixteenth multiples, so exact in binary.
 struct SwitchSequenceCursor
 {
     int stepIndex = -1;          // -1: no playable sequence
     PortId inputPort = 0;
-    double stepStartBeat = 0.0;  // absolute ppq the step began at
-    double stepEndBeat = 0.0;    // absolute ppq the next step begins at
+    double stepStartBeat = 0.0;  // absolute step start.
+    double stepEndBeat = 0.0;    // absolute next start.
 };
 
 template <typename StepAt>

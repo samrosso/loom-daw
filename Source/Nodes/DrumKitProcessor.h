@@ -16,56 +16,13 @@ namespace loom
 {
 
 /**
-    A 16-pad drum sampler backing NodeKind::DrumKit. One MIDI In, one stereo
-    Audio Out carrying the main mix, and one stereo port per pad the user has
-    switched to Output = Port (see the design spec 2026-11-25-drum-kit-design).
+    16-pad drum sampler, NodeKind::DrumKit. Notes 36..51.
+    Port channel ranges derive from port ids.
+    Gain, Pan, Tune stay live; others latch.
+    CC64 is ignored.
 
-    Pad i answers MIDI note firstNote + i (36..51, the General MIDI kit core).
-    Every other note and the MIDI channel are ignored. There is no
-    keytracking: a pad always plays at its own Tune.
-
-    Output layout: the processor always declares one wide numOutputChannels
-    bus, the "wide fixed live bus" trick Mixer and Passthrough use. Channels
-    0/1 are the main mix (Audio Out). Pad i on Port writes channels 2 + 2i
-    and 3 + 2i instead, and never the mix. GraphModel's
-    audioChannelRangeForPort derives a pad port's range from its id, so
-    ports can come and go in any order without misrouting surviving edges.
-
-    Voices: a fixed pool of numVoices, allocated in the constructor. A voice
-    latches its pad, output channels, mode, Start, End, envelope times and
-    velocity gain at note-on. Gain, Pan and Tune stay live per pad, smoothed
-    per sample like the Sampler's. Retriggering a pad fades its sounding
-    voice over stealFadeSeconds in place and starts a fresh voice beside it.
-    A full pool steals the oldest voice, preferring one already fading, and
-    hands its sound to that voice's own declick tail first.
-
-    Envelope: Attack is linear 0 to 1. Decay falls from 1 to silence over
-    Decay ms on the Sampler's exponentialFall curve; at decayOffMs it is Off
-    and the voice holds full level to End. A short declick fades the last
-    endDeclickSeconds before End. Trigger mode ignores note-off; Gate mode
-    starts Release on it. CC64 is ignored. All Notes Off releases Gate
-    voices; All Sound Off fades every voice over the steal tail.
-
-    Choke: a note-on on a pad in group g > 0 fades every other sounding voice
-    whose pad latched group g, over chokeFadeSeconds, starting at that
-    note-on's own sample offset.
-
-    DESIGN NOTE, sample hand-off: one TripleBuffer per pad, the
-    SamplerProcessor::setSample scheme. A slot holds a shared, immutable
-    decoded buffer from ProjectController's sample cache rather than an owned
-    copy, so a file on several pads or nodes sits in memory once. The writer
-    (message thread) only ever replaces its own slot, never the reader's, so
-    dropping the old shared_ptr there never frees a buffer the audio thread
-    is reading. The cache keeps every buffer alive anyway.
-    Reverse is not known here at all: ProjectController hands the pad the
-    forward or the reversed buffer, like AudioLoopClipDescriptor::reversed.
-
-    DESIGN NOTE, audition: pushAudition() is message-thread only and writes
-    into a juce::AbstractFifo, the PianoInputProcessor precedent. The spec
-    says processBlock drains it "into the block's MIDI at offset 0". This
-    class instead applies the drained events directly at offset 0, before
-    the block's own MIDI: identical timing, and it never grows the graph's
-    MidiBuffer on the audio thread.
+    DESIGN NOTE: TripleBuffer per pad.
+    DESIGN NOTE: auditions never grow the MidiBuffer.
 */
 class DrumKitProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
@@ -82,8 +39,7 @@ public:
     static constexpr PortId padPortBase = 100;
     [[nodiscard]] static constexpr PortId padPortId (int pad) noexcept { return padPortBase + (PortId) pad; }
 
-    // Per-pad param ids are blocked 32 apart so a pad can gain params later
-    // without renumbering: paramId (pad, local) = 1000 + pad * 32 + local.
+    // paramId = 1000 + pad * 32 + local, leaving room.
     static constexpr uint32_t paramBase = 1000;
     static constexpr uint32_t paramsPerPad = 32;
 
@@ -112,8 +68,7 @@ public:
 
     struct PadParam { int pad; uint32_t local; };
 
-    // The pad and local id `id` names, or nullopt for anything outside the
-    // pad blocks or past numLocalParams.
+    // nullopt outside the pad blocks.
     [[nodiscard]] static constexpr std::optional<PadParam> decodeParamId (uint32_t id) noexcept
     {
         if (id < paramBase)
@@ -153,21 +108,16 @@ public:
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
     void setParamModulated (uint32_t paramId, int mode) override;
 
-    // Message-thread only, see this class's sample hand-off DESIGN NOTE.
-    // nullptr or an empty buffer clears the pad.
+    // Message thread. nullptr or empty clears.
     void setPadSample (int pad, std::shared_ptr<const juce::AudioBuffer<float>> buffer, double sourceSampleRate);
 
-    // Message-thread only, see this class's audition DESIGN NOTE. velocity
-    // is 0..1. Dropped (and logged) when the queue is full.
+    // Message thread. Dropped and logged when full.
     void pushAudition (int pad, float velocity, bool noteOn);
 
-    // Live readouts, written by the audio thread as relaxed atomics (the
-    // getCurrentPlaybackFraction contract), read at the 30Hz tick.
-    // The trigger count rises by one per note-on, so the UI can flash two
-    // hits that land inside one tick.
+    // Atomic readouts. A count catches two hits per tick.
     [[nodiscard]] uint32_t getPadTriggerCount (int pad) const noexcept;
     [[nodiscard]] float getPadLastVelocity (int pad) const noexcept;
-    // The pad's newest sounding voice, as a fraction of its buffer, or -1.
+    // Newest voice's buffer fraction, or -1.
     [[nodiscard]] float getPadPlaybackFraction (int pad) const noexcept;
 
     // Tests only: voices currently sounding, tails excluded.
@@ -212,8 +162,7 @@ private:
         std::atomic<int> choke { 0 };
         std::atomic<int> output { 0 };
 
-        // Audio thread only: Tune's last value and its rate ratio, so pow()
-        // runs only when Tune moves.
+        // Cache so pow() runs only when Tune moves.
         float lastTune = 0.0f;
         double tuneRatio = 1.0;
 
@@ -249,8 +198,7 @@ private:
         int fadeTotal = 0;
         int fadeLeft = 0;
 
-        // Declick tail for a voice stolen while sounding, see the class
-        // comment. Reads its own pad's buffer at its own position.
+        // Declick tail of a stolen voice.
         bool tailActive = false;
         int tailPad = 0;
         int tailOutChannel = 0;
@@ -275,7 +223,7 @@ private:
     int chokeFadeSamples = 1;
     double declickSamples = 1.0;
 
-    // Per block: the slot each pad plays from and the output write pointers.
+    // Per block slot and output pointers.
     std::array<const SampleSlot*, numPads> blockSlots {};
     std::array<float*, numOutputChannels> outPointers {};
     int blockOutChannels = 0;

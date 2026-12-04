@@ -16,10 +16,7 @@ namespace
 
     using G = GateProcessor;
 
-    // Feeds a sine of `amplitude` into the main bus (and `sideAmplitude`
-    // into Sidechain) for `numBlocks` blocks; returns the last block's
-    // output RMS over its input RMS, i.e. the gain applied. A ratio, since a
-    // 512-sample block holds no whole number of 440 Hz periods.
+    // Returns applied gain: output RMS over input RMS.
     float renderSine (GateProcessor& gate, float amplitude, int numBlocks, float sideAmplitude = 0.0f)
     {
         juce::AudioBuffer<float> buffer (4, blockSize);
@@ -120,8 +117,7 @@ private:
 
     void runExpanderTest()
     {
-        // -40 dBFS input, Threshold -30, Ratio 2: 10 dB under, so 10 dB more
-        // reduction. The 10 ms detector release ripples a little on a sine.
+        // 10 dB under at ratio 2: 10 dB reduction.
         GateProcessor expander;
         setDefaults (expander, G::Mode::Expander);
         const auto out = renderSine (expander, 0.01f, 20);
@@ -150,8 +146,7 @@ private:
         const auto keyed = renderSine (gate, 0.01f, 20, 0.5f);
         expectWithinAbsoluteError (keyed, 1.0f, 0.01f, "opened by the key");
 
-        // Key goes silent while still wired: the gate closes even on a LOUD
-        // main input. It used to fall back to the main input here and open.
+        // A silent wired key closes the gate.
         const auto keySilent = renderSine (gate, 0.5f, 20, 0.0f);
         expect (keySilent < 0.001f, "a wired, silent key keeps the gate shut: " + juce::String (keySilent));
 
@@ -160,7 +155,7 @@ private:
         const auto selfKeyed = renderSine (gate, 0.5f, 20, 0.0f);
         expectWithinAbsoluteError (selfKeyed, 1.0f, 0.01f, "unwired, the loud main input opens it");
 
-        // ...and an unwired key bus is ignored even if it carries signal.
+        // An unwired key bus is ignored.
         const auto ignoredKey = renderSine (gate, 0.01f, 20, 0.5f);
         expect (ignoredKey < 0.001f, "an unwired key bus never opens the gate");
     }

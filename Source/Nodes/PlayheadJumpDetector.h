@@ -8,30 +8,18 @@ namespace loom
 {
 
 /**
-    Tells a processor that the transport clock jumped since its last block:
-    a seek, a loop wrap, or anything else that moved the play head somewhere
-    other than where the previous block ended. Arrangement panel design,
-    "Verify during implementation".
+    Detects seeks and loop wraps.
 
-    DESIGN NOTE, sample continuity instead of TransportState::getJumpCount:
-    a node only ever sees a bare juce::AudioPlayHead through getPlayHead(),
-    and many tests drive processors with a plain TransportState or none at
-    all. Comparing this block's start sample with the previous block's end
-    sample needs nothing but the standard PositionInfo, and for Loom's own
-    transport it fires on exactly the same events the jump counter counts
-    (an applied seek, a loop wrap; an end-of-song stop is a stop, which every
-    processor already handles). A tempo change keeps the sample clock
-    continuous, so it is correctly not a jump.
+    DESIGN NOTE: compares sample continuity.
+    Nodes only see an AudioPlayHead.
+    Tempo changes aren't jumps.
 
-    Audio thread only, header-only, no allocation. Call update() once per
-    block, before any early return the processor might take, so a skipped
-    block can't masquerade as a jump on the next one.
+    Call update() once, before early returns.
 */
 class PlayheadJumpDetector
 {
 public:
-    // True when this block is playing, the previous block was playing too,
-    // and this block does not start where that one ended.
+    // Playing now and before, but not contiguous.
     bool update (const juce::Optional<juce::AudioPlayHead::PositionInfo>& position, int numSamples) noexcept
     {
         if (! position.hasValue() || ! position->getIsPlaying())
@@ -47,10 +35,7 @@ public:
             return false;
         }
 
-        // A play head that did not move at all since the last block is a
-        // host that is not advancing its clock (plenty of offline tests
-        // render several blocks against one fixed position), not a jump.
-        // Treating it as one would re-run every jump response each block.
+        // A frozen play head is not a jump.
         const bool jumped = havePrevious && *samples != expectedNextStart && *samples != previousStart;
         previousStart = *samples;
         expectedNextStart = *samples + numSamples;

@@ -8,15 +8,9 @@
 namespace loom
 {
 
-/** Stereo in -> stereo out, one smoothed pan parameter [-1, 1]. Port/param
-    ids match ProjectController::buildDescriptor's NodeKind::Pan case.
+/** Stereo pan, matching buildDescriptor's Pan case.
 
-    DESIGN NOTE: this is a simple linear balance control (full pan-right
-    scales L to 0 and leaves R at 1), not equal-power panning. Equal-power
-    would need a per-sample sin/cos (or a lookup table) for a small perceived
-    loudness benefit — not needed to prove M3's graph/DSP wiring is correct,
-    which is this milestone's actual goal. Worth revisiting once mixing
-    quality, not plumbing, is the thing being worked on.
+    DESIGN NOTE: linear balance, not equal power.
 */
 class PanProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {

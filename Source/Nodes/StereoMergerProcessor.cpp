@@ -24,9 +24,7 @@ void StereoMergerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     auto rightIn = getBusBuffer (buffer, true, 1);
     const int numSamples = leftIn.getNumSamples();
 
-    // Read both inputs into an independent scratch copy BEFORE writing Audio
-    // Out below - Audio Out aliases these same buffer channels, same
-    // aliasing hazard BandSplitterProcessor's own DESIGN NOTE documents.
+    // Copy inputs first: Audio Out aliases them.
     if (leftIn.getNumChannels() > 0)
         inputScratch.copyFrom (0, 0, leftIn, 0, 0, numSamples);
     else

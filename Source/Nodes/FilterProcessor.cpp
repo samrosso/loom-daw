@@ -9,11 +9,8 @@ namespace loom
 
 namespace
 {
-    // DESIGN NOTE: the Cutoff param stops at 20 kHz, which is past Nyquist
-    // below a 40 kHz device rate. There tan(pi * fc / fs) turns negative:
-    // the TPT SVF gets negative damping and the first-order pole leaves the
-    // unit circle, so the output grows to Inf. Every path clamps at use to
-    // the same 0.45 * fs ceiling Reverb, EQ and Delay already apply.
+    // DESIGN NOTE: 20 kHz can exceed Nyquist.
+    // The filters then blow up, so clamp to 0.45 * fs.
     float clampToNyquist (float fc, double sampleRate) noexcept
     {
         return juce::jlimit (20.0f, juce::jmax (20.0f, (float) (0.45 * sampleRate)), fc);
@@ -40,11 +37,8 @@ void FilterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         f.reset();
     }
 
-    // Each IIR path's coefficients are one object shared by both channels,
-    // built here at that path's final order. processBlock only overwrites
-    // them in place: Coefficients::make* allocates, and a filter whose order
-    // changes reallocates its state on the next sample - neither may happen
-    // on the audio thread.
+    // Shared coefficients, overwritten in place:
+    // allocation is forbidden in processBlock.
     using IirCoefficients = juce::dsp::IIR::Coefficients<float>;
     using IirArrays = juce::dsp::IIR::ArrayCoefficients<float>;
     IirCoefficients::Ptr firstOrderCoeffs = new IirCoefficients (IirArrays::makeFirstOrderLowPass (sampleRate, 1000.0f));
@@ -64,12 +58,11 @@ void FilterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         f.reset();
     }
 
-    appliedMode = -1;       // force the first block to (re-)apply the current mode
-    appliedSlope = -1;      // force the first block to (re-)apply the current slope
-    appliedCutoff = -1.0f;  // force the first block to compute real shelf/peak/first-order coefficients
+    appliedMode = -1;       // -1 forces apply.
+    appliedSlope = -1;      // -1 forces apply.
+    appliedCutoff = -1.0f;  // -1 forces apply.
 
-    // Auto Gain: force a fresh target on the first block, and jump straight
-    // to it there rather than ramping in from unity.
+    // Auto Gain: first block snaps to target.
     autoGainCurve.prepare (sampleRate);
     autoGainRamp.reset (sampleRate, 0.05);
     autoGainRamp.setCurrentAndTargetValue (1.0f);
@@ -77,7 +70,7 @@ void FilterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     autoGainMode = -1;
     autoGainSnap = true;
 
-    // --- low-res spectrum overlay setup (see the spectrum DESIGN NOTE) ---
+    // --- spectrum overlay setup ---
     spectrumScratch.assign ((size_t) fftSize * 2, 0.0f);
     inputSpectrum.prepare (sampleRate);
     outputSpectrum.prepare (sampleRate);
@@ -90,19 +83,11 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const auto numChannels = buffer.getNumChannels();
     const auto numSamples = buffer.getNumSamples();
 
-    // Consume at most one published per-sample ramp per param per block; a
-    // later block with no fresh setParamValueRamp() call falls back to the
-    // ordinary SmoothedValue ramp inside ModulatableParam. See this class's
-    // own "per-sample modulation ramp" DESIGN NOTE.
+    // At most one published ramp per param per block.
     cutoff.beginBlock();
     resonance.beginBlock();
 
-    // Feed the pre-filter spectrum from this block's raw input - read-only,
-    // safe here ahead of all three DSP paths below, and must run before any
-    // of their early returns. The post-filter spectrum is fed from the same
-    // buffer at each of those paths' exits. An FFT fires at most once per
-    // fftSize accumulated samples regardless of numSamples. See the
-    // spectrum DESIGN NOTE.
+    // Input spectrum first, before any early return.
     inputSpectrum.feedBlock (buffer, spectrumFft, spectrumWindow, spectrumScratch);
 
     const auto mode = modeValue.load (std::memory_order_relaxed);
@@ -115,9 +100,7 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             const bool wasFirstOrder = useFirstOrderLpHp;
             const int previousTptStages = activeTptStages;
 
-            // Stage counts per Slope step - see this class's header DESIGN
-            // NOTE for why LowPass/HighPass and BandPass map Slope
-            // differently (a bandpass response has no first-order tier).
+            // BandPass has no first-order tier.
             useFirstOrderLpHp = isLowOrHighPass && slope == (int) Slope::Slope6;
             activeTptStages = useFirstOrderLpHp
                                    ? 0
@@ -125,10 +108,7 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                                    ? (slope == (int) Slope::Slope12 ? 1 : 2)
                                    : (slope == (int) Slope::Slope6 ? 1 : slope == (int) Slope::Slope12 ? 2 : 4);
 
-            // A path or stage that sat idle still holds whatever it last
-            // processed, possibly minutes ago. Start it clean; stages that
-            // keep running (e.g. stage 0 on a 12 -> 24 dB step, or any
-            // LowPass <-> HighPass switch) keep their state, so no click.
+            // Reset idle stages. Running ones keep state.
             if (useFirstOrderLpHp && ! wasFirstOrder)
                 for (auto& f : firstOrderFilter)
                     f.reset();
@@ -146,9 +126,7 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
         else
         {
-            // Leaving LowPass/HighPass/BandPass: without this the stale
-            // path flags kept the old filter running and the shelf/peak
-            // path below was never reached.
+            // Clear flags, or the old filter keeps running.
             useFirstOrderLpHp = false;
             activeTptStages = 0;
             for (auto& f : shelfPeakFilter)
@@ -161,19 +139,14 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     if (useFirstOrderLpHp)
     {
-        // LowPass/HighPass Slope6 path: a genuine first-order filter, block-
-        // rate coefficients - see this class's header Slope DESIGN NOTE.
-        // cutoff/resonance SmoothedValues are still advanced (kept in
-        // lockstep with the other paths' own ramp position, so switching
-        // mode/slope mid-ramp doesn't jump), even though Resonance has no
-        // effect on a first-order filter's coefficients.
+        // First-order path, block rate. Smoothers still advance.
         cutoff.skip (numSamples);
         resonance.skip (numSamples);
         const auto currentCutoff = clampToNyquist (cutoff.getCurrentValue(), currentSampleRate);
 
         if (currentCutoff != appliedCutoff)
         {
-            // In place: both channels share this object (see prepareToPlay).
+            // In place: shared object.
             using IirArrays = juce::dsp::IIR::ArrayCoefficients<float>;
             *firstOrderFilter[0].coefficients = mode == (int) Mode::LowPass
                                                     ? IirArrays::makeFirstOrderLowPass (currentSampleRate, currentCutoff)
@@ -195,22 +168,11 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     if (activeTptStages > 0)
     {
-        // TPT path: per-sample cutoff/resonance re-application - see this
-        // class's header comment for why that's the intended usage of
-        // StateVariableTPTFilter, unlike this file's block-rate-coefficient
-        // siblings (Compressor/Chorus/Reverb, and this same file's own
-        // shelf/peak path just below). A published per-sample ramp (see
-        // this class's own DESIGN NOTE) is used directly, sample for
-        // sample, in preference to the SmoothedValue's own ramp - see that
-        // DESIGN NOTE for why setCurrentAndTargetValue(), not
-        // setTargetValue()/getNextValue(), is the right call here. Every
-        // active stage (1-4, see the Slope DESIGN NOTE) gets the same
-        // cutoff/resonance and is processed serially per sample/channel.
+        // TPT path: per-sample coefficients, serial stages.
+        // A published ramp overrides the smoother.
         for (int i = 0; i < numSamples; ++i)
         {
-            // ModulatableParam::valueForSample() is exactly the old
-            // "use the published ramp sample if present, else the
-            // SmoothedValue, keeping the two in lockstep" branch.
+            // Ramp sample if present, else the smoother.
             const float cutoffValue = clampToNyquist (cutoff.valueForSample (i), currentSampleRate);
             const float resonanceValue = resonance.valueForSample (i);
 
@@ -233,10 +195,7 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         return;
     }
 
-    // Shelf/Peak path: block-rate IIR coefficients - see this class's header
-    // DESIGN NOTE. cutoff/resonance SmoothedValues are still advanced (kept
-    // in lockstep with the TPT path's own ramp position, so switching modes
-    // mid-ramp doesn't jump), just not read per-sample here.
+    // Shelf/Peak: block-rate IIR. Smoothers still advance.
     cutoff.skip (numSamples);
     resonance.skip (numSamples);
     const auto currentCutoff = clampToNyquist (cutoff.getCurrentValue(), currentSampleRate);
@@ -245,7 +204,7 @@ void FilterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     if (currentCutoff != appliedCutoff || currentResonance != appliedResonance || currentGainDb != appliedGainDb)
     {
-        // In place: both channels share this object (see prepareToPlay).
+        // In place: shared object.
         using IirArrays = juce::dsp::IIR::ArrayCoefficients<float>;
         const auto gainFactor = juce::Decibels::decibelsToGain (currentGainDb);
         *shelfPeakFilter[0].coefficients = mode == (int) Mode::LowShelf
@@ -283,8 +242,7 @@ void FilterProcessor::finishBlock (juce::AudioBuffer<float>& buffer, int mode)
     }
     autoGainSnap = false;   // only the first block after prepare snaps
 
-    // At exact unity with no ramp left the buffer is untouched, so Auto Gain
-    // off (the default) stays bit-identical to the node without it.
+    // Unity with no ramp leaves audio bit-identical.
     if (autoGainRamp.isSmoothing())
     {
         const int numChannels = buffer.getNumChannels();
@@ -336,7 +294,7 @@ void FilterProcessor::updateAutoGainTarget (int mode)
 
     if (isShelfOrPeakMode (mode))
     {
-        // The live filter's own coefficients: b0, b1, b2, a1, a2 (a0 == 1).
+        // Live coefficients b0, b1, b2, a1, a2. a0 is 1.
         const auto& coeffs = shelfPeakFilter[0].coefficients;
         if (coeffs != nullptr && coeffs->getFilterOrder() == 2)
         {
@@ -356,8 +314,7 @@ void FilterProcessor::updateAutoGainTarget (int mode)
     }
     else if (activeTptStages > 0)
     {
-        // RBJ equivalent of one TPT stage at Q = Resonance; BandPass is the
-        // constant-skirt form (peak gain Q), which is what TPT's yBP is.
+        // RBJ equivalent of one TPT stage. BandPass is constant-skirt.
         const double f = juce::jmin ((double) fc, currentSampleRate * 0.49);
         const double w0 = juce::MathConstants<double>::twoPi * f / currentSampleRate;
         const double cw = std::cos (w0);
@@ -408,10 +365,7 @@ void FilterProcessor::setParamValueRamp (uint32_t paramId, const float* values, 
     else if (paramId == resonanceParamId)
         resonance.pushRamp (values, numSamples);
     else
-        // Mode/Gain/Slope/Auto Gain: no per-sample applicability (Mode,
-        // Slope and Auto Gain are stepped; Gain only feeds the shelf/peak
-        // path's block-rate coefficient recompute either way) - the default
-        // shim's block-final setParamValue() call is exactly right for all.
+        // Stepped or block-rate params: the default shim suffices.
         ParameterizedNode::setParamValueRamp (paramId, values, numSamples);
 }
 

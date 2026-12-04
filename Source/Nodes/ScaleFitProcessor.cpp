@@ -15,9 +15,8 @@ namespace
         return ((1 << semitones) | ...);
     }
 
-    // DESIGN NOTE: the one table of preset scales, as bit masks, so
-    // quantizePitch() can run on the audio thread with no allocation. It
-    // used to build a juce::Array (a heap allocation) on every note-on.
+    // DESIGN NOTE: bit masks, so the audio thread
+    // never allocates.
     constexpr int presetScaleMask (ScaleFitProcessor::Scale scale) noexcept
     {
         using Scale = ScaleFitProcessor::Scale;
@@ -69,9 +68,7 @@ juce::Array<int> ScaleFitProcessor::customScaleIntervals (int mask)
 {
     juce::Array<int> intervals;
 
-    // Bit i set => semitone i above the root is in the scale. Walking i
-    // low-to-high yields the offsets already in ascending order, matching
-    // scaleIntervals()'s own contract. Bits at or above 12 are ignored.
+    // Bit i is semitone i. Bits past 11 ignored.
     for (int i = 0; i < 12; ++i)
         if ((mask & (1 << i)) != 0)
             intervals.add (i);
@@ -97,10 +94,7 @@ int ScaleFitProcessor::fitPitch (int pitch, int root, int mask, SnapMode snap, i
 
     root = wrap12 (root);
 
-    // 1. Snap. Search outward one semitone at a time; the scale is
-    // non-empty, so a tone is always found within 11 steps either way.
-    // Nearest checks below before above at each distance, which is what
-    // makes a tie go to the lower neighbour.
+    // 1. Snap outward. Nearest ties go lower.
     int snapped = pitch;
     if (! hasBit (mask, pitch - root))
     {
@@ -125,8 +119,7 @@ int ScaleFitProcessor::fitPitch (int pitch, int root, int mask, SnapMode snap, i
     if (shift == 0)
         return snapped;
 
-    // 2. Degree shift. Find the snapped note's index among the scale's
-    // tones in its octave, move the index, carry whole octaves over.
+    // 2. Degree shift, carrying whole octaves.
     std::array<int, 12> tones {};
     int count = 0;
     for (int i = 0; i < 12; ++i)
@@ -166,7 +159,7 @@ void ScaleFitSideInputProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         auto& slot = exchange.beginPublish();
         slot.numSamples = buffer.getNumSamples();
 
-        // Only what moves the held Key/Chord set; CCs would just crowd it.
+        // Only notes move the Key or Chord set.
         for (const auto metadata : midi)
         {
             MidiSwitchInputSlot::Event e;
@@ -178,13 +171,12 @@ void ScaleFitSideInputProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         exchange.commitPublish();
     }
 
-    // The ordering connection into the main node must carry nothing, or
-    // these notes would be fitted and played as if they came from MIDI In.
+    // The ordering connection must carry no events.
     midi.clear();
 }
 
 ScaleFitProcessor::ScaleFitProcessor()
-    : juce::AudioProcessor (BusesProperties()),   // no audio buses - pure MIDI effect
+    : juce::AudioProcessor (BusesProperties()),   // no audio buses: pure MIDI effect
       sideInputs (std::make_shared<ScaleFitSideInputs>())
 {
     resetNoteState();
@@ -258,8 +250,7 @@ void ScaleFitProcessor::resetChannel (int channelIndex) noexcept
 
 void ScaleFitProcessor::acquireOutput (int channelIndex, int outputPitch, float velocity, int samplePosition)
 {
-    // Saturates rather than wrapping a uint8 back to 0, which would send a
-    // second Note On and lose the count of what is held (MidiTranspose's guard).
+    // Saturate: wrapping would lose the held count.
     auto& count = outputRefCount[(size_t) channelIndex][(size_t) outputPitch];
     if (count < 255 && count++ == 0)
         scratchOutput.addEvent (juce::MidiMessage::noteOn (channelIndex + 1, outputPitch, velocity), samplePosition);
@@ -287,7 +278,7 @@ void ScaleFitProcessor::releaseResources() {}
 
 void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // defensive, even with no audio buses - same precedent MidiSwitchOutputProcessor::processBlock sets
+    buffer.clear();   // defensive, despite no audio buses
 
     const int rawRoot = root.load (std::memory_order_relaxed);
     const auto rawScale = static_cast<Scale> (juce::jlimit (0, numScales - 1, scale.load (std::memory_order_relaxed)));
@@ -296,9 +287,8 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const int rawShift = degreeShift.load (std::memory_order_relaxed);
     const int paramMask = scaleMask (rawScale, rawCustomMask);
 
-    // This block's Key/Chord events. The side nodes rendered first (their
-    // ordering connection), so these cover the same samples as `midi`.
-    // consume() keeps a skipped publisher from replaying old Note Ons.
+    // Side nodes rendered first, covering the same samples.
+    // consume() stops replaying old Note Ons.
     std::array<const MidiSwitchInputSlot*, ScaleFitSideInputs::numInputs> sideSlots {};
     std::array<int, ScaleFitSideInputs::numInputs> sideNext {};
     for (int i = 0; i < ScaleFitSideInputs::numInputs; ++i)
@@ -332,8 +322,7 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const int channelIndex = msg.getChannel() - 1;
             const int incomingPitch = msg.getNoteNumber();
 
-            // Chord beats Key beats the Root/Scale params, see the class
-            // comment. A chord mask is absolute, so its root is C.
+            // Chord beats Key beats params. Chord root is C.
             int fitRoot = rawRoot;
             int fitMask = paramMask;
             if (const int chord = heldChordMask(); chord != 0)
@@ -349,9 +338,8 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const int fitted = fitPitch (incomingPitch, fitRoot, fitMask, rawSnap, rawShift);
             auto& slot = activeOutputPitch[(size_t) channelIndex][(size_t) incomingPitch];
 
-            // A repeated Note On with no Off in between: drop the previous
-            // mapping first, or a Root/Scale edit since then would leave
-            // its output pitch held forever.
+            // Release the old mapping on a repeated Note On.
+            // else its output pitch hangs.
             if (slot != -1)
             {
                 const int previous = slot;
@@ -359,15 +347,11 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 releaseOutput (channelIndex, previous, 0.0f, metadata.samplePosition);
             }
 
-            // Filtered out, or shifted past the MIDI range: dropped. The
-            // slot stays -1, so the matching Note Off is dropped too.
+            // Dropped notes leave the slot at -1.
             if (fitted < 0 || fitted > 127)
                 continue;
 
-            // See this class's own DESIGN NOTE: record what THIS incoming
-            // note's Note On actually produced, so a later Note Off reuses
-            // it rather than re-quantizing fresh against whatever
-            // Root/Scale happens to be live by then.
+            // Remember the output pitch for Note Off.
             slot = fitted;
             acquireOutput (channelIndex, fitted, msg.getFloatVelocity(), metadata.samplePosition);
         }
@@ -377,8 +361,7 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             const int incomingPitch = msg.getNoteNumber();
             auto& slot = activeOutputPitch[(size_t) channelIndex][(size_t) incomingPitch];
 
-            // Only release a pitch this processor actually turned on -
-            // guards against a stray/duplicate Off with no matching On.
+            // Only release pitches this node turned on.
             if (slot != -1)
             {
                 const int owned = slot;
@@ -388,10 +371,7 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
         else if (msg.isAftertouch())
         {
-            // Polyphonic aftertouch names a note: send it to the pitch that
-            // note's Note On produced, not the untouched incoming pitch,
-            // which nothing downstream holds. Dropped for a note this node
-            // never turned on (filtered out, or held from before).
+            // Aftertouch follows the fitted pitch, else dropped.
             const int channelIndex = msg.getChannel() - 1;
             const int owned = activeOutputPitch[(size_t) channelIndex][(size_t) msg.getNoteNumber()];
             if (owned != -1)
@@ -400,10 +380,7 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
         else
         {
-            // Every other message (CC, pitch bend, All Notes Off, ...)
-            // passes through unmodified - only note pitch is this node's
-            // concern. All Notes Off / All Sound Off are channel messages,
-            // so only that channel's bookkeeping is cleared.
+            // Others pass through. Clear bookkeeping per channel.
             if (msg.isAllNotesOff() || msg.isAllSoundOff())
                 resetChannel (msg.getChannel() - 1);
 
@@ -411,19 +388,12 @@ void ScaleFitProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         }
     }
 
-    // Side events after the last main event still move the held state on.
+    // Late side events still update held state.
     applySideEventsUpTo (std::numeric_limits<int>::max());
     for (auto& exchange : sideInputs->exchanges)
         exchange.consume();
 
-    // Copy rather than swapWith(): swapping would hand this member the
-    // CALLER's buffer storage in exchange for our own, so after the first
-    // block scratchOutput would no longer hold the 4096 bytes prepareToPlay
-    // reserved for it - the "never allocates" guarantee would then depend
-    // on whatever capacity the caller's buffer happened to have, not on
-    // anything this class controls. addEvents() is a small bounded copy
-    // (this block's event count only) into midi, leaving scratchOutput's
-    // own reserved storage untouched and reused as-is next block.
+    // Copy, not swapWith(), to keep reserved capacity.
     midi.clear();
     midi.addEvents (scratchOutput, 0, -1, 0);
 }

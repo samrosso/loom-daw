@@ -10,15 +10,8 @@ namespace loom
 
 namespace
 {
-// Modulation system: a free-running/tempo-synced control-rate
-// source whose waveform is user-drawn rather than a fixed formula,
-// see CurveLfoProcessor.h. Same port/param shape as NodeKind::Lfo
-// above (one Control "Mod Out", one real MIDI "Retrigger" in, the
-// same Rate/Sync/Phase params, the same default bipolar [-1, 1] Mod
-// Out) minus Lfo's Waveform choice; curvePoints (below) replaces it.
-// Seeded with CurveLfoProcessor's constructor default (a symmetric
-// triangle: two points, zero tension) so the descriptor and the
-// freshly-constructed live processor agree from the start.
+// Same shape as Lfo, curvePoints replacing Waveform.
+// Seeded to match the processor's default triangle.
 void buildCurveLfo (NodeDescriptor& d)
 {
     d.ports.push_back ({ CurveLfoProcessor::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
@@ -33,8 +26,7 @@ void buildCurveLfo (NodeDescriptor& d)
     d.curvePoints = { { 0.0f, 0.0f, 0.0f }, { 0.5f, 1.0f, 0.0f } };
 }
 
-// Slew is ms over three decades, so it sweeps logarithmically. The name
-// heuristic does not know it.
+// Slew sweeps logarithmically; the name heuristic misses it.
 void deriveCurveLfoFlags (NodeDescriptor& d)
 {
     for (auto& p : d.params)
@@ -42,8 +34,7 @@ void deriveCurveLfoFlags (NodeDescriptor& d)
             p.logarithmic = true;
 }
 
-// The drawn waveform, then the same single-Control-Out-cell wiring as Lfo.
-// An empty curvePoints is a safe no-op that keeps the constructor's curve.
+// Curve, then the output cell. Empty points keep the default.
 void restoreCurveLfo (juce::AudioProcessor& processor, const NodeDescriptor& d, ModulationRouter& router)
 {
     auto* curveLfo = dynamic_cast<CurveLfoProcessor*> (&processor);

@@ -10,17 +10,14 @@ namespace
 {
 using O = OscillatorProcessor;
 
-// Env Out and Gate Out are unipolar Control outs. The other ports are MIDI
-// or audio, which the range never reaches.
+// Only Env Out and Gate Out use the range.
 juce::Range<float> oscillatorPortRange (PortId port)
 {
     return port == O::envOutPortId || port == O::gateOutPortId ? juce::Range<float> { 0.0f, 1.0f }
                                                                : juce::Range<float> { -1.0f, 1.0f };
 }
 
-// The overhaul's params and ports (OscillatorProcessor's overhaul DESIGN
-// NOTE), appended and never renumbered. Every default is today's sound, so
-// a project saved before them loads through here unchanged.
+// Appended, never renumbered. Defaults keep old sound.
 void addOverhaulParams (NodeDescriptor& d)
 {
     addParamIfMissing (d, O::voiceModeParamId, "Voice Mode", 0.0f, { 0.0f, 2.0f }, true);
@@ -55,23 +52,12 @@ void buildOscillator (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });
     d.ports.push_back ({ 2, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-    // FM In is the one port with an approved "stereo wire sums L+R
-    // into this mono input" decision behind it (the removed spec 2026-08-24-oscillator-fm-design (git history)); see
-    // PortDescriptor::sumsWiderSources for why this is an explicit
-    // per-port opt-in rather than inferred from `channels == 1`
-    // alone. Asked of portSumsWiderSources() rather than written as
-    // a literal `true` so this file and ProjectState::loadInto
-    // (which rebuilds this descriptor on every load/undo/redo) can't
-    // drift apart.
+    // Only FM In sums stereo to mono.
+    // Ask portSumsWiderSources(), matching ProjectState::loadInto.
     d.ports.push_back ({ 3, "FM In", PortKind::Audio, PortDirection::In, 1,
                           portSumsWiderSources (d.kind, 3) });
     d.params.push_back ({ OscillatorProcessor::gainParamId, "Gain", -2.0f, { OscillatorProcessor::gainRange.minDb, OscillatorProcessor::gainRange.maxDb }, true });
-    // Range 0..5 = Sine/Triangle/Square/Saw/Noise/Custom, in
-    // OscillatorProcessor::Waveform's declaration order;
-    // ui/src/nodes/DeviceNode.tsx's STEPPED_OPTION_LABELS["oscillator"]
-    // ["Waveform"] list must match. "Custom" draws from
-    // d.oscillatorWaveform (seeded below), edited via the same curve
-    // editor CurveLfo uses.
+    // Order matches Waveform and DeviceNode.tsx labels.
     d.params.push_back ({ OscillatorProcessor::waveformParamId, "Waveform", 0.0f, { 0.0f, 5.0f }, true, std::nullopt, true });
     d.params.push_back ({ OscillatorProcessor::coarseTuneParamId, "Coarse Tune", 0.0f, { -24.0f, 24.0f }, true });
     d.params.push_back ({ OscillatorProcessor::fineTuneParamId, "Fine Tune", 0.0f, { -100.0f, 100.0f }, true });
@@ -86,21 +72,14 @@ void buildOscillator (NodeDescriptor& d)
     d.params.push_back ({ OscillatorProcessor::fmAmountParamId, "FM Amount", 0.0f, { 0.0f, 2.0f }, true });
     d.params.push_back ({ OscillatorProcessor::phaseParamId, "Phase", 0.0f, { 0.0f, 1.0f }, true });
     d.params.push_back ({ OscillatorProcessor::resetPhaseParamId, "Reset Phase", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
-    // Bypasses the Attack/Decay/Sustain/Release knobs and note-off
-    // gating; the oscillator sounds for as long as the transport
-    // runs. See OscillatorProcessor::alwaysOnEnabled.
+    // See OscillatorProcessor::alwaysOnEnabled.
     d.params.push_back ({ OscillatorProcessor::alwaysOnParamId, "Always On", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
-    // Seeded with OscillatorProcessor's constructor default so the
-    // descriptor and the freshly-constructed live processor agree
-    // from the start, same "descriptor default matches processor
-    // default" contract as NodeKind::CurveLfo's curvePoints.
+    // Matches the processor's own default.
     d.oscillatorWaveform = OscillatorProcessor::defaultWaveformCurve();
     addOverhaulParams (d);
 }
 
-// Waveform::Custom's drawn shape, and one router-owned cell per Control out
-// (Sequencer's shape). An empty curve (never built here) leaves the
-// processor's own constructor default in place.
+// An empty curve keeps the processor default.
 void restoreOscillator (juce::AudioProcessor& processor, const NodeDescriptor& d, ModulationRouter& router)
 {
     auto* oscillator = dynamic_cast<OscillatorProcessor*> (&processor);
@@ -126,8 +105,7 @@ void loadOscillator (NodeDescriptor& d, const juce::ValueTree& vt)
     addOverhaulParams (d);
 }
 
-// Same point shape as CurveLfo's curvePoints, its own key so the frontend
-// never disambiguates by kind.
+// Own key, so the frontend needn't check kind.
 void writeOscillatorBridge (const NodeDescriptor& d, juce::DynamicObject& obj, bool)
 {
     obj.setProperty ("oscillatorWaveform", curvePointsToVar (d.oscillatorWaveform));

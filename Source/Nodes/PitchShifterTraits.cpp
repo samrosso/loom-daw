@@ -8,11 +8,7 @@ namespace
 {
 using P = PitchShifterProcessor;
 
-// Audio In -> Audio Out, plain params, see PitchShifterProcessor.h. Mode
-// is stepped and decides the latency, so the Limiter's latency hooks
-// apply: only GraphModel::setParam writes it and re-reports the latency.
-// STEPPED_OPTION_LABELS["pitchShifter"]["Mode"] (DeviceNode.tsx) holds its
-// labels, in Mode's declaration order. Window only drives Live mode.
+// Mode decides latency, so it uses the latency hooks.
 void buildPitchShifter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -25,9 +21,7 @@ void buildPitchShifter (NodeDescriptor& d)
     d.params.push_back ({ P::mixParamId, "Mix", 1.0f, { 0.0f, 1.0f }, true });
 }
 
-// Mode lands before the node joins the graph, so a loaded or duplicated
-// node reports the right latency from the start (createLimiter's
-// precedent).
+// Set Mode before joining the graph, for latency.
 std::unique_ptr<juce::AudioProcessor> createPitchShifter (const NodeDescriptor& d)
 {
     auto shifter = std::make_unique<P>();

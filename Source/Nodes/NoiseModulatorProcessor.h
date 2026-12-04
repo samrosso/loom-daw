@@ -20,103 +20,19 @@ namespace loom
 struct SourceValueBlock;
 
 /**
-    A free-running or tempo-synced random control source, backing
-    NodeKind::NoiseModulator. Structurally close to LfoProcessor: same
-    Control Out cell ownership, MIDI Retrigger, tempo sync and transport
-    lock (see that header's DESIGN NOTEs). Kept as its own NodeKind so
-    "Noise" stays a separately palette-addable node.
+    Random control source, NodeKind::NoiseModulator.
 
-    DESIGN NOTE, deterministic noise: the output is a pure function of
-    (Seed, position) plus the shape params. Each cycle k owns one random
-    target v(k), drawn from a counter-based hash of (seed, k), never from a
-    stateful RNG. The position comes from the transport lock (beats /
-    length, or seconds * Rate), then counts up. So a playback from the same
-    point always produces the same values, a seek or loop wrap lands on the
-    values that position always has, and an export matches what was heard.
-    Retrigger moves the position, which keeps a repeated playback with the
-    same notes repeatable too. The one exception is Sample In, see below.
-
-    DESIGN NOTE, the chain: one pure function, in this order. Every stage
-    defaults to a no-op, so a project saved before a stage existed renders
-    sample for sample as before.
-      1 Clock      position -> cycle k and phase t. Jitter moves every
-                   cycle boundary to k + Jitter * (hash - 0.5), so cycles
-                   get uneven lengths but stay in order (Jitter <= 0.9).
-      2 Draw       Chance: the latest cycle j <= k that fired holds the
-                   target, a bounded walk of chanceLookbackCycles. With
-                   none in the window a per-seed base value stands in.
-      3 Loop       Length L >= 2: j takes the value of j - L, walking back
-                   pass by pass until a cycle fired Mutate (bounded to
-                   loopLookbackPasses, then a per-step base value). Mutate
-                   100% is plain noise, 0% a fixed loop. Freeze plays the
-                   pattern of pass Freeze Pass, which the UI sets to the
-                   pass playing when Freeze is switched on.
-      4 Distribution  u -> v: Spread (power curve around the centre, 50%
-                   is uniform), Bias (power curve on u), Steps (equal bins).
-      5 Glide      holds v(k) for (1 - Smooth) of the cycle, then glides to
-                   v(k + 1). Curve picks the glide (smoothstep, linear,
-                   exponential); Rise/Fall shortens rising or falling
-                   glides.
-      6 Layers     Octaves 2..5 replay stages 1-5 at 2, 4, 8, 16 times the
-                   rate on their own hash streams, weighted Rough^n.
-      7 Outputs    Mod Out is the output stage of that sum. Out B replays
-                   the chain on a second stream and mixes Mod Out in by
-                   Corr B (-100% mirrors it). Gate Out plays a note on
-                   every cycle that fired Chance, for Gate Len of the cycle,
-                   at Root + v * Range.
-    Each stage's own hash stream is offset by its branch and layer, so layer
-    0 of Mod Out keeps exactly the streams the node always used.
-
-    DESIGN NOTE, Sample In: with a cable in Sample In, layer 0 of Mod Out
-    stops drawing from the hash. At each cycle start it samples the input
-    instead, the Turing-machine way: Chance and Loop still decide whether
-    the cycle takes the new sample, holds, or replays the cycle one Length
-    back. That is state, kept in a short ring (historySize cycles), so this
-    path alone is not replayable. The future is unknown, so the glide leads
-    instead of trailing: it goes from the previous value to the new one
-    over the first Smooth of the cycle, then holds. The scope draws the
-    past only while Sample In is patched.
-
-    DESIGN NOTE, retrigger: a Note On on Retrigger follows Retrig. Next
-    jumps to the next cycle's start, Reset to the start of the next loop
-    pass (the next cycle when Length is Off), both at the note's sample
-    offset. Notes on the same sample count as one retrigger, so a chord
-    moves one cycle. Layer 0's start is then blended toward the last output by
-    Smooth: stepped noise jumps to a fresh value at once, smooth noise
-    restarts from where it sits, click free. Hold freezes the clock while
-    any note is held.
-
-    DESIGN NOTE, transport: stopped pins phase to 0 and stops advancing,
-    exactly like Lfo, but the lock onto the transport position also runs
-    on entering Stop, so the output while stopped is the value the song
-    starts with, and Play continues from it without a jump. A seek while
-    stopped locks again. A Note On still re-rolls while stopped. Gate Out
-    is silent while stopped. Every lock is a new pass: a seek or loop wrap
-    back into the cycle just played fires its gate and samples again.
-
-    DESIGN NOTE, Gate Out: this node now produces MIDI. Retrigger input is
-    consumed, never passed through. The sounding pitch is remembered, so a
-    Root or Range change mid-note still releases the note it started.
-
-    DESIGN NOTE, output stage: after shaping, the raw bipolar value goes
-    through Unipolar ((v + 1) / 2) then the Lfo-identical attenuverter and
-    bias: clamp(v * Amount + Offset, -1, 1). Out B uses the same stage.
-
-    DESIGN NOTE, scope readout: the UI draws a scrolling scope from
-    computeScope(), which runs the same evaluator as processBlock on the
-    message thread over a window of cycles around getCurrentPosition(). The
-    live cycle uses the live retrigger blend; earlier cycles are drawn as
-    the pure function, so a past retrigger is not shown. The backend
-    computes the curve so the UI never re-implements the hash, same choice
-    as Saturation's transfer curve.
+    DESIGN NOTE: pure in Seed and position.
+    Sample In is the exception.
+    DESIGN NOTE: later stages default to no-ops.
+    DESIGN NOTE: one retrigger per sample.
+    DESIGN NOTE: stopped locks phase and silences Gate.
+    DESIGN NOTE: computeScope() shares the evaluator.
 */
 class NoiseModulatorProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
-    // Matches buildNoiseModulator's ports, see
-    // ModulationRouter::getOrCreateSourceValueCell. The ports added later
-    // sit far above the "mod" ports setControlTarget mints from 3 upward,
-    // so a project saved with those keeps its wiring.
+    // Later ports sit above minted "mod" ports.
     static constexpr uint32_t modOutPortId = 1;
     static constexpr uint32_t retriggerPortId = 2;
     static constexpr uint32_t outBPortId = 100;
@@ -125,10 +41,7 @@ public:
 
     static constexpr uint32_t rateHzParamId = 1;
     static constexpr uint32_t syncEnabledParamId = 2;
-    // The synced cycle length in beats, continuous, shown as a
-    // Bars.Beat.16th LengthField. Was a stepped index into a 10-entry
-    // division table; the name and id are kept from then, see
-    // LfoProcessor::syncDivisionParamId's identical migration.
+    // Cycle in beats. Name and id are legacy.
     static constexpr uint32_t syncDivisionParamId = 3;
     static constexpr uint32_t smoothParamId = 4;
     static constexpr uint32_t seedParamId = 5;
@@ -152,10 +65,9 @@ public:
     static constexpr uint32_t gateLengthParamId = 23;
     static constexpr uint32_t rootParamId = 24;
     static constexpr uint32_t rangeParamId = 25;
-    // Sample In's depth target, a hidden param whose Control In port is
-    // part of the node, like a Math input (MathProcessor.h).
+    // Hidden depth target for Sample In.
     static constexpr uint32_t sampleInParamId = 26;
-    // The pass Freeze plays, hidden, set by the UI with Freeze.
+    // Hidden, set by the UI with Freeze.
     static constexpr uint32_t freezePassParamId = 27;
 
     static constexpr int maxSeed = 9999;
@@ -167,7 +79,7 @@ public:
     static constexpr float maxJitter = 0.9f;
     static constexpr float minGateLength = 0.05f;
     static constexpr int maxRange = 48;
-    static constexpr int maxFreezePass = 16777215;   // exact in a float
+    static constexpr int maxFreezePass = 16777215;   // exact in float
     static constexpr int historySize = 64;            // > maxLoopLength + the scope window
 
     enum class Curve { Ease = 0, Linear, Exp };
@@ -178,16 +90,12 @@ public:
     static constexpr uint32_t branchB = 0x55555u;
     static constexpr uint32_t layerStride = 0x1000u;
 
-    // Scope window: scopeCyclesBefore cycles behind the current position
-    // and scopeCyclesAfter ahead, sampled scopeSamplesPerCycle times per
-    // cycle (twice that from 3 Octaves) on a grid fixed in cycle space, so
-    // the drawn curve scrolls without shimmering.
+    // Fixed cycle-space grid, so scrolling doesn't shimmer.
     static constexpr int scopeCyclesBefore = 6;
     static constexpr int scopeCyclesAfter = 2;
     static constexpr int scopeSamplesPerCycle = 24;
 
-    // Every shape/output param, read once per block on the audio thread or
-    // once per poll on the message thread.
+    // Params, read once per block or poll.
     struct Shape
     {
         uint32_t seed = 0;
@@ -216,30 +124,28 @@ public:
         bool operator== (const Shape&) const = default;
     };
 
-    // The pure noise function, shared by processBlock and computeScope.
-    // `stream` is a branch plus layer offset; branchA is Mod Out's layer 0.
+    // Shared by processBlock and computeScope.
     [[nodiscard]] static float targetValue (const Shape& shape, uint32_t stream, int64_t cycle) noexcept;
     [[nodiscard]] static float targetValue (const Shape& shape, int64_t cycle) noexcept
     {
         return targetValue (shape, branchA, cycle);
     }
-    // How far cycle k's start sits from k, in cycles, under Jitter.
+    // Jitter offset of cycle k, in cycles.
     [[nodiscard]] static double boundaryOffset (const Shape& shape, uint32_t stream, int64_t cycle) noexcept;
-    // The cycle the position (whole + frac) falls in, Jitter included.
+    // Jitter included.
     [[nodiscard]] static int64_t locateCycle (const Shape& shape, uint32_t stream, int64_t whole, double frac) noexcept;
-    // Whether cycle k fired Chance (draws a new value, plays a gate).
+    // Cycle k draws and gates.
     [[nodiscard]] static bool firesChance (const Shape& shape, uint32_t stream, int64_t cycle) noexcept;
     [[nodiscard]] static float distribute (const Shape& shape, double u) noexcept;
     [[nodiscard]] static float rawCurve (float start, float end, float smooth, double t) noexcept;
-    // Stage 5 with Curve and Rise/Fall. `leading` glides first, then holds.
+    // `leading` glides first, then holds.
     [[nodiscard]] static float glide (const Shape& shape, float start, float end, double t, bool leading = false) noexcept;
     [[nodiscard]] static float outputStage (const Shape& shape, float raw) noexcept;
-    // Out B's raw value from Mod Out's raw and its own independent stream.
+    // Out B's raw value.
     [[nodiscard]] static float mixB (const Shape& shape, float a, float independent) noexcept;
     // Gate Out's note for a cycle value in [-1, 1].
     [[nodiscard]] static int gatePitch (const Shape& shape, float value) noexcept;
-    // A default seed for a node that has none yet, spread by node id so two
-    // fresh Noise nodes never move in lockstep.
+    // Spread by id, so fresh nodes differ.
     [[nodiscard]] static int defaultSeedForNode (uint32_t nodeId) noexcept;
 
     NoiseModulatorProcessor();
@@ -253,18 +159,14 @@ public:
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
     void setParamModulated (uint32_t paramId, int mode) override;
 
-    // Message-thread only, called once by GraphModel::addLiveNode right
-    // after this processor is constructed - see LfoProcessor.h's identical
-    // DESIGN NOTE. May be null, guarded in processBlock().
+    // Message thread, once. May be null.
     void setOutputCell (SourceValueBlock* cell) noexcept { outputCell = cell; }
     void setOutputCellB (SourceValueBlock* cell) noexcept { outputCellB = cell; }
 
-    // Message thread: the router's base-value cell for the synced Rate, see
-    // LfoProcessor::setRateBaseCell and SyncRelock.h.
+    // Message thread. See SyncRelock.h.
     void setRateBaseCell (const std::atomic<float>* cell) noexcept { syncRelock.setRateBaseCell (cell); }
 
-    // Message-thread-safe poll of the phase within the current cycle,
-    // [0, 1), same plain-atomic shape as LfoProcessor::getCurrentPhase().
+    // Any thread, [0, 1).
     float getCurrentPhase() const noexcept { return currentPhase.load (std::memory_order_relaxed); }
 
     // Cycle index plus phase, for the scope. See "scope readout".
@@ -273,11 +175,8 @@ public:
     // Whether Sample In drives layer 0, see "Sample In".
     bool isSampling() const noexcept { return sampleIn.modulationMode() > 0; }
 
-    // Message thread. The scope window around getCurrentPosition(): `a` and
-    // `b` hold output-stage samples of Mod Out and Out B on the fixed grid,
-    // values[j] at position (first + j) / samplesPerCycle. `gates` holds
-    // [start, end) position pairs, `loopStarts` the start of every loop
-    // pass. pastOnly: the window stops at the live position.
+    // Message thread. `values[j]` sits at `(first + j) / samplesPerCycle`.
+    // gates are [start, end) positions.
     struct Scope
     {
         int64_t first = 0;
@@ -306,17 +205,16 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
-    // One layer's cached cycle: the evaluator relocates only when the
-    // position leaves it.
+    // Cached cycle per layer.
     struct Cursor
     {
         bool valid = false;
         int64_t k = 0;
-        double off0 = 0.0, off1 = 0.0;   // boundaryOffset of k and k + 1
+        double off0 = 0.0, off1 = 0.0;   // offsets of k and k + 1
         float start = 0.0f, end = 0.0f;
     };
 
-    // A retrigger's blended start for layer 0 of one cycle.
+    // Retrigger's blended start for one cycle.
     struct Override
     {
         bool active = false;
@@ -326,15 +224,14 @@ private:
 
     struct Eval
     {
-        float a = 0.0f, b = 0.0f;   // raw Mod Out and Out B
-        int64_t baseCycle = 0;      // layer 0 of Mod Out
+        float a = 0.0f, b = 0.0f;   // raw outputs.
+        int64_t baseCycle = 0;      // Mod Out layer 0.
         double baseT = 0.0;
         float baseStart = 0.0f;     // that cycle's pure start
-        float baseValue = 0.0f;     // that cycle's own value (Gate Out's pitch)
+        float baseValue = 0.0f;     // Gate Out's pitch
     };
 
-    // Evaluates the chain at a position, caching one Cursor per layer.
-    // `sampler` non-null: layer 0 of Mod Out reads its Sample In history.
+    // `sampler` makes layer 0 read Sample In history.
     struct Evaluator
     {
         Evaluator (const Shape& s, const NoiseModulatorProcessor* source) noexcept : shape (s), sampler (source) {}
@@ -394,7 +291,7 @@ private:
     std::atomic<int> range { 24 };
     ModulatableParam sampleIn { 0.0f };
 
-    SourceValueBlock* outputCell = nullptr;    // never owned - see LfoProcessor.h's DESIGN NOTE
+    SourceValueBlock* outputCell = nullptr;    // never owned.
     SourceValueBlock* outputCellB = nullptr;
     std::atomic<float> currentPhase { 0.0f };   // [0, 1)
     std::atomic<double> currentPosition { 0.0 };   // cycle + phase
@@ -409,9 +306,9 @@ private:
     int64_t cycleIndex = 0;
     bool phaseLockedToTransport = false;
     bool lockedWhileStopped = false;
-    double stoppedLockBase = 0.0;   // the stop position last locked onto, in cycles
-    PlayheadJumpDetector jumpDetector;   // arrangement panel: re-lock after a seek or loop wrap
-    SyncRelockDetector syncRelock;       // re-lock after a user edit of the synced Rate or Sync, see SyncRelock.h
+    double stoppedLockBase = 0.0;   // last locked stop, in cycles.
+    PlayheadJumpDetector jumpDetector;   // re-lock after jumps.
+    SyncRelockDetector syncRelock;       // see SyncRelock.h.
     RelockDeclick relockDeclickA, relockDeclickB;
     double currentSampleRate = 44100.0;
     Override retrigOverride;

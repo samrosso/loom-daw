@@ -8,13 +8,9 @@ namespace loom
 
 namespace
 {
-    // Shape of Decay and Release: an exponential fall from 1 at x=0, rescaled
-    // so it lands exactly on 0 at x=1 (a pure exponential never would). That
-    // keeps each stage's time a true duration while reading like the curved
-    // envelopes Ableton's instruments draw by default rather than a straight
-    // line. fallFloor is std::exp (-fallCurvature), spelled out as a literal
-    // so nothing on the audio thread pays for a static initializer.
-    // ui/src/nodes/SamplerNode.tsx's exponentialFall() mirrors this exactly.
+    // Exponential fall landing exactly on 0.
+    // fallFloor is literal, avoiding static init.
+    // SamplerNode.tsx's exponentialFall() mirrors this.
     constexpr float fallCurvature = 3.0f;
     constexpr float fallFloor = 0.049787068f;
 
@@ -23,9 +19,7 @@ namespace
         return (std::exp (-fallCurvature * x) - fallFloor) / (1.0f - fallFloor);
     }
 
-    // 4-point cubic Hermite (Catmull-Rom) through y0..y1 at f in [0, 1),
-    // ym1 and y2 being the outer neighbours. See the interpolation DESIGN
-    // NOTE in SamplerProcessor.h.
+    // 4-point Catmull-Rom Hermite.
     inline float hermite (float ym1, float y0, float y1, float y2, float f) noexcept
     {
         const float c1 = 0.5f * (y1 - ym1);
@@ -42,9 +36,7 @@ std::vector<ParamDescriptor> SamplerProcessor::makeAddedParams()
         { gateParamId, "Gate", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, stepped },
         { loopFadeParamId, "Loop Fade", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, stepped },
         { loopFadeTimeParamId, "Fade Time", 20.0f, { 0.0f, 1000.0f }, true },
-        // Root and Bend Range are whole numbers but not `stepped`: a stepped
-        // param renders as a select, and 128 notes don't belong in one. The
-        // UI draws them as integer knobs and the engine rounds.
+        // Integer knobs, not `stepped` selects.
         { rootParamId, "Root", (float) rootNote, { 0.0f, 127.0f }, true },
         { velocityParamId, "Velocity", 1.0f, { 0.0f, 1.0f }, true },
         { bendRangeParamId, "Bend Range", 2.0f, { 0.0f, 24.0f }, true },
@@ -52,9 +44,7 @@ std::vector<ParamDescriptor> SamplerProcessor::makeAddedParams()
         { loopEndParamId, "Loop End", 1.0f, { 0.0f, 1.0f }, true },
         { reverseParamId, "Reverse", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, stepped },
     };
-    // A backfilled param keeps whatever resetValue it is written with, and
-    // Root's, Velocity's, Loop End's and Fade Time's are not 0. Same fix as
-    // CurveLfoProcessor::makeOneShotParams.
+    // Fix resetValue for nonzero defaults on backfill.
     for (auto& p : params)
         p.resetValue = p.defaultValue;
     return params;
@@ -161,9 +151,7 @@ void SamplerProcessor::startRelease (Voice& v)
 
 void SamplerProcessor::startTail (Voice& v)
 {
-    // Hands whatever this voice is sounding right now to its own declick
-    // tail - see this class's doc comment. A voice that was silent anyway
-    // (or never rendered) has nothing to fade.
+    // Hand the current sound to the declick tail.
     if (! v.active || v.lastGain <= 0.0f)
         return;
 
@@ -177,17 +165,8 @@ void SamplerProcessor::startTail (Voice& v)
 
 void SamplerProcessor::handleNoteOn (int note, float velocityGain, double startSample, bool oneShot, bool gate)
 {
-    // Retrigger in place if this pitch already has an active voice (still
-    // ringing out a Release tail, or a note-off never arrived before the
-    // next note-on for the same pitch) - reusing that same voice, rather
-    // than layering a fresh one underneath it, is what stops the old
-    // voice's fade-out and the new voice's attack summing into an audible
-    // doubled/phased transient right at the new note's start. Otherwise
-    // prefer a free voice; failing that, steal the oldest voice already in
-    // Release, then the oldest overall - far more useful for an instrument
-    // than dropping the new note. Whatever the reused voice was still
-    // sounding goes out through its declick tail (startTail) instead of
-    // being cut dead.
+    // Same pitch retriggers in place, avoiding doubles.
+    // Else free, then oldest releasing, then oldest.
     Voice* target = nullptr;
 
     for (auto& v : voices)
@@ -218,10 +197,7 @@ void SamplerProcessor::handleNoteOn (int note, float velocityGain, double startS
 
     target->active = true;
     target->note = note;
-    // Start position is computed by the caller (processBlock, from the Start
-    // and End knobs together) and already clamped to sit at least one sample
-    // before the End point, so a fully-right Start knob still speaks instead
-    // of triggering an already-finished voice.
+    // Caller clamps start before End.
     target->position = startSample;
     target->velocityGain = velocityGain;
     target->phase = EnvelopePhase::Attack;
@@ -243,8 +219,7 @@ void SamplerProcessor::handleNoteOff (int note)
         if (! v.active || v.note != note || v.phase == EnvelopePhase::Release)
             continue;
 
-        // One-Shot in Trigger mode ignores note-off entirely - see this
-        // class's doc comment. Gate mode releases like Classic does.
+        // One-Shot Trigger ignores note-off.
         if (v.oneShot && ! v.gate)
             continue;
 
@@ -269,14 +244,10 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 {
     buffer.clear();
 
-    // The latest slot is claimed once and held for the whole block - same
-    // precedent as PianoRollProcessor::processBlock.
+    // Claimed once per block.
     const bool sampleChanged = samples.acquireLatest();
 
-    // A freshly loaded sample can be shorter than the one every ringing
-    // voice's position was measured against, so reading on would index past
-    // the new buffer's end. A sample load is a rare, user-triggered event:
-    // silencing what was ringing is the safe answer.
+    // A shorter new sample invalidates positions: silence.
     if (sampleChanged)
     {
         for (auto& v : voices)
@@ -298,8 +269,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const float end = juce::jlimit (0.0f, 1.0f, endFraction.load (std::memory_order_relaxed));
     const bool reverse = reverseEnabled.load (std::memory_order_relaxed);
 
-    // Root moved: retune every ringing voice to it, so a held note follows
-    // the knob instead of keeping the pitch it was struck at.
+    // Root moved: retune ringing voices.
     if (const int root = rootNoteValue.load (std::memory_order_relaxed); root != appliedRoot)
     {
         appliedRoot = root;
@@ -308,9 +278,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 v.noteRatio = noteRatioFor (v.note);
     }
 
-    // Reverse flipped: mirror every ringing position into the other
-    // direction's coordinates, so the voice carries on from the same source
-    // sample. See the Reverse paragraph in SamplerProcessor.h.
+    // Reverse flipped: mirror ringing positions.
     if (reverse != appliedReverse)
     {
         appliedReverse = reverse;
@@ -322,12 +290,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
 
-    // The play window [playStartSample, endSample): a voice begins at
-    // playStartSample, and at endSample frees itself when it isn't looping.
-    // endSample is held one sample above playStartSample at minimum, so a
-    // Start knob past the End knob collapses the window to a thin sliver
-    // that still speaks rather than a silent note. Both are 0 when nothing
-    // is loaded (guarded by sampleLength == 0 below).
+    // Play window, at least one sample long.
     const double endSample = sampleLength > 0
                                  ? juce::jlimit (1.0, (double) sampleLength, (double) end * sampleLength)
                                  : 0.0;
@@ -335,8 +298,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                        ? juce::jlimit (0.0, endSample - 1.0, (double) start * sampleLength)
                                        : 0.0;
 
-    // The sustain loop [loopStartSample, loopEndSample), clamped inside the
-    // play window and at least one sample long, so loopSpan is always >= 1.
+    // Sustain loop, at least one sample long.
     const double loopStartSample = sampleLength > 0
                                        ? juce::jlimit (playStartSample, endSample - 1.0,
                                                        (double) loopStartFraction.load (std::memory_order_relaxed) * sampleLength)
@@ -347,8 +309,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                      : 0.0;
     const double loopSpan = loopEndSample - loopStartSample;
 
-    // Every stage time is a duration: progress runs 0..1 at 1/(seconds*sr)
-    // per sample, and a 0-second stage completes on its first sample.
+    // Stages are durations; 0 s completes immediately.
     const double sr = currentSampleRate;
     const auto incFor = [sr] (double seconds) { return seconds > 0.0 ? (float) (1.0 / (seconds * sr)) : 1.0f; };
 
@@ -360,16 +321,11 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const float decayInc = incFor (decaySec);
     const float releaseInc = incFor (juce::jmax (releaseSec, minReleaseSeconds));
 
-    // End-of-window fades, in output samples: a Classic voice with Loop off
-    // only gets the short declick, a One-Shot voice gets its full Fade Out
-    // (the Release knob), never shorter than that declick.
+    // End fades, in output samples.
     const double declickSamples = juce::jmax (1.0, endDeclickSeconds * sr);
     const double fadeOutSamples = juce::jmax (declickSamples, releaseSec * sr);
 
-    // Loop Fade, see this class's doc comment. All in source samples.
-    // fadeLength is capped at half the loop, so wrapShift (the part of the
-    // fade Start can't supply from before itself) stays under the loop's
-    // own length and the wrap period stays positive.
+    // Loop Fade in source samples, capped at half the loop.
     const double fadeLength = loop && loopFadeEnabled.load (std::memory_order_relaxed)
                                   ? juce::jmin ((double) loopFadeMs.load (std::memory_order_relaxed) / 1000.0
                                                     * slot.sourceSampleRate,
@@ -380,9 +336,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const double wrapShift = crossfading ? juce::jmax (0.0, fadeLength - loopStartSample) : 0.0;
     const double wrapStart = loopStartSample + wrapShift;
     const double wrapPeriod = loopEndSample - wrapStart;
-    // Inside the fade zone, the fade-in material sits this far behind the
-    // playing position: at Loop End it lands exactly on wrapStart, where
-    // playback continues after the wrap.
+    // Fade-in material lands on wrapStart at Loop End.
     const double crossfadeOffset = loopSpan - wrapShift;
 
     const auto wrapIntoLoop = [wrapStart, wrapPeriod] (double position)
@@ -390,8 +344,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         return wrapStart + std::fmod (position - wrapStart, wrapPeriod);
     };
 
-    // The first whole index at or past Loop End. A wrapping read maps it,
-    // and the one after, onto wrapStart and the one after that.
+    // First whole index at or past Loop End.
     const int firstPastLoop = (int) std::ceil (loopEndSample);
     const int wrapIndex = (int) wrapStart;
     const int lastIndex = sampleLength - 1;
@@ -399,11 +352,8 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const float* srcL = sampleLength > 0 ? slot.buffer.getReadPointer (0) : nullptr;
     const float* srcR = sampleLength > 0 ? slot.buffer.getReadPointer (chR) : nullptr;
 
-    // Cubic Hermite stereo read at a fractional position, in Reverse's
-    // mirrored coordinates when it's on. With `wraps`, neighbours past Loop
-    // End come from the wrap point, so a loop's seam interpolates toward
-    // where playback actually goes next rather than toward audio past it.
-    // Mono source -> both ears read channel 0.
+    // Hermite read in mirrored coordinates when reversed.
+    // `wraps` interpolates toward the wrap point.
     const auto readRaw = [&] (double position, bool wraps, float& outL, float& outR)
     {
         const int p0 = juce::jlimit (0, lastIndex, (int) position);
@@ -422,8 +372,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         outR = hermite (srcR[im1], srcR[i0], srcR[i1], srcR[i2], frac);
     };
 
-    // readRaw plus, for a looping read inside the fade zone, the equal-power
-    // crossfade into the audio leading up to the wrap point.
+    // readRaw plus the loop crossfade.
     const auto readFrame = [&] (double position, bool wraps, float& outL, float& outR)
     {
         readRaw (position, wraps, outL, outR);
@@ -441,8 +390,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         outR = outR * fadeOutGain + inR * fadeInGain;
     };
 
-    // Velocity amount: 0 plays every note at full level, 1 scales level by
-    // velocity outright (what the Sampler always did before the param).
+    // Velocity amount, 0 ignores velocity.
     const float velocityDepth = juce::jlimit (0.0f, 1.0f, velocityAmount.load (std::memory_order_relaxed));
     const float bendSpan = bendRange.load (std::memory_order_relaxed);
     bendSemitones.setTargetValue (pitchWheel * bendSpan);
@@ -456,20 +404,8 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     for (int i = 0; i < numSamples; ++i)
     {
-        // Apply MIDI events at their own sample-accurate offset rather than
-        // batching the whole block's events at sample 0 (what the old code
-        // did, reading the buffer with a single `for (metadata : midi)`
-        // pass before any audio rendered). Batching collapses a note-off
-        // and a later, genuinely separate note-on of the same pitch into
-        // the same instant: handleNoteOn's same-pitch retrigger (see its
-        // own comment) then fires immediately instead of at its real
-        // offset, so the new voice plays through the gap - or the release
-        // tail - that should have separated the two, which is heard as the
-        // note doubling up rather than one clean attack. Denser patterns
-        // (more MIDI events land inside a single fixed-size block, which
-        // just means higher BPM) hit this far more often. A hosted plugin
-        // doesn't have this problem since JUCE hands it the same per-event
-        // sample positions and a well-behaved plugin acts on them.
+        // Sample-accurate events: batching doubled
+        // same-pitch notes, worse at high BPM.
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
         {
             const auto msg = (*midiIt).getMessage();
@@ -484,8 +420,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             else if (msg.isPitchWheel())
             {
-                // 8192 is centre. Dividing both halves by 8192 leaves the top
-                // one step short of a full bend, which nobody can hear.
+                // 8192 is centre.
                 pitchWheel = juce::jlimit (-1.0f, 1.0f, (float) (msg.getPitchWheelValue() - 8192) / 8192.0f);
                 bendSemitones.setTargetValue (pitchWheel * bendSpan);
             }
@@ -522,14 +457,14 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const auto bend = bendSemitones.getNextValue();
 
         if (sampleLength == 0)
-            continue;   // nothing loaded yet - notes above are still tracked, just silent until a sample lands
+            continue;   // nothing loaded: notes tracked, silent
 
         const auto g = gain.getNextValue();
         const auto p = pan.getNextValue();
         const auto t = tune.getNextValue() + bend;
 
-        // Same linear-balance formula as PanProcessor (documented
-        // simplification there, reused here for consistency).
+        // Same linear-balance formula as PanProcessor.
+        // Its simplification is reused deliberately.
         const auto leftGain = g * (1.0f - juce::jmax (0.0f, p));
         const auto rightGain = g * (1.0f + juce::jmin (0.0f, p));
         const double rateRatio = std::pow (2.0, (double) t / 12.0) * (slot.sourceSampleRate / currentSampleRate);
@@ -563,15 +498,11 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (! v.active)
                 continue;
 
-            // Loop is meaningless for a One-Shot voice - see this class's
-            // doc comment.
+            // One-Shot never loops.
             const bool voiceLoops = loop && ! v.oneShot;
             const double voiceEnd = voiceLoops ? loopEndSample : endSample;
 
-            // A Start/End or loop-point drag, or a Loop toggle, can leave a
-            // ringing voice already past where it should wrap or stop.
-            // Resolve that before reading so the position never indexes past
-            // what the window allows.
+            // Knob drags may strand voices past the window.
             if (v.position >= voiceEnd)
             {
                 if (voiceLoops)
@@ -588,7 +519,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
             if (v.phase == EnvelopePhase::Attack)
             {
-                // Linear in both modes - Attack in Classic, Fade In in One-Shot.
+                // Linear in both modes. Attack, or One-Shot Fade In.
                 v.stageProgress += attackInc;
                 if (v.stageProgress >= 1.0f)
                 {
@@ -603,8 +534,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             else if (v.phase == EnvelopePhase::Decay)
             {
-                // Recomputed from the live Sustain knob every sample, so a
-                // drag mid-decay bends the curve instead of jumping.
+                // Live Sustain, so drags bend, not jump.
                 v.stageProgress += decayInc;
                 if (v.stageProgress >= 1.0f)
                 {
@@ -618,16 +548,12 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             else if (v.phase == EnvelopePhase::Sustain)
             {
-                // A level, not a ramp - tracks the live Sustain knob
-                // directly so dragging it during a held note is heard
-                // immediately rather than only on the next trigger. A
-                // One-Shot voice has no Decay/Sustain and holds full level.
+                // Tracks live Sustain. One-Shot holds full.
                 v.envelopeLevel = v.oneShot ? 1.0f : sustain;
             }
             else if (v.phase == EnvelopePhase::Release)
             {
-                // Classic: the same exponential fall Decay uses. One-Shot:
-                // Gate mode's Fade Out, linear like its Fade In.
+                // Classic exponential, One-Shot linear.
                 v.stageProgress += releaseInc;
                 if (v.stageProgress >= 1.0f)
                 {
@@ -638,9 +564,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                   * (v.oneShot ? 1.0f - v.stageProgress : exponentialFall (v.stageProgress));
             }
 
-            // Root-relative keytracking (the Root param, MIDI 60 / "C3" by
-            // default - see this class's own doc comment) times Tune plus
-            // pitch bend, times source-rate/host-rate - one playback ratio.
+            // Root keytracking, Tune, bend and rate ratio.
             const double playbackRate = rateRatio * v.noteRatio;
 
             float endFade = 1.0f;
@@ -674,9 +598,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         if (outChannels > 1) buffer.setSample (1, i, mixR * rightGain);
     }
 
-    // UI playhead readout — see getCurrentPlaybackFraction()'s doc comment.
-    // Picks the newest-triggered still-active voice by voiceOrder; -1 when
-    // none is active or nothing is loaded.
+    // Playhead of the newest active voice, else -1.
     const Voice* newest = nullptr;
     for (const auto& v : voices)
         if (v.active && (newest == nullptr || v.voiceOrder > newest->voiceOrder))

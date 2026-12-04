@@ -5,9 +5,7 @@
 
 namespace
 {
-// Matches LfoProcessor.cpp's own beatsPerDivision table exactly (values and
-// order) - see DelayProcessor.h's own "Sync divisions" DESIGN NOTE for why
-// this is duplicated rather than shared (no header currently exposes it).
+// Copy of LfoProcessor.cpp's table.
 constexpr float beatsPerDivision[10] =
 {
     0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f
@@ -16,10 +14,7 @@ constexpr float beatsPerDivision[10] =
 
 constexpr float noteModMultiplier[3] = { 1.0f, 1.5f, 2.0f / 3.0f };   // Straight, Dotted, Triplet
 
-// Smoothing time for a delay-time change - see DelayProcessor.h's own header
-// comment for why this must ramp rather than jump (DelayLine::setDelay's own
-// doc warning) and why the resulting glide is a deliberate, Repitch-style
-// scope decision rather than an accident.
+// Ramped delay changes give a Repitch glide.
 constexpr double delayTimeRampSeconds = 0.05;
 }
 
@@ -37,28 +32,19 @@ void DelayProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
 
-    // A little headroom over the [1, maxDelayMs] range every resolved delay
-    // time is clamped to (see resolveDelayMs) - never actually asked for by
-    // setDelay, purely a safety margin against float rounding right at the
-    // top of the range.
+    // Headroom against rounding at the range top.
     const auto maxSamples = (int) std::ceil ((maxDelayMs + 10.0f) * 0.001f * (float) sampleRate);
 
     for (auto& line : delayLine)
     {
-        // Each instance holds exactly one channel's own buffer/read-write
-        // position (see this class's header comment for why L/R can't share
-        // one DelayLine the way ReverbProcessor's pre-delay does) - prepared
-        // with numChannels=1, always addressed as channel 0 below.
+        // One channel per instance, see header.
         line.setMaximumDelayInSamples (maxSamples);
         line.prepare ({ sampleRate, (juce::uint32) samplesPerBlock, 1 });
         line.reset();
     }
 
-    // One band-pass coefficient set shared by both channels, built here at
-    // its final order so processBlock only ever overwrites it in place
-    // (Coefficients::make* allocates, and a filter whose order changes
-    // reallocates its state on the next sample - neither on the audio
-    // thread).
+    // Shared coefficients, overwritten in place:
+    // allocation is forbidden in processBlock.
     juce::dsp::IIR::Coefficients<float>::Ptr coeffs = new juce::dsp::IIR::Coefficients<float> (
         juce::dsp::IIR::ArrayCoefficients<float>::makeBandPass (sampleRate, (float) juce::jmin (2000.0, sampleRate * 0.45), 1.0f));
     for (auto& f : feedbackFilter)
@@ -68,18 +54,14 @@ void DelayProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         f.reset();
     }
 
-    appliedFilterFreqHz = -1.0f;   // force a (re-)apply on the first block
+    appliedFilterFreqHz = -1.0f;   // force an apply on the first block
     appliedFilterWidth = -1.0f;
     filterWasOn = false;
 
     for (auto& s : delayTimeSamples)
         s.reset (sampleRate, delayTimeRampSeconds);
 
-    // Seeds both smoothed targets from a real pushParameters() resolution
-    // (rather than a rough guess) so the very first block doesn't glide in
-    // from an arbitrary starting point - getPlayHead() may not be attached
-    // yet at this point, but resolveDelayMs's own 120bpm fallback (same
-    // fallback LfoProcessor/PianoRollProcessor already use) covers that.
+    // Seed targets so block one doesn't glide.
     pushParameters();
     delayTimeSamples[0].setCurrentAndTargetValue (delayTimeSamples[0].getTargetValue());
     delayTimeSamples[1].setCurrentAndTargetValue (delayTimeSamples[1].getTargetValue());
@@ -107,9 +89,7 @@ float DelayProcessor::resolveDelayMs (bool synced, float freeMs, int division, i
 
 void DelayProcessor::pushParameters()
 {
-    // Falls back to 120 BPM with no host position - same fallback
-    // LfoProcessor/PianoRollProcessor already use for a control source with
-    // no listener yet.
+    // No host position: 120 BPM.
     double bpm = 120.0;
     if (auto* playHead = getPlayHead())
     {
@@ -126,9 +106,7 @@ void DelayProcessor::pushParameters()
                                          leftNoteMod.load (std::memory_order_relaxed),
                                          leftOffsetMs.load (std::memory_order_relaxed), bpm);
 
-    // Link: Right's own Time/Division/Mod/Offset params are ignored entirely
-    // (the frontend hides their row) - Right's resolved time is always
-    // exactly Left's.
+    // Link: Right copies Left's time.
     const auto rightMs = linked ? leftMs
                                  : resolveDelayMs (synced, rightTimeMs.load (std::memory_order_relaxed),
                                                     rightDivision.load (std::memory_order_relaxed),
@@ -142,8 +120,7 @@ void DelayProcessor::pushParameters()
     const auto width = filterWidth.load (std::memory_order_relaxed);
     if (freq != appliedFilterFreqHz || width != appliedFilterWidth)
     {
-        // In place, no allocation: both filters share this object (see
-        // prepareToPlay). 20 kHz is past Nyquist below 40 kHz rates.
+        // In place, no allocation. Clamp below Nyquist.
         const auto safeFreq = juce::jmin (freq, (float) (currentSampleRate * 0.45));
         *feedbackFilter[0].coefficients = juce::dsp::IIR::ArrayCoefficients<float>::makeBandPass (currentSampleRate, safeFreq, width);
 
@@ -156,8 +133,7 @@ void DelayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 {
     pushParameters();
 
-    // BusesProperties fixes this node to a stereo in/out bus - see the
-    // constructor - so both write pointers are always valid.
+    // Always stereo.
     auto* left = buffer.getWritePointer (0);
     auto* right = buffer.getWritePointer (1);
     const auto numSamples = buffer.getNumSamples();
@@ -168,8 +144,7 @@ void DelayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     const bool frozen = freezeEnabled.load (std::memory_order_relaxed) != 0;
     const auto wet = juce::jlimit (0.0f, 1.0f, dryWet.load (std::memory_order_relaxed));
 
-    // The filter only runs while on, so its state is from whenever it was
-    // last switched off. Start clean instead of replaying that.
+    // Reset stale filter state on enable.
     if (filterOn && ! filterWasOn)
         for (auto& f : feedbackFilter)
             f.reset();
@@ -180,9 +155,7 @@ void DelayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const auto dryL = left[i];
         const auto dryR = right[i];
 
-        // Ramped read position, not a hard jump - see this class's header
-        // comment. Each delayLine[] entry is its own single-channel
-        // instance, always addressed as channel 0 (see prepareToPlay).
+        // Ramped read position.
         delayLine[0].setDelay (delayTimeSamples[0].getNextValue());
         delayLine[1].setDelay (delayTimeSamples[1].getNextValue());
 
@@ -195,19 +168,13 @@ void DelayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         float writeL, writeR;
         if (frozen)
         {
-            // "Endlessly cycle the audio in the device's buffer" - each
-            // channel loops its own (optionally filtered) read back into
-            // itself undamped, no new input mixed in at all. See this
-            // class's header DESIGN NOTE.
+            // Freeze: each channel loops itself, no input.
             writeL = fbSigL;
             writeR = fbSigR;
         }
         else if (pingPong)
         {
-            // Standard ping-pong topology - input enters the Left line
-            // only; each line's feedback crosses into the *other* line, so
-            // the audible bounce genuinely alternates L/R/L/R. See this
-            // class's header DESIGN NOTE.
+            // Ping-pong: input enters Left, feedback crosses.
             const auto monoIn = 0.5f * (dryL + dryR);
             writeL = monoIn + fb * fbSigR;
             writeR = fb * fbSigL;
@@ -225,8 +192,7 @@ void DelayProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         right[i] = dryR * (1.0f - wet) + readR * wet;
     }
 
-    // See NonFiniteGuard.h. The feedback lines, and Freeze above all,
-    // would otherwise circulate a NaN until the next prepare.
+    // Else feedback lines circulate NaN forever.
     if (! bufferIsFinite (buffer))
     {
         for (auto& line : delayLine)

@@ -9,9 +9,7 @@ namespace
 {
     constexpr double rateBeats[ArpeggiatorProcessor::numRates] = { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125 };
 
-    // A hard ceiling on steps fired per block, far above anything real
-    // (1/32 triplet at 999 BPM is still under 4 per 512-sample block). It
-    // only bounds the loop if a corrupt tempo ever slips through.
+    // Only bounds the loop against a corrupt tempo.
     constexpr int maxStepsPerRange = 256;
 
     int foldPitch (int pitch) noexcept
@@ -22,7 +20,7 @@ namespace
     }
 }
 
-// --- static pattern helpers -------------------------------------------------
+// --- static pattern helpers ---
 
 double ArpeggiatorProcessor::stepLengthBeats (int rateIndex, Feel feel) noexcept
 {
@@ -67,7 +65,7 @@ ArpeggiatorProcessor::PatternEntry ArpeggiatorProcessor::patternEntry (Mode mode
     const int o = juce::jlimit (minOctaves, maxOctaves, octaveCount);
     const int m = count * o;
 
-    // j indexes the ascending run "every held note, octave 0, then octave 1..."
+    // j indexes held notes ascending, repeated per octave.
     int j = 0;
     switch (mode)
     {
@@ -78,8 +76,7 @@ ArpeggiatorProcessor::PatternEntry ArpeggiatorProcessor::patternEntry (Mode mode
         case Mode::UpDown:
         case Mode::DownUp:
         {
-            // Bounce without repeating the turn-around notes: for C E G,
-            // Up/Down is C E G E, not C E G G E C.
+            // No repeated turn notes: C E G E.
             const int period = m <= 2 ? m : 2 * m - 2;
             const int r = (int) (index % (uint64_t) period);
             j = r < m ? r : 2 * m - 2 - r;
@@ -103,7 +100,7 @@ ArpeggiatorProcessor::PatternEntry ArpeggiatorProcessor::patternEntry (Mode mode
     return entry;
 }
 
-// --- NoteSet ----------------------------------------------------------------
+// --- NoteSet ---
 
 void ArpeggiatorProcessor::NoteSet::add (int pitch, float vel, int ch, uint32_t stamp) noexcept
 {
@@ -131,10 +128,10 @@ void ArpeggiatorProcessor::NoteSet::clear() noexcept
     count = 0;
 }
 
-// --- processor ----------------------------------------------------------------
+// --- processor ---
 
 ArpeggiatorProcessor::ArpeggiatorProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - pure MIDI effect
+    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
 {
     for (auto& p : displayPitches)
         p.store (0, std::memory_order_relaxed);
@@ -169,7 +166,7 @@ double ArpeggiatorProcessor::stepStartBeat (int64_t k, const Settings& s) const 
 
 void ArpeggiatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // defensive, even with no audio buses - same precedent ScaleFitProcessor sets
+    buffer.clear();   // defensive, even with no audio buses
 
     const int numSamples = buffer.getNumSamples();
     if (numSamples <= 0)
@@ -183,8 +180,7 @@ void ArpeggiatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     s.gate = juce::jlimit (minGate, maxGate, gate.load (std::memory_order_relaxed));
     s.swing = juce::jlimit (0.0f, 1.0f, swing.load (std::memory_order_relaxed));
 
-    // See this class's Latch DESIGN NOTE: switching Latch off drops the
-    // play set back to whatever keys are physically down.
+    // Latch off drops back to held keys. See header.
     const bool latchOn = latch.load (std::memory_order_relaxed) != 0;
     const bool asPlayed = s.mode == Mode::AsPlayed;
     bool heldDirty = asPlayed != heldListAsPlayed;
@@ -243,8 +239,7 @@ void ArpeggiatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
         else
         {
-            // Everything that is not a note passes straight through. A panic
-            // also ends the phrase and silences every note this node owns.
+            // Non-notes pass through. Panic also ends the phrase.
             if (msg.isAllNotesOff() || msg.isAllSoundOff())
             {
                 physical.clear();
@@ -262,7 +257,7 @@ void ArpeggiatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     blockStartAbsolute += numSamples;
     freeBeat = blockBeat0 + (double) numSamples * beatsPerSample;
 
-    // Copy rather than swapWith(): see ScaleFitProcessor::processBlock.
+    // No swapWith(): see ScaleFitProcessor::processBlock.
     midi.clear();
     midi.addEvents (scratchOutput, 0, -1, 0);
 }
@@ -284,8 +279,7 @@ void ArpeggiatorProcessor::handleNoteOn (int pitch, float vel, int ch, int sampl
 
     if (wasEmpty || freshLatchGesture)
     {
-        // A new phrase: the pattern starts from its first position, and a
-        // free-running clock restarts here so the first step sounds now.
+        // New phrase: restart the pattern and free clock.
         stepCursor = 0;
         lastRandomIndex = -1;
         if (! clockPlaying)
@@ -294,13 +288,9 @@ void ArpeggiatorProcessor::handleNoteOn (int pitch, float vel, int ch, int sampl
     else if (stepCursor == 1
              && blockStartAbsolute + sample - firstStepAbsolute < (int64_t) (chordPickupSeconds * currentSampleRate))
     {
-        // DESIGN NOTE, chord pickup: a played chord's notes land a few ms
-        // apart, and the free clock fires step 0 on the first of them. A
-        // note joining within chordPickupSeconds of that step restarts the
-        // pattern position, so the phrase continues from the bottom of the
-        // full chord rather than from index 1 of a set that just changed
-        // under it. Later additions are a deliberate new note, not part of
-        // the chord, and leave the position alone.
+        // DESIGN NOTE: chord notes land a few ms apart.
+        // A note within chordPickupSeconds restarts the pattern.
+        // So it continues from the full chord's bottom.
         stepCursor = 0;
     }
 }
@@ -330,7 +320,7 @@ void ArpeggiatorProcessor::rebuildHeldList() noexcept
 
     if (heldListAsPlayed)
     {
-        // Insertion sort by press order; at most 128 entries, no allocation.
+        // Insertion sort by press order, no allocation.
         for (int i = 1; i < heldCount; ++i)
         {
             const int pitch = heldPitches[(size_t) i];
@@ -363,9 +353,7 @@ void ArpeggiatorProcessor::renderRange (int from, int to, const Settings& s, juc
 
     if (beatsPerSample > 0.0 && s.stepBeats > 0.0)
     {
-        // Every step whose start sample falls in [from, to). Step starts
-        // increase strictly with k (swing delays an odd step by at most
-        // half a step), so the walk can stop at the first one past `to`.
+        // Fire steps starting in [from, to). Starts only increase.
         const double fromBeat = blockBeat0 + (double) from * beatsPerSample;
         auto k = (int64_t) std::floor (fromBeat / s.stepBeats) - 1;
 
@@ -397,7 +385,7 @@ void ArpeggiatorProcessor::fireStep (int sample, int64_t k, const Settings& s, j
 
     auto emit = [&] (int pitch, float vel, int ch)
     {
-        // Re-firing a pitch that still sounds: Off first, same sample.
+        // Re-firing a sounding pitch: Off first, same sample.
         for (int i = 0; i < activeCount; ++i)
         {
             if (active[(size_t) i].pitch == pitch && active[(size_t) i].channel == ch)
@@ -430,7 +418,7 @@ void ArpeggiatorProcessor::fireStep (int sample, int64_t k, const Settings& s, j
         uint64_t index = stepCursor;
         if (s.mode == Mode::Random)
         {
-            // Never the same position twice in a row, unless there is only one.
+            // Never repeat a position, unless only one.
             const int m = patternLength (s.mode, heldCount, s.octaves);
             int r = 0;
             if (m > 1)

@@ -21,7 +21,7 @@ namespace
     constexpr double sampleRate = 48000.0;
     constexpr int blockSize = 512;
 
-    // Renders `numSamples` of the tank's impulse response, both sides.
+    // Renders the impulse response.
     void renderImpulse (FdnReverb& tank, int numSamples, std::vector<float>& outL, std::vector<float>& outR)
     {
         outL.assign ((size_t) numSamples, 0.0f);
@@ -36,8 +36,7 @@ namespace
         }
     }
 
-    // RT60 from the Schroeder energy decay curve, extrapolated from the
-    // -5..-25 dB span (T20), the usual way a measured reverb is quoted.
+    // RT60 from Schroeder decay, T20.
     double measureRt60 (const std::vector<float>& l, const std::vector<float>& r, double rate)
     {
         const auto n = l.size();
@@ -133,11 +132,8 @@ public:
     }
 
 private:
-    // FNV-1a over the bit pattern of every output sample on the first two
-    // channels, for a fixed render touching every pre-v2 param, a mid-render
-    // Decay change and a Freeze on and off. The constant below was captured
-    // from the engine as it stood before the v2 features landed: with every
-    // new param at its legacy value, the node must still render exactly that.
+    // Hash of a fixed pre-v2 render.
+    // Legacy values must still reproduce it.
     static uint64_t renderLegacyFingerprint (int numChannels)
     {
         ReverbProcessor reverb;
@@ -279,7 +275,7 @@ private:
 
     void runShimmerTest()
     {
-        // Bounded: maximum shimmer, longest Ambient decay, 30 s of noise.
+        // Bounded under maximum shimmer.
         {
             FdnReverb tank;
             tank.prepare (sampleRate);
@@ -310,7 +306,7 @@ private:
             expect (peak < 100.0f, "shimmer output stays bounded");
         }
 
-        // It dies away: a 2 s shimmer tail is gone 10 s after the input.
+        // A shimmer tail dies away.
         {
             FdnReverb tank;
             tank.prepare (sampleRate);
@@ -339,8 +335,7 @@ private:
             expect (lastRms < 1.0e-4f, "the shimmer tail decays instead of sustaining itself");
         }
 
-        // The octave: a 440 Hz burst leaves more 880 Hz in the tail with
-        // shimmer than without.
+        // Shimmer adds the octave.
         auto octaveRatio = [] (float shimmer)
         {
             FdnReverb tank;
@@ -361,8 +356,7 @@ private:
             }
             const auto from = (size_t) (sampleRate * 1.0);
             const auto to = (size_t) total;
-            // Bands, not single bins: the shifter's window and the tank's
-            // modes spread the octave over a few tens of Hz.
+            // Bands, since the octave spreads.
             auto band = [&] (double lo, double hi)
             {
                 double sum = 0.0;
@@ -407,8 +401,7 @@ private:
                 const int n = c * 32 + i;
                 const float step = std::abs (l[(size_t) i] - last);
                 finite = finite && std::isfinite (l[(size_t) i]);
-                // The tail's own sample-to-sample movement just before the
-                // change, against the movement across the glide.
+                // Compare movement before and during the glide.
                 if (n >= changeAt - (int) (0.08 * sampleRate) && n < changeAt)
                     stepBefore = juce::jmax (stepBefore, step);
                 if (n >= changeAt && n < changeAt + (int) (0.15 * sampleRate))
@@ -422,7 +415,7 @@ private:
         expect (stepAfter < 2.0f * stepBefore, "a mode change glides instead of jumping");
     }
 
-    // First audible sample of a Mix 1 impulse render, left side.
+    // First audible sample at Mix 1.
     static int wetOnset (float earlyLevel)
     {
         ReverbProcessor reverb;
@@ -466,8 +459,7 @@ private:
         expectWithinAbsoluteError (ReverbProcessor::resolveSyncedPreDelayMs (3, 0, 60.0), ReverbProcessor::maxSyncedPreDelayMs,
                                    1.0e-3f, "capped at the synced maximum");
 
-        // With no host, 120 BPM: a 1/16 Pre-Delay moves the onset 125 ms
-        // once the switch into Sync has glided.
+        // 1/16 at 120 BPM adds 125 ms.
         auto onset = [] (bool synced)
         {
             ReverbProcessor reverb;
@@ -504,9 +496,7 @@ private:
         logMessage ("Synced 1/16 onset shift: " + juce::String (shift) + " samples");
         expect (std::abs (shift - (int) (0.125 * sampleRate)) <= 2, "1/16 at 120 BPM is 6000 samples");
 
-        // Switching Sync off glides back to the free 0 ms instead of
-        // jumping, so a burst sent right after the switch still arrives
-        // late. A jump would read it at the free onset.
+        // Leaving Sync glides: a jump would read early.
         auto burstOnset = [] (bool leaveSync)
         {
             ReverbProcessor reverb;
@@ -544,7 +534,7 @@ private:
         expect (glideDelay > (int) (0.02 * sampleRate), "leaving Sync glides the Pre-Delay, it does not jump");
     }
 
-    // Wet RMS of the last block after 1 s of a steady -6 dBFS sine.
+    // Wet RMS after 1 s of -6 dBFS sine.
     static float duckedWetRms (float duckDb, bool useSidechain, float sidechainLevel, ReverbProcessor* keep = nullptr)
     {
         ReverbProcessor local;
@@ -626,7 +616,7 @@ private:
 
     void runMigrationTest()
     {
-        // A Reverb as a pre-v2 build saved it: two ports, params 1..10.
+        // As a pre-v2 build saved it.
         NodeDescriptor old;
         old.id = 1;
         old.kind = NodeKind::Reverb;
@@ -765,8 +755,7 @@ private:
             ReverbProcessor reverb;
             reverb.setParamValue (ReverbProcessor::mixParamId, 1.0f);
             reverb.setParamValue (ReverbProcessor::preDelayMsParamId, preDelayMs);
-            // Modulation moves the read points with time, not with the
-            // input, so it would blur an exact onset comparison.
+            // Modulation would blur onset comparison.
             reverb.setParamValue (ReverbProcessor::modulationParamId, 0.0f);
             reverb.prepareToPlay (sampleRate, blockSize);
 
@@ -839,8 +828,7 @@ private:
             }
         }
 
-        // A 0.5 sine at 110 Hz moves at most 0.0072 per sample. An unsmoothed
-        // 0 -> 1 Mix jump would step by up to the dry level itself.
+        // An unsmoothed Mix jump would step far more.
         logMessage ("Largest sample step across the Mix jump: " + juce::String (maxStep, 4));
         expect (maxStep < 0.05f, "a Mix jump should not produce a step");
     }

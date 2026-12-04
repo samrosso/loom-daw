@@ -23,9 +23,7 @@ void FeedbackDelayTapProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const int numChannels = juce::jmin (buffer.getNumChannels(), ring.getNumChannels());
     const int numSamples = buffer.getNumSamples();
 
-    // Past one ring length there is nothing captured yet to replay: the
-    // rest of an over-long block is silence. Also covers channels the ring
-    // does not have.
+    // Beyond one ring length nothing exists: silence.
     buffer.clear();
 
     if (ringLength <= 0)
@@ -66,8 +64,7 @@ void FeedbackDelayCaptureProcessor::processBlock (juce::AudioBuffer<float>& buff
     if (ringLength <= 0 || numSamples <= 0)
         return;
 
-    // An over-long block keeps only its last ring length of samples, laid
-    // down where a sample-by-sample write would have left them.
+    // Over-long blocks keep only the last ring length.
     const int count = juce::jmin (numSamples, ringLength);
     const int sourceStart = numSamples - count;
     const int start = (state->writePos + sourceStart) % ringLength;

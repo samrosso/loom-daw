@@ -13,12 +13,7 @@ namespace
     constexpr double sampleRate = 44100.0;
     constexpr int blockSize = 512;
 
-    // A long, constant-level mono buffer — deterministic under linear-
-    // interpolated resampling at *any* playback rate (interpolating between
-    // two identical values is that value, regardless of the fractional
-    // position), so amplitude-based assertions don't have to reason about
-    // exactly which source samples a given note's pitch-shifted position
-    // landed on.
+    // Constant level reads the same at any playback rate.
     juce::AudioBuffer<float> makeConstantSample (float level, int lengthSamples = 4410)
     {
         juce::AudioBuffer<float> buffer (1, lengthSamples);
@@ -27,9 +22,7 @@ namespace
         return buffer;
     }
 
-    // A mono buffer whose first half sits at headLevel and second half at
-    // tailLevel — lets a Start-offset assertion tell "did playback skip the
-    // head?" purely from the output's level.
+    // Distinct halves show whether playback skipped the head.
     juce::AudioBuffer<float> makeSplitSample (float headLevel, float tailLevel, int lengthSamples = 4410)
     {
         juce::AudioBuffer<float> buffer (1, lengthSamples);
@@ -60,9 +53,7 @@ namespace
         juce::MidiMessage message;
     };
 
-    // Renders totalSamples in blockSize chunks with each event at its own
-    // absolute offset, returning channel 0 as one flat run - lets a test
-    // assert on exact sample indices across block boundaries.
+    // Renders in blocks, events at absolute offsets.
     std::vector<float> render (SamplerProcessor& processor, int totalSamples, const std::vector<TimedMessage>& events = {})
     {
         std::vector<float> out;
@@ -88,8 +79,7 @@ namespace
         return out;
     }
 
-    // Gain 1.0, instant attack, and the gain ramp (0.8 default -> 1.0)
-    // already settled, so level assertions read the envelope alone.
+    // Settles gain, so assertions read the envelope alone.
     void prepareSettled (SamplerProcessor& processor)
     {
         processor.prepareToPlay (sampleRate, blockSize);
@@ -112,15 +102,7 @@ namespace
     juce::MidiMessage noteOff (int note = SamplerProcessor::rootNote) { return juce::MidiMessage::noteOff (1, note); }
 }
 
-/**
-    §2.3: an offline, deterministic harness for SamplerProcessor's own novel
-    logic — triggering/stealing voices from MIDI, the linear attack/release
-    envelope, and MIDI-keytrack pitch-shifted playback. Drives
-    SamplerProcessor directly (prepareToPlay()/processBlock()), the same
-    "no graph needed to test a single processor's own logic" precedent
-    PianoRollProcessorTests.cpp already established — no AudioProcessorGraph
-    is needed to exercise any of this.
-*/
+/** Drives SamplerProcessor directly, offline and deterministic. */
 class SamplerProcessorTests final : public juce::UnitTest
 {
 public:
@@ -200,8 +182,7 @@ public:
 
     void runLoopPointFadeSeamTest (bool reverse)
     {
-        // 220 Hz over a 0.3..0.61 loop: not a whole number of periods, so
-        // the bare seam jumps by most of the full swing either way round.
+        // Not whole periods, so the bare seam jumps.
         constexpr int length = 4410;
         const auto sine = makeSine (220.0 / sampleRate, length);
 
@@ -227,8 +208,7 @@ public:
 
     void runReverseLoopPointsTest()
     {
-        // Four quarters at 0.1, 0.2, 0.3, 0.4. Reversed they play 0.4, 0.3,
-        // 0.2, 0.1, so a loop over the reversed third quarter holds 0.2.
+        // Quarters 0.1 to 0.4, to check reversed loops.
         juce::AudioBuffer<float> quarters (1, 4000);
         for (int i = 0; i < 4000; ++i)
             quarters.setSample (0, i, 0.1f * (float) (1 + i / 1000));
@@ -288,7 +268,7 @@ private:
         return source;
     }
 
-    // Zero crossings of `note` over one block, with Root at `root`.
+    // Zero crossings of `note` over one block. With Root at `root`.
     int crossingsFor (int root, int note, float bendWheel = 0.0f, float bendRange = 2.0f, bool resetAfterBend = false)
     {
         SamplerProcessor processor;
@@ -304,7 +284,7 @@ private:
         if (resetAfterBend)
             events.push_back ({ 1, juce::MidiMessage::controllerEvent (1, 121, 0) });
 
-        // Skip the bend's few-ms glide, then count over a long stretch.
+        // Skip the bend glide, then count.
         auto all = render (processor, 4096 + 8192, events);
         juce::AudioBuffer<float> tail (1, 8192);
         for (int i = 0; i < 8192; ++i)
@@ -325,9 +305,7 @@ private:
 
     void runLoopPointsTest()
     {
-        // Head at 0.2 for the first half, body at 0.6 after it. The loop
-        // covers only the body, so once playback reaches it the head never
-        // comes back.
+        // The loop covers only the body, never the head.
         SamplerProcessor processor;
         processor.setSample (makeSplitSample (0.2f, 0.6f, 1000), sampleRate);
         prepareSettled (processor);
@@ -344,8 +322,7 @@ private:
             lowest = juce::jmin (lowest, out[i]);
         expectWithinAbsoluteError (lowest, 0.6f, 0.01f, "the loop wraps to Loop Start, never back into the head");
 
-        // Loop End is clamped to End: with End at 0.75, a Loop End of 0.9
-        // must not read past it. A third level past End would show it.
+        // Loop End clamps to End: no read past it.
         juce::AudioBuffer<float> threeLevels (1, 1000);
         for (int i = 0; i < 1000; ++i)
             threeLevels.setSample (0, i, i < 500 ? 0.2f : (i < 750 ? 0.6f : 0.9f));
@@ -378,8 +355,7 @@ private:
         expectWithinAbsoluteError (out[1500], 0.2f, 0.01f, "and its head last");
         expectWithinAbsoluteError (out[2100], 0.0f, 0.001f, "then stops at the end of the reversed sample");
 
-        // A ramp from 0 to 1: the output rises while playing forward, then
-        // falls from the same height once Reverse flips mid-note.
+        // Output falls once Reverse flips mid-note.
         juce::AudioBuffer<float> ramp (1, 4000);
         for (int i = 0; i < 4000; ++i)
             ramp.setSample (0, i, (float) i / 4000.0f);
@@ -415,7 +391,7 @@ private:
         processor.processBlock (buffer, midi);
         midi.clear();
 
-        // A few more blocks for the attack ramp to fully settle.
+        // Let the attack ramp settle.
         for (int i = 0; i < 5; ++i)
         {
             buffer.clear();
@@ -430,8 +406,7 @@ private:
         processor.processBlock (buffer, midi);
         midi.clear();
 
-        // release=10ms is well under one 512-sample block at 44.1kHz -
-        // several more blocks is generously over-running the fade.
+        // Well past the 10 ms release.
         for (int i = 0; i < 10; ++i)
         {
             buffer.clear();
@@ -459,7 +434,7 @@ private:
             processor.setParamValue (SamplerProcessor::gainParamId, 0.0f);
             processor.setParamValue (SamplerProcessor::attackParamId, 0.0f);
             processor.setParamValue (SamplerProcessor::loopParamId, 1.0f);
-            processor.setSample (source, sampleRate);   // copied - `source` stays valid for the next call
+            processor.setSample (source, sampleRate);   // copied: `source` stays valid for the next call
 
             juce::AudioBuffer<float> buffer (2, blockSize);
             juce::MidiBuffer midi;
@@ -489,30 +464,21 @@ private:
         processor.prepareToPlay (sampleRate, blockSize);
         processor.setParamValue (SamplerProcessor::gainParamId, 0.0f);
         processor.setParamValue (SamplerProcessor::attackParamId, 0.0f);
-        processor.setParamValue (SamplerProcessor::releaseParamId, 0.5f);   // ~22 samples to fully decay at 44.1kHz
+        processor.setParamValue (SamplerProcessor::releaseParamId, 0.5f);   // ~22 samples to decay
         processor.setParamValue (SamplerProcessor::loopParamId, 1.0f);
         processor.setSample (makeConstantSample (0.5f), sampleRate);
 
         juce::AudioBuffer<float> buffer (2, blockSize);
         juce::MidiBuffer midi;
 
-        // Start a note in an earlier block so it's already sustaining when
-        // this block's events arrive.
+        // Sustaining before this block's events arrive.
         midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127), 0);
         buffer.clear();
         processor.processBlock (buffer, midi);
         midi.clear();
 
-        // Within this one block: the note ends near the start, then the
-        // *same* pitch starts a fresh, later note - a real gap of silence
-        // should separate them. Regression test for batching every MIDI
-        // event at sample 0 of the block instead of each at its own
-        // metadata.samplePosition: that used to make handleNoteOn's
-        // same-pitch retrigger fire immediately (at sample 0, alongside the
-        // note-off), so the new voice played through the entire gap and the
-        // note-on's own offset (300) was never actually where the attack
-        // began - it sounded like the note had already doubled up before
-        // its "real" start.
+        // Same pitch off then on within one block.
+        // Batching events at sample 0 would double the note.
         midi.addEvent (juce::MidiMessage::noteOff (1, 60), 10);
         midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 127), 300);
 
@@ -534,33 +500,22 @@ private:
         processor.setParamValue (SamplerProcessor::attackParamId, 0.0f);
         processor.setParamValue (SamplerProcessor::releaseParamId, 1.0f);
         processor.setParamValue (SamplerProcessor::oneShotParamId, 1.0f);
-        // loopParamId deliberately left at its default (off) - one-shot
-        // means "play once through to the sample's own end," not "loop
-        // forever regardless of note-off".
+        // Loop off: one-shot plays once through.
         processor.setSample (makeConstantSample (0.5f, 200), sampleRate);
 
         juce::AudioBuffer<float> buffer (2, blockSize);
         juce::MidiBuffer midi;
 
-        // Let the gain ramp (0.8 default -> 1.0 target) fully settle before
-        // triggering anything - same precedent as runPolyphonyTest - so the
-        // level assertions below aren't muddied by a still-ramping gain
-        // stage on the very block the note is triggered in.
+        // Let the gain ramp settle first.
         for (int i = 0; i < 5; ++i)
         {
             buffer.clear();
             processor.processBlock (buffer, midi);
         }
 
-        // Triggered exactly at the root note - this test's sample-index math
-        // (checking still-sounding-ness at 150, fully-ended-ness at 250
-        // against a 200-sample source) assumes 1x playback rate; any other
-        // note would resample at a different rate and reach the source's
-        // natural end at a different sample index than these numbers assume.
+        // Root note, since the sample math assumes 1x rate.
         midi.addEvent (juce::MidiMessage::noteOn (1, SamplerProcessor::rootNote, (juce::uint8) 127), 0);
-        // Arrives well before the 200-sample source ends - a non-one-shot
-        // voice would already be well into (or past) its release by sample
-        // 150 with a 1ms release.
+        // Note-off well before the source ends.
         midi.addEvent (juce::MidiMessage::noteOff (1, SamplerProcessor::rootNote), 10);
 
         buffer.clear();
@@ -584,8 +539,7 @@ private:
         juce::AudioBuffer<float> buffer (2, blockSize);
         juce::MidiBuffer midi;
 
-        // Let the gain ramp (0.8 default -> 1.0 target) settle before
-        // triggering, same precedent as runPolyphonyTest.
+        // Let the gain ramp settle first.
         for (int i = 0; i < 5; ++i)
         {
             buffer.clear();
@@ -596,9 +550,7 @@ private:
         buffer.clear();
         processor.processBlock (buffer, midi);
 
-        // Start at 50% of a buffer whose first half is silent and second half
-        // is 0.5 — the very first rendered sample must already be reading the
-        // 0.5 tail, not the silent head it skipped past.
+        // The first sample must already be the tail.
         expectWithinAbsoluteError (buffer.getSample (0, 0), 0.5f, 0.02f,
                                    "a note triggered with Start at 50% should begin halfway into the sample");
     }
@@ -627,10 +579,7 @@ private:
         processor.processBlock (buffer, midi);
         midi.clear();
 
-        // The 0.5-level tail is ~2205 samples (~4.3 blocks) long — render well
-        // past that so playback wraps the loop end several times. Every block
-        // must stay at the 0.5 tail level: a wrap back to sample 0 (rather
-        // than to the Start point) would drop into the silent first half.
+        // Wraps must return to Start, not sample 0.
         for (int i = 0; i < 20; ++i)
         {
             buffer.clear();
@@ -651,9 +600,7 @@ private:
         processor.setParamValue (SamplerProcessor::startParamId, 0.0f);
         processor.setParamValue (SamplerProcessor::endParamId, 0.5f);
         processor.setParamValue (SamplerProcessor::loopParamId, 1.0f);
-        // First half at 0.5, second half silent — a loop that honors End
-        // stays in the first half forever; one that wraps at the sample's own
-        // end instead would spend half its time in the silent tail.
+        // A loop honoring End never reaches the silence.
         processor.setSample (makeSplitSample (0.5f, 0.0f, 4410), sampleRate);
 
         juce::AudioBuffer<float> buffer (2, blockSize);
@@ -670,10 +617,7 @@ private:
         processor.processBlock (buffer, midi);
         midi.clear();
 
-        // The [0, 2205) window is ~4.3 blocks long — render well past it so
-        // the loop wraps several times. Every block must stay at the 0.5
-        // first-half level; dropping toward 0 would mean playback crossed End
-        // into the silent tail.
+        // Several wraps: output must never drop.
         for (int i = 0; i < 20; ++i)
         {
             buffer.clear();
@@ -698,8 +642,7 @@ private:
         const auto out = render (processor, offAt + msToSamples (120), { { 0, noteOn() }, { offAt, noteOff() } });
 
         expectWithinAbsoluteError (out[(size_t) offAt - 1], 0.5f, 0.01f, "the held note should sit at Sustain");
-        // A rate sized off a full 1->0 range would have finished a release
-        // from 0.5 at the 50ms mark. Ableton's Release is a duration.
+        // Release is a duration, not a rate.
         expect (out[(size_t) (offAt + msToSamples (80))] > 0.005f,
                 "80ms into a 100ms Release from Sustain 0.5, the note should still be audible");
         expectWithinAbsoluteError (out[(size_t) (offAt + msToSamples (101))], 0.0f, 0.001f,
@@ -755,9 +698,7 @@ private:
 
         render (processor, 1000, { { 0, noteOn() } });
 
-        // Flipped on while a Classic note is held: that note was triggered
-        // in Classic mode and must still release on its own note-off. The
-        // old global read ignored the note-off and left it looping forever.
+        // A held Classic note keeps its own mode.
         processor.setParamValue (SamplerProcessor::oneShotParamId, 1.0f);
         const auto out = render (processor, 1000, { { 0, noteOff() } });
 
@@ -804,7 +745,7 @@ private:
 
         render (processor, 20000, { { 0, noteOn() } });
 
-        // The ringing voice sits ~20000 samples in, far past this buffer's end.
+        // The ringing voice is far past this buffer's end.
         processor.setSample (makeConstantSample (0.5f, 1000), sampleRate);
         const auto afterSwap = render (processor, 2000);
 
@@ -819,9 +760,7 @@ private:
 
     void runLoopFadeSeamTest (float startFraction)
     {
-        // 220Hz over a 0.25..0.47 or 0..0.47 window: neither holds a whole
-        // number of periods, so the bare loop seam jumps by most of the
-        // waveform's full swing.
+        // Not whole periods, so the bare seam jumps.
         constexpr int length = 4410;
         juce::AudioBuffer<float> sine (1, length);
         for (int i = 0; i < length; ++i)

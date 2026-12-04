@@ -6,17 +6,7 @@
 namespace loom
 {
 
-/**
-    Focused, isolated tests for LevelTapProcessor's per-channel RMS and
-    MIDI note-number tracking (added for the canvas Signal Field
-    background - see GraphModel::getEdgeRmsLeft/getEdgeRmsRight/
-    getEdgeMidiNote). Drives the processor directly rather than through a
-    full GraphModel graph - GraphModelTests.cpp's runMeterNodePassthroughTest/
-    runOscillatorFmInSumsStereoSourceTest already cover the live-graph
-    wiring half (both channels reaching the tap); this file only needs to
-    prove the tap's own atomics behave correctly given a buffer/MidiBuffer,
-    which needs no graph at all.
-*/
+/** LevelTapProcessor per-channel RMS and note tracking. */
 class LevelTapProcessorTests final : public juce::UnitTest
 {
 public:
@@ -85,9 +75,7 @@ private:
         }
         juce::MidiBuffer midi;
 
-        // Enough blocks for the ~300ms RMS EMA to settle near the true
-        // constant value, not just its first-block partial rise - same
-        // margin GraphModelTests.cpp's own level-tap tests use.
+        // Enough blocks for the RMS EMA to settle.
         for (int i = 0; i < 40; ++i)
             tap.processBlock (buffer, midi);
 
@@ -116,11 +104,7 @@ private:
         expectWithinAbsoluteError (tap.getLevel(), 0.8f, 0.02f, "level should jump to the note-on's velocity");
         expectEquals (tap.getLastNoteNumber(), 60, "lastNoteNumber should record the triggering note");
 
-        // Several silent blocks so the level decays well below its peak -
-        // the note number must NOT decay or reset alongside it (see
-        // LevelTapProcessor.h's own doc comment on staleness handling: a
-        // consumer is expected to treat the note as stale once level itself
-        // has decayed, not to have this class blank it out).
+        // The note number must not decay with the level.
         juce::MidiBuffer silence;
         for (int i = 0; i < 40; ++i)
             tap.processBlock (emptyBuffer, silence);

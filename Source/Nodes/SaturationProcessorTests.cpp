@@ -20,15 +20,13 @@ namespace
     using P = SaturationProcessor;
     using Mode = SaturationProcessor::Mode;
 
-    // Params that colour the output in ways a test about something else
-    // does not want: Auto Gain off, everything else at its default.
+    // Auto Gain off, everything else default.
     void neutral (P& p)
     {
         p.setParamValue (P::autoGainParamId, 0.0f);
     }
 
-    // Runs `numBlocks` blocks of a per-sample generator through `p`, Key In
-    // silent unless `key` is given. `sink` sees every output frame.
+    // Key In is silent unless `key` is given.
     void runThrough (P& p, int numBlocks, const std::function<float (int64_t n, int ch)>& source,
                  const std::function<void (int64_t n, float l, float r)>& sink,
                  const std::function<float (int64_t n)>& key = {},
@@ -202,7 +200,7 @@ private:
             runThrough (p, blocks, [] (int64_t n, int) { return sine (n, 200.0, 0.5f); },
                     [&] (int64_t n, float l, float)
                     {
-                        // The last 0.1 s, a whole number of 200 Hz cycles.
+                        // The last 0.1 s: whole 200 Hz cycles.
                         if (n >= (int64_t) blocks * blockSize - 4800)
                         {
                             sum += l;
@@ -237,8 +235,7 @@ private:
                 "Morph 1 equals Mode B alone");
     }
 
-    // The largest sample-to-sample step of a 220 Hz sine through Mode
-    // `before` then `after`, with the switch landing at block 6.
+    // Largest step across a mode switch at block 6.
     float switchJump (Mode before, Mode after, float& steadyJump)
     {
         P p;
@@ -246,8 +243,7 @@ private:
         p.setParamValue (P::modeAParamId, (float) before);
         p.prepareToPlay (sampleRate, blockSize);
 
-        // Jumps measured against the previous output sample, whichever
-        // region it fell in, so the step into the crossfade counts too.
+        // Each step measured from the previous output sample.
         float steadyMax = 0.0f, duringMax = 0.0f, last = 0.0f;
         runThrough (p, 20, [] (int64_t n, int) { return sine (n, 220.0, 0.5f); },
                 [&] (int64_t n, float l, float)
@@ -293,7 +289,7 @@ private:
         p.setParamValue (P::driveParamId, 6.0f);
         p.prepareToPlay (sampleRate, blockSize);
 
-        // Off -> 4x IIR -> 16x FIR -> 2x FIR -> Off, one change every 4 blocks.
+        // Off -> 4x IIR -> 16x FIR -> 2x FIR -> Off. One change every 4 blocks.
         const std::array<std::pair<int, int>, 4> steps { { { 2, 0 }, { 4, 1 }, { 1, 1 }, { 0, 0 } } };
         Stats stats, steady;
         int silentRun = 0, longestSilent = 0;
@@ -320,8 +316,7 @@ private:
         expect (stats.finite, "finite through every swap");
         expect (stats.maxJump <= steady.maxJump * 1.5f + 1.0e-3f,
                 "no click: " + juce::String (stats.maxJump) + " vs steady " + juce::String (steady.maxJump));
-        // A swap is a 2 ms fade out, a hold while the fresh engine refills,
-        // and a 2 ms fade in: never a whole block of silence.
+        // A swap never leaves a whole block silent.
         expect (longestSilent <= P::latencyFor (4, 1) + 18, "silent run " + juce::String (longestSilent));
     }
 

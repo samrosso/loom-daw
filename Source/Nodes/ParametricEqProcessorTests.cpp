@@ -16,8 +16,7 @@ namespace
     using Eq = ParametricEqProcessor;
     using Field = Eq::BandField;
 
-    // Every band switched off, so a test configures exactly the bands it
-    // means to measure against an otherwise transparent node.
+    // Transparent node, so tests set only needed bands.
     void allBandsOff (Eq& eq)
     {
         for (int b = 0; b < Eq::numBands; ++b)
@@ -34,9 +33,7 @@ namespace
         eq.setParamValue (Eq::bandParamId (band, Field::On), 1.0f);
     }
 
-    // Steady-state gain in dB of a unit sine at `freqHz` through `eq`:
-    // renders 60 blocks (~0.64 s, well past the 20 ms smoothers and any
-    // filter transient), measures RMS over the last 20.
+    // Steady-state gain in dB at `freqHz`.
     double measureGainDb (Eq& eq, double freqHz)
     {
         juce::AudioBuffer<float> buffer (2, blockSize);
@@ -67,7 +64,7 @@ namespace
         return 10.0 * std::log10 (juce::jmax (1.0e-20, sumOut) / sumIn);
     }
 
-    // |H(f)| in dB of a designBand() cascade, evaluated at z = e^(jw).
+    // |H(f)| in dB of a designBand() cascade. Evaluated at `z = e^(jw)`.
     double responseDb (const std::array<Eq::Section, Eq::maxSections>& sections, int count, double freqHz)
     {
         const std::complex<double> z1 = std::polar (1.0, -juce::MathConstants<double>::twoPi * freqHz / sampleRate);
@@ -83,12 +80,7 @@ namespace
     }
 }
 
-/**
-    Offline, deterministic render tests for ParametricEqProcessor: drive
-    processBlock() directly with steady sines, and check designBand()'s
-    coefficients analytically. These are the correctness gate for the band
-    types, cut slopes and output gain.
-*/
+/** ParametricEqProcessor renders and coefficient checks. */
 class ParametricEqProcessorTests final : public juce::UnitTest
 {
 public:
@@ -191,8 +183,7 @@ private:
         eq.prepareToPlay (sampleRate, blockSize);
         allBandsOff (eq);
         setBand (eq, 7, Eq::BandType::HighCut, 1000.0f, 0.0f, 0.7071f, Eq::Slope::Slope24);
-        // Bilinear frequency warping makes a digital cut slightly steeper
-        // than the analog -48 dB this high up (~-48.9 dB at 48 kHz).
+        // Bilinear warping steepens the cut, to ~-48.9 dB.
         expectWithinAbsoluteError (measureGainDb (eq, 4000.0), -48.0, 1.5, "rendered 24 dB/oct high cut two octaves up");
         expectWithinAbsoluteError (measureGainDb (eq, 100.0), 0.0, 0.1, "rendered high cut passband");
     }

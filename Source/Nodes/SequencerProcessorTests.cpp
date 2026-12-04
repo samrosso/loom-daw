@@ -36,21 +36,7 @@ namespace
     }
 }
 
-/**
-    An offline, deterministic harness for SequencerProcessor, mirroring
-    PianoRollProcessorTests.cpp's own approach (same rationale: manual
-    listening isn't a CI-safe correctness test for sample-accurate MIDI
-    timing, see §2.3). Most of the timing math is shared verbatim with
-    PianoRollProcessor (same windowing/loop-wrap algorithm), so this focuses
-    on the cases specific to SequencerProcessor: single-voice step
-    triggering, and the fixed-C3-pitch guarantee that's this node's whole
-    reason to exist.
-
-    Drives TransportState directly, same precedent as
-    PianoRollProcessorTests.cpp - the timing math under test only depends on
-    AudioProcessor::getPlayHead(); live-graph wiring is covered separately in
-    GraphModelTests.cpp's runSequencerMidiWiringTest.
-*/
+/** SequencerProcessor driven offline with a TransportState. */
 class SequencerProcessorTests final : public juce::UnitTest
 {
 public:
@@ -141,7 +127,7 @@ public:
     }
 
 private:
-    static constexpr double sampleRate = 800.0;   // chosen so beats land on whole samples - see file comment
+    static constexpr double sampleRate = 800.0;   // beats land on samples.
     static constexpr int blockSize = 200;
     static constexpr double bpm = 60.0;           // samplesPerBeat = 800 at this rate/tempo
 
@@ -155,10 +141,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // samplesPerBeat = 800, blockBeats = 200/800 = 0.25. A half-beat
-        // step starting at beat 0 lasts exactly one block (400 samples) -
-        // note-on in block 0, nothing in block 1, note-off at the very
-        // start of block 2, nothing in block 3.
+        // One-block step: on at block 0, off at block 2.
         proc.setPattern ({ { 60, 0.0, 0.5, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -206,8 +189,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // One step whose gate (0.5 beats) outlasts the whole 0.25-beat loop,
-        // so the same step re-sounds every block while still on.
+        // Gate outlasts the loop, so the step re-sounds.
         proc.setPattern ({ { 65, 0.0, 0.5, 1.0f } }, 0.25);
         proc.setParamValue (SequencerProcessor::pitchModParamId, -7.4f);
 
@@ -222,8 +204,7 @@ private:
                           "Pitch Mod adds to the step's own offset, rounded to a whole semitone");
         transport.advance (blockSize);
 
-        // Change Pitch Mod while the step is still sounding: the re-sounding
-        // note-on must be preceded by a note-off on the OLD pitch.
+        // Re-sounding must first release the old pitch.
         proc.setParamValue (SequencerProcessor::pitchModParamId, 3.0f);
         midi.clear();
         proc.processBlock (buffer, midi);
@@ -249,14 +230,9 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // patternLengthBeats = 0.4, blockBeats = 0.25: block 0 covers
-        // [0, 0.25), block 1 covers [0.25, 0.5) - which is past the loop
-        // point, so it splits into [0.25, 0.4) (the tail of this pass) and
-        // [0, 0.1) (the head of the next pass). Step A sits near the tail,
-        // step B near the head, so block 1 should show all four of their
-        // events; block 0 should show only step B's (its first pass).
+        // Block 1 straddles the loop point, splitting in two.
         proc.setPattern ({ { 60, 0.35, 0.03, 1.0f },    // step A: end 0.38, in the tail window
-                           { 60, 0.05, 0.03, 1.0f} },    // step B: end 0.08, in the head window (and block 0's first pass)
+                           { 60, 0.05, 0.03, 1.0f} },    // step B: end 0.08, in the head window and block 0
                           0.4);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -280,13 +256,11 @@ private:
         expectEquals ((int) events.size(), 4, "block 1 spans the loop point - both steps' on/off should appear");
         if (events.size() == 4)
         {
-            // Sorted by sample offset - step A's pair (tail window, offset
-            // base 0) comes first, then step B's pair (head window, offset
-            // base 120 = (0.4 - 0.25) beats * 800).
+            // Tail window first, then head at offset 120.
             expect (events[0].isNoteOn);
-            expectEquals (events[0].samplePosition, 80);    // (0.35 - 0.25) * 800
+            expectEquals (events[0].samplePosition, 80);    // `(0.35 - 0.25) * 800`
             expect (! events[1].isNoteOn);
-            expectEquals (events[1].samplePosition, 104);   // (0.38 - 0.25) * 800
+            expectEquals (events[1].samplePosition, 104);   // `(0.38 - 0.25) * 800`
             expect (events[2].isNoteOn);
             expectEquals (events[2].samplePosition, 160);   // 120 + 0.05 * 800
             expect (! events[3].isNoteOn);
@@ -304,8 +278,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // A long step (2 beats, patternLength 4) that's still sounding when
-        // the pattern is replaced out from under it.
+        // Still sounding when the pattern is replaced.
         proc.setPattern ({ { 60, 0.0, 2.0, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -315,9 +288,7 @@ private:
         expect (collect (midi).size() == 1);
         transport.advance (blockSize);
 
-        // Replace the pattern entirely with a much shorter step that's
-        // already finished by the time this block starts - nothing left
-        // that would naturally emit the old step's note-off.
+        // Nothing would naturally release the old step.
         proc.setPattern ({ { 60, 0.0, 0.01, 1.0f } }, 4.0);
 
         midi.clear();
@@ -359,8 +330,7 @@ private:
 
     void runLivePatternEditKeepsVoiceTest()
     {
-        // Blocks are 0.25 beats. A 2-beat gate on step 0 of a 4-beat
-        // pattern sounds from block 0 and naturally ends at block 8.
+        // A 2-beat gate ends naturally at block 8.
         const auto start = [] (SequencerProcessor& proc, TransportState& transport, double startBeat, double gate)
         {
             transport.setSampleRate (sampleRate);
@@ -409,7 +379,7 @@ private:
         }
 
         {
-            // A pattern length change still cuts, positions no longer line up.
+            // A pattern length change still cuts. Positions no longer line up.
             TransportState transport;
             SequencerProcessor proc;
             start (proc, transport, 0.0, 2.0);
@@ -420,9 +390,7 @@ private:
         }
 
         {
-            // A gate that started in the previous pass: step at 3.75, gate
-            // 0.5, so at beat 4.0 (pass position 0) it is 0.25 beats in.
-            // Shortening it to 0.2 must cut now, not wait a whole pass.
+            // A gate from the previous pass must still cut.
             TransportState transport;
             SequencerProcessor proc;
             start (proc, transport, 3.75, 0.5);
@@ -443,8 +411,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // A long-sustained step (3 of the pattern's 4 beats) so it's still
-        // sounding when playback stops mid-step.
+        // Still sounding when playback stops.
         proc.setPattern ({ { 60, 0.0, 3.0, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -468,7 +435,7 @@ private:
         proc.processBlock (buffer, midi);   // second stopped block: must stay silent
         expect (collect (midi).empty(), "a stopped transport must not re-fire the note-off, let alone a note-on");
 
-        transport.advance (blockSize);   // no-op while stopped - see TransportState::advance
+        transport.advance (blockSize);   // no-op while stopped.
         midi.clear();
         proc.processBlock (buffer, midi);
         expect (collect (midi).empty(), "still silent after an advance() call that stop() made a no-op");
@@ -503,10 +470,7 @@ private:
 
         transport.play();
 
-        // stop() reset the sample clock to zero and play() doesn't move it
-        // by itself - so the very next block should see ppq back at 0 and
-        // retrigger the pattern's first step exactly as block 0 did the
-        // first time round, not resume mid-sustain from wherever it was cut.
+        // Play after stop restarts at ppq 0.
         midi.clear();
         proc.processBlock (buffer, midi);
         auto events = collect (midi);
@@ -528,43 +492,35 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // Same 0.5-beat step as runSingleStepTest, but Decay Mod is set to
-        // +1.0 (a full step's worth, stepLengthBeats = 0.25) BEFORE the
-        // step's own note-on fires - its effective length locks in at
-        // 0.5 + 0.25 = 0.75 beats, pushing the note-off from block 2 (the
-        // unmodulated case) out to block 3.
+        // Decay Mod +1 pushes the note-off to block 3.
         proc.setPattern ({ { 60, 0.0, 0.5, 1.0f } }, 4.0);
         proc.setParamValue (SequencerProcessor::decayModParamId, 1.0f);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: [0, 0.25) - note-on, locks in noteEnd = 0.75
+        proc.processBlock (buffer, midi);   // block 0: `[0, 0.25)`: note-on, locks in noteEnd = 0.75
         auto events = collect (midi);
         expectEquals ((int) events.size(), 1, "block 0 should contain exactly the note-on");
         transport.advance (blockSize);
 
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 1: [0.25, 0.5) - still sustained
+        proc.processBlock (buffer, midi);   // block 1: `[0.25, 0.5)`: still sustained
         expect (midi.isEmpty(), "block 1 is inside the extended sustain - no events");
         transport.advance (blockSize);
 
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 2: [0.5, 0.75) - still sustained (unmodulated case would fire here)
+        proc.processBlock (buffer, midi);   // block 2: still sustained.
         expect (midi.isEmpty(),
                 "block 2 must stay silent - the Decay Mod offset pushed the note-off out to block 3");
         transport.advance (blockSize);
 
-        // Change the offset now, while the step is still sounding - a fresh
-        // re-sample on the next block would compute noteEnd = 0.5 - 0.25 =
-        // 0.25, a beat already in the past relative to block 3's window,
-        // which would silently drop the note-off and leave the step stuck
-        // on. The locked value from block 0 must be what block 3 actually
-        // uses instead.
+        // The locked end must still apply. Re-sampling
+        // would drop the note-off.
         proc.setParamValue (SequencerProcessor::decayModParamId, -1.0f);
 
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 3: [0.75, 1.0) - the locked note-off must still fire here
+        proc.processBlock (buffer, midi);   // block 3: locked note-off.
         events = collect (midi);
         expectEquals ((int) events.size(), 1,
                       "the note-off must fire using the offset locked in at note-on, not one read fresh later");
@@ -584,23 +540,20 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
 
-        // One long step (2 of the pattern's 4 beats) so it's still sounding
-        // when the trigger arrives.
+        // Still sounding when the trigger arrives.
         proc.setPattern ({ { 60, 0.0, 2.0, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: [0, 0.25) - note-on
+        proc.processBlock (buffer, midi);   // block 0: `[0, 0.25)`: note-on
         transport.advance (blockSize);
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 1: [0.25, 0.5) - sustained
+        proc.processBlock (buffer, midi);   // block 1: `[0.25, 0.5)`: sustained
         expect (midi.isEmpty());
         transport.advance (blockSize);
 
-        // Block 2 spans [0.5, 0.75). Inject a trigger 50 samples in
-        // (absolute beat 0.5 + 50/800 = 0.5625) - well before the step's
-        // own natural note-off (beat 2.0).
+        // Trigger 50 samples into block 2.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 1, 1.0f), 50);   // pitch/channel irrelevant to a trigger
         proc.processBlock (buffer, midi);
@@ -629,9 +582,7 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
         proc.setParamValue (SequencerProcessor::oneShotParamId, 1.0f);
-        // Same pattern/length as runSingleStepTest - a half-beat step at
-        // beat 0, so the first pass's own on/off shape is already known
-        // (on@block0, off@block2).
+        // Known shape: on at block 0, off at block 2.
         proc.setPattern ({ { 60, 0.0, 0.5, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
@@ -655,10 +606,7 @@ private:
         expect (! events.empty() && ! events[0].isNoteOn);
         transport.advance (blockSize);
 
-        // Blocks 3 through 17 span past the pattern's own loop point
-        // (beat 4.0 = block 16) with no note anywhere near it - Loop mode
-        // would retrigger the step again at the wrap; One-Shot must stay
-        // silent through and past it.
+        // One-Shot stays silent past the loop point.
         for (int block = 3; block < 18; ++block)
         {
             midi.clear();
@@ -667,13 +615,10 @@ private:
             transport.advance (blockSize);
         }
 
-        // Re-arm: stop then play again - TransportState::play() after
-        // stop() resets the sample clock to zero (same contract
-        // runPlayAfterStopRestartsFromTopTest already relies on), so this
-        // is a fresh block 0 in every sense.
+        // Re-arm: stop, then play from zero.
         transport.stop();
         midi.clear();
-        proc.processBlock (buffer, midi);   // released by the stop (nothing was sounding, so this is a no-op)
+        proc.processBlock (buffer, midi);   // released by the stop.
         expect (midi.isEmpty());
         transport.play();
 
@@ -703,13 +648,13 @@ private:
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: note-on (transport-start re-arm)
+        proc.processBlock (buffer, midi);   // block 0: note-on from the re-arm
         transport.advance (blockSize);
         midi.clear();
         proc.processBlock (buffer, midi);   // block 1: sustained
         transport.advance (blockSize);
         midi.clear();
-        proc.processBlock (buffer, midi);   // block 2: note-off - the first pass has now fully finished
+        proc.processBlock (buffer, midi);   // block 2: pass finished.
         expect (! collect (midi).empty());
         transport.advance (blockSize);
 
@@ -718,8 +663,7 @@ private:
         expect (midi.isEmpty());
         transport.advance (blockSize);
 
-        // No Play involved this time - a trigger alone starts a fresh
-        // one-shot pass while the transport just keeps running.
+        // A trigger alone starts a fresh pass.
         midi.clear();
         midi.addEvent (juce::MidiMessage::noteOn (1, 1, 1.0f), 20);
         proc.processBlock (buffer, midi);
@@ -743,15 +687,13 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
         proc.setParamValue (SequencerProcessor::oneShotParamId, 1.0f);
-        // A long-sustained step (3 of the pattern's 4 beats), same numbers
-        // as runStopReleasesAndStaysSilentTest, so it's still sounding
-        // when playback stops mid-step.
+        // Still sounding when playback stops.
         proc.setPattern ({ { 60, 0.0, 3.0, 1.0f } }, 4.0);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: note-on (transport-start re-arm)
+        proc.processBlock (buffer, midi);   // block 0: note-on from the re-arm
         expect (! collect (midi).empty());
         transport.advance (blockSize);
 
@@ -788,23 +730,17 @@ private:
         proc.setPlayHead (&transport);
         proc.prepareToPlay (sampleRate, blockSize);
         proc.setParamValue (SequencerProcessor::oneShotParamId, 1.0f);
-        // A step whose own decay (10 beats) far outlasts the pattern's own
-        // length (3.9 beats, deliberately NOT a multiple of one block's own
-        // 0.25-beat span) - the only way this note ever gets a note-off in
-        // One-Shot mode is the forced-note-off-at-the-pass-boundary path,
-        // never its own natural decay.
+        // Only the forced pass-end note-off can end this.
         proc.setPattern ({ { 60, 0.0, 10.0, 1.0f } }, 3.9);
 
         juce::AudioBuffer<float> buffer (0, blockSize);
         juce::MidiBuffer midi;
 
-        proc.processBlock (buffer, midi);   // block 0: note-on (transport-start re-arm)
+        proc.processBlock (buffer, midi);   // block 0: note-on from the re-arm
         expect (! collect (midi).empty());
         transport.advance (blockSize);
 
-        // Blocks 1 through 14 (beatsSincePass 0.25 .. 3.5) stay sustained -
-        // nothing near either the note's own (irrelevantly distant) decay
-        // or the 3.9-beat pass boundary yet.
+        // Blocks 1 to 14 stay sustained.
         for (int block = 1; block < 15; ++block)
         {
             midi.clear();
@@ -813,11 +749,7 @@ private:
             transport.advance (blockSize);
         }
 
-        // Block 15 covers beatsSincePass [3.75, 4.0) - clamped to the
-        // pattern's own 3.9-beat length, so the window actually used is
-        // [3.75, 3.9). The pass ends 0.15 beats in (sample
-        // round(0.15*800) = 120), where the still-sounding note must get
-        // its forced note-off.
+        // Pass ends at sample 120 of block 15.
         midi.clear();
         proc.processBlock (buffer, midi);
         auto events = collect (midi);
@@ -831,8 +763,7 @@ private:
         }
     }
 
-    // Plays `blocks` blocks of a 1-beat loop (4 blocks per pass) and returns
-    // the sample-absolute position of every note-on.
+    // Returns absolute note-on positions over a 1-beat loop.
     static std::vector<juce::int64> renderNoteOns (const std::vector<MidiNoteDescriptor>& pattern,
                                                    float chanceMod, int seed, int blocks)
     {
@@ -886,8 +817,7 @@ private:
         expect (ons != renderNoteOns ({ certain, coinFlip }, 0.0f, 43, blocks),
                 "a different Seed must skip different passes");
 
-        // Chance Mod +1 lifts a Chance 0 step to always; -1 drops a Chance 1
-        // step to never.
+        // Chance Mod can force always or never.
         MidiNoteDescriptor silent { 60, 0.0, 0.25, 1.0f };
         silent.chance = 0.0f;
         expect (renderNoteOns ({ silent }, 0.0f, 42, 40).empty(), "a Chance 0 step must never play");
@@ -936,7 +866,7 @@ private:
         int pitch;
     };
 
-    // Plays `blocks` blocks from beat 0 and returns every note event at its
+    // Plays `blocks` blocks from beat 0. Returns every note event at its
     // absolute sample. `setup` sets params before the first block.
     template <typename Setup>
     static std::vector<Hit> render (const std::vector<MidiNoteDescriptor>& pattern, double lengthBeats,
@@ -991,7 +921,7 @@ private:
 
     void runSwingTest()
     {
-        // 800 samples per beat, a step is 0.25 beat = 200 samples.
+        // 800 samples per beat. A step is 0.25 beat = 200 samples.
         const std::vector<MidiNoteDescriptor> pattern { step (0), step (1) };
         const auto straight = onsOf (render (pattern, 1.0, 4, [] (SequencerProcessor&) {}));
         expect (straight == std::vector<juce::int64> { 0, 200 }, "Swing 0 must not move any step");
@@ -1022,7 +952,7 @@ private:
 
     void runConditionTest()
     {
-        // A 1-beat loop is 4 blocks, so 8 passes are 32 blocks.
+        // A 1-beat loop is 4 blocks. So 8 passes are 32 blocks.
         const auto onsFor = [] (SequencerProcessor::Condition c)
         {
             auto s = step (0);
@@ -1075,14 +1005,12 @@ private:
         const auto off = pitchesOf (render (pattern, 1.0, 4, [] (SequencerProcessor&) {}));
         expect (off == std::vector<int> { 61, 66, 64 }, "Scale Off leaves every pitch alone");
 
-        // Choice 1 is Major. C#, a tie between C and D, goes down to C; F#
-        // between F and G goes down to F; E is in the scale.
+        // Major: ties snap down.
         const auto major = pitchesOf (render (pattern, 1.0, 4, [] (SequencerProcessor& p)
                                               { p.setParamValue (SequencerProcessor::scaleParamId, 1.0f); }));
         expect (major == std::vector<int> { 60, 65, 64 }, "Major snaps to the nearest tone, lower on a tie");
 
-        // Rooted at Key: D major has F# and C#, so D+1 (D#) snaps down to D,
-        // D+6 (G#) snaps down to G, D+4 (F#) stays.
+        // Rooted at D major.
         const auto dMajor = pitchesOf (render (pattern, 1.0, 4, [] (SequencerProcessor& p)
         {
             p.setParamValue (SequencerProcessor::keyParamId, 2.0f);
@@ -1179,8 +1107,7 @@ private:
 
     void runTieTest()
     {
-        // Steps 0 and 1 at the same pitch, step 0 tied: one note-on at 0,
-        // no events at step 1's start, one note-off after step 1's gate.
+        // Same pitch tied: one on, one off.
         auto tied = step (0);
         tied.link = 1;
         const auto same = render ({ tied, step (1) }, 1.0, 4, [] (SequencerProcessor&) {});
@@ -1209,8 +1136,7 @@ private:
 
     void runConditionFirstFromPlayStartTest()
     {
-        // Play from beat 2 of a 1-beat loop: song pass 2 is the first one
-        // heard, so First plays there and Not first plays every later pass.
+        // From beat 2, song pass 2 counts as First.
         const auto onsFrom = [] (SequencerProcessor::Condition c, double startBeats)
         {
             TransportState transport;
@@ -1269,8 +1195,7 @@ private:
             expectEquals (loaded.midiNotes[1].link, 1);
         }
 
-        // A Sequencer saved while Gate and Value existed loses them on load
-        // and keeps its MIDI ports.
+        // Old Gate and Value outs are stripped on load.
         NodeDescriptor old;
         old.kind = NodeKind::Sequencer;
         old.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
@@ -1292,8 +1217,7 @@ private:
 
     void runDecayModRangeMigrationTest()
     {
-        // A project or default preset saved before the 200% Decay change
-        // stores Decay Mod's range as +-1.2. Loading must widen it.
+        // Older saves store +-1.2: loading must widen.
         NodeDescriptor d;
         d.kind = NodeKind::Sequencer;
         ParamDescriptor decayMod;

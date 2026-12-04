@@ -32,14 +32,8 @@ namespace
 }
 
 /**
-    Offline, deterministic tests for ButtonMacroButtonProcessor, mirroring
-    NodeProcessorTests.cpp::runMacroTest's own style but adjusted for one
-    processor per button rather than one processor per whole node - see
-    ButtonMacroButtonProcessor.h's own class comment for why. Live-graph
-    wiring (two buttons resolving to two distinct real
-    AudioProcessorGraph nodes) is GraphModelTests.cpp's job, the same split
-    MidiSwitchProcessorTests.cpp/GraphModelTests.cpp::runMidiSwitchWiringTest
-    already establish.
+    Offline ButtonMacroButtonProcessor tests. Live wiring is
+    GraphModelTests.cpp's job.
 */
 class ButtonMacroButtonProcessorTests final : public juce::UnitTest
 {
@@ -92,8 +86,7 @@ private:
             expectWithinAbsoluteError (events[0].velocity, 1.0f, 1e-6f, "the fixed velocity should be 1.0");
         }
 
-        // Holding across a second block must not re-fire the Note On - only
-        // the actual press EDGE emits an event.
+        // Holding must not re-fire Note On.
         midi.clear();
         button.processBlock (buffer, midi);
         expect (collect (midi).empty(), "holding (no state change) must not re-emit a Note On on the next block");
@@ -111,7 +104,7 @@ private:
         juce::MidiBuffer midi;
 
         button.setDown (true);
-        button.processBlock (buffer, midi);   // the press block - covered by runPressTest above
+        button.processBlock (buffer, midi);   // the press block
 
         button.setDown (false);
         midi.clear();
@@ -128,8 +121,7 @@ private:
             expectEquals (events[0].pitch, 60, "the Note Off should target the same fixed pitch (60) as the Note On");
         }
 
-        // Staying released across a second block must not re-fire the Note
-        // Off either.
+        // Staying released must not re-fire Note Off.
         midi.clear();
         button.processBlock (buffer, midi);
         expect (collect (midi).empty(), "staying released (no state change) must not re-emit a Note Off");

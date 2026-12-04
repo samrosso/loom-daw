@@ -28,7 +28,7 @@ float MidiToControlProcessor::smoothingCoefficient (float ms, double sampleRate)
 }
 
 MidiToControlProcessor::MidiToControlProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses, like LfoProcessor
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
 }
 
@@ -70,7 +70,7 @@ void MidiToControlProcessor::removeHeld (int note) noexcept
 void MidiToControlProcessor::setPitchNote (int note) noexcept
 {
     pitchNote = note;
-    // Poly pressure follows the note Pitch shows, see the header.
+    // Poly pressure follows the Pitch note.
     if (pressureIsPoly)
         targets[aftertouch] = polyPressure[(size_t) note];
 }
@@ -81,7 +81,7 @@ void MidiToControlProcessor::handleMessage (const juce::MidiMessage& msg) noexce
     {
         const int note = juce::jlimit (0, 127, msg.getNoteNumber());
         pushHeld (note);
-        polyPressure[(size_t) note] = 0.0f;   // a fresh key press starts with no pressure
+        polyPressure[(size_t) note] = 0.0f;   // new press has no pressure
         setPitchNote (note);
         targets[velocity] = (float) msg.getVelocity() / 127.0f;
     }
@@ -89,8 +89,7 @@ void MidiToControlProcessor::handleMessage (const juce::MidiMessage& msg) noexce
     {
         const int note = juce::jlimit (0, 127, msg.getNoteNumber());
         removeHeld (note);
-        // Last-note priority: fall back to the newest note still held. With
-        // nothing held, Pitch keeps its last note, see the header.
+        // Last-note priority. Pitch holds once empty.
         if (heldCount > 0)
             setPitchNote (heldStack[(size_t) heldCount - 1]);
     }
@@ -136,8 +135,7 @@ void MidiToControlProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const int ccIndex = ccNumber.load (std::memory_order_relaxed);
     const float coef = smoothingCoefficient (smoothMs.load (std::memory_order_relaxed), hostRate);
 
-    // Derived targets. A Low/High move remaps the held note, and a CC Number
-    // change shows that controller's last value, without waiting for MIDI.
+    // Param edits apply without waiting for MIDI.
     const auto refreshDerivedTargets = [&]
     {
         if (pitchNote >= 0)
@@ -166,8 +164,7 @@ void MidiToControlProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         {
             const float t = targets[o];
             float v = t + coef * (current[o] - t);
-            // Land exactly, so a settled output is flat and the router skips
-            // per-sample delivery for it.
+            // Land exactly, so the router sees flat.
             if (std::abs (v - t) < 1.0e-6f)
                 v = t;
             current[o] = v;
@@ -181,7 +178,7 @@ void MidiToControlProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         if (outputCells[o] != nullptr)
         {
             outputCells[o]->numSamples = writable;
-            outputCells[o]->extrapolate = false;   // see the header's "router delivery" note
+            outputCells[o]->extrapolate = false;   // see the header
         }
         displayValues[o].store (current[o], std::memory_order_relaxed);
     }

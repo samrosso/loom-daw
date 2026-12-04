@@ -6,9 +6,7 @@ namespace loom
 
 namespace
 {
-// Independent Left/Right mono ins -> one stereo out — see
-// StereoMergerProcessor.h. The mirror image of StereoSplitter; pure
-// channel routing, no params.
+// See StereoMergerProcessor.h.
 void buildStereoMerger (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Left In", PortKind::Audio, PortDirection::In, 1 });

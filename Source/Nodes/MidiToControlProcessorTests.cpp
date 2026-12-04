@@ -18,7 +18,7 @@ namespace
 
     using M2C = MidiToControlProcessor;
 
-    // One processor with its own five cells. Each cell is 128 KB, so heap.
+    // Heap: each cell is 128 KB.
     struct Harness
     {
         M2C node;
@@ -56,7 +56,7 @@ namespace
     juce::MidiMessage on (int note, int velocity) { return juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity); }
     juce::MidiMessage off (int note) { return juce::MidiMessage::noteOff (1, note); }
 
-    // A route target that keeps the last value each delivery path handed it.
+    // Keeps the last delivered value per path.
     struct LastValueTarget final : public ParameterizedNode
     {
         float last = -999.0f;
@@ -142,7 +142,7 @@ private:
         h.run();
         expectEquals (h.last (M2C::pitch), 1.0f, "a High Note move remaps the held note");
 
-        // A repeated Note On for one pitch needs only one Note Off.
+        // A repeated Note On needs one Off.
         h.run (events ({ { on (50, 100), 0 }, { on (55, 100), 1 }, { on (50, 100), 2 }, { off (50), 3 } }));
         expectEquals (h.last (M2C::pitch), M2C::mapPitch (55, 48, 60), "the repeated pitch is gone from the stack");
     }
@@ -215,7 +215,7 @@ private:
         snap.routes[0].sourceValue = cell;
         snap.routes[0].baseValue = base;
         snap.routes[0].amount = 1.0f;
-        snap.routes[0].targetRange = { -1.0f, 1.0f };   // bipolar depth 0.5 * length 2: delivered == source
+        snap.routes[0].targetRange = { -1.0f, 1.0f };   // makes delivered == source
         snap.routes[0].sourceRange = { 0.0f, 1.0f };
         router.publish (std::move (snap));
 
@@ -234,7 +234,7 @@ private:
         block ({});
         expectWithinAbsoluteError (target.last, velocity, 1.0e-4f, "the hold after it");
 
-        // A Smooth glide must not overshoot either.
+        // A Smooth glide must not overshoot.
         node.setParamValue (M2C::smoothParamId, 5.0f);
         target.peak = -999.0f;
         const float louder = 100.0f / 127.0f;
@@ -275,7 +275,7 @@ private:
         }
         expectEquals (controlOuts, (int) M2C::numOutputs);
 
-        // The reloaded live node writes the router's cells.
+        // The reloaded node writes router cells.
         auto* live = reloaded.getGraphModel().getLiveProcessor (id);
         expect (live != nullptr);
         if (live == nullptr)

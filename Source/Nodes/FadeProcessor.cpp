@@ -27,11 +27,8 @@ void FadeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     auto in2 = getBusBuffer (buffer, true, 1);
     const int numSamples = buffer.getNumSamples();
 
-    // Read BOTH inputs into an independent scratch copy BEFORE writing Audio
-    // Out below — Audio Out aliases Audio In 1's buffer channels, the same
-    // aliasing hazard StereoMergerProcessor / AudioSwitchProcessor document.
-    // An input bus with fewer than 2 live channels (nothing connected) just
-    // contributes silence — no gain compensation.
+    // Copy inputs BEFORE writing: output aliases In 1.
+    // Unconnected inputs are silence.
     for (int ch = 0; ch < 2; ++ch)
     {
         if (in1.getNumChannels() > ch)
@@ -62,9 +59,7 @@ void FadeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {
         const float k = balance.getNextValue();
 
-        // Equal-power law — see FadeProcessor.h's DESIGN NOTE. p maps
-        // [-1, 1] -> [0, 1]; theta sweeps 0 -> pi/2; g1^2 + g2^2 == 1 for
-        // every k, so summed power stays constant across the whole sweep.
+        // Equal power: g1^2 + g2^2 == 1.
         const float p = (k + 1.0f) * 0.5f;
         const float theta = p * juce::MathConstants<float>::halfPi;
         const float g1 = std::cos (theta);

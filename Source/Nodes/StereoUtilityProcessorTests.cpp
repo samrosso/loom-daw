@@ -15,8 +15,7 @@ namespace
 
     using Utility = StereoUtilityProcessor;
 
-    // Feeds `numSamples` of per-sample L/R input through the processor and
-    // returns the last block's output.
+    // Returns the last block's output.
     juce::AudioBuffer<float> run (Utility& utility, int numSamples,
                                   const std::function<float (int64_t)>& left,
                                   const std::function<float (int64_t)>& right)

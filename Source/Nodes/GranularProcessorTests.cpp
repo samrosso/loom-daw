@@ -25,7 +25,7 @@ namespace
         return buffer;
     }
 
-    // 0 at the start, 1 at the end: lets a test read back where a grain is.
+    // Value is position, so grains are locatable.
     juce::AudioBuffer<float> rampSample (double seconds)
     {
         const int n = (int) (seconds * sampleRate);
@@ -41,8 +41,7 @@ namespace
         juce::MidiMessage message;
     };
 
-    // Drives one processor block by block, recording the left output and
-    // optionally feeding a live input signal.
+    // Drives blocks, recording left output.
     struct Harness
     {
         G granular;
@@ -53,7 +52,7 @@ namespace
         Harness()
         {
             granular.prepareToPlay (sampleRate, blockSize);
-            // 0 dB, flat envelope, centred: a test sees the grains themselves.
+            // 0 dB, flat envelope, centred.
             granular.setParamValue (G::gainParamId, 0.0f);
             granular.setParamValue (G::attackParamId, 0.0f);
             granular.setParamValue (G::sustainParamId, 1.0f);
@@ -63,9 +62,7 @@ namespace
 
         bool settled = false;
 
-        // Lets every smoothed param reach the value a test set, with no
-        // voice sounding and nothing recorded. Call it before switching
-        // Drone on; run() calls it once by itself otherwise.
+        // Settles smoothers. Call before enabling Drone.
         void settle()
         {
             settled = true;
@@ -241,8 +238,7 @@ public:
         {
             Harness h;
             h.granular.setSample (sineSample (100.0, 2.0), sampleRate);
-            // One grain at a time per voice keeps each voice at most 1.0, so
-            // a hard cut would step far past the bound below.
+            // One grain per voice. So a cut would exceed the bound.
             h.granular.setParamValue (G::densityParamId, 10.0f);
             std::vector<Input> notes;
             for (int i = 0; i <= G::numVoices; ++i)

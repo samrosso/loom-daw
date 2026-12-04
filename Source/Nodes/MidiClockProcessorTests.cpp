@@ -33,8 +33,7 @@ namespace
         juce::MidiMessage message;
     };
 
-    // Drives one clock through blocks against `transport` (or no play head
-    // at all), feeding `inputs` at absolute samples, collecting every note.
+    // Feeds `inputs` at absolute samples, collecting notes.
     struct Harness
     {
         TransportState transport;

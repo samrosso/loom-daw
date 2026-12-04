@@ -12,8 +12,7 @@ namespace
 {
 using P = MidiToControlProcessor;
 
-// MIDI to Control, see MidiToControlProcessor.h. MIDI In, five Control
-// Outs. Bend is the one bipolar output, so the ranges are per port.
+// Only Bend is bipolar, so ranges are per port.
 juce::Range<float> midiToControlPortRange (PortId port)
 {
     return port == P::portIdFor (P::bend) ? juce::Range<float> { -1.0f, 1.0f } : juce::Range<float> { 0.0f, 1.0f };
@@ -32,9 +31,7 @@ void buildMidiToControl (NodeDescriptor& d)
                               false, range.getStart(), range.getEnd() });
     }
 
-    // CC Number is stepped, so the node shows a select of controller
-    // numbers. Low/High Note are plain knobs shown as note names
-    // (paramFormat.ts), rounded by the processor, like MIDI Clock's Pitch.
+    // CC Number is a select; Low/High show note names.
     d.params.push_back ({ P::ccNumberParamId, "CC Number", (float) P::defaultCcNumber, { 0.0f, 127.0f }, true, std::nullopt, true });
     d.params.push_back ({ P::lowNoteParamId, "Low Note", (float) P::defaultLowNote, { 0.0f, 127.0f }, true });
     d.params.push_back ({ P::highNoteParamId, "High Note", (float) P::defaultHighNote, { 0.0f, 127.0f }, true });
@@ -42,7 +39,7 @@ void buildMidiToControl (NodeDescriptor& d)
     d.params.push_back (makeControlQualityParam());
 }
 
-// One router-owned cell per output, like Macro's one per knob.
+// One router cell per output.
 void restoreMidiToControl (juce::AudioProcessor& processor, const NodeDescriptor& d, ModulationRouter& router)
 {
     auto* node = dynamic_cast<P*> (&processor);

@@ -7,8 +7,7 @@ namespace loom
 
 namespace
 {
-    // Same per-sample one-pole as CompressorProcessor.cpp: reaches ~0.1% of
-    // the starting error after `seconds`.
+    // Same one-pole as CompressorProcessor.cpp.
     float onePoleCoeff (double sampleRate, float seconds) noexcept
     {
         if (sampleRate <= 0.0 || seconds <= 0.0f)
@@ -39,8 +38,7 @@ void LimiterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     capacity = lookaheadSamplesFor (maxLookaheadMs, sampleRate) + 1;
     for (auto& line : delayLine)
         line.assign ((size_t) capacity, 0.0f);
-    // One more than the window: a push lands before the expired front is
-    // popped, so the queue briefly holds window + 1 entries.
+    // One extra: pushes land before expiry pops.
     queueCapacity = capacity + 1;
     queueValue.assign ((size_t) queueCapacity, 1.0f);
     queueTime.assign ((size_t) queueCapacity, 0);
@@ -93,8 +91,7 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                        lookaheadSamplesFor (lookaheadMs.load (std::memory_order_relaxed), currentSampleRate));
     if (lookahead != activeLookahead)
     {
-        // Start the new window from the gain the old one had reached, so a
-        // Lookahead change mid-limiting doesn't jump to unity for a window.
+        // Keep the old gain, so lookahead changes don't jump.
         const auto startGain = activeLookahead < 0 ? 1.0f : releaseEnvelope;
         activeLookahead = lookahead;
         resetPipeline (startGain);
@@ -140,14 +137,13 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
         const auto held = queueValue[(size_t) queueHead];
 
-        // Release: follow a lower gain at once, recover toward a higher one.
+        // Release: follow a lower gain at once. Recover toward a higher one.
         if (held < releaseEnvelope)
             releaseEnvelope = held;
         else
             releaseEnvelope += (held - releaseEnvelope) * releaseCoeff;
 
-        // Moving average over the window smooths the attack across the
-        // lookahead.
+        // Moving average smooths the attack.
         boxSum += (double) releaseEnvelope - (double) boxRing[(size_t) boxPos];
         boxRing[(size_t) boxPos] = releaseEnvelope;
         boxPos = (boxPos + 1) % window;
@@ -167,7 +163,7 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         ++sampleCounter;
     }
 
-    // Any channels past stereo are not part of this node's port.
+    // Any channels past stereo are not in this port.
     for (int ch = numChannels; ch < block.getNumChannels(); ++ch)
         block.clear (ch, 0, numSamples);
 

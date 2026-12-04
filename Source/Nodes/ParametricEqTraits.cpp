@@ -8,14 +8,8 @@ namespace loom
 
 namespace
 {
-// 8-band parametric EQ — see ParametricEqProcessor.h. Six params per
-// band at ParametricEqProcessor::bandParamId (band, field), named
-// "Band N <Field>" so a MIDI mapping or automation lane reads
-// unambiguously; ParametricEqNode.tsx shows the short field name.
-// On/Type/Slope are stepped. Type's range (0..5) and Slope's (0..2)
-// follow BandType/Slope's declaration order, which
-// STEPPED_OPTION_LABELS["parametricEq"] must match. Freq and Q pick
-// up a log taper from isLogarithmicParamName's "freq"/"q" keywords.
+// Params are named "Band N <Field>" for lane clarity.
+// Type and Slope ranges follow their enum order.
 void buildParametricEq (NodeDescriptor& d)
 {
     using Eq = ParametricEqProcessor;
@@ -23,7 +17,7 @@ void buildParametricEq (NodeDescriptor& d)
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ 2, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
     d.params.push_back ({ Eq::outputGainParamId, "Output Gain", 0.0f, { Eq::outputGainRange.minDb, Eq::outputGainRange.maxDb }, true });
-    // See ParametricEqProcessor.h's Auto Gain DESIGN NOTE.
+    // See the Auto Gain DESIGN NOTE.
     d.params.push_back (Eq::makeAutoGainParam());
     for (int b = 0; b < Eq::numBands; ++b)
     {

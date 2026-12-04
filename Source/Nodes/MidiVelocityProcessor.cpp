@@ -7,7 +7,7 @@ namespace loom
 {
 
 MidiVelocityProcessor::MidiVelocityProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - pure MIDI effect
+    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
 {
 }
 
@@ -32,7 +32,7 @@ int MidiVelocityProcessor::mapVelocity (int incoming) const noexcept
 
 void MidiVelocityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // defensive, even with no audio buses - same as MidiTransposeProcessor
+    buffer.clear();   // defensive, even with no audio buses
 
     scratchOutput.clear();
 
@@ -40,8 +40,7 @@ void MidiVelocityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         const auto msg = metadata.getMessage();
 
-        // isNoteOn() is false for a velocity-0 Note On, so that Note Off
-        // in disguise falls through untouched, as it must.
+        // Velocity-0 Note Ons pass untouched.
         if (msg.isNoteOn())
         {
             const auto velocity = (juce::uint8) mapVelocity (msg.getVelocity());

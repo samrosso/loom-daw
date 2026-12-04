@@ -11,18 +11,8 @@
 namespace loom
 {
 
-/** Stereo in -> stereo out mixing utility backing NodeKind::StereoUtility:
-    mid/side width control, per-channel phase invert, and an output trim.
-    Hand-rolled mid/side math (no juce::dsp dependency) - Width=0 collapses
-    to mono (mid only), Width=1 is the untouched input, Width=2 exaggerates
-    the side signal for an extra-wide effect. Invert L/Invert R are hard
-    per-sample sign flips - same "float 0/1 toggle, no smoothing" precedent
-    as SamplerProcessor's Loop/One-Shot params, since a sign flip has no
-    meaningful "partway" state to ramp through.
-
-    The output also feeds a StereoAnalyzer (the Meter node's unit) for the
-    node's goniometer and correlation view (ui/src/nodes/StereoUtilityNode.tsx),
-    read on the message thread by the traits' pollState hook. */
+/** Width, phase invert and trim, NodeKind::StereoUtility.
+    Width 0 is mono, 1 untouched, 2 extra wide. */
 class StereoUtilityProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -30,7 +20,7 @@ public:
     static constexpr uint32_t invertLParamId = 2;
     static constexpr uint32_t invertRParamId = 3;
     static constexpr uint32_t trimGainParamId = 4;
-    // Trim Gain is dB - see DecibelRange.
+    // Trim Gain is dB, see DecibelRange.
     static constexpr DecibelRange trimGainRange { -24.0f, 12.0f, false };
 
     StereoUtilityProcessor();

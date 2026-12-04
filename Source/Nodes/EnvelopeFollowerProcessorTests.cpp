@@ -20,8 +20,7 @@ namespace
 
     using Follower = EnvelopeFollowerProcessor;
 
-    // One follower with its own output cell, fed whole blocks from a
-    // per-sample generator. The cell is 128 KB, so it lives on the heap.
+    // Follower plus its own heap output cell.
     struct Harness
     {
         Follower follower;
@@ -34,8 +33,7 @@ namespace
             follower.prepareToPlay (sampleRate, blockSize);
         }
 
-        // Runs `numSamples` of input (both channels from `left`/`right`) and
-        // returns the output of the block's last sample.
+        // Returns the last sample's output.
         float run (int numSamples, const std::function<float (int64_t)>& left,
                    const std::function<float (int64_t)>& right = {})
         {
@@ -126,7 +124,7 @@ private:
             expectWithinAbsoluteError (h.cell->samples[(size_t) i], Follower::mapToOutput (env, 0.0f, -60.0f), 1.0e-4f,
                                        "sample " + juce::String (i));
         }
-        // 10 ms in: one time constant, 1 - 1/e of full scale.
+        // 10 ms in: one time constant, `1 - 1/e` of full scale.
         expectWithinAbsoluteError (h.cell->samples[479], Follower::mapToOutput (1.0f - std::exp (-1.0f), 0.0f, -60.0f), 1.0e-3f);
 
         Harness instant;
@@ -214,7 +212,7 @@ private:
         expectEquals ((int) state.framesTotal, 20);
         expectWithinAbsoluteError (state.framesPerSecond, 200.0f, 1.0e-3f);
 
-        // The hop's largest output is its first sample's, which the cell holds.
+        // The cell holds the hop's largest, its first.
         expectWithinAbsoluteError (state.frameInput[0], 0.1f, 1.0e-6f, "input is the detector's pre-Gain level");
         expectWithinAbsoluteError (state.frameOutput[0], Follower::mapToOutput (0.1f, 6.0f, -60.0f), 1.0e-5f, "output after Gain");
         expectEquals (state.frameInput[10], 0.0f, "silent hop");

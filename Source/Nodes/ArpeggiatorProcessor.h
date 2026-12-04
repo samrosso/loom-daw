@@ -14,42 +14,17 @@ namespace loom
 {
 
 /**
-    MIDI-in, MIDI-out arpeggiator, backing NodeKind::Arpeggiator. Held notes
-    in, one note (or the whole chord, in Chord mode) per step out. Same
-    "single ordinary AudioProcessor, no audio buses" shape as ScaleFit and
-    MidiTranspose; every setting is an ordinary param (ProjectController::
-    buildDescriptor's NodeKind::Arpeggiator case), no bespoke bridge call.
+    MIDI-in, MIDI-out arpeggiator, NodeKind::Arpeggiator.
 
-    DESIGN NOTE, the clock: steps sit on a grid anchored at beat 0, step k
-    starting at k * stepBeats, plus a swing delay on odd k. While the
-    transport plays, the beat comes straight from the play head's ppq, so the
-    arp locks to bars and follows seeks and loop wraps with no state to
-    resync. While stopped it free-runs at the play head's tempo (120 BPM
-    with no play head) from its own beat counter, which carries on from the
-    last played beat so stopping mid-phrase does not stutter. A key press
-    that starts a new phrase (the play set going from empty to non-empty)
-    restarts that free counter at the press's own sample, so the first note
-    sounds immediately; while playing it waits for the next grid step
-    instead, the way a synced arp should. Each block renders a half-open
-    beat window, so consecutive blocks never fire the same step twice and a
-    jump never causes a catch-up burst.
+    DESIGN NOTE: step k sits at k * stepBeats from beat 0.
+    Playing follows ppq. Stopped free-runs at tempo.
+    A new phrase while stopped sounds immediately.
 
-    DESIGN NOTE, note lifetimes in samples: a fired note's Off is scheduled
-    as an absolute sample count (gate * the gap to the next step, converted
-    at the current tempo), not as a beat. A seek or a transport stop
-    therefore never strands a note, and every Off this node emits matches an
-    On it emitted. Re-firing a pitch that is still sounding (Gate 100%, one
-    held note) emits its Off first at the same sample, so the receiver sees
-    Off then On, never two Ons.
+    DESIGN NOTE: note Offs are scheduled in samples.
+    So seeks and stops never strand notes.
 
-    DESIGN NOTE, Latch: with Latch on, releasing keys does not remove notes
-    from the play set. A press after every key was released starts a fresh
-    set; a press while some key is still down adds to it. Turning Latch off
-    drops the play set back to the keys physically held right now.
-
-    Pattern positions are computed on demand from the sorted held list
-    (patternEntry), never built into a sequence buffer, so nothing here
-    allocates or grows with the octave range.
+    DESIGN NOTE: with Latch, releases keep notes.
+    A press after all keys lifted starts fresh.
 */
 class ArpeggiatorProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
@@ -62,7 +37,7 @@ public:
     static constexpr uint32_t swingParamId = 6;
     static constexpr uint32_t latchParamId = 7;
 
-    // Order MUST match ui/src/nodes/arpeggiatorShared.ts's MODE_LABELS.
+    // Order MUST match MODE_LABELS in arpeggiatorShared.ts.
     enum class Mode
     {
         Up = 0,
@@ -75,12 +50,11 @@ public:
     };
     static constexpr int numModes = 7;
 
-    // Rate index -> note value: 1/1, 1/2, 1/4, 1/8, 1/16, 1/32. Order MUST
-    // match arpeggiatorShared.ts's RATE_LABELS.
+    // 1/1 to 1/32. Order MUST match RATE_LABELS.
     static constexpr int numRates = 6;
     static constexpr int defaultRate = 4;   // 1/16
 
-    // Feel multiplies the rate's length: Straight, Dotted (x1.5), Triplet (x2/3).
+    // Straight, Dotted x1.5, Triplet x2/3.
     enum class Feel
     {
         Straight = 0,
@@ -95,18 +69,15 @@ public:
     static constexpr float maxGate = 1.0f;
     static constexpr float defaultGate = 0.5f;
 
-    // Swing 1.0 delays every odd step by half a step; ~0.67 is a triplet shuffle.
+    // 1.0 delays odd steps half a step.
     static constexpr float maxSwingStepFraction = 0.5f;
 
-    // Length of one step in beats for a Rate index and Feel. Static and pure
-    // so the tests can assert the table independently of the clock.
+    // Step length in beats. Pure, for tests.
     [[nodiscard]] static double stepLengthBeats (int rateIndex, Feel feel) noexcept;
 
-    // The pitch at pattern position `index` for `mode`, given `count` held
-    // pitches `sortedPitches` (ascending, or in press order for AsPlayed)
-    // spread over `octaves`. Random and Chord are not positional and fall
-    // back to Up here. Also reports which held note and which octave the
-    // entry came from, for the UI's step display.
+    // Pitch at pattern position `index`.
+    // `sortedPitches` is press-ordered for AsPlayed.
+    // Random and Chord fall back to Up.
     struct PatternEntry
     {
         int pitch = 0;
@@ -116,7 +87,7 @@ public:
     [[nodiscard]] static PatternEntry patternEntry (Mode mode, const int* sortedPitches, int count,
                                                     int octaves, uint64_t index) noexcept;
 
-    // Number of distinct positions in one cycle of `mode`'s pattern.
+    // Distinct positions in one pattern cycle.
     [[nodiscard]] static int patternLength (Mode mode, int count, int octaves) noexcept;
 
     ArpeggiatorProcessor();
@@ -128,14 +99,13 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
 
-    // --- UI step display (message thread reads, audio thread writes) ------
-    // Defined in NodeDisplayTypes.h, so NodeStateSnapshot.h needs no processor.
+    // --- UI step display, audio writes, message reads ---
+    // Types in NodeDisplayTypes.h, avoiding a processor include.
     static constexpr int maxDisplayNotes = kArpeggiatorMaxDisplayNotes;
     static constexpr int displayChord = kArpeggiatorDisplayChord;
     using DisplayState = ArpeggiatorDisplayState;
 
-    // Plain atomics, no hand-off: a reader that catches a half-updated set
-    // draws one stale frame, the same contract the spectrum readouts use.
+    // Plain atomics: a torn read is one stale frame.
     [[nodiscard]] DisplayState getDisplayState() const noexcept;
 
     const juce::String getName() const override { return "Arpeggiator"; }
@@ -171,10 +141,10 @@ private:
     {
         int pitch = 0;
         int channel = 1;
-        int64_t offAt = 0;   // absolute sample, see the lifetimes DESIGN NOTE
+        int64_t offAt = 0;   // absolute sample
     };
 
-    // Per-block snapshot of the params, read once at the top of processBlock.
+    // Param snapshot, read once per block.
     struct Settings
     {
         Mode mode = Mode::Up;
@@ -203,14 +173,14 @@ private:
     std::atomic<float> swing { 0.0f };
     std::atomic<int> latch { 0 };
 
-    // --- audio thread only ------------------------------------------------
+    // --- audio thread only ---
     double currentSampleRate = 44100.0;
-    NoteSet physical;   // keys down right now
-    NoteSet playSet;    // what the arp plays (== physical unless latched)
+    NoteSet physical;   // keys down right now.
+    NoteSet playSet;    // what the arp plays, latch included.
     uint32_t pressStamp = 0;
     bool latchWasOn = false;
 
-    // playSet as an ordered list (ascending, or press order for AsPlayed).
+    // playSet ordered ascending, or by press.
     std::array<int, 128> heldPitches {};
     std::array<float, 128> heldVelocity {};
     std::array<int, 128> heldChannel {};
@@ -226,18 +196,18 @@ private:
     int lastRandomIndex = -1;
     juce::Random random { 0x41525050 };
 
-    int64_t blockStartAbsolute = 0;   // samples rendered before this block
-    double blockBeat0 = 0.0;          // beat at sample 0 of this block
+    int64_t blockStartAbsolute = 0;   // samples before this block.
+    double blockBeat0 = 0.0;          // beat at its first sample.
     double beatsPerSample = 0.0;
-    double freeBeat = 0.0;            // free-running clock, beat at the next block's start
+    double freeBeat = 0.0;            // free clock at next block start
     bool clockPlaying = false;
 
     juce::MidiBuffer scratchOutput;
 
-    // --- UI display -------------------------------------------------------
+    // --- UI display ---
     std::atomic<int> displayCount { 0 };
     std::array<std::atomic<int>, (size_t) maxDisplayNotes> displayPitches {};
-    std::atomic<int> displayStep { -1 };   // heldIndex + 2 in the low byte, octave above; -1 idle
+    std::atomic<int> displayStep { -1 };   // heldIndex + 2 low byte, octave above; -1 idle
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArpeggiatorProcessor)
 };

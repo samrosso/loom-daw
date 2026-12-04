@@ -8,8 +8,7 @@ namespace
 {
 using F = FlangerProcessor;
 
-// Audio In -> Audio Out, plain params only. Same Sync/Rate pair as
-// Phaser (see PhaserTraits.cpp); ui/src/nodes/ModFxNode.tsx draws both.
+// Same Sync/Rate pair as Phaser. See ModFxNode.tsx.
 void buildFlanger (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

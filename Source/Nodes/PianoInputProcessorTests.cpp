@@ -9,14 +9,7 @@
 namespace loom
 {
 
-/**
-    Drives PianoInputProcessor's callback-hand-off path directly (calling
-    handleIncomingMidiMessage() the way a real juce::MidiInput device would,
-    per this class's own doc comment on why that override is public) rather
-    than through real hardware, which no CI machine can guarantee - the same
-    approach MidiControllerHubTests.cpp takes for the identical AbstractFifo
-    ring this processor copies.
-*/
+/** PianoInputProcessor driven directly, without hardware. */
 class PianoInputProcessorTests final : public juce::UnitTest
 {
 public:
@@ -51,13 +44,13 @@ public:
         fakeNowMs = 1000.0;
         expect (renderBlock (p, 480).empty(), "first callback: anchors, nothing queued");
 
-        // Two notes 2.5 ms and 7.5 ms into the next buffer period.
+        // Notes 2.5 and 7.5 ms into the period.
         fakeNowMs = 1002.5;
         p.handleIncomingMidiMessage (nullptr, juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100));
         fakeNowMs = 1007.5;
         p.handleIncomingMidiMessage (nullptr, juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100));
 
-        // The next callback, split into two 240-sample sub-blocks.
+        // Next callback, split into two sub-blocks.
         fakeNowMs = 1010.0;
         const auto first = renderBlock (p, 240);
         const auto second = renderBlock (p, 240);
@@ -67,7 +60,7 @@ public:
         expect (second.size() == 1 && second[0].first == 120 && second[0].second.getNoteNumber() == 62,
                 "7.5 ms in waits for the second sub-block, 120 samples in");
 
-        // Direct puts the same arrivals both at sample 0 of one block.
+        // Direct puts both at sample 0.
         p.setParamValue (PianoInputProcessor::timingParamId, 0.0f);
         p.handleIncomingMidiMessage (nullptr, juce::MidiMessage::noteOff (1, 60));
         p.handleIncomingMidiMessage (nullptr, juce::MidiMessage::noteOff (1, 62));
@@ -75,8 +68,7 @@ public:
         expect (direct.size() == 2 && direct[0].first == 0 && direct[1].first == 0, "Direct: everything at sample 0");
     }
 
-    // MIDI debug pass: a key or pedal held while the device closes must not
-    // ring forever downstream.
+    // Closing must release held keys and pedals.
     void runCloseReleasesHeldTest()
     {
         PianoInputProcessor p;
@@ -89,7 +81,7 @@ public:
         p.handleIncomingMidiMessage (nullptr, juce::MidiMessage::noteOff (1, 64));
         expectEquals ((int) renderBlock (p, 512).size(), 5, "the five messages pass through as before");
 
-        // Queued before the close, drained in the same block as the release.
+        // Queued before the close. Drained in the same block as the release.
         p.handleIncomingMidiMessage (nullptr, juce::MidiMessage::noteOn (2, 70, (juce::uint8) 100));
         p.closeDevice();
         const auto released = renderBlock (p, 512);
@@ -122,11 +114,10 @@ public:
     }
 
 private:
-    // Renders one block and returns every MIDI event that came out, paired
-    // with its sample offset.
+    // Returns events with their offsets.
     static std::vector<std::pair<int, juce::MidiMessage>> renderBlock (PianoInputProcessor& p, int numSamples)
     {
-        juce::AudioBuffer<float> buffer (1, numSamples);   // ignored - no audio buses
+        juce::AudioBuffer<float> buffer (1, numSamples);   // no audio buses
         juce::MidiBuffer midiOut;
         p.processBlock (buffer, midiOut);
 
@@ -143,10 +134,8 @@ private:
 
         constexpr int burstSize = 32;
 
-        // Push from a real background thread, as MidiControllerHubTests does,
-        // to exercise the single-producer/single-consumer boundary for real.
-        // Each message encodes its own push index in its controller value so
-        // ordering (not just count) can be verified.
+        // Real thread, to exercise the SPSC boundary.
+        // Controller values encode push order.
         std::thread midiThread ([&p]
         {
             for (int i = 0; i < burstSize; ++i)
@@ -175,9 +164,7 @@ private:
         PianoInputProcessor p;
         p.prepareToPlay (44100.0, 512);
 
-        // AbstractFifo's usable capacity is one less than its declared size
-        // (one slot is a full/empty sentinel) - fifoCapacity is 512, so 511
-        // fit. Push well past that in one go with no drain in between.
+        // Usable capacity is 511.
         constexpr int pushed = 700;
         constexpr int expectedKept = 511;
 
@@ -188,9 +175,7 @@ private:
         expectEquals ((int) drained.size(), expectedKept,
                       "an over-capacity burst keeps exactly the usable capacity and drops the rest without crashing");
 
-        // Verify order + sample-0 offset with a single boolean walk rather
-        // than 500+ individual assertions, same shape MidiControllerHubTests'
-        // own concurrency stress test uses.
+        // One walk, not 500 assertions.
         bool intactAndInOrder = true;
         for (int i = 0; i < (int) drained.size(); ++i)
             if (drained[(size_t) i].first != 0 || drained[(size_t) i].second.getNoteNumber() != i % 128)

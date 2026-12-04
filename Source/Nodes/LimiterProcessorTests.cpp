@@ -104,11 +104,7 @@ private:
 
     void runTransientTest()
     {
-        // A single full-scale spike after silence: with lookahead the gain
-        // ramps down before the spike reaches the output, so the spike's
-        // own sample comes out at the ceiling, and the samples before it are
-        // already attenuated (the ramp), rather than the spike being clipped
-        // flat on its own.
+        // A spike comes out at the ceiling, ramped into.
         LimiterProcessor limiter;
         limiter.setParamValue (LimiterProcessor::lookaheadParamId, 2.0f);
         limiter.setParamValue (LimiterProcessor::ceilingParamId, -6.0f);

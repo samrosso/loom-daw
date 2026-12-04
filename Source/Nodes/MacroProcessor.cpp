@@ -6,7 +6,7 @@ namespace loom
 {
 
 MacroProcessor::MacroProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see LfoProcessor.cpp's identical constructor
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
     for (auto& v : values)
         v.store (0.0f, std::memory_order_relaxed);
@@ -38,12 +38,7 @@ void MacroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         if (cell == nullptr)
             continue;
 
-        // Every sample gets the same value - this is a static source, so
-        // there is no per-sample curve to reproduce. Filling the whole
-        // block rather than only setting numSamples/last() is what lets
-        // ModulationRouter::deliverBlock's flatness gate recognize it as
-        // flat and take its cheap single-setParamValue path; see this
-        // class's own DESIGN NOTE.
+        // Fill the block so deliverBlock sees it flat.
         const float value = values[(size_t) knob].load (std::memory_order_relaxed);
 
         for (int i = 0; i < toWrite; ++i)
@@ -55,8 +50,7 @@ void MacroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
 void MacroProcessor::setParamValue (uint32_t paramId, float value)
 {
-    // paramId is the 1-based knob number - see this class's own comment.
-    // Unknown ids are a silent no-op, matching ParameterizedNode's contract.
+    // paramId is the 1-based knob; unknown ids ignored.
     const int knob = (int) paramId;
     if (knob < 1 || knob > maxKnobs)
         return;

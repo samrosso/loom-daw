@@ -11,7 +11,7 @@ namespace loom
 
 struct SourceValueBlock;
 
-/** One MIDI event of a frozen loop, `beat` beats after the loop start. */
+/** One frozen-loop MIDI event, relative to loop start. */
 struct FrozenMidiEvent
 {
     double beat = 0.0;
@@ -26,8 +26,7 @@ struct FreezeLoop
     double startBeats = 0.0;
     double lengthBeats = 0.0;
 
-    // One channel per Control Out port, as long as `audio`, with the
-    // router cell each one is written back into (null entries skipped).
+    // One channel per Control Out, with its router cell.
     juce::AudioBuffer<float> control;
     std::vector<SourceValueBlock*> controlCells;
 
@@ -35,34 +34,23 @@ struct FreezeLoop
 };
 
 /**
-    Pitch-preserving time stretch of a looping buffer, for the freeze player
-    at a tempo other than the render's. WSOLA, like AudioLoop's WsolaEngine,
-    but built for a loop and any channel count: reads wrap around the loop
-    end, so a wrap is not a discontinuity, and every grain's read position
-    comes straight from the transport, so nothing drifts.
-
-    Not shared with AudioLoop: WsolaEngine reads zeros past the buffer end
-    and is stereo only, and a freeze may span many channels (a Drum Kit's
-    pad outputs).
-
+    Pitch-preserving WSOLA for the freeze player.
+    Loop-aware and any channel count, unlike AudioLoop's.
     Audio thread only after prepare().
 */
 class FreezeLoopStretcher
 {
 public:
     static constexpr int grainLength = 1024;
-    static constexpr int hop = grainLength / 2;       // periodic Hann at 50% sums to exactly 1
+    static constexpr int hop = grainLength / 2;       // periodic Hann at 50% sums to 1
     static constexpr int searchRadius = 128;
     static constexpr int correlationLength = 128;
 
     void prepare (int numChannels);   // message thread, allocates
     void reset() noexcept;
 
-    /** Renders `numSamples` into `out`. `idealStart` is the loop position,
-        in source samples, that output sample 0 should play; `step` is how
-        many source samples each output sample moves on (the tempo) and
-        `natural` how many it reads per sample at the original pitch (the
-        sample-rate ratio). */
+    /** `idealStart` is the source position of output sample 0.
+        `step` is tempo, `natural` the rate ratio. */
     void render (const juce::AudioBuffer<float>& source, double idealStart, double step, double natural,
                  juce::AudioBuffer<float>& out, int numSamples) noexcept;
 
@@ -79,39 +67,21 @@ private:
     std::array<float, (size_t) (2 * searchRadius + correlationLength)> candidate {};
     std::array<float, (size_t) correlationLength> templ {};
 
-    int64_t outPos = 0;          // output index of the next sample render() emits
-    int64_t nextGrainOut = 0;    // output index where the next grain starts
-    double previousRead = 0.0;   // where the last grain really read from
+    int64_t outPos = 0;          // next output index.
+    int64_t nextGrainOut = 0;    // next grain start.
+    double previousRead = 0.0;   // last grain's real read.
     bool hasPrevious = false;
 };
 
 /**
-    Subgraph freeze, playback half. A hidden graph node that stands in for a
-    frozen target's outputs (GraphModel::setFreezePlayer). It loops one
-    rendered buffer of `lengthBeats` beats, phase locked to the transport:
-    song position `startBeats` plays the buffer's first sample.
+    Plays a frozen loop, phase locked to the transport.
+    The loop never changes: a re-render builds a new node.
 
-    The loop is handed over at construction and never changes, so the
-    audio thread reads it with no hand-off. A new render builds a new node.
+    DESIGN NOTE: other tempos stretch, preserving pitch.
+    DESIGN NOTE: MIDI and Control Outs are replayed.
+    Held notes release on stop or jump.
 
-    DESIGN NOTE, stretch rather than varispeed: at the render's own tempo
-    the loop is copied, resampled only if the device rate differs. At any
-    other tempo FreezeLoopStretcher keeps it beat locked at its own pitch.
-    Varispeed (the first version) kept it in sync too but moved its pitch
-    with every tempo change, like tape. The read position re-syncs to the
-    transport only when it has drifted by more than a few samples: a seek,
-    a loop wrap or a start.
-
-    DESIGN NOTE, MIDI and Control replay: the render also records the
-    target's MIDI Out and Control Out ports, so freezing no longer silences
-    them. MIDI events are stored in beats and replayed beat locked, so a
-    tempo change moves them with the audio. Control values are written each
-    block into the same router cells the frozen source wrote, so every
-    route reading them keeps working unchanged. The player releases every
-    note it started on a stop or a jump.
-
-    Silent while the transport is stopped. A stop ramps out over
-    declickSeconds; a start does not ramp in (see processBlock).
+    Silent while stopped.
 */
 class FreezePlayerProcessor final : public juce::AudioProcessor
 {
@@ -146,8 +116,7 @@ public:
     static constexpr double declickSeconds = 0.003;
     static constexpr double resyncToleranceSamples = 4.0;
 
-    // A step this close to 1 is the render's own tempo and rate: the loop
-    // length's rounding, not a real change. 1e-4 is 0.01% of the tempo.
+    // 0.01% of tempo counts as rounding, not change.
     static constexpr double exactStepTolerance = 1.0e-4;
 
 private:
@@ -171,8 +140,7 @@ private:
     bool stretching = false;
     double expectedStretchIdeal = 0.0;
 
-    // MIDI replay: where the last block ended, to spot a jump, and which
-    // notes this player holds (one bit per channel, per pitch).
+    // Last block end, and held notes.
     bool wasPlaying = false;
     double expectedLoopBeat = 0.0;
     std::array<uint16_t, 128> soundingChannels {};
@@ -181,15 +149,9 @@ private:
 };
 
 /**
-    Subgraph freeze, capture half. A temporary pure sink wired to the target's
-    output channels for one offline render (FreezeRenderer). It ignores the
-    first `skipSamples` it is fed, then copies the next `lengthSamples` into
-    a buffer allocated up front. Anything after that is ignored.
-
-    It also records the MIDI on its MIDI pin (the target's MIDI Out) for
-    `midiLength` samples from `midiSkip`, stamped with the sample offset
-    into that window. MIDI carries no plugin delay in the render plan, so
-    its window starts at the loop pass itself, not after the latency.
+    Temporary sink capturing one offline freeze render.
+    Skips `skipSamples`, then fills a preallocated buffer.
+    MIDI carries no latency, so its window differs.
 */
 class FreezeCaptureProcessor final : public juce::AudioProcessor
 {

@@ -16,7 +16,7 @@ namespace
 {
     using P = MidiSplitterProcessor;
 
-    // One block through a bare processor; returns each output's messages.
+    // One block, returning each output's messages.
     struct Harness
     {
         P splitter;
@@ -171,7 +171,7 @@ private:
                             juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100) });
         expect (hasNoteOn (out[0], 60) && hasNoteOn (out[1], 62), "soft to Out 1, hard to Out 2");
 
-        // Release velocity 127 would land on Out 2 if split again.
+        // Release velocity 127 would land on Out 2 if resplit.
         out = h.run ({ juce::MidiMessage::noteOff (1, 60, (juce::uint8) 127) });
         expect (hasNoteOff (out[0], 60) && ! hasNoteOff (out[1], 60), "Note Off follows the soft note to Out 1");
     }
@@ -187,7 +187,7 @@ private:
         out = h.run ({ juce::MidiMessage::noteOff (1, 64) });
         expect (hasNoteOff (out[1], 64) && ! hasNoteOff (out[0], 64), "its Note Off still goes to Out 2");
 
-        // A velocity-0 Note On is a Note Off too, and a stray one broadcasts.
+        // A velocity-0 Note On is a Note Off too. And a stray one broadcasts.
         out = h.run ({ juce::MidiMessage::noteOn (1, 30, (juce::uint8) 0) });
         expect (hasNoteOff (out[0], 30) && hasNoteOff (out[1], 30), "an unowned Note Off reaches every output");
     }
@@ -218,8 +218,7 @@ private:
         };
         expect (hasCc (out[1]) && ! hasCc (out[0]) && ! hasCc (out[2]), "a channel 5 CC routes like a channel 5 note");
 
-        // Without a Rest output, an unmatched channel is filtered out, and an
-        // unowned Note Off stays on its channel's outputs.
+        // Unmatched channels are filtered without Rest.
         h.set (P::channelParamBase + 2, 2.0f);
         auto more = h.run ({ juce::MidiMessage::noteOn (7, 50, (juce::uint8) 100),
                              juce::MidiMessage::noteOff (1, 40) });
@@ -245,8 +244,7 @@ private:
         expect (hasNoteOff (out[1], 62) && ! hasNoteOff (out[0], 62) && ! hasNoteOff (out[2], 62), "62's Off goes to Out 2 only");
         expect (hasNoteOff (out[0], 65) && ! hasNoteOff (out[1], 65), "65's Off goes to Out 1 only");
 
-        // 60 is still held on Out 1; playing it again must not take a
-        // second voice, or its one Note Off would release two.
+        // A held pitch must not take a second voice.
         out = h.run ({ juce::MidiMessage::noteOn (1, 60, (juce::uint8) 90),
                        juce::MidiMessage::noteOn (1, 67, (juce::uint8) 90) });
         expect (hasNoteOn (out[0], 60) && ! hasNoteOn (out[1], 60) && ! hasNoteOn (out[2], 60),
@@ -325,7 +323,7 @@ private:
             expectEquals (meta.samplePosition, 5, "sample position survives the hand-off");
         }
 
-        // The splitter is suspended (frozen) this pass: no replay.
+        // Frozen splitter: no replay.
         juce::MidiBuffer next;
         out2.processBlock (buffer, next);
         expect (next.isEmpty(), "with no new routed block the output stays silent");
@@ -387,7 +385,7 @@ private:
         const auto* key3 = desc != nullptr ? findParam (*desc, P::keyParamBase + 3) : nullptr;
         expect (key3 != nullptr && key3->defaultValue == 72.0f, "Out 3's split continues an octave above Out 2's");
 
-        // Out 3 carries a distinctive split, then Out 2 is removed.
+        // Mark Out 3's split, then remove Out 2.
         controller.setParam (splitter, P::keyParamBase + 3, 90.0f);
         const auto modPort = controller.setControlTarget (splitter, P::keyParamBase + 3, true);
         expect (modPort.has_value() && modPort->id > P::midiInPortId, "a mod port never takes an output or MIDI In id");

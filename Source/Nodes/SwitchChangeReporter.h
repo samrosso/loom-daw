@@ -12,26 +12,17 @@ namespace loom
 {
 
 /**
-    Automation record (the removed spec 2026-11-07-automation-record-design (git history), "Clips hook"): a Clips node's active-input changes, reported
-    from the audio thread with the song position they landed on.
+    Reports a Clips node's input changes for automation record.
 
-    Owned by MidiSwitchOutputProcessor and AudioSwitchProcessor. The
-    message thread turns reporting on when a switch take latches and off at
-    its close (setEnabled), and drains the queue on the 30Hz tick and before
-    every close. A lock-free single-producer single-consumer queue, a
-    juce::AbstractFifo like MidiControllerHub's; a full queue drops the
-    event rather than block the audio thread.
-
-    The audio side calls beginBlock() once a block before any switch,
-    noteSwitch() at each switch's sample offset, and endBlock() once the
-    block's switching is done. One change at most is reported per block:
-    the input in effect at the block's end, at the last switch's offset.
-    That is sample-exact for every landing the grid or the lane makes.
+    Audio thread produces into a lock-free FIFO.
+    The message thread enables and drains it.
+    Full queues drop. At most one change per block:
+    the final input, at the last switch's offset.
 */
 struct SwitchInputChange
 {
     double ppq = 0.0;
-    PortId port = 0;   // 0: nothing plays (Off or a Stop pick)
+    PortId port = 0;   // 0: nothing plays: Off or Stop
 };
 
 class SwitchChangeReporter

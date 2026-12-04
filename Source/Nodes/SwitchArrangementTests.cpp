@@ -58,7 +58,7 @@ namespace
             proc->setSwitchState (mode, 1, 1, rotation, {}, { 1, 2 });   // 1-beat grid
         }
 
-        // One block. `notes` go into input `port` (note-ons at their offsets).
+        // One block. `notes` go into input `port` at their offsets.
         void block (PortId port = 0, std::vector<MidiSwitchInputSlot::Event> notes = {},
                     std::vector<MidiSwitchInputSlot::Event> trigger = {})
         {
@@ -92,7 +92,7 @@ namespace
         }
     };
 
-    // --- AudioSwitch harness: 48kHz, 120 BPM (24000 samples a beat) ---
+    // --- AudioSwitch harness: 48kHz, 24000 samples a beat ---
     constexpr double audioRate = 48000.0;
     constexpr int audioBlock = 480;
 
@@ -142,11 +142,7 @@ namespace
     };
 }
 
-/**
-    Arrangement panel, phase 3: MidiSwitch and AudioSwitch following a
-    published arrangement lane. Driven offline with a bare TransportState,
-    the same style as MidiSwitchProcessorTests / AudioSwitchProcessorTests.
-*/
+/** Switches following an arrangement lane, offline. */
 class SwitchArrangementTests final : public juce::UnitTest
 {
 public:
@@ -178,7 +174,7 @@ private:
 
         beginTest ("MidiSwitch: entering an Auto segment plays the Sequence step at the song position");
         {
-            // One-beat steps anchored at bar 1: beat 3 is step 1 (input 2).
+            // One-beat steps anchored at bar 1: beat 3 is step 1, input 2.
             MidiRig rig (MidiSwitchMode::Sequence, { { 1, 1 }, { 2, 1 } });
             rig.proc->setArrangementLane (*makeLane ({ { 0.0, Auto, 0 }, { 1.0, In, 1 }, { 3.0, Auto, 0 } }, 8.0));
 
@@ -240,8 +236,7 @@ private:
             expectEquals (rig.proc.getActiveInput(), (PortId) 1);
             expectWithinAbsoluteError (rig.outL[(size_t) (2 * beat) + 1000], 1.0f, 1.0e-6f, "back at full level after the fade in");
 
-            // An equal-power fade over 384 samples moves at most ~pi/2/384
-            // per sample; a hard cut would step by 1.0.
+            // A fade steps far less than a hard cut.
             expect (rig.maxStep ((size_t) beat - 10, (size_t) beat + 500) < 0.01f, "no click fading out");
             expect (rig.maxStep ((size_t) (2 * beat) - 10, (size_t) (2 * beat) + 500) < 0.01f, "no click fading in");
         }

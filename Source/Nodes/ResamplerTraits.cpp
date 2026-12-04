@@ -11,16 +11,8 @@ namespace loom
 
 namespace
 {
-// Resampler node design: a feedback-safe "capture this chain's own
-// output, play it back as a one-shot" node - see
-// ResamplerProcessor.h and GraphTypes.h's own NodeKind::Resampler
-// comment. Capture's own params (Arm/Input Gain/Length) and
-// playback's (Play Gain/Start Offset/Loop/Section) share this one
-// params list with disjoint ids - see ResamplerProcessor.h's class
-// comment for why that's safe. Section starts at a single "None"
-// choice (range collapsed to {0, 0}) since a freshly-created node
-// has no sections yet - GraphModel::setResamplerSections widens it
-// as sections are recorded.
+// Capture and playback share one param list, disjoint ids.
+// Section starts as "None"; setResamplerSections widens it.
 void buildResampler (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -57,8 +49,7 @@ void pollResampler (const NodePollContext& ctx)
                                               ctx.descriptor.resamplerSelectedSection, playbackPosition });
 }
 
-// One ResamplerSection child per recorded take, array order == recording
-// order. Only samplePath persists the audio itself (see ResamplerSection).
+// One child per take, in recording order.
 void saveResampler (const NodeDescriptor& d, juce::ValueTree& vt)
 {
     vt.setProperty (VT::resamplerSelectedSection, d.resamplerSelectedSection, nullptr);
@@ -78,13 +69,10 @@ void saveResampler (const NodeDescriptor& d, juce::ValueTree& vt)
     }
 }
 
-// Each field read behind its own hasProperty guard: a tree written without
-// a given property loads back with ResamplerSection's own struct default.
+// Guarded reads keep struct defaults.
 void loadResampler (NodeDescriptor& d, const juce::ValueTree& vt)
 {
-    // `Snap` (param id 3) was removed by the length-slicing rework (see
-    // ResamplerProcessor.h's note at that id). A project saved before it
-    // still carries the child; drop it so the node never shows a dead control.
+    // Drop the removed `Snap` param.
     d.params.erase (std::remove_if (d.params.begin(), d.params.end(),
                                     [] (const ParamDescriptor& p) { return p.id == 3; }),
                     d.params.end());
@@ -106,8 +94,7 @@ void loadResampler (NodeDescriptor& d, const juce::ValueTree& vt)
             section.startSeconds = static_cast<double> (child.getProperty (VT::resamplerSectionStartSeconds));
         if (child.hasProperty (VT::resamplerSectionLengthBeats))
             section.lengthBeats = static_cast<double> (child.getProperty (VT::resamplerSectionLengthBeats));
-        // Absent for anything saved before the bars-wide waveform canvas; 0
-        // is exactly the "fall back to lengthBeats" value the node handles.
+        // Absent in old saves: 0 falls back to lengthBeats.
         if (child.hasProperty (VT::resamplerSectionNominalLengthBeats))
             section.nominalLengthBeats = static_cast<double> (child.getProperty (VT::resamplerSectionNominalLengthBeats));
         if (child.hasProperty (VT::resamplerSectionSourceBpm))
@@ -117,14 +104,8 @@ void loadResampler (NodeDescriptor& d, const juce::ValueTree& vt)
         if (child.hasProperty (VT::resamplerSectionPreRollSeconds))
             section.preRollSeconds = static_cast<double> (child.getProperty (VT::resamplerSectionPreRollSeconds));
 
-        // Pre-rework sections: one file per segment, laid out as
-        // [pre-roll head][musical body], with startSeconds absent,
-        // durationSeconds covering the WHOLE file (head included) and
-        // preRollSeconds naming how much of that head there was. That is a
-        // session file holding one segment whose musical start sits at
-        // preRollSeconds, so the layouts map onto each other with no data
-        // loss. A reworked section always writes startSeconds, even as 0,
-        // so this can never misfire on one that starts at its session's head.
+        // Legacy sections: one file per segment, mapped
+        // losslessly. New ones always write startSeconds.
         if (! child.hasProperty (VT::resamplerSectionStartSeconds) && section.preRollSeconds > 0.0)
         {
             section.startSeconds = section.preRollSeconds;
@@ -135,9 +116,7 @@ void loadResampler (NodeDescriptor& d, const juce::ValueTree& vt)
     }
 }
 
-// Section count is not sent separately; the frontend derives it from the
-// "Section" param's range, which GraphModel::setResamplerSections keeps in
-// step with this array.
+// The frontend derives count from the "Section" range.
 void writeResamplerBridge (const NodeDescriptor& d, juce::DynamicObject& obj, bool)
 {
     obj.setProperty ("resamplerSelectedSection", d.resamplerSelectedSection);

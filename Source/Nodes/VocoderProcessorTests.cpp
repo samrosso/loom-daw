@@ -27,8 +27,7 @@ namespace
 
     Signal silence() { return [] (int64_t) { return 0.0f; }; }
 
-    // Feeds `carrier` into bus 0 and `modulator` into bus 1 for `numBlocks`
-    // blocks and returns the left output of the last `keepBlocks` blocks.
+    // Returns left output of the last `keepBlocks` blocks.
     std::vector<float> render (VocoderProcessor& v, const Signal& carrier, const Signal& modulator,
                                int numBlocks, int keepBlocks = 4)
     {
@@ -67,7 +66,7 @@ namespace
         return x.empty() ? 0.0f : (float) std::sqrt (sum / (double) x.size());
     }
 
-    // Amplitude of the `hz` component of `x` (Goertzel).
+    // Amplitude of the `hz` component of `x`, by Goertzel.
     float toneAmplitude (const std::vector<float>& x, float hz)
     {
         const auto w = juce::MathConstants<double>::twoPi * hz / sampleRate;
@@ -173,7 +172,7 @@ private:
 
     void runSpectralFollowTest()
     {
-        // Carrier holds 500 Hz and 3 kHz; the modulator only 3 kHz.
+        // Carrier holds 500 Hz and 3 kHz. The modulator only 3 kHz.
         V v;
         prepare (v);
         const auto a = sine (500.0f, 0.3f);
@@ -183,15 +182,13 @@ private:
         const auto passed = toneAmplitude (out, 3000.0f);
         const auto blocked = toneAmplitude (out, 500.0f);
         expect (passed > 0.01f, "3 kHz passes: " + juce::String (passed));
-        // Default 16 bands cross at -3 dB, so the carrier still leaks
-        // through the active bands' skirts: 20 dB is the honest bar.
+        // Band skirts leak, so 20 dB is the bar.
         expect (passed > blocked * 10.0f, "500 Hz is >20 dB down: " + juce::String (passed) + " vs " + juce::String (blocked));
     }
 
     void runFormantTest()
     {
-        // Carrier holds 1 kHz and 2 kHz; the modulator 1 kHz. 32 bands, so
-        // an octave away sits well outside the band skirts.
+        // 32 bands keep an octave outside the skirts.
         const auto a = sine (1000.0f, 0.3f);
         const auto b = sine (2000.0f, 0.3f);
         const Signal carrier = [&] (int64_t n) { return a (n) + b (n); };

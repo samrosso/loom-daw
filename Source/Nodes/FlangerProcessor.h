@@ -12,31 +12,14 @@
 namespace loom
 {
 
-/** Stereo in -> stereo out flanger backing NodeKind::Flanger.
+/** Stereo flanger, NodeKind::Flanger.
 
-    One short modulated delay line per channel, mixed with the dry signal
-    into a comb filter whose notches sweep as the delay moves. Feedback
-    writes the delayed output back into the line: positive sharpens the
-    comb into the metallic "jet" sound, negative gives the hollow flange.
+    DESIGN NOTE: custom, juce::dsp::Chorus can't reach flanger delays.
+    DESIGN NOTE: Delay is the sweep's shortest point.
+    Depth adds up to 5 ms. Stereo offsets the right LFO.
+    DESIGN NOTE: read precedes write, stable under |Feedback| < 1.
 
-    DESIGN NOTE, custom: JUCE has no flanger class, and juce::dsp::Chorus
-    cannot reach flanger delays (its centre delay bottoms out at 1 ms with
-    depth scaled on top) nor run a separate LFO phase per channel.
-
-    DESIGN NOTE, sweep: delay = Delay + Depth * sweepMs * (1 + lfo) / 2
-    with a sine lfo in [-1, 1], so Delay is the shortest point of the sweep
-    and Depth 1 adds up to sweepMs (5 ms) on top. The right channel's LFO
-    runs Stereo turns ahead of the left's. The line is ModFxDelayLine
-    (Hermite read, shared with ChorusProcessor), never shorter than
-    minDelaySamples, so the read never touches the sample being written.
-
-    DESIGN NOTE, feedback: the line's read is taken before this sample's
-    write, so the loop delay is the line delay itself and the loop is
-    stable for any |Feedback| < 1. Capped at +-0.9 like Chorus and Phaser.
-
-    Depth, Delay, Feedback, Stereo and Mix are ModulatableParams. Rate is a
-    plain atomic (it only sets the phase increment). Sync and the synced
-    Rate are handled by ModFxLfo, shared with PhaserProcessor. */
+    Rate is an atomic; others are ModulatableParams. */
 class FlangerProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:

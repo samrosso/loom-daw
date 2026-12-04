@@ -12,11 +12,8 @@ namespace
     constexpr double sampleRate = 44100.0;
     constexpr int blockSize = 512;
 
-    // The offline process buffer is always 4 channels wide (two stereo
-    // input buses; the stereo output bus aliases channels 0/1). Channels
-    // 0/1 are Audio In 1, 2/3 are Audio In 2 — getBusBuffer views the same
-    // ranges. Must be called fresh before every processBlock(): the output
-    // write overwrites channels 0/1, so a re-fill is required each block.
+    // Channels 0/1 are In 1, 2/3 In 2.
+    // Refill each block: output overwrites 0/1.
     void fillDc (juce::AudioBuffer<float>& buffer, float in1, float in2)
     {
         for (int i = 0; i < buffer.getNumSamples(); ++i)
@@ -28,11 +25,7 @@ namespace
         }
     }
 
-    // Process `numBlocks` blocks at a fixed Balance, refilling both inputs
-    // with the same DC before every block, and return the final block's
-    // output (process buffer channels 0/1). numBlocks = 12 * 512 samples is
-    // well past ModulatableParam's 20 ms (mode 0) ramp at this rate, so the
-    // returned block is fully settled at the target Balance.
+    // Returns the last block, well past the ramp.
     juce::AudioBuffer<float> renderSettledDc (FadeProcessor& fade, float balance,
                                               float in1, float in2, int numBlocks = 12)
     {
@@ -52,17 +45,7 @@ namespace
     }
 }
 
-/**
-    Offline, deterministic render tests for FadeProcessor — drive
-    processBlock() directly with known buffers, no live AudioProcessorGraph
-    and no playhead (Fade needs neither). This is the correctness gate for
-    the equal-power crossfade; manual listening is not accepted.
-
-    The equal-power sweep test is what actually distinguishes this node from
-    a linear crossfade: independent unit-amplitude noise into both inputs
-    keeps the output level roughly flat across the whole Balance sweep,
-    where a linear law would show a clear ~0.71x mid-sweep dip.
-*/
+/** FadeProcessor tests. Noise sweep checks equal power. */
 class FadeProcessorTests final : public juce::UnitTest
 {
 public:
@@ -86,8 +69,7 @@ private:
         FadeProcessor fade;
         fade.prepareToPlay (sampleRate, blockSize);
 
-        // In2 = -1.0 is the opposite of In1 = 1.0, so any leakage of In2
-        // would pull the output away from 1.0.
+        // In2 opposes In1, so leakage shows.
         auto out = renderSettledDc (fade, -1.0f, 1.0f, -1.0f);
 
         for (int i = 0; i < blockSize; i += 64)
@@ -124,8 +106,7 @@ private:
         FadeProcessor fade;
         fade.prepareToPlay (sampleRate, blockSize);
 
-        // Settle hard left with two very different DC inputs, so any snap in
-        // the gain pair shows as a large adjacent-sample step in the output.
+        // Hard left first, so any snap shows.
         renderSettledDc (fade, -1.0f, 1.0f, -1.0f);
 
         fade.setParamValue (1, 1.0f);   // full opposite end, single call
@@ -140,8 +121,7 @@ private:
         for (int i = 1; i < blockSize; ++i)
             maxStep = juce::jmax (maxStep, std::abs (buffer.getSample (0, i) - buffer.getSample (0, i - 1)));
 
-        // A hard snap would step the full ~2.0 output swing in one sample;
-        // a ~20 ms ramp keeps each step well under 0.05.
+        // A snap would step ~2.0 at once.
         expect (maxStep < 0.05f,
                 "no adjacent-sample jump should exceed 0.05 (gains ramp, they don't snap) — saw "
                     + juce::String (maxStep));

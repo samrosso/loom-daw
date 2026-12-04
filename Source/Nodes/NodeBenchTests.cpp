@@ -43,17 +43,14 @@ namespace
 {
     constexpr double benchSampleRate = 44100.0;
     constexpr int benchBlockSize = 256;
-    // One 256-sample block at 44.1 kHz, in microseconds: the budget each
-    // per-block figure below is expressed against.
+    // One block's time budget, microseconds.
     constexpr double blockBudgetUs = 1.0e6 * benchBlockSize / benchSampleRate;
 
     constexpr int warmupBlocks = 300;
     constexpr int blocksPerRep = 2000;
     constexpr int numReps = 9;
 
-    // No-op stereo in/out node, only here so the graph-overhead estimate
-    // measures AudioProcessorGraph's own per-node dispatch rather than any
-    // real DSP.
+    // No-op node, to measure graph dispatch overhead.
     class NullProcessor final : public juce::AudioProcessor
     {
     public:
@@ -82,9 +79,7 @@ namespace
         void setStateInformation (const void*, int) override {}
     };
 
-    // Median of numReps timed runs of `blocksPerRep` calls, in microseconds
-    // per call. Median rather than mean so one scheduler hiccup in a rep
-    // cannot skew the figure.
+    // Median, so one scheduler hiccup can't skew.
     double medianUsPerCall (const std::function<void()>& fn)
     {
         for (int i = 0; i < warmupBlocks; ++i)
@@ -106,11 +101,8 @@ namespace
 
     enum class Signal { Music, Silent };
 
-    // A deterministic stand-in for real program material: a sine plus a
-    // little broadband noise, a different pitch per channel pair so no two
-    // channels are identical. Channels at or above `liveChannels` stay
-    // silent, which is exactly what AudioProcessorGraph hands a node for an
-    // unconnected input.
+    // Deterministic sine plus noise, per pair pitch.
+    // Dead channels stay silent, like unconnected inputs.
     void fillSource (juce::AudioBuffer<float>& source, Signal signal, int liveChannels)
     {
         source.clear();
@@ -136,10 +128,7 @@ namespace
         std::function<void()> perBlock;
     };
 
-    // Runs `processor` in isolation for the configured number of blocks and
-    // returns the median microseconds per block, with the cost of refilling
-    // the work buffer each block (needed because most nodes write in place)
-    // measured separately and subtracted.
+    // Median block time, minus the buffer refill cost.
     double benchProcessor (juce::AudioProcessor& processor, int numChannels, const CaseOptions& options)
     {
         processor.setRateAndBufferSizeDetails (benchSampleRate, benchBlockSize);
@@ -181,8 +170,7 @@ namespace
         return juce::jmax (0.0, total - base);
     }
 
-    // Chain of `numNodes` no-op stereo nodes between graph IO nodes, median
-    // microseconds per block through the whole graph.
+    // Graph of `numNodes` no-op nodes, time per block.
     double benchGraphChain (int numNodes)
     {
         juce::AudioProcessorGraph graph;
@@ -259,16 +247,9 @@ namespace
 }
 
 /**
-    Offline per-kind cost benchmark for the native audio nodes, not a
-    pass/fail test: it records microseconds per 256-sample block at 44.1 kHz
-    for each processor run in isolation, and expresses each as a percent of
-    the 5.8 ms block budget.
-
-    Gated on the `--bench-nodes` command-line flag (Main.cpp runs only the
-    "LoomBench" category for it) so the ordinary `--run-tests` pass, which
-    runs every registered UnitTest, skips it entirely and adds no assertions
-    or run time. Results are written to loom.log and to
-    <temp>/loom-bench-nodes.txt, since Loom.exe's stdout is not capturable.
+    Per-kind node cost benchmark, not pass/fail.
+    Runs only with --bench-nodes.
+    Writes loom.log and <temp>/loom-bench-nodes.txt.
 */
 class NodeBenchTests final : public juce::UnitTest
 {
@@ -288,11 +269,8 @@ public:
 private:
     juce::String report;
 
-    // MixerProcessor::processBlock was restructured (pair-outer with a
-    // constant-gain fast path) purely for speed and must stay bit-identical.
-    // This drives it and a verbatim copy of the previous sample-outer loop
-    // with the same moving levels, a modulation ramp, a mute and full-scale
-    // random input on all 32 channels, and compares every output sample.
+    // The optimized Mixer must stay bit-identical.
+    // Compared against a copy of the old loop.
     void runMixerParity()
     {
         constexpr int numPairs = MixerProcessor::maxInputs;
@@ -340,7 +318,7 @@ private:
             {
                 mutedThree = false;
                 mixer.setParamValue (MixerProcessor::muteParamBase + 4, 0.0f);
-                ref[3].setTargetValue (1.0f);   // storedLevel for pair 3 was never changed: unity
+                ref[3].setTargetValue (1.0f);   // pair 3 stays unity
             }
             if (block % 5 == 0)
             {
@@ -403,8 +381,7 @@ private:
         report << "NodeBench: 44100 Hz, 256 samples, budget " << juce::String (blockBudgetUs, 1) << " us\n";
         runMixerParity();
 
-        // LevelTapProcessor: audio (true peak off / on), loud and silent
-        // input, then MIDI mode with and without a note-on per block.
+        // LevelTapProcessor, audio and MIDI modes.
         {
             LevelTapProcessor tap (LevelTapProcessor::Mode::Audio, 2, false);
             row ("LevelTap audio, tp off, music", benchProcessor (tap, 2, {}));
@@ -434,7 +411,7 @@ private:
             row ("LevelTap midi, note-on every block", benchProcessor (tap, 0, o));
         }
 
-        // MixerProcessor: 32-channel bus, 4 live inputs (8 channels).
+        // 32-channel bus, 4 live inputs.
         {
             MixerProcessor mixer;
             CaseOptions o; o.liveChannels = 8;
@@ -446,8 +423,7 @@ private:
             row ("Mixer, silent", benchProcessor (mixer, 32, o));
         }
 
-        // SamplerProcessor: a 5 s looped stereo sample loaded, idle and with
-        // 1 and 4 voices sounding.
+        // 5 s looped sample, 0, 1 and 4 voices.
         for (int voices : { 0, 1, 4 })
         {
             SamplerProcessor sampler;
@@ -468,10 +444,7 @@ private:
                  us);
         }
 
-        // DrumKitProcessor: all 16 pads loaded with the 5 s stereo sample and
-        // all 16 hit every sixteenth at 140 BPM, so every pad retriggers
-        // through its steal fade four times a beat. Once on the mix, once
-        // with half the pads on their own ports.
+        // All pads retrigger four times a beat.
         for (bool halfOnPorts : { false, true })
         {
             DrumKitProcessor kit;
@@ -502,8 +475,7 @@ private:
                  benchProcessor (kit, DrumKitProcessor::numOutputChannels, o));
         }
 
-        // SequencerProcessor: 16 steps over a 4 beat loop, transport playing
-        // and stopped.
+        // 16 steps, playing and stopped.
         for (bool playing : { true, false })
         {
             TransportState transport;
@@ -533,7 +505,7 @@ private:
             row ("Filter, default, silent", benchProcessor (filter, 2, o));
         }
 
-        // CurveLfoProcessor: five-point drawn curve, publishing to a cell.
+        // Five-point curve, publishing to a cell.
         {
             CurveLfoProcessor lfo;
             auto cell = std::make_unique<SourceValueBlock>();
@@ -544,14 +516,13 @@ private:
             row ("CurveLfo, 5 points", benchProcessor (lfo, 0, {}));
         }
 
-        // MeterProcessor, default (Level) view.
+        // MeterProcessor, default view.
         {
             MeterProcessor meter;
             row ("Meter, Level view, music", benchProcessor (meter, 2, {}));
         }
 
-        // Every remaining native audio/control node at default settings,
-        // on its own full bus width, so the table ranks all kinds.
+        // Remaining nodes at defaults, full bus width.
         {
             auto busWidth = [] (juce::AudioProcessor& p)
             {
@@ -645,8 +616,7 @@ private:
                          benchProcessor (p, busWidth (p), o));
                 }
 
-            // The other waveforms, and the 4x oversampled FM path (channel
-            // 0 of the work buffer is FM In, fed the music signal).
+            // Other waveforms and 4x oversampled FM.
             auto oscCase = [&] (const juce::String& name, int wave, int notes, int unison, float fmAmount)
             {
                 OscillatorProcessor p;
@@ -672,7 +642,7 @@ private:
             oscCase ("Oscillator sine FM, 6 notes, unison 1", 0, 6, 1, 1.0f);
             oscCase ("Oscillator saw FM, 6 notes, unison 7", 3, 6, 7, 1.0f);
 
-            // The overhaul's stages on top of the 6-note unison 7 saw.
+            // On top of the 6-note unison saw.
             auto overhaulCase = [&] (const juce::String& name, std::initializer_list<std::pair<uint32_t, float>> params)
             {
                 OscillatorProcessor p;
@@ -699,7 +669,7 @@ private:
                                                                             { O::driftParamId, 0.5f } });
         }
 
-        // Graph dispatch overhead: slope of a chain of no-op nodes.
+        // Graph dispatch: slope of no-op chains.
         {
             const double few = benchGraphChain (8);
             const double many = benchGraphChain (64);

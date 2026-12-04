@@ -6,10 +6,9 @@ namespace loom
 {
 
 MidiRecorderProcessor::MidiRecorderProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - pure MIDI effect
+    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
 {
-    // Sized once, here, never resized again - see the header's own comment
-    // on capturedEvents for why this lives on the heap rather than inline.
+    // Sized once, never again.
     capturedEvents.resize (maxCapturedEvents);
 }
 
@@ -23,7 +22,7 @@ void MidiRecorderProcessor::releaseResources() {}
 
 void MidiRecorderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // defensive, even with no audio buses - same precedent MidiTransposeProcessor::processBlock sets
+    buffer.clear();   // defensive, even with no audio buses
 
     auto* playHead = getPlayHead();
     const auto position = playHead != nullptr ? playHead->getPosition()
@@ -36,24 +35,15 @@ void MidiRecorderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const bool shouldCapture = armed.load (std::memory_order_relaxed) && transportPlaying && haveTransportInfo;
     const bool jumped = jumpDetector.update (position, buffer.getNumSamples());
 
-    // DESIGN NOTE, arrangement panel held-state audit: a take stores
-    // absolute ppq. A loop wrap or seek mid-take made later events land
-    // back at the top of the take, on top of what was already recorded,
-    // and could put the end before the start. The take now keeps running
-    // forward: each jump adds the skipped distance to jumpBeatOffset, so
-    // recorded beats stay continuous, the same way an audio Recorder's
-    // samples simply keep flowing through a wrap.
+    // DESIGN NOTE: takes store absolute ppq.
+    // Jumps add jumpBeatOffset, keeping beats continuous.
     if (shouldCapture && wasCapturing && jumped)
         jumpBeatOffset += lastCaptureEndPpq - *ppqOpt;
 
     if (shouldCapture && ! wasCapturing)
     {
         jumpBeatOffset = 0.0;
-        // Rising edge: a fresh take starts here - reset everything a reader
-        // (finalizeActiveTake(), or a live UI poll) might still be looking
-        // at from a previous take. See class DESIGN NOTE for why the
-        // generation bump, not just the count reset, is the signal a live
-        // counter watches for.
+        // Rising edge: reset for a fresh take.
         capturedEventCount.store (0, std::memory_order_relaxed);
         captureOverflowed.store (false, std::memory_order_relaxed);
         recordedSamples.store (0, std::memory_order_relaxed);
@@ -63,32 +53,22 @@ void MidiRecorderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
     else if (! shouldCapture && wasCapturing)
     {
-        // Deliberately does NOT read ppq here: TransportState::stop() resets
-        // its own sample clock to 0 as part of its two-button-transport
-        // contract (see that class's own comment), and that reset can
-        // easily have already happened by the time THIS block runs (a plain
-        // "stop, then process one more block" sequence, exactly what every
-        // real call site here does). Reading ppq on this block would
-        // therefore often read back 0 instead of the real position capture
-        // actually stopped at. captureEndBeatPosition is instead kept
-        // continuously up to date below, every block WHILE capture is
-        // active - by the time this falling edge fires, it already holds
-        // the correct value from the last actively-capturing block.
+        // No ppq read here: Stop already reset it to 0.
+        // captureEndBeatPosition updates while capturing instead.
         recording.store (false, std::memory_order_relaxed);
     }
     wasCapturing = shouldCapture;
 
     if (shouldCapture)
     {
-        // Exact inverse of PianoRollProcessor::processBlock's
-        // samplesPerBeat = (60/bpm) * sampleRate.
+        // Inverse of PianoRoll's samplesPerBeat.
         const double beatsPerSample = *bpmOpt / (60.0 * currentSampleRate);
 
         for (const auto metadata : midi)
         {
             const auto msg = metadata.getMessage();
             if (! msg.isNoteOn() && ! msg.isNoteOff())
-                continue;   // CC/pitch-bend/etc pass through uncaptured - only note pitch/timing is this node's concern
+                continue;   // only notes are captured
 
             const double eventBeat = *ppqOpt + jumpBeatOffset + static_cast<double> (metadata.samplePosition) * beatsPerSample;
 
@@ -105,23 +85,17 @@ void MidiRecorderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         recordedSamples.fetch_add (buffer.getNumSamples(), std::memory_order_relaxed);
 
-        // See this function's "falling edge" comment above for why this is
-        // updated every capturing block rather than read once when capture
-        // stops - this is what makes captureEndBeatPosition reliable by the
-        // time the falling edge observes it.
+        // Updated each block, see the falling edge.
         lastCaptureEndPpq = *ppqOpt + static_cast<double> (buffer.getNumSamples()) * beatsPerSample;
         captureEndBeatPosition.store (lastCaptureEndPpq + jumpBeatOffset, std::memory_order_relaxed);
     }
 
-    // MIDI Out is always the unmodified passthrough signal - see
-    // NodeKind::MidiRecorder's own comment for why this is deliberate.
-    // `midi` is never cleared/rebuilt/swapped above, only read - passthrough
-    // is structurally guaranteed by that, not merely documented.
+    // MIDI Out is the untouched input.
 }
 
 void MidiRecorderProcessor::setParamValue (uint32_t paramId, float value)
 {
-    // Deliberately side-effect-free - see class DESIGN NOTE, "arm lifecycle".
+    // Side-effect free: restore calls this too.
     if (paramId == armParamId)
         armed.store (value >= 0.5f, std::memory_order_relaxed);
 }
@@ -129,7 +103,7 @@ void MidiRecorderProcessor::setParamValue (uint32_t paramId, float value)
 bool MidiRecorderProcessor::armAndPrepare()
 {
     if (takeInFlight)
-        return true;   // already have a take ready/in-flight - idempotent, see header comment
+        return true;   // already ready or in flight
 
     takeInFlight = true;
     return true;
@@ -141,18 +115,8 @@ MidiRecorderProcessor::FinalizeResult MidiRecorderProcessor::finalizeActiveTake(
     if (! takeInFlight)
         return result;
 
-    // The falling edge (shouldCapture -> false) is detected INSIDE
-    // processBlock() itself, same as RecorderProcessor's own writer
-    // lifetime hand-off (see its header's DESIGN NOTE) - bounded wall-clock
-    // wait for the audio thread to have actually observed it and stopped
-    // `recording`, rather than draining while a concurrent audio callback
-    // might still be actively appending to capturedEvents. A no-op wait if
-    // the falling edge already fired (the common case, since every real
-    // call site here processes one more block after stopping/disarming
-    // before calling this). Message-thread only, never called from
-    // processBlock, so a brief wait here is the same allowed exception
-    // §2.3's "wall-clock-bounded spinning" rule carves out - same 250ms
-    // bound RecorderProcessor::finalizeActiveTake() uses.
+    // Wait up to 250ms for audio to stop capturing.
+    // Message thread only, so waiting is allowed.
     const auto deadline = juce::Time::getMillisecondCounter() + 250;
     while (recording.load (std::memory_order_relaxed) && juce::Time::getMillisecondCounter() < deadline)
         juce::Thread::sleep (1);
@@ -210,9 +174,7 @@ std::vector<MidiNoteDescriptor> MidiRecorderProcessor::pairEvents (
 {
     std::vector<MidiNoteDescriptor> notes;
 
-    // Local, fresh-every-call scratch - see class DESIGN NOTE, "note
-    // pairing", for why this needn't be member state. -1 means "no note
-    // currently open at this pitch."
+    // -1 means no open note.
     std::array<double, 128> openStartBeat;
     std::array<float, 128> openVelocity {};
     openStartBeat.fill (-1.0);
@@ -231,8 +193,7 @@ std::vector<MidiNoteDescriptor> MidiRecorderProcessor::pairEvents (
         {
             if (openStartBeat[pitch] >= 0.0)
             {
-                // Same-pitch retrigger with no note-off in between - close
-                // the earlier instance right here, at this note-on's start.
+                // Retrigger closes the earlier instance.
                 MidiNoteDescriptor note;
                 note.pitch = ev.pitch;
                 note.startBeat = openStartBeat[pitch];
@@ -247,7 +208,7 @@ std::vector<MidiNoteDescriptor> MidiRecorderProcessor::pairEvents (
         else
         {
             if (openStartBeat[pitch] < 0.0)
-                continue;   // stray note-off with no matching note-on - ignore
+                continue;   // stray note-off: ignore
 
             MidiNoteDescriptor note;
             note.pitch = ev.pitch;
@@ -259,9 +220,7 @@ std::vector<MidiNoteDescriptor> MidiRecorderProcessor::pairEvents (
         }
     }
 
-    // Force-close anything still open when capture stopped - mirrors
-    // PianoRollProcessor's own "force note-off for anything still sounding"
-    // convention.
+    // Force-close notes still open at stop.
     for (int pitch = 0; pitch < 128; ++pitch)
     {
         if (openStartBeat[(size_t) pitch] >= 0.0)

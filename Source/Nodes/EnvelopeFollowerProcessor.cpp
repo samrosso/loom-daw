@@ -9,12 +9,10 @@ namespace loom
 
 namespace
 {
-// Below this the envelope counts as silence: -200 dB, far under any Floor,
-// and it keeps a long Release tail from crawling through denormals.
+// -200 dB floor, also avoiding denormals.
 constexpr float silenceAmplitude = 1.0e-10f;
 
-// Largest detector input taken as a level: a peak amplitude or a mean
-// square, far past any real signal yet with room left before float overflow.
+// Largest accepted level, safe from float overflow.
 constexpr float maxDetectorInput = 1.0e30f;
 } // namespace
 
@@ -67,8 +65,7 @@ void EnvelopeFollowerProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const float attackCoef = coefficientFor (attackMs.load (std::memory_order_relaxed), hostRate);
     const float releaseCoef = coefficientFor (releaseMs.load (std::memory_order_relaxed), hostRate);
 
-    // A Mode switch carries the envelope across instead of restarting it:
-    // the detector holds an amplitude in Peak mode, a power in RMS mode.
+    // Convert the envelope across Mode switches.
     if (rms != detectorIsPower)
     {
         detector = rms ? detector * detector : std::sqrt (detector);
@@ -100,9 +97,7 @@ void EnvelopeFollowerProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
                 in = juce::jmax (in, std::abs (buffer.getReadPointer (ch)[i]));
         }
 
-        // A NaN or infinity from a broken upstream counts as silence. The
-        // one-pole state below would otherwise hold it for good, and the
-        // router would pass it to every target.
+        // NaN or inf counts as silence, else it sticks.
         if (! (in <= maxDetectorInput))
             in = 0.0f;
 
@@ -114,9 +109,7 @@ void EnvelopeFollowerProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         if (i < cellCapacity)
             outputCell->samples[(size_t) i] = mapToOutput (rms ? std::sqrt (env) : env, gain, floor);
 
-        // Display only, see the "display history" DESIGN NOTE. mapToOutput
-        // rises with the envelope, so the hop's largest envelope maps to its
-        // largest output.
+        // Display only.
         hopInputMax = juce::jmax (hopInputMax, in);
         hopEnvelopeMax = juce::jmax (hopEnvelopeMax, env);
         if (++displayHopPhase >= displayHopSize)

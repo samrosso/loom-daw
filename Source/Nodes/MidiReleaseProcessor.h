@@ -12,37 +12,18 @@
 namespace loom
 {
 
-// What one MIDI cable currently holds down at its receiver. Written by the
-// cable's LevelTapProcessor as messages pass through, read by a
-// MidiReleaseProcessor once the cable is gone. The reader always runs in a
-// later render pass than the writer's last one: the tap is removed from the
-// graph in the same message-thread call that adds the release node, and a
-// pass never mixes two plans. MidiStateTracker's atomics keep the hand-off
-// well defined across the worker threads that may render either node.
+// What one cable holds down at its receiver.
+// The reader runs in a later pass than the writer.
 using MidiHeldNotes = MidiStateTracker;
 
 /**
-    A short-lived graph node that releases what a removed MIDI cable left
-    held at its receiver.
+    Releases what a removed MIDI cable left held.
 
-    DESIGN NOTE: every MIDI cable runs through a LevelTapProcessor, and
-    removing the cable removes the tap, so whatever the source was holding
-    (a key down, the sustain pedal) never gets its release: a hosted synth
-    or Sampler keeps sounding. GraphModel::unwireLiveConnection, removeNode
-    and clear add one of these, connected straight to the receiver, before
-    the tap goes. On its first block it sends a Note Off for every held note,
-    Sustain/Sostenuto Off where those pedals were down and a centred bend
-    where the cable left the pitch bent, at sample 0, then
-    stays silent. GraphModel::retireFinishedMidiReleases removes it once
-    isFinished(), from the ~30 Hz tick.
+    DESIGN NOTE: removing the tap would strand notes and pedals.
+    This node sends releases once, then is retired.
 
-    Why a new node rather than keeping the tap alive: the tap's graph id is
-    derived from its EdgeId, and undo, a renumbering removal or a project
-    reload rewires the same EdgeId at once. A separate id space keeps the
-    two apart.
-
-    Why exact Note Offs rather than CC 123: All Notes Off would also cut
-    notes the receiver gets from its other cables.
+    Separate ids: rewiring reuses the same EdgeId.
+    Exact Note Offs, since CC 123 cuts other cables.
 */
 class MidiReleaseProcessor final : public juce::AudioProcessor
 {
@@ -54,7 +35,7 @@ public:
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
     using juce::AudioProcessor::processBlock;
 
-    // Message thread: true once the release went out.
+    // Message thread: true once released.
     [[nodiscard]] bool isFinished() const noexcept { return finished.load (std::memory_order_acquire); }
 
     const juce::String getName() const override { return "MIDI Release"; }

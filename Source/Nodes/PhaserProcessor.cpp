@@ -48,8 +48,7 @@ void PhaserProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                                              rateBeats.load (std::memory_order_relaxed));
     const int stages = stagesForIndex (juce::jlimit (0, maxStagesIndex, stagesIndex.load (std::memory_order_relaxed)));
 
-    // Stages that sat idle still hold whatever they last ran, possibly
-    // long ago. Wake them clean; the stages that kept running keep theirs.
+    // Idle stages hold stale state: wake them clean.
     if (activeStages >= 0 && stages > activeStages)
         for (auto& channel : allpassState)
             std::fill (channel.begin() + activeStages, channel.begin() + stages, 0.0f);
@@ -79,7 +78,7 @@ void PhaserProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             const float dry = samples[i];
             auto& state = allpassState[(size_t) ch];
 
-            // Transposed direct form II: y = a*x + s, s = x - a*y.
+            // Transposed direct form II: `y = a*x + s, s = x - a*y`.
             float x = dry + fbNow * feedbackState[(size_t) ch];
             for (int s = 0; s < stages; ++s)
             {

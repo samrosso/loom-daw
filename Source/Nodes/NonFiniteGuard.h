@@ -7,15 +7,9 @@
 namespace loom
 {
 
-// DESIGN NOTE: a recursive DSP node (feedback delay, FDN tank, IIR/SVF
-// state, allpass chain) that once sees a NaN or Inf keeps circulating it
-// until the next prepareToPlay, so one bad sample from upstream silenced or
-// broke the node for the rest of the session. Each such node checks its
-// output once per block with this and, on failure, clears its own state
-// and the block. Audio thread safe: no allocation, one pass over the data.
-//
-// The sum of squares runs in double: no float sample can overflow it, so
-// only a real NaN or Inf in the block makes it non-finite.
+// DESIGN NOTE: recursive DSP keeps NaN or Inf forever.
+// Nodes check output and clear state. RT safe.
+// Double sum can't overflow from float samples.
 [[nodiscard]] inline bool bufferIsFinite (const juce::AudioBuffer<float>& buffer) noexcept
 {
     double sum = 0.0;

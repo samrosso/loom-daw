@@ -7,19 +7,10 @@
 namespace loom
 {
 
-/** Stereo in -> independent Left/Right mono outs, backing
-    NodeKind::StereoSplitter. No params, no DSP — pure channel routing,
-    letting the two channels feed separate downstream chains.
+/** Stereo to two mono outs, NodeKind::StereoSplitter.
 
-    DESIGN NOTE, mono output buses: the first node with more than one audio
-    OUTPUT bus where the buses are mono rather than stereo (BandSplitter's
-    three OUTPUT buses are each stereo; Oscillator's mono "FM In" is an
-    INPUT). GraphModel::audioChannelRangeForPort's declaration-order
-    cumulative sum handles this the same way regardless of bus width, so no
-    GraphModel changes were needed — same precedent BandSplitterProcessor.h's
-    own "multi-output buses" DESIGN NOTE documents. Output bus 0 (Left)
-    aliases the same process-block buffer channel as the main input bus's
-    channel 0, same as any ordinary in-place effect. */
+    DESIGN NOTE, mono output buses: Left aliases input channel 0.
+*/
 class StereoSplitterProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -48,12 +39,7 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
-    // Scratch copy of the input, sized once in prepareToPlay, never
-    // reallocated on the audio thread — same precedent BandSplitterProcessor's
-    // scratch buffers and SaturationProcessor::dryBuffer already establish. Needed
-    // because output bus 0 (Left) aliases the input's own channel 0, so the
-    // Right output must be read from a copy taken before that alias is
-    // overwritten.
+    // Sized once. Right reads before Left overwrites.
     juce::AudioBuffer<float> inputScratch;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StereoSplitterProcessor)

@@ -12,16 +12,13 @@ namespace
 {
     constexpr float halfPi = juce::MathConstants<float>::halfPi;
 
-    // At most one switch per grid crossing (Manual/Random), one per Sequence step boundary, or one
-    // per Trigger In Note On this block — bounded the same way
-    // MidiSwitchInputSlot::maxEvents bounds a block's captured MIDI, so
-    // this array is fixed-size with no allocation.
+    // Bounds switches per block: fixed array, no allocation.
     constexpr int maxSwitchEventsPerBlock = 64;
 }
 
 juce::AudioProcessor::BusesProperties AudioSwitchProcessor::busesFor (Signal signalKind)
 {
-    // Control: no audio buses at all, see MathProcessor.cpp.
+    // Control: no audio buses, see MathProcessor.cpp.
     if (signalKind == Signal::Control)
         return {};
 
@@ -78,29 +75,22 @@ void AudioSwitchProcessor::publishSchedule (const ScheduleSnapshot& next) noexce
 
 void AudioSwitchProcessor::setParamValue (uint32_t paramId, float value)
 {
-    // Fade is a plain atomic, not part of the schedule snapshot.
+    // Fade is a plain atomic. Not part of the schedule snapshot.
     if (paramId == fadeMsParamId)
     {
         fadeSeconds.store (juce::jlimit (0.0f, maxFadeMs, value) / 1000.0f, std::memory_order_relaxed);
         return;
     }
 
-    // ModSwitch inputs: router delivery (or the base value with no cable).
+    // ModSwitch inputs: router delivery, else the base value.
     if (isInputParamId (paramId))
     {
         controlInputs[(size_t) (paramId - inputParamBase - 1)].setTargetValue (juce::jlimit (-1.0f, 1.0f, value));
         return;
     }
 
-    // Same rationale as MidiSwitchOutputProcessor::setParamValue: Mode/Grid
-    // are real ParamDescriptors riding the generic setParam/ParamKnob path,
-    // but this processor's own resolution logic reads them out of the
-    // published schedule snapshot each block rather than as separate
-    // atomics — so a bare setParam() call (e.g. undo/redo replaying just a
-    // param write, with no accompanying setSwitchState() call) still needs
-    // to push a full resolved snapshot, preserving whatever
-    // rotation/weights/inputs the last real setSwitchState() call
-    // published and changing only the one field this call is about.
+    // Mode and Grid live in the schedule snapshot.
+    // A bare param write must republish it.
     auto snapshot = lastSchedule;
 
     if (paramId == modeParamId)
@@ -137,9 +127,7 @@ void AudioSwitchProcessor::setSwitchState (AudioSwitchMode mode, int gridNumerat
     ScheduleSnapshot snapshot;
     snapshot.mode = mode;
 
-    // Same unit contract as MidiSwitchOutputProcessor::setSwitchState:
-    // gridNumerator/gridDenominator express the grid directly as a
-    // fraction of a beat.
+    // The grid is a fraction of a beat.
     const double beats = gridDenominator > 0 ? static_cast<double> (gridNumerator) / static_cast<double> (gridDenominator)
                                               : 4.0;
     snapshot.gridLengthBeats = juce::jmax (0.0625, beats);
@@ -170,9 +158,7 @@ PortId AudioSwitchProcessor::resolveNextInput (const ScheduleSnapshot& schedule)
     if (schedule.inputPortCount <= 0)
         return 0;
 
-    // Manual queue always wins as a one-off override, in any mode — see
-    // GraphTypes.h's AudioSwitchMode comment (mirrors MidiSwitchMode's
-    // own). Consumed (cleared) so it only ever lands once.
+    // Manual queue wins in any mode, consumed once.
     const auto queued = manualQueue.exchange (0, std::memory_order_acq_rel);
     if (queued == switchStopPortId)
     {
@@ -190,19 +176,15 @@ PortId AudioSwitchProcessor::resolveNextInput (const ScheduleSnapshot& schedule)
                 stoppedByUser = false;
                 return queued;
             }
-        // A queued input that no longer exists (port removed after it was
-        // queued) is dropped cleanly: falling through to the mode's own
-        // resolution below would make Rotation advance to its NEXT step
-        // (early, onto the wrong input) or Random re-pick. Keep whatever's
-        // already active.
+        // Queued input no longer exists: keep current.
+        // Falling through would advance Rotation early.
         return currentActiveInput != 0 ? currentActiveInput
                                        : (schedule.inputPortCount > 0 ? schedule.inputPorts[0] : 0);
     }
 
     if (schedule.mode == AudioSwitchMode::Random)
     {
-        // Same cold-start fix MidiSwitch's own Random branch needed: no
-        // weights authored yet must still randomize uniformly, not freeze.
+        // No weights yet must still randomize uniformly.
         if (schedule.weightCount <= 0)
             return schedule.inputPortCount > 0 ? schedule.inputPorts[(size_t) random.nextInt (schedule.inputPortCount)] : 0;
 
@@ -225,15 +207,13 @@ PortId AudioSwitchProcessor::resolveNextInput (const ScheduleSnapshot& schedule)
         return schedule.weights[(size_t) (schedule.weightCount - 1)].inputPort;
     }
 
-    // Manual mode: nothing automated resolves a new input - keep whatever's
-    // already active (or the first declared input if nothing's active yet).
+    // Manual: keep active, else the first input.
     return currentActiveInput != 0 ? currentActiveInput : schedule.inputPorts[0];
 }
 
 PortId AudioSwitchProcessor::sequenceInputAt (const ScheduleSnapshot& schedule, double ppq, double* stepEndBeat) const noexcept
 {
-    // Same cold-start fallback the old Rotation mode had: an empty authored
-    // list still walks every declared input instead of freezing.
+    // An empty list walks every input.
     const bool authored = schedule.rotationCount > 0;
     const auto cursor = switchSequenceAt (
         authored ? schedule.rotationCount : schedule.inputPortCount,
@@ -260,7 +240,7 @@ void AudioSwitchProcessor::snapRailsTo (PortId port) noexcept
         rails[(size_t) r].phase.setCurrentAndTargetValue (0.0f);
     }
 
-    // port 0 (Off, arrangement panel) leaves every rail idle: silence.
+    // Port 0 means Off: all rails idle.
     if (port != 0)
     {
         rails[0].port = port;
@@ -277,8 +257,7 @@ float AudioSwitchProcessor::railGain (const Rail& rail) const noexcept
 {
     const float p = rail.phase.getCurrentValue();
 
-    // A settled fading-in rail is the steady state: gain exactly 1, no
-    // transcendental per sample (see processBlock's render loop).
+    // Settled rail: gain exactly 1, no trig.
     if (rail.risingToOne && ! rail.phase.isSmoothing())
         return 1.0f;
 
@@ -325,31 +304,9 @@ void AudioSwitchProcessor::switchToSilence() noexcept
     activeInput.store (0, std::memory_order_relaxed);
 }
 
-// Equal-power multi-rail crossfade — see this file's own class comment for
-// the overall design. EVERY rail ramps its own `phase` 0->1 over the same
-// Fade window; a rail's applied gain is sin(phase*pi/2) while
-// incoming (risingToOne, heading toward full presence) or cos(phase*pi/2)
-// while outgoing (heading toward silence). Because both curves are driven
-// off the SAME 0->1 shape through a different trig function, sin(phase*pi/2)
-// and cos(phase*pi/2) are true mirror images of each other at every sample
-// throughout the fade — that keeps summed power (sin^2+cos^2 == 1) constant
-// through the WHOLE fade, unlike a plain linear amplitude crossfade.
-//
-// Retargeting is what lets several switches land inside one crossfade
-// window without a single-sample jump. When a switch arrives:
-//   - the rail carrying the CURRENT input (if any) flips to fading-out,
-//   - the rail already carrying the NEW input (if any — it must be fading
-//     out from an earlier switch) flips back to fading-in,
-//   - otherwise an idle rail starts fresh as the new incoming rail.
-// A role flip preserves the rail's exact current gain via the co-function
-// identity cos(halfPi - x) == sin(x): if it was producing sin(p*halfPi)
-// before, starting the flipped phase at exactly (1 - p) reproduces the same
-// gain as cos((1-p)*halfPi), then ramps toward 1 (i.e. silence or full
-// presence) with no jump. Three rails mean the third distinct switch inside
-// one window retargets continuously instead of snapping an audible cut; a
-// FOURTH switch inside one window (all three rails busy, none carrying the
-// new target) falls back to snapping the quietest rail — the unavoidable
-// cut is then as small as possible.
+// Equal-power crossfade: In is sin, out cos.
+// Role flips restart phase at `1 - p`.
+// A fourth rail snaps the quietest.
 void AudioSwitchProcessor::switchActiveInput (PortId next) noexcept
 {
     if (next == currentActiveInput || next == 0)
@@ -368,8 +325,7 @@ void AudioSwitchProcessor::switchActiveInput (PortId next) noexcept
             idleRail = r;
     }
 
-    // Flip the rail carrying the current input (if any) to fading-out,
-    // preserving its exact gain via the co-function identity.
+    // Fade out the current rail, gain preserved.
     if (incomingRail != -1)
     {
         const float p = rails[(size_t) incomingRail].phase.getCurrentValue();
@@ -382,9 +338,7 @@ void AudioSwitchProcessor::switchActiveInput (PortId next) noexcept
     int targetRail = railWithNext;
     if (targetRail != -1)
     {
-        // The new target is already on a rail (it must be fading out, since
-        // next != currentActiveInput and the incoming rail carries the
-        // current input). Flip it back to fading-in with gain continuity.
+        // Target already fading out: flip back.
         const float p = rails[(size_t) targetRail].phase.getCurrentValue();
         rails[(size_t) targetRail].risingToOne = true;
         rails[(size_t) targetRail].phase.reset (currentSampleRate, fadeSecondsThisBlock);
@@ -395,10 +349,7 @@ void AudioSwitchProcessor::switchActiveInput (PortId next) noexcept
     {
         if (idleRail == -1)
         {
-            // All rails busy and none carries the new target — a fourth
-            // distinct switch inside one window. Snap the rail with the
-            // smallest current gain (closest to silent) so the unavoidable
-            // cut is as small as possible.
+            // All busy: snap the quietest rail.
             idleRail = 0;
             float smallestGain = std::abs (railGain (rails[0]));
             for (int r = 1; r < numRails; ++r)
@@ -431,8 +382,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
-    // One fade window for every rail retarget in this block. A rail already
-    // mid-fade keeps the window it started with.
+    // One fade window per block's new retargets.
     fadeSecondsThisBlock = static_cast<double> (fadeSeconds.load (std::memory_order_relaxed));
 
     auto* playHead = getPlayHead();
@@ -442,8 +392,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const auto bpmOpt = position.hasValue() ? position->getBpm() : juce::Optional<double> {};
     if (! position.hasValue() || ! ppqOpt.hasValue() || ! bpmOpt.hasValue() || *bpmOpt <= 0.0 || currentSampleRate <= 0.0)
     {
-        // No usable host position: stay silent rather than guess. Control
-        // keeps holding whatever it outputs, with no switch.
+        // No host position: silent. Control holds.
         if (signal == Signal::Control)
             renderControl (numSamples, nullptr, 0);
         else
@@ -458,26 +407,17 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool scheduleChanged = schedules.acquireLatest();
     const auto& schedule = schedules.readBuffer();
 
-    // The schedule changed under us (a fresh setSwitchState() call, e.g. an
-    // input was removed) — re-validate that whatever's currently "active"
-    // still exists in the new input set, same "pattern changed, discard
-    // stale identity" contract MidiSwitchOutputProcessor::processBlock uses
-    // for its own schedule change. Unlike MidiSwitch's forced-note-off path,
-    // there's no meaningful crossfade "from" here (the old input may no
-    // longer even be wired), so this hard-snaps rather than ramping.
+    // Re-validate the active input after a schedule change.
+    // Hard-snap: the old input may be unwired.
     if (scheduleChanged || scheduleResetPending)
     {
         scheduleResetPending = false;
 
-        // Any schedule change (step edit, mode change, input add/remove,
-        // grid change) restarts Trigger's step pointer - see
-        // MidiSwitchOutputProcessor::processBlock's own schedule-change
-        // branch for the full rationale. Sequence needs no restart: its step
-        // is re-derived from the song position every block.
+        // Any schedule change restarts Trigger's step pointer.
         triggerStepIndex = 0;
         triggerArmedStepIndex = -1;   // discard any arm from before the edit
 
-        // Leaving or entering Sequence mode ends live.
+        // Leaving or entering Sequence ends live.
         if (schedule.mode != lastSeenMode)
             sequenceLive = false;
         lastSeenMode = schedule.mode;
@@ -487,17 +427,14 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (schedule.inputPorts[(size_t) i] == currentActiveInput)
                 stillExists = true;
 
-        // Trigger restarts at its own authored step 0; Manual/Random/Sequence
-        // keep whatever's active unless it no longer exists (Sequence then
-        // moves to its song-position step in the block below).
+        // Trigger restarts at step 0; others keep active.
         PortId desiredActive = currentActiveInput;
         if (! stillExists)
             desiredActive = schedule.inputPortCount > 0 ? schedule.inputPorts[0] : 0;
         if (schedule.mode == AudioSwitchMode::Trigger && schedule.rotationCount > 0)
             desiredActive = schedule.rotation[(size_t) 0].inputPort;
 
-        // Arrangement panel: inside an Input or Off segment the lane decides
-        // the input; see MidiSwitchOutputProcessor's identical guard.
+        // Lane Input and Off segments decide the input.
         if (laneFollower.isHoldingInputOrOff())
             desiredActive = (currentActiveInput == 0 || stillExists) ? currentActiveInput
                                                                       : (schedule.inputPortCount > 0 ? schedule.inputPorts[0] : 0);
@@ -512,10 +449,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     if (! isPlayingNow || schedule.inputPortCount <= 0)
     {
-        // Stop transition: Trigger's own step pointer resets to the
-        // sequence's first step, mirroring MidiSwitchOutputProcessor's own
-        // Stop handling — no ramp needed either way, since transport
-        // silence already implies no audible cut.
+        // Stop resets Trigger's step pointer.
         if (! isPlayingNow && wasPlayingLastBlock && schedule.mode == AudioSwitchMode::Trigger)
         {
             triggerStepIndex = 0;
@@ -527,8 +461,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 moveTo (firstStepInput);
         }
 
-        // Sequence follows the playhead even while stopped, so a seek shows
-        // (and Play starts on) the step at the new position.
+        // Sequence follows seeks even while stopped.
         if (! isPlayingNow && schedule.mode == AudioSwitchMode::Sequence && ! sequenceLive && ! stoppedByUser)
         {
             const PortId stepInput = sequenceInputAt (schedule, *ppqOpt);
@@ -537,7 +470,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
 
         wasPlayingLastBlock = isPlayingNow;
-        laneFollower.reset();   // arrangement panel: the next Play enters its segment from scratch
+        laneFollower.reset();   // next Play enters its segment afresh
 
         activeInput.store (currentActiveInput, std::memory_order_relaxed);
         pendingInput.store (manualQueue.load (std::memory_order_relaxed), std::memory_order_relaxed);
@@ -552,10 +485,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool justStartedPlaying = ! wasPlayingLastBlock;
     wasPlayingLastBlock = true;
 
-    // Collect this block's switch events (sample-offset ascending) before
-    // rendering — at most one for the grid-crossing path (Manual/
-    // Random/Trigger's own commit), possibly several extra for Sequence/
-    // Random when a block spans more than one boundary.
+    // Collect switch events by offset before rendering.
     std::array<SwitchEvent, maxSwitchEventsPerBlock> events;
     int eventCount = 0;
 
@@ -563,18 +493,9 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const double blockBeats = static_cast<double> (numSamples) / samplesPerBeat;
     const double gridLengthBeats = schedule.gridLengthBeats;
 
-    // Same exact-integer grid-index crossing detection as
-    // MidiSwitchOutputProcessor::processBlock — see that method's own
-    // comment for the full rationale: the block's END ppq is reconstructed
-    // from the playhead's absolute sample position (getTimeInSamples),
-    // NOT computed as startPpq + blockBeats, because those two expressions
-    // round differently in floating point and a boundary landing near a
-    // block edge could otherwise be silently dropped (a Rotation step
-    // overstaying a whole grid unit at certain tempos/buffer sizes). Shared
-    // by every mode, Trigger included — a Trigger In Note On only arms the
-    // next step, committed at the first boundary crossed below (see
-    // GraphTypes.h's AudioSwitchMode comment).
-    // Under a tempo map, the transport's own ppqAtSample(): see BlockPpq.h.
+    // Exact grid crossing, see MidiSwitchOutputProcessor::processBlock.
+    // End ppq comes from sample position, avoiding drift.
+    // Under a tempo map: transport's ppqAtSample().
     const auto samplesOpt = position->getTimeInSamples();
     const auto mapped = tempoMapBlockPpq (playHead, *position, numSamples);
     const double blockStartPpq = mapped ? mapped->start
@@ -586,13 +507,9 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         ? static_cast<double> (*samplesOpt + static_cast<juce::int64> (numSamples)) / currentSampleRate * (*bpmOpt) / 60.0
         : *ppqOpt + blockBeats;
 
-    // --- Arrangement panel: follow this node's lane, if it has one ---
-    //
-    // Same contract as MidiSwitchOutputProcessor::processBlock's lane pass:
-    // every segment entered becomes a switch event at its own offset (port
-    // 0 = Off, a fade to silence), Auto restarts the scheduler, and the Mode
-    // logic below only runs when the block ends in an Auto segment, from
-    // that segment's start on. With no lane this whole pass emits nothing.
+    // --- Arrangement lane, if any ---
+    // Entered segments switch at their offsets. Port 0 is Off.
+    // Mode logic runs only in a trailing Auto segment.
     const bool laneChanged = arrangementLane.acquireLatest();
     const auto& lane = arrangementLane.latest();
     const bool wasFollowingLane = laneFollower.isFollowing();
@@ -601,8 +518,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                                                      samplesPerBeat, numSamples, jumped, laneEntries);
     int autoStartOffset = 0;
 
-    // Tracks the input in effect after each queued event, since the rails
-    // themselves only move when the render loop reaches the event.
+    // Rails move later, so track the input here.
     PortId runningAfterLane = currentActiveInput;
 
     auto inputExists = [&schedule] (PortId port)
@@ -613,11 +529,9 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return false;
     };
 
-    // DESIGN NOTE: the first block after Play snaps to the segment's input
-    // (or to silence) instead of crossfading, same as the existing
-    // resume-after-Stop snap: nothing was audible a moment ago, and a fade
-    // from the Stop path's step-0 input would leak 8ms of the wrong input.
-    // Control was live through Stop, so it glides like any other switch.
+    // DESIGN NOTE: first block after Play snaps, no crossfade.
+    // Fading would leak 8ms of the wrong input.
+    // Control stayed live, so it glides.
     auto queueLaneSwitch = [&] (int offset, PortId port)
     {
         if (justStartedPlaying && offset == 0 && signal == Signal::Audio)
@@ -650,12 +564,9 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
         else
         {
-            // Exactly the Stop path's scheduler reset, then Trigger's step 0
-            // input, Sequence's step at the segment start, or the current
-            // input for Manual/Random (the one before Off when coming out of
-            // Off, see MidiSwitch's DESIGN NOTE).
-            stoppedByUser = false;   // the lane takes over from a Stop pick
-            sequenceLive = false;    // and from live mode
+            // Stop-style scheduler reset, then each mode's start input.
+            stoppedByUser = false;   // the lane beats a Stop pick.
+            sequenceLive = false;    // and live mode.
             triggerStepIndex = 0;
             triggerArmedStepIndex = -1;
 
@@ -675,8 +586,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    // A lane that stops following while Off brings back the input from
-    // before Off, see MidiSwitchOutputProcessor's identical DESIGN NOTE.
+    // Releasing an Off lane restores the prior input.
     if (wasFollowingLane && ! laneFollower.isFollowing() && runningAfterLane == 0 && schedule.inputPortCount > 0
         && ! stoppedByUser)
         queueLaneSwitch (0, inputExists (lastNonOffInput) ? lastNonOffInput : schedule.inputPorts[0]);
@@ -684,28 +594,23 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool modeLogicRuns = ! laneFollower.isHoldingInputOrOff();
     const double modeStartPpq = blockStartPpq + static_cast<double> (autoStartOffset) / samplesPerBeat;
 
-    // A whole-bar grid counts real bars through the meter map (BlockPpq.h).
+    // Whole-bar grids count real bars, see BlockPpq.h.
     const auto crossing = findGridCrossing (playHead, modeStartPpq, blockEndPpq, gridLengthBeats);
     const bool crossed = modeLogicRuns && crossing.crossed;
 
     if (! modeLogicRuns)
     {
-        // Inside an Input or Off segment: no Mode logic, Trigger In note-ons
-        // ignored, a manual queue stays pending.
+        // Lane holds: ignore Trigger In, keep manual queue.
         midi.clear();
         pendingInput.store (manualQueue.load (std::memory_order_relaxed), std::memory_order_relaxed);
     }
     else if (schedule.mode == AudioSwitchMode::Trigger)
     {
-        // Manual override still works as a one-off and still lands
-        // immediately at sample 0 rather than waiting for a grid boundary -
-        // unlike the Trigger In note handling below, this path is unchanged.
-        // (Arrangement panel: at the Auto segment's own start when one began
-        // inside this block.)
+        // Manual override lands at the Auto segment's start.
         const auto queuedManual = manualQueue.exchange (0, std::memory_order_acq_rel);
         if (queuedManual == switchStopPortId)
         {
-            // Stop pick lands as immediately as an input pick in this mode.
+            // Stop pick lands immediately here too.
             stoppedByUser = true;
             triggerArmedStepIndex = -1;
             if (eventCount < maxSwitchEventsPerBlock)
@@ -724,30 +629,19 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 events[(size_t) eventCount++] = { autoStartOffset, queuedManual };
         }
 
-        // A Trigger In Note On now ARMS the next rotation step instead of
-        // switching immediately - reported bug: triggering ignored the grid
-        // entirely. Committed at the first grid boundary crossed in this
-        // block, exactly like Manual mode's own click-to-queue - mirrors
-        // MidiSwitchOutputProcessor's own Trigger branch exactly, reading
-        // Trigger In events straight off this block's own `midi` argument
-        // (no dedicated capture processor needed — see this file's own class
-        // comment for why). Several Note Ons before the boundary compound
-        // (each arms one further step past whatever's already armed).
+        // Note On ARMS the next step until the grid.
+        // Several before a boundary compound.
         for (const auto metadata : midi)
         {
             const auto msg = metadata.getMessage();
             if (! msg.isNoteOn() || schedule.rotationCount <= 0 || stoppedByUser)
-                continue;   // a stopped node ignores Trigger In until an input is picked
+                continue;   // stopped: Trigger In waits for a pick
 
             const int fromIndex = triggerArmedStepIndex >= 0 ? triggerArmedStepIndex : triggerStepIndex;
             triggerArmedStepIndex = (fromIndex + 1) % schedule.rotationCount;
         }
 
-        // Consume the block's Trigger In events so a stale MIDI buffer (if the
-        // graph ever reuses it without clearing, or a source double-emits) can't
-        // replay a Note On into a second advance — this node producesMidi()==
-        // false, so its input buffer is never read downstream and clearing it
-        // here is harmless.
+        // Consume events so a reused buffer can't replay.
         midi.clear();
 
         if (crossed && triggerArmedStepIndex >= 0)
@@ -763,9 +657,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 events[(size_t) eventCount++] = { crossingSampleOffset, schedule.rotation[(size_t) triggerStepIndex].inputPort };
         }
 
-        // Surfaces the armed-but-not-yet-committed step to the UI the same
-        // way a manual queue already does - falls back to any genuine manual
-        // queue still in flight.
+        // Show the armed step like a manual queue.
         pendingInput.store (triggerArmedStepIndex >= 0
                                  ? schedule.rotation[(size_t) triggerArmedStepIndex].inputPort
                                  : manualQueue.load (std::memory_order_relaxed),
@@ -773,12 +665,8 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
     else if (schedule.mode == AudioSwitchMode::Sequence)
     {
-        // Sequence: the step comes from the song position (SwitchSequence.h),
-        // not from counting grid crossings. While following, the block first
-        // moves to the step in effect at its start (after a seek, an edit,
-        // resuming from live), then switches at every step boundary inside
-        // it, each at its own sample offset. A queued pick lands on the first
-        // Quantize boundary instead, in order with the step boundaries.
+        // Sequence: step comes from song position.
+        // A queued pick lands on the Quantize boundary.
         auto offsetOf = [&] (double beat)
         {
             return juce::jlimit (0, numSamples - 1, static_cast<int> (std::lround ((beat - blockStartPpq) * samplesPerBeat)));
@@ -800,8 +688,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         if (following && startInput != 0 && startInput != runningActive)
         {
-            // Play start: nothing was audible, so no fade from the old input
-            // (audio only, see queueLaneSwitch).
+            // Play start: no fade, audio only.
             if (justStartedPlaying && autoStartOffset == 0 && eventCount == 0 && signal == Signal::Audio)
             {
                 snapRailsTo (startInput);
@@ -819,7 +706,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         for (int guard = 0; guard < maxSwitchEventsPerBlock; ++guard)
         {
-            const bool stepInBlock = startInput != 0 && stepEnd <= blockEndPpq;   // (start, end], like a Quantize crossing
+            const bool stepInBlock = startInput != 0 && stepEnd <= blockEndPpq;   // `(start, end]`
 
             if (! queueDone && (! stepInBlock || queueBeat <= stepEnd))
             {
@@ -866,18 +753,8 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     {
         if (crossed)
         {
-            // A block can span MORE than one grid boundary when the grid is
-            // shorter than a block (the 1/4-beat grid at a large buffer and a
-            // fast tempo). Emit one switch event per boundary actually
-            // crossed, each at its own sample offset, rather than one per
-            // block - a single event per block swallowed every extra boundary
-            // and left a step overstaying by a whole grid unit each time a
-            // block straddled two. `runningActive` tracks the mid-block active
-            // input so a step that switches away and back within one block
-            // still emits both events (comparing against the stale
-            // currentActiveInput would swallow the return switch). For the
-            // common one-boundary-per-block case this loop runs exactly once,
-            // byte-for-byte the old single-shot logic.
+            // One event per crossed boundary, else steps overstay.
+            // `runningActive` keeps switch-and-return within a block.
             const int boundariesCrossed = crossing.count;
             PortId runningActive = runningAfterLane;   // after any lane switch queued above
 
@@ -890,7 +767,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
                 const auto queuedPeek = manualQueue.load (std::memory_order_relaxed);
 
-                // Stopped: Mode logic stays paused, only a new pick resolves.
+                // Stopped: only a new pick resolves.
                 if (stoppedByUser && queuedPeek == 0)
                     continue;
 
@@ -925,21 +802,14 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return;
     }
 
-    // Single per-sample render loop: apply any switch event exactly when
-    // its own sample offset is reached, then compute both rails' gain for
-    // this sample and mix. Read each active rail's input samples into
-    // locals BEFORE writing the output channels — channels 0/1 are both
-    // "Audio In 1" and where the output is written (the buffer is sized to
-    // the wider of the two buses), so a rail reading input pair 1 must
-    // capture its samples before this sample's output overwrites them,
-    // same aliasing hazard MixerProcessor::processBlock's own comment
-    // documents.
+    // Per-sample render loop applying switches at their offsets.
+    // Read inputs BEFORE writing: channels 0 and 1 alias.
     int nextEvent = 0;
     for (int i = 0; i < numSamples; ++i)
     {
         while (nextEvent < eventCount && events[(size_t) nextEvent].sampleOffset == i)
         {
-            // Port 0 comes from an arrangement Off segment or a Stop pick.
+            // Port 0: Off segment or Stop pick.
             const auto port = events[(size_t) nextEvent++].port;
             if (port == 0)
                 switchToSilence();
@@ -970,14 +840,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (rails[(size_t) r].port == 0)
                 continue;
 
-            // Read the phase BEFORE advancing it for the next sample, so
-            // switchActiveInput()'s continuity math (which reads
-            // getCurrentValue()) and this sample's gain agree on the SAME
-            // value — reading getNextValue() here would apply a one-sample
-            // phase offset and reopen the discontinuity the retarget flip
-            // was written to close.
-            // A settled fading-in rail short-circuits to 1 in railGain: its
-            // sin has converged, and recomputing it every sample was waste.
+            // Read phase BEFORE advancing, matching switchActiveInput()'s math.
             const float gain = railGain (rails[(size_t) r]);
 
             outL += railL[(size_t) r] * gain;
@@ -985,12 +848,7 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
             rails[(size_t) r].phase.getNextValue();
 
-            // A fully-faded-out rail (phase ramp finished, so
-            // cos(phase*halfPi) has settled at cos(halfPi) == 0) frees
-            // itself so switchActiveInput() can reuse it as a fresh
-            // incoming rail next time — mirrors how a fully-settled
-            // fading-in rail just stays put as the new steady state
-            // (sin(phase*halfPi) settled at sin(halfPi) == 1).
+            // Finished fade-outs free their rail.
             if (! rails[(size_t) r].risingToOne && ! rails[(size_t) r].phase.isSmoothing())
                 rails[(size_t) r].port = 0;
         }
@@ -1025,13 +883,11 @@ void AudioSwitchProcessor::renderControl (int numSamples, const SwitchEvent* eve
             changeReporter.noteSwitch (i);   // automation record
         }
 
-        // Every input advances every sample, so its ramp cursor stays in
-        // step whichever rails read it.
+        // Every input advances every sample, keeping ramps aligned.
         for (int k = 0; k < maxInputs; ++k)
             frame[(size_t) k] = controlInputs[(size_t) k].getNextValue();
 
-        // Linear glide, phase read before it advances: same continuity
-        // contract as the audio loop above. No rail at all means 0.
+        // Linear glide, phase read before advancing. No rail: 0.
         float out = 0.0f;
         for (auto& rail : rails)
         {

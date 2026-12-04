@@ -7,8 +7,7 @@ namespace loom
 
 namespace
 {
-    // Same per-sample one-pole as CompressorProcessor.cpp: reaches ~0.1% of
-    // the starting error after `seconds`.
+    // Same one-pole as CompressorProcessor.cpp.
     float onePoleCoeff (double sampleRate, float seconds) noexcept
     {
         if (sampleRate <= 0.0 || seconds <= 0.0f)
@@ -55,8 +54,7 @@ void GateProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     const auto numSamples = mainBlock.getNumSamples();
     const auto mainChannels = mainBlock.getNumChannels();
 
-    // Wired Sidechain is the detector, silent or not - see the class's
-    // "sidechain bus" DESIGN NOTE.
+    // A wired Sidechain detects, even silent.
     auto sidechainBlock = getBusBuffer (buffer, true, 1);
     const bool hasSidechain = isKeyInputWired() && sidechainBlock.getNumChannels() > 0;
     auto detectorBlock = hasSidechain ? sidechainBlock : mainBlock;
@@ -70,8 +68,7 @@ void GateProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         for (int ch = 0; ch < detectorChannels; ++ch)
             detectorSample = juce::jmax (detectorSample, std::abs (detectorBlock.getSample (ch, i)));
 
-        // Same guard as the Compressor's detector: an Inf reading latched
-        // NaN into the envelope and closed the gate for good.
+        // Else an Inf latches NaN and closes the gate.
         if (! std::isfinite (detectorSample))
             detectorSample = 0.0f;
 
@@ -112,8 +109,7 @@ void GateProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             else
                 reductionDb = juce::jmin (range, (thresh - levelDb) * (ratioValue - 1.0f));
 
-            // Track the gate's state too, so a switch back to Gate mode
-            // starts from a sensible open/closed reading.
+            // Track state so Gate mode resumes sensibly.
             open = reductionDb <= 0.0f;
             target = juce::Decibels::decibelsToGain (-reductionDb, -200.0f);
         }

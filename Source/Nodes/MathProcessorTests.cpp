@@ -105,8 +105,7 @@ private:
         expectEquals (step (-0.6f, 0.1f), -0.6f, "the next rise latches again");
     }
 
-    // Runs enough blocks for the 20 ms knob smoothing to settle and returns
-    // the output cell's last sample.
+    // Settles knob smoothing, returns the last sample.
     float settle (MathProcessor& math, SourceValueBlock& cell)
     {
         juce::AudioBuffer<float> buffer (0, blockSize);

@@ -10,22 +10,12 @@ namespace loom
 {
 
 /**
-    The sweep LFO shared by PhaserProcessor and FlangerProcessor: one phase
-    in [0, 1) turns, free-running at Rate Hz or tempo-synced to a cycle
-    length in beats.
+    Sweep LFO for Phaser and Flanger.
 
-    DESIGN NOTE, sync: synced, the cycle is lengthBeats long at the play
-    head's tempo (120 BPM with no host tempo, the LfoProcessor fallback).
-    While the transport plays, the first block (and the first block after a
-    seek or loop wrap, via PlayheadJumpDetector) locks phase to
-    ppq / lengthBeats, so every synced effect on the same length sweeps in
-    step with the bar grid and with each other. After the lock, phase
-    integrates per sample at the current tempo, which also follows tempo-map
-    changes. Unlike LfoProcessor, a stopped transport does NOT pin phase to
-    0: these are audio effects, and live input still passes through them
-    while stopped, so the sweep keeps moving at the synced rate.
+    DESIGN NOTE: synced phase locks on play and jumps.
+    Stopped doesn't pin phase, for live input.
 
-    Audio thread only, header-only, no allocation.
+    Audio thread only, no allocation.
 */
 class ModFxLfo
 {
@@ -38,8 +28,7 @@ public:
         jumpDetector.reset();
     }
 
-    // Once per block, before the sample loop. Returns the per-sample phase
-    // increment for this block.
+    // Once per block. Returns the phase increment.
     double beginBlock (juce::AudioPlayHead* playHead, int numSamples, bool synced,
                        float rateHz, float lengthBeats) noexcept
     {
@@ -90,7 +79,7 @@ public:
         return juce::jlimit (0.0, maxHz, hz) / currentSampleRate;
     }
 
-    // Per sample: returns the phase for this sample, then advances it.
+    // Returns this sample's phase, then advances.
     double next (double increment) noexcept
     {
         const double current = phase;
@@ -102,7 +91,7 @@ public:
 
     double getPhase() const noexcept { return phase; }
 
-    // Bipolar sine at `turns` (any real number of cycles).
+    // Bipolar sine, `turns` in cycles.
     static float sineAt (double turns) noexcept
     {
         return (float) std::sin (juce::MathConstants<double>::twoPi * turns);

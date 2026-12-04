@@ -19,8 +19,7 @@ namespace
 
     using Input = HardwareInputProcessor;
 
-    // A fake device input: `numChannels` channels, channel c holding the
-    // constant value (c + 1) / 100, so every channel is recognisable.
+    // Channel c holds `(c + 1) / 100`.
     struct FakeDevice
     {
         std::vector<std::vector<float>> data;
@@ -37,8 +36,7 @@ namespace
         static float valueFor (int channel) { return (float) (channel + 1) / 100.0f; }
     };
 
-    // Ends the bus's callback however the test leaves, so no later test
-    // inherits a published input.
+    // Ends the callback on any exit.
     struct BusScope
     {
         BusScope (const FakeDevice& device, int numSamples)
@@ -118,8 +116,7 @@ private:
 
     void runPassOffsetTest()
     {
-        // One channel pair holding its own sample index, so a read shows
-        // exactly which slice it got.
+        // Samples hold their own index.
         std::vector<float> ramp ((size_t) blockSize);
         for (int i = 0; i < blockSize; ++i)
             ramp[(size_t) i] = (float) i;
@@ -164,16 +161,14 @@ private:
         LoomAudioEngine engine (graph, controller.getTransportState(), controller.getModulationRouter(), preview);
         engine.prepareInput (2, blockSize);
 
-        // Sub-blocks of 64 need a route to exist; a default one is skipped
-        // safely by deliverBlock (LoomAudioEngineTests' own trick).
+        // Sub-blocks need a route; a default one is skipped.
         engine.setModulationBlockSize (64);
         ModulationSnapshot snapshot;
         snapshot.count = 1;
         controller.getModulationRouter().publish (std::move (snapshot));
         controller.getModulationRouter().deliverBlock();
 
-        // Left carries the sample index, right its negative, so a wrong
-        // pass offset or a swapped channel both show.
+        // Left is index, right negative: catches swaps.
         std::vector<float> left ((size_t) blockSize), right ((size_t) blockSize);
         for (int i = 0; i < blockSize; ++i)
         {
@@ -194,7 +189,7 @@ private:
         expectEquals (mismatches, 0, "Output carries the device input sample for sample across 4 sub-blocks");
         expect (HardwareInputBus::get().getChannel (0, 1) == nullptr, "the bus is withdrawn after the callback");
 
-        // Song export renders the graph with no device callback running.
+        // Export renders with no device callback.
         juce::AudioBuffer<float> offline (2, blockSize);
         offline.clear();
         juce::MidiBuffer midi;

@@ -9,16 +9,7 @@
 namespace loom
 {
 
-/**
-    Focused, isolated tests for MeterProcessor's own analysis (peak/RMS/true
-    peak/clip count/View param), driven directly rather than through a full
-    GraphModel graph — GraphModelTests.cpp's runMeterNodePassthroughTest
-    already covers the live-graph wiring half (NodeKindTraits::createProcessor now
-    returning a MeterProcessor, audio actually reaching it). This file only
-    needs to prove the processor's own atomics behave correctly given a
-    buffer, which needs no graph at all — same split LevelTapProcessorTests.cpp
-    already establishes for its own tap.
-*/
+/** MeterProcessor analysis driven directly, without a graph. */
 class MeterProcessorTests final : public juce::UnitTest
 {
 public:
@@ -58,8 +49,7 @@ public:
         runMidSideTest();
     }
 
-    // `blocks` 512-sample blocks: left = a 1kHz sine at `amplitude`, right =
-    // the same sine times `rightGain`.
+    // 512-sample 1kHz blocks; right is left * rightGain.
     static void feedStereoTone (MeterProcessor& meter, float amplitude, float rightGain, int blocks)
     {
         juce::MidiBuffer midi;
@@ -151,7 +141,7 @@ public:
         }
     }
 
-    // `blocks` 512-sample blocks of a 1kHz stereo sine at `amplitude`.
+    // 512-sample blocks of a 1kHz stereo sine.
     static void feedTone (MeterProcessor& meter, float amplitude, int blocks)
     {
         juce::MidiBuffer midi;
@@ -210,15 +200,13 @@ public:
         expectWithinAbsoluteError (meter.getTruePeakMax(), 0.5f, 0.02f, "Reset On Play off keeps the max across play");
 
         meter.setParamValue (kMeterResetOnPlayParamId, 1.0f);
-        // Still playing (a loop wrap or a seek looks the same): no reset.
+        // Still playing: no reset.
         feedTone (meter, 0.1f, 4);
         expectWithinAbsoluteError (meter.getTruePeakMax(), 0.5f, 0.02f, "no reset while the transport keeps playing");
 
         transport.stop();
         feedTone (meter, 0.5f, 4);
-        // Stopped, the source goes quiet: a silent block also clears the
-        // true-peak oversampler, whose filter would otherwise carry the loud
-        // tone's last samples into the first block after Play.
+        // A silent block also flushes the oversampler.
         feedTone (meter, 0.0f, 2);
         transport.play();
         feedTone (meter, 0.1f, 4);
@@ -270,14 +258,12 @@ public:
         meter.setParamValue (kMeterScopeWindowParamId, 30.0f);
         meter.setParamValue (kMeterScopeSyncParamId, 1.0f);
 
-        // One synced block: the capture's window becomes 1/4 at the 120 bpm
-        // fallback (500 ms). Silence, so no capture starts at that length.
+        // Synced window: 500 ms at 120 bpm fallback.
         juce::AudioBuffer<float> silence (2, 512);
         silence.clear();
         meter.processBlock (silence, midi);
 
-        // Sync off: the 30 ms knob must own the window again, so about
-        // 64 ms of tone completes a capture. Still at 500 ms, none would.
+        // Sync off: the knob's 30 ms returns.
         meter.setParamValue (kMeterScopeSyncParamId, 0.0f);
         juce::AudioBuffer<float> tone (2, 512);
         double phase = 0.0;
@@ -362,8 +348,7 @@ private:
         }
         juce::MidiBuffer midi;
 
-        // Enough blocks for the ~300ms RMS EMA to settle near the true
-        // constant value, not just its first-block partial rise.
+        // Enough blocks for the RMS EMA to settle.
         for (int i = 0; i < 40; ++i)
             meter.processBlock (buffer, midi);
 
@@ -387,13 +372,8 @@ private:
         }
         juce::MidiBuffer midi;
 
-        // Level (0, the default) - loudness and correlation/width must still
-        // advance, since the design spec's own gating table marks both
-        // "always", unlike Spectrum/Scope/Stereo. LoudnessMeter's own first
-        // gating-block histogram entry needs a full 400ms (subBlockSamples
-        // * 4 = 19200 samples at 48kHz) to complete before it advances past
-        // its own -100 LUFS silence floor - see LoudnessMeter.cpp's own
-        // "n >= 4" guard - so this needs more than one processBlock's worth.
+        // Loudness and correlation advance in Level view.
+        // Loudness needs 400ms for its first block.
         for (int i = 0; i < 40; ++i)
             meter.processBlock (content, midi);
 
@@ -414,17 +394,9 @@ private:
         expect (std::all_of (gonioXAtLevel.begin(), gonioXAtLevel.end(), [] (float v) { return v == 0.0f; }),
                 "the goniometer point ring must stay untouched (all zero) while the Level view is active");
 
-        // Switch to Scope - the scope frame should now populate; the
-        // goniometer ring should stay untouched. `content` is constant DC
-        // (its own mono sum never crosses zero), which would only ever
-        // trigger a capture via ScopeCapture's 500ms free-run fallback - a
-        // real oscillating tone triggers immediately via the ordinary
-        // rising zero-cross path instead, so this needs its own fixture.
-        // ScopeSync defaults On (see MeterProcessor.h's own field default) -
-        // switched Off here so this test exercises the free-running
-        // ScopeWindow default (30ms) rather than the tempo-synced one
-        // (1/4 at the 120bpm fallback = 500ms, too long to complete within
-        // the 10 blocks below); tempo-sync resolution gets its own test.
+        // Scope frame fills, goniometer doesn't.
+        // A real tone triggers capture immediately.
+        // Sync off keeps the window at 30ms.
         meter.setParamValue (kMeterScopeSyncParamId, 0.0f);
         meter.setParamValue (kMeterViewParamId, (float) MeterProcessor::View::Scope);
         juce::AudioBuffer<float> tone (2, 512);
@@ -452,7 +424,7 @@ private:
         expect (std::all_of (gonioXAtScope.begin(), gonioXAtScope.end(), [] (float v) { return v == 0.0f; }),
                 "the goniometer ring must stay untouched while the Scope view (not Stereo) is active");
 
-        // Switch to Stereo - the goniometer ring should now populate.
+        // Switch to Stereo: the goniometer ring should now populate.
         meter.setParamValue (kMeterViewParamId, (float) MeterProcessor::View::Stereo);
         for (int i = 0; i < 10; ++i)
             meter.processBlock (content, midi);
@@ -462,9 +434,7 @@ private:
         expect (std::any_of (gonioXAtGonio.begin(), gonioXAtGonio.end(), [] (float v) { return v != 0.0f; }),
                 "the goniometer ring should populate once the Stereo view is active");
 
-        // ScopeWindow (kMeterScopeWindowParamId) is the one Phase-4 param
-        // with real backend behaviour - forwarded straight to
-        // ScopeCapture::setWindowMs, must not disturb activeView.
+        // ScopeWindow must not disturb activeView.
         meter.setParamValue (kMeterScopeWindowParamId, 80.0f);
         meter.setParamValue (kMeterLoudnessTargetParamId, 1.0f);
         expectEquals (meter.getActiveView(), (int) MeterProcessor::View::Stereo,
