@@ -1,8 +1,6 @@
 /**
- * Inline rename field for one MIDI/Audio Clips input, opened from the row's
- * right-click "Rename" item. Enter or blur commits, Escape cancels. An empty
- * name is sent as-is: the backend (ProjectController::renameSwitchInput)
- * restores the default "MIDI In N"/"Audio In N" for it.
+ * Inline rename for one Clips input.
+ * An empty name restores the backend default.
  */
 import { useEffect, useRef, useState } from "react";
 import { useGraphStore } from "@/store";
@@ -25,8 +23,7 @@ export function SwitchInputRenameField({
   const inputRef = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
 
-  // Deferred one frame: the context menu closing hands focus back to its
-  // trigger, which would blur and commit the field straight away.
+  // Deferred a frame, or menu refocus commits immediately.
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       inputRef.current?.focus();

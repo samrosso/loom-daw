@@ -1,12 +1,7 @@
 /**
- * Piano Roll v2 phase 4: the lane stack under the notes.
- *
- * Two families. Note lanes (Velocity, Chance) draw a value of each note and
- * edit the notes themselves. Curve lanes (CC, pitch bend, mod) are the
- * node's own data, GraphTypes.h's PianoRollLane, sent to the backend with
- * setPianoRollLanes. Which lanes show, in what order and how tall, is view
- * state in NodeDescriptor.editorView; a curve lane the view does not list
- * yet shows at the bottom.
+ * The lane stack under the notes.
+ * Note lanes edit notes; curve lanes are node data.
+ * Layout is view state in NodeDescriptor.editorView.
  */
 import type { PianoRollLane, PianoRollLanePoint } from "@/types";
 import { MAX_PIANO_ROLL_LANES, MAX_PIANO_ROLL_LANE_POINTS } from "@/types";
@@ -125,8 +120,8 @@ export function sortPoints(points: PianoRollLanePoint[]): PianoRollLanePoint[] {
 }
 
 /**
- * A painted stroke: one point per grid step between `from` and `to`, at the
- * values `valueAt` gives, replacing the lane's points in that span.
+ * Paints one point per grid step, from `valueAt`.
+ * Replaces the lane points in that span.
  */
 export function paintPoints(
   points: PianoRollLanePoint[],

@@ -1,23 +1,9 @@
 /**
- * SaturationCurveEditor — the Saturation node's "Edit" button target, drawn
- * in EditorPanel.tsx's bottom panel. Edits the Custom mode's transfer curve
- * (data.curvePoints) on the shared CurvePointCanvas.tsx.
- *
- * Differences from the CurveLfo editor:
- *  - x reads shaper input -1..+1, y the output. A faint identity diagonal is
- *    the "no saturation" guide.
- *  - The curve never wraps: both end points are pinned in x (0 and 1) and
- *    past them the value holds, so the curve hard-clips at its own ends.
- *  - Mirror (editor-only, on by default, not persisted) keeps edits odd-
- *    symmetric: an edit on one half is reflected onto the other with y
- *    negated (saturationShared.ts's mirrorCurve). An asymmetric curve stays
- *    as it is until the next edit, which rebuilds it from the edited side.
- *  - A live dot rides the curve at the current peak shaper input, from the
- *    saturation-state-update push (shaperPeak, drive included).
- *  - Copy Mode A asks the backend for Mode A's shape at its current Shape A
- *    (17 points), so the frontend never re-implements a shaper.
- *
- * Commits on pointerup through setSaturationCurve: one undo step per gesture.
+ * Saturation Custom transfer curve editor.
+ * Ends are pinned; beyond them the curve holds.
+ * Mirror reflects edits for odd symmetry, unpersisted.
+ * Copy Mode A asks the backend, never reimplements shapers.
+ * One undo step per gesture.
  */
 import { useState } from "react";
 import { useGraphStore } from "@/store";
@@ -35,18 +21,17 @@ import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
 import { tokenColor } from "@/live/overlay/slotStyle";
 
 const DEFAULT_GRID_DIVISIONS = 8;
-// How close to the centre a dragged point may get in Mirror mode.
+// Mirror mode's minimum distance from centre.
 const MIRROR_CENTRE_GAP = 0.01;
 
-// Mirror keeps each point on the half it started on; the centre point stays put.
+// Points stay on their half; centre stays.
 function mirrorClampX(x: number, startX: number): number {
   if (startX < 0.5 - MIRROR_CENTRE_GAP / 2) return Math.min(x, 0.5 - MIRROR_CENTRE_GAP);
   if (startX > 0.5 + MIRROR_CENTRE_GAP / 2) return Math.max(x, 0.5 + MIRROR_CENTRE_GAP);
   return 0.5;
 }
 
-// The peak shaper input, as a dot on the curve. Its own component so the
-// 30Hz push re-renders this circle only, not the canvas.
+// Own component, so 30Hz re-renders only this.
 function LiveInputDot({ nodeId, points }: { nodeId: number; points: CurveLfoPoint[] }) {
   const state = useLiveValue("saturationStates", nodeId);
   if (!state || state.shaperPeak <= 1.0e-4) return null;

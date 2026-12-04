@@ -1,43 +1,14 @@
 /**
- * SequencerEditor: the Sequencer node's "Edit" button target, drawn in
- * EditorPanel.tsx's bottom panel. An advanced view of the whole pattern:
- * every row at once (Gate and each per-step value), every step at once (no
- * one-bar viewport), plus row operations the node has no room for.
+ * Sequencer docked editor: every row and step at once.
+ * Bars follow the dock chip grammar, like Piano Roll.
  *
- * Its bars follow the dock's chip grammar (dock/DockControls.tsx), in the
- * Piano Roll editor's order:
- * - Header: Pattern (length, Rate, Direction, playback) and Key (root,
- *   octave, scale). Both are the node's own params, same undo as the node.
- * - Sub-bar: the scope on the left, then Generate, Transform and Edit.
+ * Selection is a local step range; none means all.
+ * Randomize, Reverse and Invert act on the target row.
+ * Shift moves whole steps, every row together.
+ * Value rows move among active steps. See sequencerEdit.ts.
+ * The clipboard is shared across Sequencers per session.
  *
- * - Scope: drag across the ruler to select a step range. No selection means
- *   the whole pattern. The selection is local view state only.
- * - Target row: the row Randomize, Reverse and Invert act on. Pick it by
- *   clicking its label in the grid, or by editing a cell in it.
- * - Generate: Randomize is one-shot. A value row rolls a uniform integer in
- *   its own Min..Max (display units) for every active step in range. The
- *   Gate row instead re-rolls which steps are on, at a Density percent.
- *   Euclid spreads N hits evenly over the range, with a rotation. Gate
- *   only, whatever the target row. The popover stays open to roll again.
- * - Transform: Shift moves the selected steps whole, every row with them,
- *   one step left or right, wrapping inside the range, whatever the target
- *   row. Reverse mirrors the target row. Invert flips gates, or mirrors
- *   values around the row's middle. Value rows move values among active
- *   steps; Gate moves whole steps. See sequencerEdit.ts.
- * - Edit: Copy takes the range on every row, Paste lands it at the range
- *   start and wraps, Duplicate repeats the selection right after itself,
- *   Clear turns the range off. The clipboard is shared by every Sequencer
- *   for the session (sequencerView.ts).
- * - Keyboard, while the panel has focus: Ctrl+C, Ctrl+V, Ctrl+D, Delete,
- *   Ctrl+A, Escape, and Left/Right to Shift.
- * - Cells: click/drag the Gate row to paint steps on or off; drag over a
- *   value row to draw values on active steps.
- *
- * The grid wears the Piano Roll editor's frame: a 52px label column, a
- * 20px ruler with bar numbers and beat ticks, step, beat and bar lines.
- * Row colours are tokens.css's --loom-seq-* set, the node lane's own.
- * Every edit is one setSequencerSteps call on pointerup or button press,
- * so one undo step, the same contract as the node's own lane.
+ * Every edit is one setSequencerSteps undo step.
  */
 import {
   useCallback,
@@ -117,12 +88,11 @@ import { useSequencerView } from "@/nodes/sequencerView";
 import type { MidiNoteDescriptor } from "@/types";
 
 const CELL_W = 26;
-// The Piano Roll editor's keyboard column and ruler.
+// Matches Piano Roll's keyboard column.
 const LABEL_W = 52;
 const RULER_H = 20;
 const GATE_ROW_H = 26;
-// Value rows share the frame's height left after the ruler and Gate row,
-// within these bounds; below the minimum the frame scrolls vertically.
+// Value rows share height; below minimum, frame scrolls.
 const VALUE_ROW_MIN_H = 32;
 const VALUE_ROW_MAX_H = 120;
 const VALUE_ROW_DEFAULT_H = 48;
@@ -130,7 +100,7 @@ const DEFAULT_DENSITY = 50;
 const DEFAULT_EUCLID_HITS = 5;
 const BEATS_PER_BAR = 4;
 
-// Short enough for the 52px label column, like the Piano Roll's "Vel".
+// Fits the 52px label column.
 const SHORT_LABELS: Record<SequencerRow, string> = {
   gate: "Gate",
   velocity: "Vel",
@@ -143,8 +113,7 @@ const SHORT_LABELS: Record<SequencerRow, string> = {
 
 type MinMax = Record<ValueRow, { min: number; max: number }>;
 
-// Randomize's starting bounds: the row's full range, except Decay (one
-// step, not two) and Pitch (one octave either way).
+// Full range, except Decay and Pitch.
 function defaultMinMax(): MinMax {
   const out = Object.fromEntries(VALUE_ROWS.map((row) => [row, { min: ROW_SPECS[row].min, max: ROW_SPECS[row].max }])) as MinMax;
   out.decay = { min: ROW_SPECS.decay.min, max: 100 };
@@ -158,8 +127,7 @@ function fitValueRowHeight(frameHeight: number): number {
   return clamp(share, VALUE_ROW_MIN_H, VALUE_ROW_MAX_H);
 }
 
-// Plain wheel scrolls the steps sideways when nothing is left to scroll
-// vertically, like the node's own step area.
+// Wheel scrolls sideways once vertical scroll is exhausted.
 function scrollSideways(e: ReactWheelEvent<HTMLDivElement>) {
   const el = e.currentTarget;
   if (e.deltaX !== 0 || e.shiftKey) return;
@@ -167,15 +135,14 @@ function scrollSideways(e: ReactWheelEvent<HTMLDivElement>) {
   el.scrollLeft += e.deltaY;
 }
 
-// Optimistic live value, then the undo-tracked commit: the node's own
-// contract for a discrete choice (SequencerNode.tsx's commitParam).
+// Optimistic live value, then undoable commit.
 function commitParam(nodeId: number, paramId: number, value: number) {
   const { setParamValueLive, setParamValue } = useGraphStore.getState();
   setParamValueLive(nodeId, paramId, value);
   void setParamValue(nodeId, paramId, value);
 }
 
-// A bounded integer typed into a DockField.
+// Bounded integer from a DockField.
 function intCommit(min: number, max: number, onCommit: (v: number) => void) {
   return (text: string) => {
     const parsed = Number(text.replace("%", ""));
@@ -185,7 +152,7 @@ function intCommit(min: number, max: number, onCommit: (v: number) => void) {
 
 const rowColor = (row: SequencerRow) => `oklch(var(--loom-seq-${row}))`;
 
-// In-progress cell drag: painted gates or drawn values, keyed by step.
+// Drag in progress, keyed by step.
 type DrawPreview = { row: "gate"; values: Map<number, boolean> } | { row: ValueRow; values: Map<number, number> };
 
 export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
@@ -210,7 +177,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  // Tracks the scroll frame's height so the value rows fill the panel.
+  // Value rows fill the panel height.
   const [frameHeight, setFrameHeight] = useState(0);
   const observerRef = useRef<ResizeObserver | null>(null);
   const frameRef = useCallback((el: HTMLDivElement | null) => {
@@ -233,8 +200,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const keyRoot = Math.round(paramValue(KEY_PARAM_ID, 0));
   const octave = Math.round(paramValue(OCTAVE_PARAM_ID, 0));
   const scaleChoice = Math.round(paramValue(SCALE_PARAM_ID, 0));
-  // Non-Forward: the playhead follows the step the processor reports,
-  // like the node's own lane.
+  // Non-Forward playhead follows the reported step.
   const forward = direction === DIRECTION_FORWARD;
   const stepLengthBeats = stepLengthBeatsForRateIndex(rateIndex);
   const patternLengthBeats = data.patternLengthBeats ?? patternLengthFromNumSteps(DEFAULT_STEP_COUNT, stepLengthBeats);
@@ -275,8 +241,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     }
   }
 
-  // Whole steps, every row at once: the Gate row's shift carries each
-  // note with all its fields.
+  // Gate shift carries each note's fields.
   function shift(delta: number) {
     commit(shiftRow(notes, "gate", range, delta, stepLengthBeats));
   }
@@ -289,7 +254,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     if (clip) commit(pasteClip(notes, clip, range.from, numSteps, stepLengthBeats));
   }
 
-  // The selection again, right after itself; the selection moves onto the copy.
+  // Selection moves onto the copy.
   function duplicate() {
     if (!canDuplicate) return;
     commit(pasteClip(notes, copyRange(notes, range, stepLengthBeats), range.to + 1, numSteps, stepLengthBeats));
@@ -300,8 +265,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     if (activeInRange > 0) commit(clearRange(notes, range, stepLengthBeats));
   }
 
-  // Panel shortcuts. A handled key stops here, so the canvas's own Ctrl+C,
-  // Ctrl+V, Ctrl+A and Delete never also act on the selected nodes.
+  // Handled keys stop here, or canvas acts too.
   function handleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const ctrl = e.ctrlKey || e.metaKey;
@@ -324,17 +288,14 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     }
   }
 
-  // The pointer handlers preventDefault, which also stops a click focusing
-  // the panel; focus it by hand so the shortcuts work after a drag.
+  // preventDefault blocks click focus, so focus by hand.
   const focusPanel = () => rootRef.current?.focus({ preventScroll: true });
 
   function setRowMinMax(row: ValueRow, field: "min" | "max", value: number) {
     setMinMax((prev) => ({ ...prev, [row]: { ...prev[row], [field]: value } }));
   }
 
-  // Shared window-listener drag idiom (EditorPanel.tsx's beginResize et al.).
-  // A cancelled pointer drops the gesture: no commit, preview cleared, and
-  // no listener left behind for the next unrelated pointerup to fire.
+  // Cancelled pointers drop the gesture and listeners.
   function trackDrag(onMove: (ev: PointerEvent) => void, onUp: () => void) {
     function cleanup() {
       window.removeEventListener("pointermove", onMove);
@@ -357,7 +318,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     dragCleanupRef.current = cleanup;
   }
 
-  // Step under a pointer x, relative to a strip of step cells.
+  // Step under a pointer x.
   const stepAt = (rect: DOMRect, clientX: number) =>
     clamp(Math.floor((clientX - rect.left) / CELL_W), 0, numSteps - 1);
 
@@ -422,7 +383,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
       (ev) => {
         const step = stepAt(rect, ev.clientX);
         const value = valueAt(ev.clientY);
-        // Fill skipped steps on a fast drag with a straight line.
+        // Interpolate skipped steps on fast drags.
         const span = Math.abs(step - lastStep);
         for (let k = 0; k <= span; k++) {
           const s = lastStep + Math.sign(step - lastStep) * k;
@@ -446,8 +407,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     : `All steps · ${numSteps}`;
   const scopeWords = selection ? "the selected steps" : "every step";
 
-  // Beat and bar starts by beat position, so slow Rates (a step longer than
-  // a beat) still draw their bar lines where the bars are.
+  // By beat position, so slow Rates draw bars.
   const beatOf = (step: number) => step * stepLengthBeats;
   const isWhole = (v: number) => Math.abs(v - Math.round(v)) < 1e-9;
   const isBarStart = (step: number) => isWhole(beatOf(step) / BEATS_PER_BAR);
@@ -462,8 +422,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   function renderGateCell(step: number) {
     const note = findStep(notes, step, stepLengthBeats);
     const on = preview?.row === "gate" && preview.values.has(step) ? preview.values.get(step)! : note != null;
-    // A tie into a step that is off still holds the note to that step's
-    // start, so it stays drawn (SequencerLane.tsx's open stub).
+    // A tie into an off step stays drawn.
     const tied = on && isTied(note);
     const into = findStep(notes, step + 1, stepLengthBeats) != null ? `tied into ${step + 2}` : "tied, holds to the next step";
     return (
@@ -487,7 +446,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
       );
     }
     const span = spec.max - spec.min;
-    // A bipolar row's bar grows from the zero line.
+    // Bipolar bars grow from zero.
     const zero = spec.bipolar ? (0 - spec.min) / span : 0;
     const pos = (value - spec.min) / span;
     const bottom = Math.min(zero, pos);
@@ -502,7 +461,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     );
   }
 
-  // Dashed Min/Max guides across the selection on the target value row.
+  // Dashed Min/Max guides on the target row.
   function renderGuides(row: ValueRow) {
     if (row !== targetRow) return null;
     const spec = ROW_SPECS[row];

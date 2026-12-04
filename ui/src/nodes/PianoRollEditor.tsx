@@ -1,34 +1,15 @@
 /**
- * PianoRollEditor: the Piano Roll's docked editor (EditorPanel.tsx).
+ * Piano Roll docked editor, drawn on one canvas.
+ * A transparent scroller owns scrollbars and pointer events.
+ * Hit testing is math over the note list.
  *
- * Piano Roll v2. The grid, the keys, the ruler and the notes are one canvas
- * (D2), redrawn on a data, view or scroll change and never per note. A
- * transparent scroller lies on top of it: it owns the native scrollbars and
- * every pointer event, and the canvas draws the window the scroller shows.
- * Hit testing is plain math over the note list, so hover hints and cursors
- * come from the same code that drags.
+ * Notes have ids, so selection survives undo and reload.
+ * Each edit is one setPianoRollNotes undo step.
+ * Drags live in `ia` and redraw without React.
  *
- * Notes are identified by `id` (lib/noteIds.ts), so a selection survives
- * an edit, an undo and a reload. Every edit is one setPianoRollNotes call
- * and one undo step, built by pianoRollEditorModel.ts. A drag in progress
- * lives in `ia` (a ref) and redraws the canvas without a React render.
- *
- * Gestures, following the app-wide modifier rule (Ctrl adds, Shift
- * removes, Alt frees):
- * - Click empty grid: add a note, drag to set its length. With a
- *   selection, the click clears it instead.
- * - Click a note: select it. Ctrl+click toggles. Ctrl+drag empty grid: box.
- * - Drag a note body or edge: move or resize the whole selection.
- * - Shift+click or Shift+drag: remove the notes passed over.
- * - Alt while dragging or adding: off the grid.
- * - Ctrl+wheel zooms time, Alt+wheel zooms rows, around the pointer.
- * - Keys: Delete, Esc, Ctrl+A/C/X/V/D, arrows nudge, Q quantizes.
- *
- * View state (grid, fold, zoom, scroll) is saved on the node through
- * NodeDescriptor.editorView, like the Custom Curve editor's.
- *
- * In the arrangement (the node has a Piano Roll lane) the grid spans the
- * song instead of the pattern and the playhead does not wrap.
+ * Ctrl adds, Shift removes, Alt frees.
+ * View state persists in NodeDescriptor.editorView.
+ * With a lane, the grid spans the song.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore } from "@/store";
@@ -131,20 +112,19 @@ import { MAX_PIANO_ROLL_LANES, type PianoRollLane, type PianoRollLanePoint } fro
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-const KEYS_W = 52; // the keyboard column
+const KEYS_W = 52; // keyboard column
 const RULER_H = 20;
-const SCALE_BAR_W = 4; // the in-key bar on the keyboard's right edge
-const LANE_PAD = 4; // a lane's value range sits this far inside its top and bottom
-const EDGE_PX = 5; // how close to a note's end grabs a resize
+const SCALE_BAR_W = 4; // in-key bar on the keys.
+const LANE_PAD = 4; // value inset from lane top and bottom.
+const EDGE_PX = 5; // resize grab zone.
 const CLICK_SLOP_PX = 3;
-const LENGTH_GRAB_PX = 6; // how close to the ruler's pattern end grabs the length handle
+const LENGTH_GRAB_PX = 6; // grab zone for the length handle
 const VIEW_SAVE_DELAY_MS = 400;
 const EMPTY_NOTES: MidiNoteDescriptor[] = [];
 const EMPTY_LANES: PianoRollLane[] = [];
 
-// Step input from the computer keyboard, by physical key so every layout
-// gets the same piano shape: the home row is the white keys from C, the
-// row above the black keys. Z and X move the octave.
+// Physical keys, so every layout gets the piano shape.
+// Z and X move the octave.
 const STEP_KEY_OFFSETS: Record<string, number> = {
   KeyA: 0,
   KeyW: 1,
@@ -176,7 +156,7 @@ type Hit =
   | { region: "keys"; pitch: number | undefined }
   | { region: "grid"; pitch: number | undefined; row: number; beat: number; note: MidiNoteDescriptor | null; zone: DragMode };
 
-// A gesture in progress. Drawn from here, committed on release.
+// Drawn from here, committed on release.
 type Interaction =
   | { kind: "drag"; preview: MidiNoteDescriptor[] }
   | { kind: "create"; notes: MidiNoteDescriptor[] }
@@ -185,13 +165,13 @@ type Interaction =
   | {
       kind: "velocity";
       preview: MidiNoteDescriptor[];
-      // A ramp drag's guide, in beats and values, on the lane key.
+      // Ramp guide, in beats and values.
       line?: { key: string; b0: number; v0: number; b1: number; v1: number };
     }
   | { kind: "lane"; key: string; points: PianoRollLanePoint[] }
   | { kind: "length"; beats: number };
 
-// ---- bar.beat.16 text, 4/4 like LengthField ------------------------------
+// --- bar.beat.16 text, 4/4 like LengthField ---
 
 function formatPosition16(beats: number): string {
   const ticks = Math.max(0, Math.round(beats / SIXTEENTH_BEATS));
@@ -211,12 +191,11 @@ function formatLength16(beats: number): string {
   return `${bars}.${beat}.${rem - beat * SIXTEENTHS_PER_BEAT}`;
 }
 
-// "bar.beat.16" (1-based for a position, counts for a length), or a plain
-// number of beats. Null when unreadable.
+// bar.beat.16 or plain beats. Null if unreadable.
 function parse16(text: string, position: boolean): number | null {
   const t = text.trim();
   if (t === "") return null;
-  // Three whole parts read as bar.beat.16; anything else, "1.5" too, as beats.
+  // Three whole parts are bar.beat.16, else beats.
   const parts = t.split(".");
   if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
     const [a, b, c] = parts.map(Number);
@@ -227,7 +206,7 @@ function parse16(text: string, position: boolean): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-// ---- the panel -----------------------------------------------------------
+// --- the panel ---
 
 export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const node = useGraphStore((s) => s.nodes.find((n) => Number(n.id) === nodeId));
@@ -235,7 +214,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const setEditorView = useGraphStore((s) => s.setEditorView);
   const importPianoRollMidi = useGraphStore((s) => s.importPianoRollMidi);
   const exportPianoRollMidi = useGraphStore((s) => s.exportPianoRollMidi);
-  // Selection paints in the accent: a theme change renders, and any render repaints.
+  // Subscribed so theme changes repaint.
   useGraphStore((s) => s.accentHue);
   const arrangement = useGraphStore((s) => s.arrangement);
 
@@ -245,8 +224,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const inArrangement = usePianoRollInArrangement(nodeId);
   const timelineBeats = usePianoRollTimelineBeats(nodeId, notes, patternLengthBeats);
 
-  // The view is local while the editor is open and saved on the node after
-  // a short pause, so a wheel zoom does not send a bridge call per notch.
+  // Local, saved after a pause, avoiding per-notch calls.
   const savedViewRaw = node?.data.editorView;
   const [view, setView] = useState<PianoRollEditorView>(() => parseEditorView(savedViewRaw));
   const stepBeats = 1 / view.stepsPerBeat;
@@ -278,7 +256,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   }, [arrangement, timelineBeats]);
 
   const [selectionRaw, setSelection] = useState<Set<number>>(() => new Set());
-  // Ids an undo or another edit removed drop out here.
+  // Drops ids removed by undo or edits.
   const selection = useMemo(() => {
     const live = new Set<number>();
     for (const n of notes) if (selectionRaw.has(n.id ?? 0)) live.add(n.id ?? 0);
@@ -286,7 +264,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   }, [notes, selectionRaw]);
   const summary = useMemo(() => summarize(notes, selection), [notes, selection]);
 
-  // Phase 5: another Piano Roll's notes as outlines, and the choices.
+  // Ghost notes from another Piano Roll.
   const allNodes = useGraphStore((s) => s.nodes);
   const ghostChoices = useMemo(
     () => allNodes.filter((n) => n.data.kind === "pianoroll" && Number(n.id) !== nodeId).map((n) => ({ value: Number(n.id), label: n.data.name || "Piano Roll" })),
@@ -301,7 +279,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const shownLanes = useMemo(() => resolveLanes(view.lanes, laneData), [view.lanes, laneData]);
   const setLaneData = useGraphStore((s) => s.setPianoRollLanes);
 
-  // Where Ctrl+V lands: the last clicked beat on the grid or the ruler.
+  // Where Ctrl+V lands.
   const [cursorBeat, setCursorBeat] = useState(0);
   const lastLengthRef = useRef<number | null>(null);
 
@@ -319,7 +297,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   useEffect(() => () => dragCleanupRef.current?.(), []);
   const lastPointer = useRef<{ clientX: number; clientY: number } | null>(null);
 
-  // Everything a handler or the painter reads, current as of the last render.
+  // Current as of last render, for handlers and painter.
   const L = useRef({
     notes,
     selection,
@@ -362,15 +340,14 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [commitNotes, nodeId]
   );
 
-  // The store's notes right now. setPianoRollNotes patches the store before
-  // its bridge call, so this sees an edit made a moment ago, even before
-  // React has rendered it. Step input places notes faster than renders.
+  // Reads the store directly, ahead of React renders.
+  // Step input places notes faster than renders.
   const freshNotes = useCallback(
     () => withNoteIds(useGraphStore.getState().nodes.find((n) => Number(n.id) === nodeId)?.data.notes ?? EMPTY_NOTES),
     [nodeId]
   );
 
-  // ---- audition: one note at a time through the node's MIDI out ----------
+  // --- audition, one note at a time ---
 
   const auditionPitch = useRef<number | null>(null);
   const audition = useCallback(
@@ -391,7 +368,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [nodeId]
   );
 
-  // ---- view persistence ----------------------------------------------------
+  // --- view persistence ---
 
   const saveTimer = useRef<number | null>(null);
   const pendingSave = useRef<string | null>(null);
@@ -404,7 +381,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const scheduleViewSave = useCallback(() => {
     const sc = scrollerRef.current;
     const v = L.current.view;
-    // Undefined fields (an unset zoom) drop out of the JSON.
+    // Undefined fields drop out of JSON.
     pendingSave.current = JSON.stringify({ ...v, ...(sc ? { scrollX: sc.scrollLeft, scrollY: sc.scrollTop } : {}) });
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(flushView, VIEW_SAVE_DELAY_MS);
@@ -419,7 +396,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     scheduleViewSave();
   }, [view, scheduleViewSave]);
 
-  // ---- size, first scroll, zoom anchoring --------------------------------
+  // --- size, first scroll, zoom anchoring ---
 
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -430,8 +407,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     return () => ro.disconnect();
   }, []);
 
-  // A zoom keeps the beat or row under the pointer still: the scroll it
-  // needs is applied once the spacer has its new size.
+  // Zoom scroll applies once the spacer resizes.
   const pendingScroll = useRef<{ left?: number; top?: number } | null>(null);
   const framed = useRef(false);
   useLayoutEffect(() => {
@@ -444,7 +420,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
         sc.scrollLeft = saved.scrollX ?? 0;
         sc.scrollTop = saved.scrollY ?? 0;
       } else {
-        // Opens on the notes, or on C3 when there are none.
+        // Opens on the notes, else C3.
         const ps = notes.map((n) => n.pitch);
         const mid = ps.length ? (Math.min(...ps) + Math.max(...ps)) / 2 : 60;
         const row = rowOf.get(Math.round(mid)) ?? pitches.findIndex((p) => p <= mid);
@@ -459,7 +435,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     }
   });
 
-  // ---- painting ----------------------------------------------------------
+  // --- painting ---
 
   const rafRef = useRef(0);
   const placePlayhead = useCallback(() => {
@@ -498,14 +474,14 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   }, [paint]);
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
-  // Any render (data, view, selection, size) repaints.
+  // Any render repaints.
   useLayoutEffect(() => {
     requestDraw();
   });
 
   useLiveFrame([{ channel: "transport", key: "ppqPosition" }], placePlayhead);
 
-  // ---- hit testing -------------------------------------------------------
+  // --- hit testing ---
 
   const hitTest = useCallback((clientX: number, clientY: number): Hit | null => {
     const sc = scrollerRef.current;
@@ -522,7 +498,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     const cx = x - KEYS_W + sc.scrollLeft;
     let found: MidiNoteDescriptor | null = null;
     let zone: DragMode = "move";
-    // Last drawn wins, and selected notes are drawn last.
+    // Last drawn wins; selected draw last.
     for (let pass = 0; pass < 2 && !found; pass++) {
       for (let i = ns.length - 1; i >= 0; i--) {
         const n = ns[i];
@@ -540,7 +516,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     return { region: "grid", pitch, row, beat: Math.max(0, beat), note: found, zone };
   }, []);
 
-  // ---- hover: cursor and the dock's hint line ----------------------------
+  // --- hover cursor and hint ---
 
   const updateHover = useCallback(
     (e: { clientX: number; clientY: number; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => {
@@ -585,8 +561,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
       if (sc.dataset.hint !== hint) {
         if (hint) sc.dataset.hint = hint;
         else delete sc.dataset.hint;
-        // The hint bar reads data-hint on pointerover, which a canvas only
-        // fires once. Re-announce it whenever the hovered thing changes.
+        // Canvas fires pointerover once, so re-announce data-hint.
         sc.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
       }
     },
@@ -600,7 +575,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     }
   }, [requestDraw]);
 
-  // ---- gestures ------------------------------------------------------------
+  // --- gestures ---
 
   const track = useCallback((onMove: (ev: PointerEvent) => void, onUp: (ev: PointerEvent) => void) => {
     function move(ev: PointerEvent) {
@@ -649,12 +624,11 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
           moved = true;
           const dx = (ev.clientX - startX) / s.pxPerBeat;
           const free = ev.altKey;
-          // The grabbed note's moving edge lands on the grid; the rest of
-          // the selection keeps its offsets from it.
+          // The grabbed edge snaps; others keep offsets.
           const ref = mode === "resize-end" ? noteEnd(note) : note.startBeat;
           const target = free ? ref + dx : snapTo(ref + dx, s.stepBeats);
           let rows = mode === "move" ? Math.round((ev.clientY - startY) / s.rowPx) : 0;
-          // In key: the grabbed note lands on a scale row, the rest follow.
+          // In key: the grabbed note lands in scale.
           const keyMask = scaleMask(s.view);
           if (rows !== 0 && !free && keyMask !== null && s.view.fold === "off") {
             const from = s.rowOf.get(note.pitch) ?? 0;
@@ -674,7 +648,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
           ia.current = null;
           if (hear) audition(null);
           if (!moved) {
-            // A plain click inside a selection narrows it to this note.
+            // Narrows the selection to this note.
             if (wasSelected && s.selection.size > 1) setSelection(new Set([id]));
             requestDraw();
             return;
@@ -697,7 +671,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
       const start = clamp(e.altKey ? beat : Math.floor(beat / step + 1e-9) * step, 0, Math.max(0, s.timelineBeats - MIN_NOTE_LENGTH_BEATS));
       const maxLength = Math.max(MIN_NOTE_LENGTH_BEATS, s.timelineBeats - start);
       const defaultLength = clamp(lastLengthRef.current ?? step, MIN_NOTE_LENGTH_BEATS, maxLength);
-      // The chord brush places a whole shape, built on the node's scale.
+      // Chord brush shapes use the node's scale.
       const shape = e.altKey ? "off" : s.view.chord;
       const chord = chordPitches(shape, scaleMask(s.view), pitch);
       let nextId = nextNoteId(s.notes);
@@ -732,9 +706,8 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [audition, beatAtClientX, commit, requestDraw, track]
   );
 
-  // The ruler's pattern-end handle: drag to set the pattern length, on the
-  // grid unless Alt. Notes past the new end stay; they play once the
-  // pattern grows back over them.
+  // Pattern-end drag, snapped unless Alt.
+  // Notes past the end are kept.
   const beginLengthDrag = useCallback(() => {
     const s = L.current;
     let beats = s.timelineBeats;
@@ -755,7 +728,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     );
   }, [beatAtClientX, commitNotes, nodeId, requestDraw, track]);
 
-  // The keyboard column: press and slide along the keys to hear them.
+  // Press and slide to audition keys.
   const beginKeys = useCallback(
     (pitch: number) => {
       const show = (p: number | null) => {
@@ -850,7 +823,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
       const sc = scrollerRef.current;
       if (!sc || e.button !== 0) return;
       const rect = sc.getBoundingClientRect();
-      // The scroller's own scrollbars.
+      // On the scroller's scrollbars.
       if (e.clientX - rect.left >= sc.clientWidth || e.clientY - rect.top >= sc.clientHeight) return;
       rootRef.current?.focus({ preventScroll: true });
       const hit = hitTest(e.clientX, e.clientY);
@@ -901,14 +874,12 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [beginBox, beginCreate, beginKeys, beginLengthDrag, beginNoteDrag, beginSweep, hitTest]
   );
 
-  // ---- lanes (Phase 4) ------------------------------------------------------
+  // --- lanes ---
 
   const commitLanes = useCallback((next: PianoRollLane[]) => void setLaneData(nodeId, next), [nodeId, setLaneData]);
 
-  // Note lanes edit a value of each note. Drag a stem: that note, or the
-  // whole selection by the same amount. Drag empty space: a straight ramp
-  // over the notes it spans, only the selected ones when there is a
-  // selection.
+  // Drag a stem for note or selection values.
+  // Drag empty space for a ramp.
   const beginNoteLaneEdit = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>, lane: ShownLane) => {
       const sc = scrollerRef.current;
@@ -981,9 +952,8 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [commit, requestDraw, track]
   );
 
-  // Curve lanes: click adds a point, drag a point moves it, Shift+click
-  // removes it, drag empty space paints one point per grid step. Alt is off
-  // the grid. Committed on release, one undo step.
+  // Click adds, drag moves or paints, Shift removes.
+  // One undo step on release.
   const beginCurveLaneEdit = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>, lane: ShownLane) => {
       const sc = scrollerRef.current;
@@ -1068,7 +1038,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [beginCurveLaneEdit, beginNoteLaneEdit]
   );
 
-  // The view's lane list, with any curve lane it does not list yet.
+  // Includes curve lanes the view lacks.
   const laneViews = useCallback((): LaneView[] => L.current.shownLanes.map((l) => ({ key: l.key, h: l.h })), []);
 
   const moveLane = useCallback(
@@ -1105,7 +1075,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
         useGraphStore.setState({ lastError: `A Piano Roll holds at most ${MAX_PIANO_ROLL_LANES} CC, bend and mod lanes.` });
         return;
       }
-      // Bend starts centred, so a new lane changes nothing until drawn.
+      // Starts centred, changing nothing until drawn.
       const lane: PianoRollLane = { id, kind, cc, points: kind === 1 ? [{ beat: 0, value: 0.5 }] : [] };
       setView((v) => ({ ...v, lanes: [...laneViews(), { key: laneKey(lane), h: DEFAULT_LANE_H }] }));
       commitLanes([...data, lane]);
@@ -1124,7 +1094,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
       const h0 = lane.h;
       track(
         (ev) => {
-          // The grip is on the lane's top edge: dragging up makes it taller.
+          // Top-edge grip: drag up for taller.
           const h = clamp(Math.round(h0 - (ev.clientY - startY)), MIN_LANE_H, MAX_LANE_H);
           setView((v) => ({ ...v, lanes: list.map((l) => (l.key === key ? { ...l, h } : l)) }));
         },
@@ -1134,7 +1104,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [laneViews, track]
   );
 
-  // The lanes have no scrollbar of their own: a wheel over them scrolls time.
+  // Wheel over lanes scrolls time.
   useEffect(() => {
     const box = lanesBoxRef.current;
     if (!box) return;
@@ -1148,7 +1118,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     return () => box.removeEventListener("wheel", onWheel);
   }, []);
 
-  // ---- wheel zoom ----------------------------------------------------------
+  // --- wheel zoom ---
 
   useEffect(() => {
     const sc = scrollerRef.current;
@@ -1182,14 +1152,12 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     return () => sc.removeEventListener("wheel", onWheel);
   }, []);
 
-  // ---- step input ----------------------------------------------------------
-  // Played notes land at the cursor, one grid step long. Notes played while
-  // others are held join them on the same step (a chord); the cursor moves
-  // on once every key is up. Notes come from the node's MIDI In (polled)
-  // and from the computer keyboard while the editor has focus.
+  // --- step input ---
+  // Held notes stack into a chord on one step.
+  // The cursor advances once all keys lift.
 
   const stepGroup = useRef<{ beat: number } | null>(null);
-  const stepKeysHeld = useRef(new Map<string, number>()); // key code -> pitch
+  const stepKeysHeld = useRef(new Map<string, number>()); // key code to pitch
   const stepMidiHeld = useRef(0);
 
   const stepPlace = useCallback(
@@ -1228,7 +1196,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     if (!view.step) return;
     let alive = true;
     let busy = false;
-    // Whatever arrived before step input was turned on is dropped.
+    // Drop notes that arrived before step input.
     void bridge.takePianoRollInputNotes(nodeId);
     const timer = window.setInterval(() => {
       if (busy) return;
@@ -1252,7 +1220,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     };
   }, [view.step, nodeId, stepPlace, stepAdvance]);
 
-  // ---- keys --------------------------------------------------------------
+  // --- keys ---
 
   const onKeyUp = useCallback(
     (e: React.KeyboardEvent) => {
@@ -1324,8 +1292,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
         }
       } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         if (sel.size > 0) {
-          // By scale degree when the node has a scale; Alt forces semitones,
-          // Ctrl or Shift an octave.
+          // By scale degree; Alt semitone, Ctrl/Shift octave.
           const dir = e.key === "ArrowDown" ? -1 : 1;
           const next =
             ctrl || e.shiftKey
@@ -1346,7 +1313,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     [commit, nodeId, stepPlace]
   );
 
-  // A scroll or zoom moves the grid under a still pointer.
+  // Scrolling moves the grid under a still pointer.
   const refreshHover = useCallback(() => {
     const p = lastPointer.current;
     if (p && hoverRef.current) updateHover({ ...p, ctrlKey: false, shiftKey: false, metaKey: false });
@@ -1354,7 +1321,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const refreshHoverRef = useRef(refreshHover);
   refreshHoverRef.current = refreshHover;
 
-  // Modifier changes swap the hover cursor without a pointer move.
+  // Modifiers swap cursors without pointer movement.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Shift" && e.key !== "Control" && e.key !== "Meta") return;
@@ -1369,7 +1336,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     };
   }, [updateHover]);
 
-  // ---- file drop -------------------------------------------------------------
+  // --- file drop ---
 
   const [fileDragOver, setFileDragOver] = useState(false);
   const onFileDragOver = (e: React.DragEvent) => {
@@ -1394,7 +1361,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
     })();
   };
 
-  // ---- sub-bar edits ---------------------------------------------------------
+  // --- sub-bar edits ---
 
   const editSelection = useCallback(
     (patch: (n: MidiNoteDescriptor, sum: SelectionSummary) => Partial<MidiNoteDescriptor>) => {
@@ -1409,7 +1376,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const contentW = timelineBeats * pxPerBeat + Math.max(48, size.w * 0.25);
   const contentH = pitches.length * rowPx;
 
-  // ---- scope: the selection, or every note when nothing is selected --------
+  // --- scope: selection, else all notes ---
 
   const scopeIds = useCallback((): Set<number> => {
     const s = L.current;
@@ -1818,7 +1785,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   );
 }
 
-// "2 bars", "3 beats", or bars.beats.16ths for anything in between.
+// "2 bars", "3 beats", or bars.beats.16ths.
 function barsText(beats: number): string {
   const bars = beats / 4;
   if (Math.abs(bars - Math.round(bars)) < 1e-9) return `${Math.round(bars)} ${Math.round(bars) === 1 ? "bar" : "bars"}`;
@@ -1826,7 +1793,7 @@ function barsText(beats: number): string {
   return formatLength16(beats);
 }
 
-// ---- menus -------------------------------------------------------------------
+// --- menus ---
 
 interface EditActions {
   copy: () => void;
@@ -1836,8 +1803,7 @@ interface EditActions {
   remove: () => void;
 }
 
-// Copy, paste and friends, with the shortcuts that do the same. Without a
-// selection they take every note.
+// Without a selection they take every note.
 function EditMenu({ hasSelection, hasNotes, actions }: { hasSelection: boolean; hasNotes: boolean; actions: EditActions }) {
   const what = hasSelection ? "the selected notes" : "every note";
   return (
@@ -1855,7 +1821,7 @@ function EditMenu({ hasSelection, hasNotes, actions }: { hasSelection: boolean; 
   );
 }
 
-// "+ Lane" at the foot of the lanes: Chance, a CC, pitch bend or a mod lane.
+// "+ Lane" menu.
 function LaneMenu({ hasChance, onAdd }: { hasChance: boolean; onAdd: (kind: "chance" | PianoRollLane["kind"], cc?: number) => void }) {
   return (
     <DockMenu value="+ Lane" hint="Add a lane under the notes: Chance, a MIDI CC, pitch bend, or a mod lane with its own Control out">
@@ -1898,9 +1864,8 @@ function LaneCcField({ onPick }: { onPick: (cc: number) => void }) {
 
 type TransformFn = (notes: MidiNoteDescriptor[], ids: Set<number>, s: { stepBeats: number; timelineBeats: number; view: PianoRollEditorView }) => MidiNoteDescriptor[];
 
-// Transforms on the scope. Each item is one edit and one undo step;
-// transposes and inversions stay in the node's scale when it has one.
-// Sections match the Sequencer's Transform menu: Time, Pitch, Order, Dynamics.
+// One undo step per item, staying in scale.
+// Sections match the Sequencer's Transform menu.
 function TransformMenu({
   view,
   disabled,
@@ -1963,7 +1928,7 @@ function rangeText(lo: number, hi: number, fmt: (v: number) => string): string {
   return fmt(lo) === fmt(hi) ? fmt(lo) : `${fmt(lo)} to ${fmt(hi)}`;
 }
 
-// ---- painters ----------------------------------------------------------------
+// --- painters ---
 
 type PaintState = {
   notes: MidiNoteDescriptor[];
@@ -1995,8 +1960,7 @@ function fitCanvas(canvas: HTMLCanvasElement, w: number, h: number): CanvasRende
   return ctx;
 }
 
-// The note list as currently shown: a drag or a velocity edit in progress
-// replaces it, a new note is added to it.
+// Notes as shown, including drags in progress.
 function shownNotes(s: PaintState, act: Interaction | null): MidiNoteDescriptor[] {
   if (act?.kind === "drag" || act?.kind === "velocity") return act.preview;
   if (act?.kind === "create") return [...s.notes, ...act.notes];
@@ -2043,9 +2007,7 @@ function paintGrid(
   for (let row = firstRow; row <= lastRow; row++) {
     const p = s.pitches[row];
     const y = yOfRow(row);
-    // With a scale, the row shading follows the scale instead of the
-    // black keys: rows in key are lit and tinted sky like the keyboard's
-    // in-key bars, the root's stronger; rows out of key are dark.
+    // With a scale, shade by key membership.
     const lit = mask !== null ? inScale(mask, p) : !isBlackKey(p);
     ctx.fillStyle = lit ? tokenColor(mask !== null ? "neutral-700" : "neutral-800", 0.5) : tokenColor("neutral-950");
     ctx.fillRect(KEYS_W, y, W - KEYS_W, rp);
@@ -2065,7 +2027,7 @@ function paintGrid(
     }
   }
 
-  // Grid lines: steps when they are far enough apart, beats, then bars.
+  // Steps when far enough apart, beats, bars.
   const firstBeat = Math.max(0, Math.floor(sl / ppb));
   const lastBeat = Math.min(s.timelineBeats, Math.ceil((sl + W) / ppb));
   const stepPx = s.stepBeats * ppb;
@@ -2093,8 +2055,7 @@ function paintGrid(
     ctx.fillRect(Math.round(endX), RULER_H, 1, H);
   }
 
-  // The paste cursor. With step input on it is the step cursor: amber,
-  // with the step it fills shaded.
+  // Paste cursor; amber step cursor in step input.
   const cx = xOf(s.cursorBeat);
   if (s.view.step) {
     ctx.fillStyle = tokenColor("amber-500", 0.1);
@@ -2105,7 +2066,7 @@ function paintGrid(
     ctx.fillRect(Math.round(cx), RULER_H, s.view.step ? 2 : 1, H);
   }
 
-  // Ghost notes: another Piano Roll, outlined, never hit tested.
+  // Ghost notes, never hit tested.
   if (s.ghostNotes.length > 0) {
     ctx.strokeStyle = tokenColor("neutral-300", 0.5);
     ctx.fillStyle = tokenColor("neutral-300", 0.1);
@@ -2130,7 +2091,7 @@ function paintGrid(
     ctx.fillRect(lx, RULER_H, 2, H);
   }
 
-  // Notes, unselected first so a selection sits on top.
+  // Unselected first, so selection sits on top.
   const list = shownNotes(s, act);
   const sel = shownSelection(s, act);
   const sweeping = act?.kind === "sweep" ? act.ids : null;
@@ -2153,7 +2114,7 @@ function paintGrid(
       const h = Math.max(2, rp - 2);
       const removing = sweeping?.has(id) ?? false;
       const hovered = hover?.noteId === id;
-      // Flat fill, no edge or outline; hover and a note being drawn lighten it.
+      // Flat fill; hover or drawing lightens it.
       const lifted = hovered || (creating?.has(id) ?? false);
       const base = removing ? "red-500" : selected ? (lifted ? "accent-300" : "accent-400") : lifted ? "amber-400" : "amber-500";
       ctx.fillStyle = tokenColor(base, 0.45 + 0.55 * n.velocity);
@@ -2219,16 +2180,14 @@ function paintKeys(
         ctx.fillStyle = tokenColor("amber-300");
         ctx.fillRect(0, y, KEYS_W, rp);
       }
-      // A line between white keys that sit next to each other: B|C and E|F.
+      // Divider between B|C and E|F.
       const pc = p % 12;
       if (pc === 0 || pc === 5) {
         ctx.fillStyle = tokenColor("neutral-500");
         ctx.fillRect(0, y + rp - 1, KEYS_W, 1);
       }
     }
-    // With a scale: keys in key carry a sky bar on the right edge, the
-    // root's brighter; keys out of key grey out. The root is named in
-    // every octave.
+    // In-key bars, root brighter; others grey.
     const mask = scaleMask(s.view);
     const keyed = mask !== null && inScale(mask, p);
     const isRoot = mask !== null && p % 12 === s.view.scaleRoot;
@@ -2269,7 +2228,7 @@ function paintRuler(ctx: CanvasRenderingContext2D, s: PaintState, xOf: (beat: nu
   ctx.font = `${tokenPx("font-size-sm") || 10}px ${getComputedStyle(document.documentElement).getPropertyValue("--loom-font-mono") || "monospace"}`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  // Bar numbers, thinned out so labels never overlap.
+  // Thinned so labels never overlap.
   let lastLabelX = -Infinity;
   s.barStarts.forEach((b, i) => {
     const x = xOf(b);
@@ -2284,7 +2243,7 @@ function paintRuler(ctx: CanvasRenderingContext2D, s: PaintState, xOf: (beat: nu
   });
   const endX = xOf(s.timelineBeats);
   if (endX < W) paintHatch(ctx, endX, 0, W - endX, RULER_H - 1, xOf(0));
-  // The pattern-end handle: a tab on the ruler at the loop point.
+  // Pattern-end tab on the ruler.
   if (!s.inArrangement) {
     const ex = Math.round(xOf(s.timelineBeats));
     ctx.fillStyle = tokenColor("amber-400");
@@ -2294,7 +2253,7 @@ function paintRuler(ctx: CanvasRenderingContext2D, s: PaintState, xOf: (beat: nu
     ctx.fillRect(ex + 1, 6, 1, RULER_H - 12);
   }
 
-  // The paste cursor: a small flag.
+  // Paste cursor flag.
   const cx = Math.round(xOf(s.cursorBeat));
   ctx.fillStyle = tokenColor("neutral-200");
   ctx.beginPath();
@@ -2308,10 +2267,8 @@ function paintRuler(ctx: CanvasRenderingContext2D, s: PaintState, xOf: (beat: nu
   ctx.fillRect(0, RULER_H - 1, W, 1);
 }
 
-// The ground every lane shares: beat lines, the pattern's end, the gutter.
-// Past the pattern end: the hatch the Arrangement draws past the song end
-// and the Sequencer editor past its last step (panels.css). Anchored to
-// beat 0 so it scrolls with the grid.
+// Shared lane background: beat lines, end hatch, gutter.
+// Hatch is anchored to beat 0, scrolling along.
 function paintHatch(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, originX: number): void {
   if (w <= 0 || h <= 0) return;
   const period = 10;
@@ -2362,7 +2319,7 @@ function paintLaneFrame(ctx: CanvasRenderingContext2D, W: number, H: number): vo
   ctx.fillRect(KEYS_W - 1, 0, 1, H);
 }
 
-// Velocity or Chance: one stem per note at its start.
+// Velocity or Chance stems.
 function paintNoteLane(canvas: HTMLCanvasElement, sc: HTMLDivElement, s: PaintState, act: Interaction | null, lane: ShownLane): void {
   const W = canvas.clientWidth;
   const H = canvas.clientHeight;
@@ -2407,7 +2364,7 @@ function paintNoteLane(canvas: HTMLCanvasElement, sc: HTMLDivElement, s: PaintSt
   paintLaneFrame(ctx, W, H);
 }
 
-// CC, pitch bend or mod: the curve, its fill and its points.
+// CC, bend or mod curve.
 function paintCurveLane(canvas: HTMLCanvasElement, sc: HTMLDivElement, s: PaintState, act: Interaction | null, lane: ShownLane): void {
   const W = canvas.clientWidth;
   const H = canvas.clientHeight;

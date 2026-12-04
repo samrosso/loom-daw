@@ -1,25 +1,7 @@
 /**
- * NodeKind::Macro — a bank of 1..16 plain user-driven control knobs, each
- * with its own Control Out port (see Source/Nodes/MacroProcessor.h). No
- * fixed input ports, so there's no separate left-hand port column: every row
- * is one knob paired with its own output Handle on the right. A knob's own
- * value can ALSO be a modulation target (another Macro's knob, a Lfo, etc.
- * can drive it) — the same "mod" toggle every other continuous knob offers,
- * via ParamKnob/GraphModel::setControlTarget — so a row with one wired grows
- * a target Handle on the left, matching wherever the mod-in port actually
- * landed rather than a fixed column of its own.
- *
- * Bespoke rather than generic DeviceNode for two reasons DeviceNode has no
- * way to express: knobs are added/removed at runtime (an explicit "+ Add
- * Knob" button and a per-knob remove control, capped at MAX_KNOBS), and both
- * the node's own title and every individual knob's label are user-editable
- * inline. The rename gesture is double-click-to-edit, committed on blur or
- * Enter and abandoned on Escape — the same local-state-then-commit pattern
- * GroupNode.tsx's own title already uses, applied a second time per knob.
- *
- * Auto-sizes to its own content with no <NodeResizer>, the same
- * "the content decides the width" precedent MixerNode/SequencerNode/LfoNode
- * already set.
+ * Macro: 1 to 16 knobs, each with Control Out.
+ * A knob can also be a modulation target.
+ * Knobs add, remove and rename at runtime.
  */
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
@@ -30,20 +12,12 @@ import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
 import { useIsOverview } from "@/OverviewContext";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
-// Mirrors MacroProcessor::maxKnobs — the frontend only uses this to disable
-// the "+ Add Knob" button once the cap is reached; the backend enforces it
-// for real (addMacroKnob returns false past it).
+// Mirrors MacroProcessor::maxKnobs. Backend enforces it.
 const MAX_KNOBS = 16;
 
 /**
- * One knob row: an inline-renameable label, the knob itself, a remove
- * button, the knob's own Control Out Handle, and — once modulated — a
- * target Handle for its mod-in port. `knobIndex` is 1-based and is BOTH the
- * param id and the port id of the knob's OWN output (see MacroProcessor.h)
- * — the backend keeps those two numbers identical by construction, so this
- * component doesn't need to look one up from the other. The mod-in port id
- * (`param.mappedControlPort`) is a separate number entirely, minted by
- * setControlTarget only once a modulation source is actually wired in.
+ * One knob row. `knobIndex` is param id and out port id.
+ * The mod-in port id is param.mappedControlPort.
  */
 function KnobRow({
   nodeId,
@@ -58,7 +32,7 @@ function KnobRow({
   param: ParamDescriptor;
   port: PortDescriptor | undefined;
   canRemove: boolean;
-  // The Macro lives inside a Group, so the knob gets the "grp" corner.
+  // In a Group, so show "grp".
   canExposeToGroup: boolean;
 }) {
   const isOverview = useIsOverview();
@@ -89,11 +63,7 @@ function KnobRow({
 
   return (
     <div className="macro-node__knob-row node-list__row">
-      {/* This knob's own value can ALSO be a modulation target (a Lfo,
-          NoiseModulator, or another Macro knob can drive it) — same "mod"
-          toggle/target Handle every other continuous knob offers, just
-          rendered on the left since this row's own output Handle already
-          owns the right (below). */}
+      {/* Mod target handle on the left; output owns right. */}
       {param.mappedControlPort !== undefined && !isOverview && (
         <Handle
           id={String(param.mappedControlPort)}
@@ -124,9 +94,7 @@ function KnobRow({
             onPointerDown={(e) => e.stopPropagation()}
           />
         ) : (
-          // The knob below renders its own name too, so this row's label is
-          // the ParamKnob itself — double-clicking anywhere on the knob's
-          // wrapper starts a rename.
+          // Double-clicking the knob wrapper starts rename.
           <div
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -153,9 +121,7 @@ function KnobRow({
         )}
       </div>
 
-      {/* Overview panel: removes an actual knob (and its Control Out port)
-          — structural, hidden here for the same "add/remove" reason every
-          self-growing-port node in this app suppresses it. */}
+      {/* Structural, so hidden in the Overview. */}
       {!isOverview && (
         <button
           type="button"
@@ -172,9 +138,7 @@ function KnobRow({
         </button>
       )}
 
-      {/* This knob's own modulation output. Same Handle shape/colour
-          convention as DeviceNode's shared PortRow, inlined here because a
-          Macro row pairs its port with a knob rather than standing alone. */}
+      {/* This knob's output, styled like PortRow. */}
       {port && !isOverview && (
         <Handle
           id={String(port.id)}
@@ -215,9 +179,7 @@ function MacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     else setLocalName(data.name?.trim() || "Macro");
   }
 
-  // Knob N is param id N and Control Out port id N (MacroProcessor.h), and
-  // the backend keeps those ids dense — so the param list IS the knob list,
-  // in order, and each one's port is found by matching id.
+  // Knob N is param N and out port N, dense.
   const knobs = data.params.filter((p) => p.id >= 1 && p.id <= MAX_KNOBS);
   const portById = new Map(data.ports.map((p) => [p.id, p]));
 
@@ -253,10 +215,7 @@ function MacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {localName}
           </span>
         )}
-        {/* Overview panel: MacroNode predates NodeTitle (DeviceNode.tsx)
-            and keeps its own bespoke title markup above, so it renders
-            RevealButton directly rather than inheriting it — see that
-            button's own comment for the full rationale. */}
+        {/* Own title markup, so RevealButton goes here. */}
         {isOverview && <RevealButton nodeId={nodeId} />}
       </div>
 
@@ -274,10 +233,7 @@ function MacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         ))}
       </div>
 
-      {/* Overview panel: mints an actual new knob (and its Control Out
-          port) — hidden for the same "structural" reason the per-knob
-          remove button above is. The whole footer goes rather than an
-          empty bordered strip being left behind. */}
+      {/* Structural, so the whole footer hides. */}
       {!isOverview && (
         <div className="macro-node__footer node-box__params">
           <button

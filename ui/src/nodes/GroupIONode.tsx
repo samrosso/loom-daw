@@ -1,28 +1,9 @@
 /**
- * Group Input / Group Output — node grouping. Exactly one of each lives
- * inside a group (auto-created alongside it, see
- * ProjectController::createGroup), rendered by this one component
- * parameterized on `data.kind` — see store.ts's FLOW_TYPE mapping both
- * kinds to the shared "groupio" React Flow type.
- *
- * Unlike every other node kind, this one's port list is directly
- * user-editable from the node itself: a "+ Add Port" control mints a new
- * named, typed port (mirrored onto the parent Group's own boundary ports
- * by the backend — see ProjectController::addGroupPort), and each existing
- * port can be renamed (click its label) or removed ("✕").
- *
- * Control is offered in the kind picker below too, alongside Audio/MIDI —
- * a Control-kind boundary port lets an outside modulation source (an LFO,
- * a Macro knob, ...) reach into the group's interior, or an inner source
- * reach out, by crossing the group boundary as a genuine third port kind,
- * the same way Audio/MIDI already do. Unlike those two, a Control edge
- * never becomes a real AudioProcessorGraph connection — GraphModel::
- * republishModulationRoutes chases a Control edge landing on one of these
- * boundary ports through to whatever real (node, port) is wired on the
- * OTHER side of the matching GroupInput/GroupOutput port
- * (resolveModulationSource/resolveModulationTarget), rather than
- * wireLiveConnection's live-graph-node redirect (resolveLiveEndpoint),
- * which only ever applies to Audio/MIDI.
+ * Group Input and Group Output, one of each per group.
+ * Rendered by one component, switched on data.kind.
+ * Ports are user-editable and mirrored onto the Group.
+ * Control edges never become AudioProcessorGraph connections.
+ * GraphModel::republishModulationRoutes resolves them through boundary ports.
  */
 import { memo, useEffect, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -58,11 +39,7 @@ function GroupPortRow({ ioNodeId, port }: { ioNodeId: number; port: PortDescript
     else setLocalName(port.name);
   }
 
-  // Shift+hover-to-delete preview — same "hovering an occupied input
-  // previews the wire that a hot-swap drop would replace" behavior
-  // DeviceNode.tsx's own PortRow establishes; see that component's own
-  // comment for the full rationale, mirrored here verbatim since Group
-  // Input's boundary ports are real, independently-wireable inputs too.
+  // Shift+hover previews wire replacement, as in PortRow.
   useEffect(() => {
     if (!isInput || !isHovering) return;
     function onKeyChange(e: KeyboardEvent) {
@@ -104,10 +81,7 @@ function GroupPortRow({ ioNodeId, port }: { ioNodeId: number; port: PortDescript
       onPointerEnter={isInput ? onPointerEnter : undefined}
       onPointerLeave={isInput ? onPointerLeave : undefined}
     >
-      {/* Overview panel: no wires exist there, so a connector dot points at
-          nothing — dropped for the same reason DeviceNode's shared PortRow
-          disappears entirely. The row itself stays: a boundary port's name
-          is inline-renameable, which is a control, not topology. */}
+      {/* Overview has no wires, so no dot. */}
       {!isOverview && (
         <Handle
           id={String(port.id)}
@@ -233,11 +207,8 @@ function GroupIONodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
   const isInput = data.kind === "groupInput";
-  // A Group Input's own ports are all declared Out-direction (they feed
-  // members); a Group Output's are all In-direction (they collect from
-  // members) — see GraphTypes.h's NodeKind::Group comment. Rendered as a
-  // single column each, not split in two like DeviceNode's PortRow grid,
-  // since there's only ever one direction present on this node kind.
+  // Group Input ports are Out, Group Output In.
+  // One direction only, so one column.
   const ports = data.ports;
 
   return (
@@ -252,9 +223,7 @@ function GroupIONodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         ))}
       </div>
 
-      {/* Overview panel: minting a new boundary port is a structural change,
-          same category as the mod/grp chips and every other add/remove
-          control the Overview hides. */}
+      {/* Structural, so hidden in the Overview. */}
       {!isOverview && <AddPortForm ioNodeId={nodeId} direction={isInput ? "out" : "in"} />}
     </div>
   );

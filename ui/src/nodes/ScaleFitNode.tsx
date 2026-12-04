@@ -1,18 +1,9 @@
 /**
- * ScaleFit - MIDI note quantizer. Bespoke (not DeviceNode's generic path)
- * only because Scale = Custom needs a one-octave keyboard strip to edit its
- * note set; Root and Degrees still render through the shared ParamKnob, same
- * "compact node reusing ParamKnob/PortRow for the real controls" shape as
- * CurveLfoNode.tsx / LfoNode.tsx.
- *
- * Key and Chord are plain extra Midi-In ports (PortRow renders them): a held
- * Key note replaces Root, held Chord notes replace the whole scale. See
- * Source/Nodes/ScaleFitProcessor.h.
- *
- * The Custom note set is a 12-bit mask carried on an ordinary non-exposed
- * stepped param (CUSTOM_MASK_PARAM_ID) - see Source/Nodes/ScaleFitProcessor.h.
- * Editing a key is a plain param write (live preview + committed setParam),
- * so it persists and undo-tracks with no bespoke bridge call.
+ * ScaleFit: MIDI note quantizer.
+ * Bespoke only for the Custom scale keyboard.
+ * A held Key note replaces Root.
+ * Held Chord notes replace the scale.
+ * The Custom set is a mask in a param.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -85,21 +76,16 @@ function ScaleFitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const mask = Math.round(maskParam?.value ?? CUSTOM_MASK_ALL_NOTES);
   const isCustom = scaleIndex === CUSTOM_SCALE_INDEX;
 
-  // Both calls mirror DeviceNode's commitStep: the live call patches the
-  // store (syncState() does not refetch params) and previews audio, the
-  // committed call is the undo-tracked write.
+  // Live call patches the store; commit is undoable.
   const writeParam = async (paramId: number, value: number) => {
     setParamValueLive(nodeId, paramId, value);
     await setParamValue(nodeId, paramId, value);
   };
 
   const onScaleChange = async (next: number) => {
-    // Switching INTO Custom from a fixed scale seeds the mask with that
-    // scale's notes, so the user tweaks from a musical starting point
-    // rather than a blank/chromatic strip. Only here, in the change
-    // handler - never in an effect on the value - so project load / undo /
-    // redo never re-seed a saved mask. A first undo reverts the Scale (the
-    // visible change); the seeded mask is inert until Custom is chosen again.
+    // Seeds Custom from the previous scale.
+    // Only in this handler, never an effect.
+    // Else load or undo would re-seed saved masks.
     if (next === CUSTOM_SCALE_INDEX && scaleIndex !== CUSTOM_SCALE_INDEX) {
       const intervals = SCALE_INTERVALS[scaleIndex];
       const seeded = intervals ? maskFromIntervals(intervals) : CUSTOM_MASK_ALL_NOTES;

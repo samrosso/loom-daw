@@ -1,16 +1,8 @@
 /**
- * Delay and Rise drawn on the Custom Curve editor's canvas: the node's
- * fade-in after a trigger, in the same cycle units as the x axis
- * (curveLfoParams.ts envelopeCyclesOf). A shaded band covers the Delay
- * and a dashed line shows the curve's first pass under the fade, as if
- * triggered by a Note On, so Phase decides where in the curve it starts.
- * A transport-locked start can land anywhere in the cycle instead.
- *
- * Matches CurveLfoProcessor.h's "Delay/Rise" and "output stage" DESIGN
- * NOTEs: in Loop the phase runs under the Delay, so the band sits on the
- * canvas; in One Shot the pass waits the Delay out, so only the Rise
- * shows on the curve. The fade multiplies after Unipolar, so a unipolar
- * curve fades from its floor (-1 as drawn), not its midline.
+ * Delay and Rise drawn on the curve editor canvas.
+ * Matches the "output stage" notes in CurveLfoProcessor.h.
+ * Loop runs phase under Delay; One Shot waits it out.
+ * The fade follows Unipolar, so it starts at the floor.
  */
 import { useMemo } from "react";
 import { evaluateCurve, evaluateOneShotCurve } from "@/nodes/curveLfoShared";
@@ -24,8 +16,7 @@ function wrap01(v: number): number {
   return v - Math.floor(v);
 }
 
-// The gain at `t` cycles after the trigger, 0 through the Delay, then a
-// linear ramp over the Rise.
+// Gain `t` cycles after trigger: Delay, then linear Rise.
 function gainAt(t: number, env: CurveEnvelopeCycles): number {
   if (t < env.delay) return 0;
   return env.rise > 0 ? Math.min(1, (t - env.delay) / env.rise) : 1;
@@ -39,8 +30,7 @@ function cycles(v: number): string {
   return v < 10 ? v.toFixed(2) : v.toFixed(0);
 }
 
-// The caption shown over the canvas: both lengths in cycles, and a note
-// when the fade runs past the cycle drawn here.
+// Caption: both lengths in cycles, plus overflow note.
 export function envelopeCaption(env: CurveEnvelopeCycles, oneShot: boolean): string {
   const parts: string[] = [];
   if (env.delay > 1e-6) parts.push(`Delay ${cycles(env.delay)} cyc`);
@@ -68,10 +58,10 @@ export function CurveLfoEnvelopeOverlay({
     let pen = false;
     for (let px = 0; px <= WIDTH; px += STEP_PX) {
       const phase = px / WIDTH;
-      // Cycles since the trigger at which the curve reads this phase.
+      // Cycles after trigger when this phase is read.
       const t = oneShot ? phase - phaseOffset : wrap01(phase - phaseOffset);
       if (t < 0) {
-        pen = false; // One Shot never plays the curve before its Phase
+        pen = false; // One Shot skips the curve before Phase
         continue;
       }
       const raw = oneShot ? evaluateOneShotCurve(points, Math.min(1, phase)) : evaluateCurve(points, wrap01(phase));
@@ -83,8 +73,7 @@ export function CurveLfoEnvelopeOverlay({
     return parts.join(" ");
   }, [points, env, oneShot, unipolar, phaseOffset]);
 
-  // Loop only: the stretch of this cycle spent inside the Delay, starting
-  // at the Phase the trigger lands on. It wraps past the right edge.
+  // Loop only: the Delay stretch, wrapping the right edge.
   const delayBands = useMemo(() => {
     if (oneShot || env.delay <= 1e-6) return [];
     const width = Math.min(1, env.delay);

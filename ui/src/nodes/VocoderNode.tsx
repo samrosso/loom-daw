@@ -1,16 +1,8 @@
 /**
- * The Vocoder node: Carrier In (or a built-in Saw/Noise carrier) shaped by
- * the band envelopes of the Modulator input. See
- * Source/Nodes/VocoderProcessor.h.
- *
- * Bespoke rather than DeviceNode for the band display: one bar per active
- * band, the modulator's envelope in that band, painted on the live overlay
- * from the vocoderBands channel so a tick never re-renders React. Bars turn
- * grey while Freeze holds them (the audio blue reads as live signal). Pitch only drives the Saw carrier, so it is
- * shown only in Saw mode, the way GateNode.tsx hides Ratio outside
- * Expander mode.
- *
- * Param ids are VocoderProcessor.h's, hand-synced.
+ * Vocoder node with a live band display.
+ * Bars paint on the overlay, grey while frozen.
+ * Pitch drives only Saw, so shows only then.
+ * Param ids are hand-synced with VocoderProcessor.h.
  */
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -39,7 +31,7 @@ const FREEZE_PARAM_ID = 11;
 const MIX_PARAM_ID = 12;
 const OUTPUT_GAIN_PARAM_ID = 13;
 
-// VocoderProcessor::Carrier's declaration order.
+// VocoderProcessor::Carrier order.
 const CARRIER_SAW = 1;
 
 function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
@@ -59,7 +51,7 @@ function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
     debug: () => bands(),
   });
 
-  // A Freeze toggle changes the colour without new band data.
+  // Freeze recolours without new data.
   useEffect(() => invalidate(), [frozen, invalidate]);
 
   return (
@@ -69,7 +61,7 @@ function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
       className="vocoder-node__bands"
       hoverLabels={false}
       deps={[]}
-      // The bars are painted on the live overlay; the canvas is the well.
+      // Bars paint on the overlay.
       draw={() => {}}
     />
   );

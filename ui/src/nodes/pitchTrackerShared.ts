@@ -1,8 +1,5 @@
 /**
- * Pitch Tracker param ids and note range. Ids and limits match Source/Nodes/
- * PitchTrackerProcessor.h. Range Low/High are stepped MIDI note numbers, so
- * RANGE_LABELS names each one from MIN_NOTE up, the same contract
- * DeviceNode.tsx's STEPPED_OPTION_LABELS keeps for other stepped params.
+ * Pitch Tracker ids and range, matching PitchTrackerProcessor.h.
  */
 import { pitchName } from "@/nodes/pianoRollShared";
 

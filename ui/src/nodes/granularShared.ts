@@ -1,8 +1,5 @@
 /**
- * Granular param ids and option labels. Ids match Source/Nodes/
- * GranularProcessor.h; every label list follows that header's enum order
- * exactly (Source, Window), the same contract DeviceNode.tsx's
- * STEPPED_OPTION_LABELS keeps for other stepped params.
+ * Granular ids and labels, in GranularProcessor.h enum order.
  */
 export const GAIN_PARAM_ID = 1;
 export const SOURCE_PARAM_ID = 2;
@@ -25,6 +22,5 @@ export const SOURCE_LABELS = ["Sample", "Live"] as const;
 export const LIVE_SOURCE_INDEX = 1;
 export const WINDOW_LABELS = ["Hann", "Triangle", "Tukey", "Perc"] as const;
 
-// GranularProcessor::liveBufferSeconds: the Live ring's length, the span
-// Position covers in Live mode.
+// Live ring length, what Position spans in Live.
 export const LIVE_BUFFER_SECONDS = 8;

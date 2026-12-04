@@ -1,25 +1,8 @@
 /**
- * The plugin "device" node — §6.2. Same idea as DeviceNode.tsx but for
- * NodeKind::PluginInstance: a real GUI behind an Edit button, a format
- * badge, and a macro strip whose membership the user controls (§6.2's "Map
- * parameter" action) rather than one that's fixed at node-creation time the
- * way Gain/Pan/Mixer's always-exposed params are.
- *
- * §6.2's "or, if the user wants it externally modulatable, also creates a
- * Control input port" branch of Map Parameter is implemented — but not
- * here. It lives on ParamKnob itself (DeviceNode.tsx), shared by both this
- * component's macro strip and DeviceNode's own native params, since the
- * toggle only needs a param already on the macro strip (exposedParams
- * below) plus nodeId/paramId — nothing plugin-specific. This component
- * only had to start passing `stepped`/`mappedControlPort` through.
- *
- * Favorites: PluginPicker's own list has a ★/☆ toggle per row
- * (bridge.setPluginFavorite, keyed by catalogue id) — no separate
- * "Favorites" grouping the way the Sampler's picker has (see
- * SamplerNode.tsx), since this list is already flat, not folder-based;
- * getAvailablePlugins() itself sorts favorites first server-side
- * (PluginBridge::handleGetAvailablePlugins), so toggling one just
- * re-fetches the catalogue and lets the new order fall out of that.
+ * Plugin instance node: GUI button, format badge, macros.
+ * Map Parameter's Control port toggle lives on ParamKnob.
+ * Favorites are sorted first by the backend.
+ * So toggling just re-fetches the catalogue.
  */
 import { memo, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -32,14 +15,8 @@ import { useIsOverview } from "@/OverviewContext";
 import type { NodeDescriptor, PortDescriptor } from "@/types";
 import { Checkbox } from "@/lib/Checkbox";
 
-// §8, M10 polish: the "Choose Plugin..." control an empty PluginInstance
-// node (the palette's "Plugin" entry) shows instead of ports/params/Edit —
-// lists the background folder sweep's catalogue (PluginDirectoryScanner)
-// rather than a raw file chooser, so the user only ever picks from plugins
-// this machine actually has installed and scanned. Radix Popover renders in
-// a portal outside this node's own DOM, which conveniently sidesteps
-// needing "nodrag" ancestry tricks for anything inside it — a click in the
-// portal was never inside React Flow's draggable node wrapper to begin with.
+// "Choose Plugin..." lists scanned plugins, not raw files.
+// The portal popover needs no "nodrag" tricks.
 function PluginPicker({ nodeId }: { nodeId: number }) {
   const availablePlugins = useGraphStore((s) => s.availablePlugins);
   const scanning = useGraphStore((s) => s.scanning);
@@ -176,12 +153,9 @@ function MapParameterControl({ nodeId, data }: { nodeId: number; data: NodeDescr
   );
 }
 
-// M11: one row per secondary input bus the plugin declares (e.g.
-// "Sidechain") — a checkbox that enables/disables it, since only the host
-// can actually route audio into it (see ProjectController::
-// setPluginBusEnabled's own comment on why this can't be driven from the
-// plugin's own GUI instead). A disabled bus has no PortDescriptor of its
-// own yet, so this is the only place its existence is visible until enabled.
+// Toggle per secondary input bus, e.g. Sidechain.
+// Only the host can enable it.
+// A disabled bus has no port, so shows here.
 function BusToggleControl({ nodeId, data }: { nodeId: number; data: NodeDescriptor }) {
   const setPluginBusEnabled = useGraphStore((s) => s.setPluginBusEnabled);
   const buses = data.pluginInputBuses ?? [];
@@ -207,9 +181,7 @@ function PluginDeviceNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputs = portsByDirection(data.ports, "out");
   const exposedParams = data.params.filter((p) => p.exposed);
 
-  // Hooks must run unconditionally on every render of this component
-  // instance — the empty-state early return below happens after all of
-  // them, even though most only matter once a plugin is actually loaded.
+  // Hooks must all run before the empty-state return.
   const isEditorOpen = useGraphStore((s) => s.pluginGuiOpen[nodeId] ?? false);
   const showPluginGui = useGraphStore((s) => s.showPluginGui);
   const hidePluginGui = useGraphStore((s) => s.hidePluginGui);
@@ -218,19 +190,14 @@ function PluginDeviceNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const restartPlugin = useGraphStore((s) => s.restartPlugin);
   const isRestarting = useGraphStore((s) => s.restarting[nodeId] ?? false);
 
-  // §8, M10 polish: the palette's "Plugin" entry spawns a node with no
-  // pluginIdentifier at all — nothing to show ports/params/Edit for yet.
+  // A fresh "Plugin" node has no identifier yet.
   if (!data.pluginIdentifier) {
     return (
       <div className={`plugin-device-node plugin-device-node--empty node-box ${selected ? "node-box--selected" : ""}`}>
         <div className="plugin-device-node__header plugin-device-node__header--empty node-box__header">
           <NodeTitle nodeId={nodeId} name={data.name} fallback="Plugin" />
         </div>
-        {/* Overview panel: choosing a plugin here replaces what this node
-            IS and rebuilds its entire port list from scratch — hidden
-            outright rather than just its trigger button, since there's
-            nothing else in this empty state worth keeping visible without
-            it (see the design's own "Plugin picker ... hidden" row). */}
+        {/* Choosing rebuilds the node, so hidden here. */}
         {!isOverview && (
           <div className="plugin-device-node__empty-body">
             <PluginPicker nodeId={nodeId} />
@@ -276,10 +243,7 @@ function PluginDeviceNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </button>
       </div>
 
-      {/* M9, §5.3/§8: "visibly marks that node crashed, and a 'restart
-          plugin' action" — the acceptance criterion's own wording. Only
-          ever shown for a sandboxed node; an in-process plugin has nothing
-          to report here (see ProjectController::hasPluginCrashed). */}
+      {/* Only sandboxed plugins can report a crash. */}
       {data.sandboxed && data.crashed && (
         <div className="plugin-device-node__crash-banner">
           <span className="plugin-device-node__crash-text">Plugin crashed</span>

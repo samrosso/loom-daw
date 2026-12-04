@@ -1,19 +1,8 @@
 /**
- * The Reverb node: bespoke rather than DeviceNode's generic path, because
- * Mode is a chip row, Sync swaps Pre-Delay for a note length, and the tail
- * gets a visualizer.
- *
- * The Tail visualizer is an illustration, held to the same bar as
- * DelayNode.tsx's echo diagram: it mirrors the backend's formulas (the
- * RT60 of each band, the early reflection tap table and span, the synced
- * Pre-Delay) rather than replaying the DSP. Low band at the Bass Decay
- * RT60, high band at Decay times the Damping ratio, both on a dB scale
- * down to -60. Freeze draws both flat. Time runs on a square-root axis, so
- * the first 100 ms (pre-delay, reflections) get room next to a long tail.
- *
- * Param ids are Source/Nodes/ReverbProcessor.h's constexpr ids and the
- * tables below mirror Reverb/FdnReverb.cpp and Reverb/EarlyReflections.h,
- * hand-synced (no shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * Reverb node: Mode chips, synced Pre-Delay, tail visualizer.
+ * The tail is an illustration of backend formulas.
+ * Time uses a square-root axis for early detail.
+ * Tables mirror FdnReverb.cpp and EarlyReflections.h, hand-synced.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -64,7 +53,7 @@ const DUCK_RELEASE_ID = 20;
 const SHIMMER_ID = 21;
 const INTERVAL_ID = 22;
 
-// FdnReverb::Mode's declaration order.
+// FdnReverb::Mode order.
 const MODES = ["Room", "Chamber", "Hall", "Plate", "Ambient"] as const;
 const MODE_TITLES = [
   "Room: short and close, clear first reflections",
@@ -74,17 +63,17 @@ const MODE_TITLES = [
   "Ambient: very long, slow movement",
 ];
 
-// EarlyReflections.h: span per mode at Size 1, then the shared tap table.
+// EarlyReflections.h spans at Size 1, tap table.
 const ER_SPAN_MS = [40, 60, 90, 15, 120];
 const ER_POSITION = [0.05, 0.11, 0.17, 0.26, 0.33, 0.42, 0.51, 0.63, 0.77, 0.92];
 const ER_GAIN = [1.0, 0.85, 0.75, 0.66, 0.58, 0.52, 0.44, 0.38, 0.3, 0.24];
 
-// ReverbProcessor.cpp's synced Pre-Delay, same table as the Delay node's.
+// ReverbProcessor.cpp synced Pre-Delay table.
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
 const NOTE_MOD_MULTIPLIER = [1, 1.5, 2 / 3];
 const MAX_SYNCED_PRE_DELAY_MS = 500;
 
-// FdnReverb.cpp: Damping 1 decays the highs ten times faster.
+// FdnReverb.cpp: Damping 1 decays highs ten times faster.
 const MAX_DAMPING_RATIO = 0.9;
 
 const DUCK_RANGE_DB = 24;
@@ -112,8 +101,7 @@ interface TailShape {
 const FLOOR_DB = -60;
 const TIME_WARP = 0.5;
 
-// Energy decay of the tail on a dB axis: pre-delay gap, early reflection
-// taps, then the low and high bands each at their own RT60.
+// Pre-delay, reflections, then low and high bands.
 function TailVisualizer({ shape }: { shape: TailShape }) {
   const { mode, size, decay, damping, bass, preDelayMs, early, freeze } = shape;
   const pre = preDelayMs / 1000;
@@ -135,13 +123,13 @@ function TailVisualizer({ shape }: { shape: TailShape }) {
         vizHLine(ctx, box, y(-20));
         vizHLine(ctx, box, y(-40));
 
-        // The tank output starts about where the first lines return.
+        // The tank starts as first lines return.
         const t0 = pre + erSpan * 0.4;
         const band = (rt: number) => {
           const steps = 96;
           const xy: number[] = [];
           for (let i = 0; i <= steps; i++) {
-            // Steps even on the warped axis, so the curve stays smooth.
+            // Even on the warped axis, keeping curves smooth.
             const t = t0 + (span - t0) * Math.pow(i / steps, 1 / TIME_WARP);
             const db = rt === Infinity ? -6 : -6 - (60 * (t - t0)) / rt;
             xy.push(x(t), y(Math.max(FLOOR_DB, db)));
@@ -162,7 +150,7 @@ function TailVisualizer({ shape }: { shape: TailShape }) {
           });
         }
 
-        // A held tail says so without hovering.
+        // Labels a held tail without hovering.
         if (freeze) vizCornerLabel(ctx, box, "Freeze", "tr");
         if (!hover) return;
         if (!freeze) vizCornerLabel(ctx, box, `RT60 ${formatSeconds(decay)}`, "tr");
@@ -173,8 +161,7 @@ function TailVisualizer({ shape }: { shape: TailShape }) {
   );
 }
 
-// Duck reduction on the shared gain-reduction channel, as a thin bar in
-// the Duck group's title. Painted on the live overlay.
+// Duck reduction bar, painted on the live overlay.
 function DuckMeter({ nodeId }: { nodeId: number }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const last = useRef(0);
@@ -274,8 +261,7 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     void graph.setParamValue(nodeId, paramId, v);
   };
 
-  // Pre-Delay: a knob, or synced a note length in the same cell. The
-  // resolved time shows under it, capped at the synced maximum.
+  // Synced, a note length; resolved time below.
   const divisionParam = byId(DIVISION_ID);
   const noteModParam = byId(NOTE_MOD_ID);
   const preDelayCell =

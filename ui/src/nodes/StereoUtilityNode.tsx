@@ -1,18 +1,9 @@
 /**
- * The Stereo Utility node: mid/side Width, Trim Gain and per-channel Invert,
- * see Source/Nodes/StereoUtilityProcessor.h. Bespoke for a live view of what
- * the node outputs: a goniometer on the left, Correlation and Width bars on
- * the right.
- *
- * Fed by the "stereoUtilityStates" channel (LiveStateBridge::
- * pushStereoUtilityEvent): the processor runs the Meter node's
- * StereoAnalyzer on its output. The goniometer trail and the correlation
- * hold reuse the Meter's own code (meter/gonioDraw.ts, meter/stereoDraw.ts,
- * meterSession's createCorrelationHold); the trail lives in this component's closure, never
- * in the store.
- *
- * Param ids are StereoUtilityProcessor.h's constexpr ids, hand-synced (no
- * shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * Stereo Utility node: goniometer, Correlation and Width bars.
+ * Fed by stereoUtilityStates from the output analyzer.
+ * Reuses the Meter's gonio and hold code.
+ * The trail lives in this closure, not the store.
+ * Param ids are hand-synced with StereoUtilityProcessor.h.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -53,7 +44,7 @@ function StereoView({ nodeId }: { nodeId: number }) {
     kind: "stereoUtility.view",
     sources: [{ channel: "stereoUtilityStates", key: nodeId }],
     parts: () => [canvasRef.current],
-    // Every tick's frame goes into the trail even when frames drop.
+    // Every frame joins the trail, even dropped ones.
     onData() {
       const st = liveStore.get("stereoUtilityStates", nodeId);
       if (st === undefined || st.gonioX === s.lastX) return;
@@ -66,7 +57,7 @@ function StereoView({ nodeId }: { nodeId: number }) {
       if (box.w <= 0 || box.h <= 0 || st === undefined) return;
       const r = regions(box);
 
-      // A loud or wide signal reaches past the plot; keep it off the bars.
+      // Clip wide signals off the bars.
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.gonio.x, r.gonio.y, r.gonio.w, r.gonio.h);
@@ -80,7 +71,7 @@ function StereoView({ nodeId }: { nodeId: number }) {
       barFill(ctx, r.corr, corrX(r.corr, 0), corrX(r.corr, st.correlation));
       barFill(ctx, r.width, r.width.x, widthX(r.width, ratio));
       barTicks(ctx, r);
-      // The lowest recent correlation, the Meter's hold. A neutral marker.
+      // Lowest recent correlation, held.
       const hx = corrX(r.corr, held);
       ctx.fillStyle = vizPalette().marker;
       ctx.fillRect(Math.max(r.corr.x, Math.min(hx - 1, r.corr.x + r.corr.w - 2)), r.corr.y - 1, 2, r.corr.h + 2);
@@ -165,7 +156,7 @@ function StereoUtilityNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <StereoView nodeId={nodeId} />
       </div>
 
-      {/* The processor's order: Width on mid/side, then Invert, then Trim. */}
+      {/* Processor order: Width, Invert, Trim. */}
       <div className="stereo-utility-node__params node-box__params">
         {knob(byId(WIDTH_PARAM_ID))}
         {invertL && invertR && (

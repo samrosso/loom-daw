@@ -1,7 +1,6 @@
 /**
- * Right-click "MIDI Learn" around a chip or chip row, so a param shown as
- * chips instead of a knob/checkbox keeps what ParamKnob's own context menu
- * offers. `className` styles the wrapper div (layout only); the caller owns it.
+ * Right-click "MIDI Learn" for chip params.
+ * `className` styles the wrapper, for layout only.
  */
 import type { ReactNode } from "react";
 import * as RadixContextMenu from "@radix-ui/react-context-menu";

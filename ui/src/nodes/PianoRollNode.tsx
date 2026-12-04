@@ -1,38 +1,12 @@
 /**
- * The piano-roll node — M10. A looping MIDI pattern source
- * (Source/Nodes/PianoRollProcessor.h): one MIDI Out port, wired into a
- * hosted instrument plugin's MIDI In the same way any other edge connects
- * (GraphModel::wireLiveConnection's real MIDI-edge branch).
+ * Piano Roll node: a looping MIDI pattern source.
+ * Click adds a note, drag sets its length.
+ * Shift+click removes. Other edits use the docked editor.
  *
- * Editing here is deliberately minimal — no inspector, no selection state:
- * clicking an empty grid cell adds a note at the default length/velocity
- * (STEP_LENGTH_BEATS / DEFAULT_VELOCITY_MIDI, pianoRollShared.tsx); dragging
- * right from an empty cell instead sets the new note's length, snapped to
- * the step grid. Shift+clicking an existing note removes it outright (the
- * app-wide "Shift+click removes" convention; a plain click does nothing). Anything
- * past that — moving a note, resizing it after creation, or editing its
- * velocity — is the "Edit" button's job: it
- * opens PianoRollEditor.tsx in the docked bottom panel (EditorPanel.tsx),
- * with real drag-to-move/resize and a velocity lane, over the same
- * underlying note list.
- *
- * The node itself is fixed-size-but-resizable (NodeResizer) with its own
- * internal scrollbars, rather than auto-growing to fit a potentially large
- * (six-octave x many-step) grid — see toFlowNode/refresh() in store.ts for
- * how its size survives a refetch. Size and grid scroll both persist with the
- * project: a resize commits on drag end as one undo step, a scroll commits
- * debounced with no undo step, so no scroll tick ever reaches the bridge.
- *
- * M10 polish: a translucent playhead column (PianoRollPlayhead,
- * pianoRollShared.tsx) tracks the transport's live position across the whole
- * pitch range, driven by the "transport-position" push event
- * (bridge.onTransportPosition, ~30Hz). It's its own component so it's the
- * only thing that re-subscribes to the store's ppqPosition slice — the rest
- * of this node never re-renders on that tick.
- *
- * Piano Roll v2 (D7 A): the grid is one canvas covering the visible window
- * (paintNodeGrid), hit tested in JS, in the editor's colours. Unfolded, the
- * rows fit the notes with an octave of room either side (fittedPitches).
+ * Resizable with its own scrollbars.
+ * Resize is one undo step; scroll saves without undo.
+ * The playhead alone subscribes to ppqPosition.
+ * The grid is one canvas, hit tested in JS.
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -65,13 +39,9 @@ import type { MidiNoteDescriptor, PortDescriptor } from "@/types";
 
 const CELL_PX = 12;
 const PX_PER_BEAT = CELL_PX / STEP_LENGTH_BEATS;
-// Mirrors the pitch-label column's own `w-8` Tailwind width (2rem @ the
-// default 16px root) — same "pixel constant mirrors a Tailwind class used
-// below" precedent CELL_PX already sets for `h-3 w-3`. Needed so the
-// playhead overlay (absolutely positioned against the whole grid, not one
-// row) lines up with the step columns instead of the label gutter.
+// Mirrors the label column's `w-8` for playhead alignment.
 const LABEL_WIDTH_PX = 32;
-// Quiet time after the last scroll tick before the offset is saved.
+// Quiet time before saving scroll.
 const SCROLL_SAVE_DEBOUNCE_MS = 250;
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
@@ -85,23 +55,17 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const notes = data.notes ?? [];
   const patternLengthBeats = data.patternLengthBeats ?? 8;
   const numSteps = Math.max(1, Math.round(patternLengthBeats * STEPS_PER_BEAT));
-  // In the arrangement the pattern length is unused: the card keeps its
-  // compact grid, the lane and the docked editor show the whole song.
+  // In the arrangement the pattern length is unused.
   const inArrangement = usePianoRollInArrangement(nodeId);
 
   const setPianoRollNotes = useGraphStore((s) => s.setPianoRollNotes);
   const openNodeEditor = useGraphStore((s) => s.openNodeEditor);
-  // A length-drag measures cursor travel in raw client pixels, but the note
-  // is drawn in canvas-local units that React Flow scales by the live zoom.
-  // Without dividing that pixel delta back down by the zoom, the note end
-  // races ahead of (zoomed in) or lags behind (zoomed out) the cursor.
+  // Drag deltas must be divided by canvas zoom.
   const { getZoom } = useReactFlow();
 
-  // Live preview for a note currently being created by dragging from an
-  // empty grid cell.
+  // Preview of a note being drag-created.
   const [createPreview, setCreatePreview] = useState<MidiNoteDescriptor | null>(null);
-  // Lets an unmount mid-drag tear down the still-live window listeners
-  // instead of leaking them — same precedent as PianoRollEditor.tsx.
+  // Removes window listeners if unmounted mid-drag.
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
@@ -112,17 +76,15 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const resizeStartPosition = useRef<{ x: number; y: number } | null>(null);
 
   const gridScrollRef = useRef<HTMLDivElement>(null);
-  // The offset waiting for its debounced save. Non-null means the user is
-  // scrolling right now, so a saved value must not be applied over them. A
-  // ref rather than reading the element, which is gone by unmount cleanup.
+  // Non-null means the user is scrolling now.
+  // A ref, since the element dies before cleanup.
   const pendingScrollRef = useRef<{ x: number; y: number } | null>(null);
   const scrollSaveTimerRef = useRef<number | null>(null);
   const savedScrollX = data.pianoRollScrollX ?? 0;
   const savedScrollY = data.pianoRollScrollY ?? 0;
 
-  // Runs on mount and when the saved offset moves, which covers a project
-  // load that reuses this node id without remounting and a second instance
-  // of this node in the Overview. Layout effect, so no frame paints unscrolled.
+  // Covers project loads and Overview copies.
+  // Layout effect, so no unscrolled frame paints.
   useLayoutEffect(() => {
     const el = gridScrollRef.current;
     if (!el || pendingScrollRef.current) return;
@@ -138,7 +100,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     if (pending) void setPianoRollScroll(nodeId, pending.x, pending.y);
   }, [nodeId, setPianoRollScroll]);
 
-  // Entering a group unmounts this node, so a pending save goes out now.
+  // Group entry unmounts, so flush the pending save.
   useEffect(() => flushScrollSave, [flushScrollSave]);
 
   function handleGridScroll(e: React.UIEvent<HTMLDivElement>) {
@@ -148,20 +110,16 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     scrollSaveTimerRef.current = window.setTimeout(flushScrollSave, SCROLL_SAVE_DEBOUNCE_MS);
   }
 
-  // Fold hides every row with no note in it. Local view state only.
+  // Fold hides empty rows. View state only.
   const [folded, setFolded] = useState(false);
-  // Piano Roll v2 (D7 A): unfolded, the range fits the notes with an
-  // octave of room either side, so a sketch never scrolls through empty
-  // octaves. The docked editor shows all 128 pitches.
+  // Unfolded range fits notes plus an octave each side.
   const pitches = useMemo(() => (folded ? foldedPitches(notes) : fittedPitches(notes)), [folded, notes]);
   function changePatternLength(beats: number) {
     if (!Number.isFinite(beats) || beats <= 0) return;
     void setPianoRollNotes(nodeId, notes, beats);
   }
 
-  // Starts a new note at (pitch, step) and lets the user drag right to set
-  // its length before it's committed — a plain click (no real movement)
-  // still adds a note at the default one-step length, same as before.
+  // Drag sets length; a plain click adds one step.
   function beginNoteCreate(e: React.PointerEvent, pitch: number, step: number) {
     e.stopPropagation();
     e.preventDefault();
@@ -205,10 +163,8 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     dragCleanupRef.current = cleanup;
   }
 
-  // ---- the grid: one canvas over the visible window ----------------------
-  // Piano Roll v2 (D7 A). The canvas covers only what the scroll box shows
-  // and moves with it, so a long pattern costs a node-sized bitmap, not a
-  // button per cell.
+  // --- the grid: one canvas over the visible window ---
+  // A long pattern costs only a node-sized bitmap.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const paintState = useRef({ notes, pitches, numSteps, createPreview });
   paintState.current = { notes, pitches, numSteps, createPreview };
@@ -230,7 +186,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     };
   }, [repaint]);
 
-  // Grid coordinates of a pointer: the canvas zoom is divided out.
+  // Canvas zoom is divided out.
   function gridPoint(e: React.PointerEvent): { row: number; step: number; beat: number; inLabels: boolean } | null {
     const grid = canvasRef.current?.parentElement;
     if (!grid) return null;
@@ -255,7 +211,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     const pitch = pitches[p.row];
     const hit = noteAt(pitch, p.beat);
     if (hit) {
-      // A plain click on a note does nothing; Shift+click removes it.
+      // Only Shift+click removes.
       e.stopPropagation();
       if (e.shiftKey) removeNote(hit);
       return;
@@ -286,8 +242,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         minHeight={190}
         maxWidth={4000}
         maxHeight={4000}
-        // The Overview ignores a resize's own changes (OverviewCanvas.tsx's
-        // onNodesChange), and its position there is not the canvas position.
+        // The Overview ignores resize changes and positions differ.
         isVisible={selected && !isOverview}
         handleClassName="node-resize-handle piano-roll-node__resize-handle"
         lineClassName="node-resize-line piano-roll-node__resize-line"
@@ -297,7 +252,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         onResizeEnd={(_event, params) => {
           void setPianoRollSize(nodeId, params.width, params.height);
 
-          // A top or left handle also moves the node, same as MeterNode.tsx.
+          // Top/left handles also move the node.
           const start = resizeStartPosition.current;
           resizeStartPosition.current = null;
           if (start != null && (start.x !== params.x || start.y !== params.y))
@@ -378,8 +333,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
 export const PianoRollNode = memo(PianoRollNodeImpl);
 
-// Unfolded rows: whole octaves around the notes plus one either side, C2 to
-// B4 when there are none. Top row first.
+// Whole octaves around notes, else C2 to B4.
 function fittedPitches(notes: MidiNoteDescriptor[]): number[] {
   let lo = 48;
   let hi = 83;
@@ -394,7 +348,7 @@ function fittedPitches(notes: MidiNoteDescriptor[]): number[] {
   return out;
 }
 
-// The editor's colours: amber notes, sky C lines, key-shaded rows.
+// Editor colours: amber notes, key-shaded rows.
 function paintNodeGrid(
   canvas: HTMLCanvasElement,
   scroller: HTMLDivElement,
@@ -462,7 +416,7 @@ function paintNodeGrid(
   for (const n of s.notes) drawNote(n, 1);
   if (s.createPreview) drawNote(s.createPreview, 0.5);
 
-  // Labels scroll with the rows, as the DOM labels did.
+  // Labels scroll with rows.
   ctx.fillStyle = tokenColor("neutral-900");
   ctx.fillRect(0, firstRow * CELL_PX, gx, (lastRow - firstRow + 1) * CELL_PX);
   ctx.font = `${tokenPx("font-size-xs") || 9}px ${getComputedStyle(document.documentElement).getPropertyValue("--loom-font-mono") || "monospace"}`;

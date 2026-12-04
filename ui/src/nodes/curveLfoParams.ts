@@ -1,8 +1,6 @@
 /**
- * The Custom Curve node's param ids and the param-derived values both its
- * node (CurveLfoNode.tsx) and its editor (CurveLfoEditor.tsx) read. Ids are
- * Source/Nodes/CurveLfoProcessor.h's own constexpr ids, hand-synced (no
- * shared schema, AGENTS.md gotcha 8).
+ * Custom Curve param ids and derived values.
+ * Hand-synced with CurveLfoProcessor.h, AGENTS.md gotcha 8.
  */
 import type { ParamDescriptor } from "@/types";
 import type { CurveOutputStage } from "@/nodes/curveLfoShared";
@@ -33,10 +31,8 @@ export function outputStageOf(params: ParamDescriptor[]): CurveOutputStage {
   };
 }
 
-// Delay and Rise measured in cycles of the curve, the unit the editor's x
-// axis is drawn in. Synced: beats over the cycle's length in beats. Free:
-// seconds times Rate. Mirrors CurveLfoProcessor::processBlock's own
-// ms-or-beats choice.
+// Delay and Rise in curve cycles.
+// Mirrors processBlock's ms-or-beats choice.
 export interface CurveEnvelopeCycles {
   delay: number;
   rise: number;

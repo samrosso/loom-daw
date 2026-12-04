@@ -1,67 +1,17 @@
 /**
- * CurveLfoEditor: the "Edit" button's canvas editor panel content
- * (CurveLfoNode.tsx opens it in EditorPanel.tsx's docked bottom panel).
- * Same underlying curve (data.curvePoints) and setCurveLfoPoints round trip
- * the compact node's own preview reads, but real direct manipulation instead
- * of a read-only visualizer, the same "compact node + a bigger panel for
- * real editing" split PianoRollEditor.tsx established.
+ * Curve LFO canvas editor, shown in the dock panel.
+ * Math, menus, view prefs and presets sit alongside.
  *
- * This file holds the panel's state, its gestures and the canvas. The rest
- * lives beside it:
- *  - curveLfoEditorMath.ts: coordinates, snapping, transforms, paint step,
- *    factory shapes (pure functions)
- *  - CurveLfoEditorMenus.tsx: the point and canvas context menus and the
- *    header's Curves dropdown
- *  - useCurveEditorView.ts: Grid/Snap/Snap Y/Link Ends/Paint, persisted on
- *    the node (NodeDescriptor.editorView)
- *  - useCurvePresets.ts: the user's curve library
- *  - CurveLfoEnvelopeOverlay.tsx: Delay/Rise drawn on the canvas
+ * Gestures mirror arrangement automation lanes, same bend math.
+ * Shift-click deletes, Alt skips snap, Ctrl locks axis.
+ * Alt-drag on empty space paints, needing a grid.
+ * One Shot draws holds instead of the closing segment.
  *
- * Gestures, all on one SVG canvas (phase [0, 1) across the width, value
- * [-1, 1] across the height), modelled on the arrangement automation lanes
- * (arrangement/AutomationClipCurve.tsx), same bend math too:
- *  - double-click anywhere -> add a point there (sorted back into place by
- *    x); click empty space clears the selection; drag from empty space ->
- *    rubber-band select every point it touches (Ctrl unions with the
- *    existing selection, same convention AudioLoopEditor.tsx's own
- *    beginMarqueeSelect uses)
- *  - click a point -> select it; Ctrl-click toggles it into/out of the
- *    selection; Shift-click deletes it (the whole selection when it is
- *    part of one), as on an automation lane; the Delete key and a point's
- *    own right-click menu delete too
- *  - drag a point -> move it (and every other selected point along with
- *    it, if it's part of a multi-selection); Shift drags finer, Alt
- *    bypasses grid snap (the app-wide "free" modifier), Ctrl locks the
- *    drag to whichever axis is moving more
- *  - drag the curve LINE itself, between points, or its own small
- *    segment-midpoint handle dot up or down -> bends that segment (up
- *    always bows it up, curveLfoShared's bendTension); double-click the
- *    handle dot resets that one segment to linear
- *  - a point or bend drag shows its value in a small readout tag
- *  - right-click a point or empty canvas space for more actions
- *  - Paint (header toggle, or Alt-drag from empty space): the stroke writes
- *    a flat step into every grid cell it crosses, two points a step, at the
- *    cursor's value. See paintCell. Needs a grid.
+ * `draftPoints` is the only gesture state, one undo step.
+ * Every commit goes through commitPoints, enforcing Link Ends.
  *
- * With the node's One Shot on, the canvas draws the curve as it plays:
- * flat holds instead of the closing segment, which also loses its bend
- * handle since it is never heard.
- *
- * All edits go through setCurveLfoPoints (ui/src/store.ts), which already
- * optimistically patches the store before the bridge round trip lands. The
- * only local state here is the currently-dragged gesture's live preview
- * (`draftPoints`, the whole working array: a curve edit can add or remove
- * points, changing every later index, so tracking the whole array during
- * one gesture is simpler than tracking one point's identity). Every
- * mutation commits once, on pointerup or on menu selection: one undo step
- * per gesture. Every commit funnels through `commitPoints`, the one place
- * Link Ends gets enforced, so no mutation path can forget it.
- *
- * `curveClipboard` below is a plain module-level variable, not React state
- * or a ref: EditorPanel.tsx keys this whole component by node id, so a ref
- * would reset the instant the user switches which node's curve they're
- * editing. A module variable survives that remount and lets copy/paste
- * cross between two different CurveLfo nodes.
+ * curveClipboard is module-level, surviving remounts per node id.
+ * That lets copy/paste cross two CurveLfo nodes.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore } from "@/store";
@@ -114,13 +64,13 @@ import type { CurveLfoPoint } from "@/types";
 import { tokenColor } from "@/live/overlay/slotStyle";
 
 const POINT_RADIUS = 5;
-const HANDLE_RADIUS = 3.5; // segment-midpoint tension handle, smaller than a point, like the lanes
-const MIN_HANDLE_SEGMENT_PX = 18; // no handle on a segment too narrow to grab it, same rule as the lanes
-const SEGMENT_HIT_TOLERANCE_PX = 16; // vertical distance from the drawn curve that still counts as "grabbing the line"
-const MOVE_THRESHOLD_PX = 3; // same "did this gesture actually move" threshold PianoRollEditor's own drags use
-const SELECT_HIT_RADIUS_PX = 10; // marquee hit padding around a point's own POINT_RADIUS
+const HANDLE_RADIUS = 3.5; // tension handle, smaller than a point.
+const MIN_HANDLE_SEGMENT_PX = 18; // no handle on narrow segments.
+const SEGMENT_HIT_TOLERANCE_PX = 16; // vertical grab range around the line.
+const MOVE_THRESHOLD_PX = 3; // drag versus click.
+const SELECT_HIT_RADIUS_PX = 10; // marquee hit padding.
 
-const NUDGE_X = 0.01; // fallback arrow-key x-nudge when snap is off or the grid is "Off"
+const NUDGE_X = 0.01; // arrow nudge when snap or grid is off
 const NUDGE_Y = 0.05;
 
 function isTypingInField(target: EventTarget | null): boolean {
@@ -147,25 +97,22 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   const divisions = divisionsForGrid(view.grid);
   const snapEnabled = view.snap;
   const snapY = view.snapY;
-  // A seamless loop needs the last point's y to match point 0's exactly.
-  // Every commit path funnels through commitPoints/withLinkedEndpoints, so
-  // toggling this never touches each mutation site.
+  // Seamless loops need last y equal to first.
   const linkEndpoints = view.linkEnds;
-  // Paint needs a grid: there are no cells to paint with it Off.
+  // Paint needs a grid.
   const paintActive = view.paint && divisions > 0;
 
   const { presets, save: saveCurve, remove: removeCurve } = useCurvePresets();
 
   const [draftPoints, setDraftPoints] = useState<CurveLfoPoint[] | null>(null);
   const displayPoints = draftPoints ?? points;
-  // The drawn curve only changes with the points, not with the ~30Hz phase.
+  // Changes with points, not the ~30Hz phase.
   const curveD = useMemo(
     () => curvePathD(displayPoints, WIDTH, HEIGHT, MARGIN, oneShot),
     [displayPoints, oneShot]
   );
   const areaD = useMemo(() => curveAreaD(curveD, WIDTH, HEIGHT), [curveD]);
-  // The playhead moves by attribute writes from the live store, never by a
-  // React render: this panel is far too heavy to re-render on every tick.
+  // Playhead writes attributes. This panel is too heavy.
   const playheadRef = useRef<SVGLineElement>(null);
   useLiveEffect("curveLfoPhases", nodeId, (phase) => {
     const el = playheadRef.current;
@@ -179,26 +126,17 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     null
   );
   const [menuTarget, setMenuTarget] = useState<{ type: "point"; index: number } | { type: "canvas" } | null>(null);
-  // The value tag shown next to a point or bend handle while it is dragged,
-  // in viewBox units.
+  // Drag value tag, in viewBox units.
   const [readout, setReadout] = useState<{ x: number; y: number; text: string } | null>(null);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  // Lets an unmount mid-drag (panel closed, or switched to a different node,
-  // EditorPanel.tsx keys this component by node id) tear down the
-  // still-live window listeners instead of leaking them, same precedent
-  // PianoRollEditor's own dragCleanupRef sets.
+  // Removes window listeners if unmounted mid-drag.
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  // The canvas fills whatever space EditorPanel gives it, an aspect ratio
-  // that essentially never matches the WIDTH:HEIGHT viewBox. With
-  // preserveAspectRatio="none" (deliberate: fill, not letterbox) the
-  // browser scales x and y by different factors, so a <circle> renders as
-  // an ellipse. Tracking the rendered size lets each point's own transform
-  // apply the inverse per-axis scale, cancelling the stretch for that one
-  // element without touching the curve/grid, which are fine to stretch.
+  // preserveAspectRatio="none" stretches circles into ellipses.
+  // Rendered size lets points apply the inverse scale.
   const [renderedSize, setRenderedSize] = useState({ width: WIDTH, height: HEIGHT });
   useEffect(() => {
     const el = svgRef.current;
@@ -214,10 +152,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   const pointScaleY = HEIGHT / renderedSize.height;
 
   function grabPanelFocus() {
-    // Any pointerdown inside the panel focuses its own container (capture
-    // phase, before a click on the grid <select> takes focus), which lets
-    // handleKeyDown receive Delete/arrows/Ctrl+C/V/A: none of the canvas's
-    // SVG children are natively focusable. Same idiom as AudioLoopEditor.
+    // Focus the panel so handleKeyDown receives keys.
     panelRef.current?.focus();
   }
 
@@ -246,8 +181,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   function setSegmentCurve(idx: number, value: number) {
     setSegmentCurveForSet(new Set([idx]), value);
   }
-  // "Curve Up/Down": the tension that bows each segment up (or down),
-  // whichever way it runs.
+  // Bows each segment up or down, either direction.
   function bowSegmentsForSet(idxSet: Set<number>, amount: number) {
     commitPoints(
       points.map((pt, i) => {
@@ -259,7 +193,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function deleteIndices(idxSet: Set<number>) {
-    const toDelete = new Set([...idxSet].filter((i) => i !== 0)); // point 0 can never be deleted
+    const toDelete = new Set([...idxSet].filter((i) => i !== 0)); // point 0 is permanent
     if (toDelete.size === 0) return;
     const remaining = points.filter((_, i) => !toDelete.has(i));
     if (remaining.length < MIN_POINTS) return;
@@ -281,9 +215,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
       replaceCurve(clip.points.map((p) => ({ ...p })));
       return;
     }
-    // Selection paste: offset by one grid step (or a small fixed phase
-    // when the grid is Off), same "stamp forward" precedent
-    // AudioLoopEditor's own pasteClipboard uses.
+    // Paste offset: one grid step, or 0.05.
     const offset = divisions > 0 ? 1 / divisions : 0.05;
     const room = MAX_POINTS - points.length;
     if (room <= 0) return;
@@ -324,18 +256,15 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
 
   function handleLinkEndpointsChange(next: boolean) {
     updateView({ linkEnds: next });
-    // The store's view updates asynchronously, so the first sync after
-    // turning it on passes the new value explicitly.
+    // The view updates async, so pass the value.
     if (next) commitPoints(points, true);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (isTypingInField(e.target)) return; // let the Grid dropdown behave normally
+    if (isTypingInField(e.target)) return; // dropdown keeps its keys
 
-    // Every handled key stops here, as in AudioLoopEditor: React Flow's
-    // document-level Delete would remove the selected nodes, and
-    // Canvas.tsx's window-level Ctrl+C/V/A/Escape would copy, paste or
-    // select nodes behind this panel.
+    // Handled keys stop here, or React Flow deletes nodes.
+    // Canvas.tsx would also copy and paste nodes.
     const take = () => {
       e.preventDefault();
       e.stopPropagation();
@@ -373,22 +302,17 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function beginPointDrag(e: React.PointerEvent, clickedIndex: number) {
-    if (e.button !== 0) return; // right-click opens the point's own context menu instead
+    if (e.button !== 0) return; // right-click opens the menu
     e.stopPropagation();
     e.preventDefault();
 
-    // Deciding the drag SET requires deciding selection FIRST, resolved
-    // synchronously here so this same gesture can read the result back.
-    // Shift+click deletes, like a Shift+click on an automation point: the
-    // whole selection when this point is in it, else this point alone.
+    // Resolve selection synchronously for this gesture.
+    // Shift+click deletes the selection or this point.
     if (e.shiftKey) {
       deleteIndices(selectedIndices.has(clickedIndex) ? selectedIndices : new Set([clickedIndex]));
       return;
     }
-    // Same three-way shape AudioLoopEditor's own beginClipDrag uses:
-    // Ctrl toggles membership and drags whatever that leaves;
-    // grabbing an already-multi-selected point drags the whole group;
-    // grabbing anything else replaces the selection with just that point.
+    // Ctrl toggles, selected drags group, else replace.
     const additive = e.ctrlKey || e.metaKey;
     let dragIndices: number[];
     if (additive) {
@@ -411,15 +335,12 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     const dragSet = new Set(dragIndices);
     const originals = new Map(dragIndices.map((i) => [i, { ...points[i] }]));
 
-    // A shared x-delta bound for the WHOLE group: for each dragged point,
-    // whichever immediate neighbour ISN'T also being dragged constrains how
-    // far the group can shift. Mirrors AudioLoopEditor's beginClipDrag.
-    // Point 0 is pinned to x=0 even when it IS in dragSet, so a point next
-    // to it always treats it as a fixed neighbour.
+    // Shared x bound for the group.
+    // Point 0 is a fixed neighbour even if dragged.
     let minDx = -Infinity;
     let maxDx = Infinity;
     for (const i of dragIndices) {
-      if (i === 0) continue; // pinned, contributes no x bound of its own
+      if (i === 0) continue; // pinned, no x bound
       if (i - 1 === 0 || !dragSet.has(i - 1)) minDx = Math.max(minDx, working[i - 1].x + POINT_X_EPSILON - working[i].x);
       if (i + 1 > lastIndex || !dragSet.has(i + 1)) {
         const bound = i + 1 > lastIndex ? 1 - POINT_X_EPSILON : working[i + 1].x - POINT_X_EPSILON;
@@ -440,9 +361,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     };
     showReadout(working);
 
-    // Snap/axis-lock/fine-drag all key off the point under the cursor (the
-    // anchor); every other dragged point follows at the SAME delta, so the
-    // group keeps its own spacing.
+    // Snap off the anchor; others take the same delta.
     function recompute(clientX: number, clientY: number, fine: boolean, axisLock: boolean, bypassSnap: boolean) {
       const rect = svgRef.current?.getBoundingClientRect();
       if (!rect) return working;
@@ -502,8 +421,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
       cleanup();
       setDraftPoints(null);
       setReadout(null);
-      // A plain click (no real movement) only ever changes selection,
-      // which the pointerdown branch above already applied.
+      // A click only changes selection, already applied.
       if (moved) commitPoints(working);
     }
 
@@ -512,13 +430,12 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     dragCleanupRef.current = cleanup;
   }
 
-  // Bends one segment by vertical travel, like an automation lane's handle:
-  // up always bows it up. Shift drags finer.
+  // Up always bows the segment up. Shift is finer.
   function beginSegmentDrag(e: React.PointerEvent, startPhase: number) {
-    if (e.button !== 0) return; // right-click falls through to the canvas context menu
+    if (e.button !== 0) return; // right-click opens the canvas menu
     const located = locateSegment(points, startPhase);
     if (!located) return;
-    const segment = located; // narrowed copy, TS narrowing doesn't cross into the closures below
+    const segment = located; // narrowed copy for the closures
     e.stopPropagation();
     e.preventDefault();
 
@@ -556,7 +473,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
       cleanup();
       setDraftPoints(null);
       setReadout(null);
-      // A plain click on the line with no real movement is a no-op.
+      // A plain click does nothing.
       if (moved) commitPoints(working);
     }
 
@@ -565,10 +482,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     dragCleanupRef.current = cleanup;
   }
 
-  // Empty-space gesture: a plain click clears the selection; a real drag
-  // rubber-band selects every point it touches, same click-vs-drag fork
-  // AudioLoopEditor's own beginMarqueeSelect uses. Adding a point is a
-  // double-click, like the automation lanes (addPointAt below).
+  // Click clears selection; drag rubber-band selects.
   function beginMarquee(e: React.PointerEvent) {
     if (e.button !== 0) return;
     const startClientX = e.clientX;
@@ -578,8 +492,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     let box = { x: 0, y: 0, width: 0, height: 0 };
 
     function recomputeBox(clientX: number, clientY: number) {
-      // `moved` uses raw CLIENT pixels (a real on-screen jitter threshold);
-      // the box itself uses local SVG space, where the points live.
+      // Threshold in client px, box in SVG space.
       if (Math.abs(clientX - startClientX) > MOVE_THRESHOLD_PX || Math.abs(clientY - startClientY) > MOVE_THRESHOLD_PX)
         moved = true;
       const local = localCoords(clientX, clientY);
@@ -626,15 +539,12 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     dragCleanupRef.current = cleanup;
   }
 
-  // Paint stroke: every grid cell the cursor crosses becomes a flat step
-  // at the cursor's value (snapped when Snap Y is on). Cells skipped by a
-  // fast move are filled in, their values interpolated along the way, so a
-  // quick swipe leaves no gaps. Commits once, on pointerup.
+  // Crossed cells become flat steps. Fast moves interpolate.
   function beginPaint(e: React.PointerEvent) {
     if (divisions <= 0) return;
     e.stopPropagation();
     e.preventDefault();
-    setSelectedIndices(new Set()); // indices shift under a stroke
+    setSelectedIndices(new Set()); // indices shift during a stroke
 
     const cellCount = Math.ceil(divisions - 1e-9);
     let working = points.map((p) => ({ ...p }));
@@ -687,7 +597,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function handleBackgroundPointerDown(e: React.PointerEvent<SVGSVGElement>) {
-    if (e.button !== 0) return; // right-click opens the canvas context menu instead (via onContextMenu below)
+    if (e.button !== 0) return; // right-click opens the canvas menu
     e.preventDefault();
     if (paintActive || (e.altKey && divisions > 0)) {
       beginPaint(e);
@@ -695,8 +605,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     }
     const { x: px, y: py } = localCoords(e.clientX, e.clientY);
     const phase = pixelToPhase(px);
-    // In One Shot the holds before the first and after the last point are
-    // not segments, so there is nothing there to bend.
+    // One Shot holds are not bendable segments.
     const inHold = oneShot && (phase < points[0].x || phase > points[points.length - 1].x);
     const curvePy = yToPixel(oneShot ? evaluateOneShotCurve(points, phase) : evaluateCurve(points, phase));
 
@@ -704,9 +613,8 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     else beginMarquee(e);
   }
 
-  // Double-click: a new point there, snapped to the grid unless Alt is
-  // held. It inherits the tension of the segment it splits, as on an
-  // automation lane, and is selected so the arrows can nudge it.
+  // New point inherits the split segment's tension.
+  // Alt skips grid snap.
   function addPointAt(e: React.MouseEvent<SVGSVGElement>) {
     if (e.button !== 0 || paintActive || points.length >= MAX_POINTS) return;
     const bypassSnap = e.altKey;
@@ -868,9 +776,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
               />
 
               {displayPoints.map((p, i) => {
-                // Like the lanes: no handle where there is nothing to bend
-                // (a flat segment) or no room to grab it. One Shot never
-                // plays the closing segment, so it has no handle either.
+                // No handle where nothing can bend or fit.
                 if (oneShot && i === displayPoints.length - 1) return null;
                 const next = displayPoints[(i + 1) % displayPoints.length];
                 const span = (i === displayPoints.length - 1 ? next.x + 1 : next.x) - p.x;

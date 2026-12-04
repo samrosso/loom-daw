@@ -1,14 +1,6 @@
 /**
- * Shared constants/helpers for the bespoke ScaleFitNode (ui/src/nodes/
- * ScaleFitNode.tsx). ScaleFit renders bespoke rather than through
- * DeviceNode's generic path only because the Custom scale needs a
- * one-octave keyboard strip to edit its note set. Root and Degrees still go
- * through the shared ParamKnob.
- *
- * Param ids and the Scale ordering are hand-synced to
- * Source/Nodes/ScaleFitProcessor.h (no shared schema - see AGENTS.md's
- * ui/src/types.ts gotcha). SCALE_INTERVALS mirrors that file's
- * scaleIntervals() switch.
+ * ScaleFit constants, hand-synced with ScaleFitProcessor.h.
+ * SCALE_INTERVALS mirrors scaleIntervals().
  */
 
 export const ROOT_PARAM_ID = 1;
@@ -20,22 +12,20 @@ export const DEGREES_PARAM_ID = 5;
 // ScaleFitProcessor::SnapMode order.
 export const SNAP_LABELS = ["Nearest", "Up", "Down", "Filter"];
 
-// ScaleFitProcessor::maxDegreeShift. Labels run -14 .. +14, the order a
-// stepped param's options are listed in (rangeStart up).
+// maxDegreeShift. Labels list from -14 up.
 export const MAX_DEGREE_SHIFT = 14;
 export const DEGREE_LABELS = Array.from({ length: MAX_DEGREE_SHIFT * 2 + 1 }, (_, i) => {
   const shift = i - MAX_DEGREE_SHIFT;
   return shift > 0 ? `+${shift}` : String(shift);
 });
 
-// Scale::Custom. Scales added later sit after it, at 12 and up.
+// Scale::Custom. Later scales sit at 12 up.
 export const CUSTOM_SCALE_INDEX = 11;
 
-// ScaleFitProcessor::customMaskAllNotes - every one of the 12 semitones on.
+// ScaleFitProcessor::customMaskAllNotes.
 export const CUSTOM_MASK_ALL_NOTES = 0xfff;
 
-// Index-positional, matching ScaleFitProcessor.h's Scale enum and
-// DeviceNode.tsx's STEPPED_OPTION_LABELS["scaleFit"]["Scale"].
+// Matches the Scale enum and STEPPED_OPTION_LABELS.
 export const SCALE_LABELS = [
   "Major",
   "Dorian",
@@ -61,10 +51,8 @@ export const SCALE_LABELS = [
   "Kumoi",
 ];
 
-// Semitone offsets from the root, ascending, one octave - a direct mirror
-// of ScaleFitProcessor.cpp's presetScaleMask(), indexed by Scale. Index 11
-// (Custom) is null: its notes come from the live mask. Used to seed the
-// mask when the user switches Scale to Custom.
+// Mirrors presetScaleMask() by Scale index.
+// Custom is null: it uses the live mask.
 export const SCALE_INTERVALS: (number[] | null)[] = [
   [0, 2, 4, 5, 7, 9, 11], // Major
   [0, 2, 3, 5, 7, 9, 10], // Dorian
@@ -104,9 +92,7 @@ export function toggleBit(mask: number, offset: number): number {
   return mask ^ (1 << offset);
 }
 
-// The note name for `offset` semitones above `root` (0 = C .. 11 = B) -
-// what a keyboard-strip key is labelled with, so the strip reads as a
-// keyboard starting on the root note.
+// Key label, starting the strip on the root.
 export function noteNameForOffset(root: number, offset: number): string {
   return NOTE_NAMES[(((root + offset) % 12) + 12) % 12];
 }

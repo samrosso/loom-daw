@@ -1,14 +1,8 @@
 /**
- * The Limiter node: a gain-reduction meter over Input Gain, Ceiling, Release
- * and a Lookahead select. Same shape as CompressorNode.tsx and reuses its
- * GainReductionMeter: LimiterProcessor's readout rides the same
- * compressorGainReduction channel (ProjectController::pollAllNodeState).
- *
- * Lookahead is stepped (whole ms, 0..10), so ParamKnob renders it as a
- * Select with DeviceNode.tsx's STEPPED_OPTION_LABELS["limiter"] labels.
- * Changing it changes the node's latency; see LimiterProcessor.h.
- *
- * Param ids are Source/Nodes/LimiterProcessor.h's, hand-synced.
+ * Limiter node, shaped like CompressorNode.
+ * Reuses the compressorGainReduction channel.
+ * Lookahead changes latency; see LimiterProcessor.h.
+ * Param ids are hand-synced.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";

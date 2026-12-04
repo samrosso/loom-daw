@@ -1,32 +1,16 @@
 /**
- * The Parametric EQ node — bespoke for the same reason FilterNode.tsx is: a
- * visualizer needs somewhere to draw. Same box, same visualizer styling as
- * Filter (audio-cyan response curve over a live spectrum), at 16rem.
+ * Parametric EQ node: response curve over live spectrum.
+ * Only the selected band's knobs show; all params persist.
  *
- * Below the graph, a row of 1..8 chips picks the band whose controls are
- * shown as ordinary ParamKnob rows; every band keeps all its params on the
- * backend (MIDI Learn, modulation, automation, presets), only one band's
- * rows are on screen at a time. Gain shows only for Bell/shelves and Slope
- * only for cuts — the same conditional-visibility precedent FilterNode's
- * Gain/Slope use.
+ * Drag a handle for Freq and Gain.
+ * Wheel sets Q; double-click toggles the band.
+ * A diagonal drag costs two undo steps.
  *
- * Graph interaction (through the same setParamValueLive/setParamValue pair
- * ParamKnob uses, so a drag is audible live and undo-tracked on release):
- *   - drag a handle: horizontal = Freq, vertical = Gain (Bell and shelves
- *     only; a cut or notch handle stays on the 0 dB line). Selects the band.
- *   - mouse wheel over the graph: Q of the hovered, else selected, band
- *   - double-click a handle: switch that band on/off
- * A diagonal drag commits Freq and Gain as two separate undo steps.
+ * The graph paints on the live overlay above nodes.
+ * Without an overlay, the canvas draws it itself.
  *
- * The live overlay canvas sits above the node layer, so the graph is painted
- * there; the VizCanvas holds the grid and is the hit surface. Outside an
- * overlay (`active` false) the canvas draws the curve and handles itself.
- *
- * The response math is a frontend mirror of Source/Nodes/
- * ParametricEqProcessor.cpp's designBand(): the same RBJ biquads, the same
- * Butterworth cut cascades with the last section's Q scaled by Q/0.7071.
- * Same "no shared schema, replicate the formula" situation FilterNode.tsx
- * documents. Param ids mirror ParametricEqProcessor::bandParamId.
+ * Math mirrors designBand() in ParametricEqProcessor.cpp.
+ * Param ids mirror ParametricEqProcessor::bandParamId.
  */
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -61,15 +45,15 @@ function bandParamId(band: number, field: number): number {
   return FIRST_BAND_PARAM_ID + band * BAND_PARAM_STRIDE + field;
 }
 
-// ParametricEqProcessor::BandType's declaration order.
+// ParametricEqProcessor::BandType order.
 const TYPE_BELL = 0;
 const TYPE_LOW_SHELF = 1;
 const TYPE_HIGH_SHELF = 2;
 const TYPE_LOW_CUT = 3;
 const TYPE_HIGH_CUT = 4;
-// 5 = Notch, the fall-through case in designBand below.
+// 5 = Notch, designBand's fall-through below.
 
-// ParametricEqProcessor::Slope's declaration order.
+// ParametricEqProcessor::Slope order.
 const SLOPE_24 = 1;
 const SLOPE_48 = 2;
 
@@ -80,7 +64,7 @@ const Q_MAX = 18;
 const GAIN_MIN = -24;
 const GAIN_MAX = 24;
 
-// About one viewBox unit per CSS px at the node's 16rem width.
+// About one viewBox unit per CSS px.
 const VIS_WIDTH = 236;
 const VIS_HEIGHT = VIZ_HEIGHT.meter;
 const VIS_MARGIN = 3;
@@ -119,7 +103,7 @@ function yToDb(y: number): number {
   return t * 2 * DB_RANGE - DB_RANGE;
 }
 
-// --- designBand mirror (ParametricEqProcessor.cpp) ---
+// --- designBand mirror ---
 
 interface Section {
   b0: number;
@@ -261,10 +245,7 @@ function bandKey(b: BandState): string {
   return `${b.on ? 1 : 0}|${b.type}|${b.freq}|${b.gain}|${b.q}|${b.slope}`;
 }
 
-// The combined response of every band that is on, dB per curve point. With
-// Auto Gain on, shifted by the backend's static compensation
-// (ParametricEqProcessor.h's Auto Gain DESIGN NOTE) so the plot shows what
-// actually leaves the node.
+// Combined response in dB, with Auto Gain compensation.
 function totalCurve(bands: BandState[], autoGain: boolean): number[] {
   const designs = bands.filter((b) => b.on).map((b) => designBand(b.type, b.slope, b.freq, b.gain, b.q));
   const at = (hz: number) => designs.reduce((db, sections) => db + sectionsDb(sections, hz), 0);
@@ -276,8 +257,7 @@ function handlePos(b: BandState): { x: number; y: number } {
   return { x: hzToX(b.freq), y: dbToY(isGainType(b.type) ? b.gain : 0) };
 }
 
-// Adjoining bars, one per analyzer band, same drawing as FilterNode.tsx's
-// fillBands, in layout px.
+// Same bar drawing as FilterNode.tsx.
 function fillBands(ctx: CanvasRenderingContext2D, box: VizBox, bands: number[] | undefined): void {
   if (!bands || bands.length === 0) return;
   const bandW = box.w / bands.length;
@@ -291,9 +271,7 @@ function fillBands(ctx: CanvasRenderingContext2D, box: VizBox, bands: number[] |
   }
 }
 
-// The response curve and band handles, in layout px. Painted on the live
-// overlay above the analyzer bars, or on the static canvas outside one.
-// dB on the left edge, clear of the frequency labels along the bottom.
+// Curve and handles in layout px.
 function eqLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   const y = (db: number) => box.y + (dbToY(db) / VIS_HEIGHT) * box.h;
   vizFreqLabels(ctx, box);
@@ -321,8 +299,7 @@ function paintResponse(
   });
   vizShape(ctx, "audio", linePaths(xy, zeroY), { fillAlpha: 0.2 });
 
-  // Handles: neutral when on, hollow when off, the selected band in the
-  // app's accent. The hovered or dragged one gets a ring.
+  // Neutral on, hollow off, accent selected, ring hovered.
   const s = screenPx(ctx);
   const onFill = tokenColor("neutral-300");
   const offStroke = tokenColor("neutral-500");
@@ -382,7 +359,7 @@ function EqGraph({
   const curveKey = `${bands.map(bandKey).join(";")}|${autoGain}`;
   const curve = useMemo(
     () => totalCurve(bands, autoGain),
-    // curveKey stands for every band's six values and Auto Gain.
+    // curveKey stands for all band values and Auto Gain.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [curveKey]
   );
@@ -401,7 +378,7 @@ function EqGraph({
     return { x: ((e.clientX - rect.left) / rect.width) * VIS_WIDTH, y: ((e.clientY - rect.top) / rect.height) * VIS_HEIGHT };
   };
 
-  // Nearest handle within HIT_RADIUS, the selected band winning ties.
+  // Selected band wins ties.
   const hitTest = (x: number, y: number): number | null => {
     let best: number | null = null;
     let bestDist = HIT_RADIUS;
@@ -430,7 +407,7 @@ function EqGraph({
       drawn.current = spectrum?.length ?? 0;
       ctx.fillStyle = vizColor("audio", 0.2);
       fillBands(ctx, box, spectrum);
-      // Under the curve, so the band handles stay on top.
+      // Under the curve, handles stay on top.
       if (hovered.current) eqLabels(ctx, box);
       paintResponse(ctx, box, curve, bands, selected, drag.current?.band ?? hover.current);
     },
@@ -503,17 +480,14 @@ function EqGraph({
     void graph().setParamValue(nodeId, bandParamId(hit, FIELD_ON), next);
   };
 
-  // Wheel = Q of the hovered band, else the selected one. Live per tick, one
-  // undo-tracked commit once the wheel has been still for a moment.
+  // Live per tick, one commit after the wheel stops.
   const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     const target = hover.current ?? selected;
     const b = bands[target];
     const next = Math.max(Q_MIN, Math.min(Q_MAX, b.q * Math.exp(-e.deltaY * 0.0015)));
     if (next === b.q) return;
     graph().setParamValueLive(nodeId, bandParamId(target, FIELD_Q), next);
-    // Every band wheeled since the last commit gets one, so moving the
-    // pointer to another band mid-gesture cannot strand the first one's Q
-    // as a live-only preview.
+    // Commit every wheeled band, or Q stays preview-only.
     wheelBands.current.add(target);
     window.clearTimeout(wheelTimer.current);
     wheelTimer.current = window.setTimeout(() => {
@@ -542,7 +516,7 @@ function EqGraph({
         const y = (db: number) => box.y + (dbToY(db) / VIS_HEIGHT) * box.h;
         vizHLine(ctx, box, y(12));
         vizHLine(ctx, box, y(-12));
-        // Outside an overlay (an editor panel) the canvas draws the graph itself.
+        // Outside an overlay, the canvas draws the graph.
         if (active) return;
         if (over) eqLabels(ctx, box);
         paintResponse(ctx, box, curve, bands, selected, null);
@@ -572,13 +546,11 @@ function ParametricEqNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputGain = data.params.find((p) => p.id === OUTPUT_GAIN_PARAM_ID);
   const autoGainParam = data.params.find((p) => p.id === AUTO_GAIN_PARAM_ID);
   const autoGain = (autoGainParam?.value ?? 0) >= 0.5;
-  // Starts on the first band that is on (band 1, a Low Cut, starts off).
+  // First enabled band; band 1 starts off.
   const [selectedBand, setSelectedBand] = useState(() => Math.max(0, bands.findIndex((b) => b.on)));
   const band = bands[selectedBand];
 
-  // Short on-node names ("Freq" rather than "Band 3 Freq"): the chip row
-  // says which band is shown. `format` keeps the readout independent of the
-  // name lookup.
+  // `format` keeps readouts independent of short names.
   const knob = (p: ParamDescriptor | undefined, name: string, format?: ParamFormat) =>
     p && (
       <ParamKnob

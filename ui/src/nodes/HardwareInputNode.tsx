@@ -1,18 +1,8 @@
 /**
- * The Hardware Input node: the audio device's input channels as a source.
- * No inputs, one stereo Audio Out. See Source/Nodes/HardwareInputProcessor.h.
- *
- * The device is the global Settings > Audio input device. This node only
- * picks which of its channels to read, through the stepped Channel param:
- * indices below STEREO_CHOICES are the pairs 1/2, 3/4, ...; the rest are
- * single channels played on both sides. Labels come from the open device's
- * channel names (audioDeviceSettings.inputChannelNames), which the store
- * re-fetches whenever Settings changes the device.
- *
- * The meter reads the processor's own post-Gain level (hardwareInputStates),
- * not an edge tap, so it shows input level before anything is wired.
- *
- * Param ids are HardwareInputProcessor.h's, hand-synced (AGENTS.md gotcha 8).
+ * Hardware Input node: device input channels as stereo.
+ * Device comes from Settings; Channel picks pair or mono.
+ * Meter reads the processor level, so unwired shows signal.
+ * Param ids are hand-synced with HardwareInputProcessor.h.
  */
 import { memo, useEffect } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -29,7 +19,7 @@ const GAIN_PARAM_ID = 2;
 // HardwareInputBus::maxChannels / 2.
 const STEREO_CHOICES = 32;
 
-// JUCE's generic names ("Input channel 3") add nothing to the number.
+// JUCE's generic names add nothing.
 function isGenericName(name: string): boolean {
   return /^(input|in)?\s*(channel)?\s*\d+$/i.test(name.trim());
 }
@@ -44,8 +34,7 @@ function choiceLabel(choice: number, names: string[]): string {
   return `${channelLabel(choice - STEREO_CHOICES, names)} mono`;
 }
 
-// Every pair and channel the device has, plus the saved choice when the
-// device lacks it, so the trigger never shows a blank.
+// Includes a missing saved choice, never a blank trigger.
 function channelOptions(names: string[], current: number): SelectOption[] {
   const options: SelectOption[] = [];
   for (let k = 0; k * 2 + 1 < names.length; k++) options.push({ value: k, label: choiceLabel(k, names) });
@@ -71,7 +60,7 @@ function HardwareInputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     void fetchAudioDeviceSettings();
   }, [fetchAudioDeviceSettings]);
 
-  // True until the first push, so a fresh node does not flash a warning.
+  // True until first push, avoiding a warning flash.
   const sourcePresent = useLiveSelector("hardwareInputStates", nodeId, (v) => v?.sourcePresent ?? true);
 
   const names = audioDeviceSettings?.inputChannelNames ?? [];

@@ -1,42 +1,13 @@
 /**
- * The Filter node — bespoke component (not DeviceNode's generic path) for
- * the same reason LfoNode.tsx is: a visualizer needs somewhere to draw.
- * Where LFO's visualizer is a live, playhead-driven time-domain waveform,
- * Filter's is a static-per-settings frequency-response curve (gain in dB vs.
- * log-scaled Hz) — the standard EQ/filter display — redrawn purely from the
- * node's own current Cutoff/Resonance/Mode/Gain/Slope param values, with no
- * backend/live-data dependency (a filter's response curve only changes when
- * a param does).
+ * Filter node with a static frequency response curve.
+ * A coarse live spectrum sits behind it, ~30Hz.
+ * Band i spans `x [i/N, (i+1)/N]`, log axis.
  *
- * Behind that curve sits a low-resolution live spectrum analyzer drawn at
- * two points: the post-filter signal in bright cyan, over the pre-filter
- * signal in a darker cyan behind it. Each is FilterProcessor::spectrumBandCount
- * log-spaced bands, a [0, 1] normalized dB height with fall-off ballistics
- * already applied backend-side, pushed at ~30Hz (bridge.onFilterSpectrumUpdate
- * -> store.filterSpectra) exactly like CompressorNode's gain-reduction readout.
- * The band grid shares this visualizer's own log Hz axis (xToHz, 20..20000),
- * so band i simply occupies x [i/N, (i+1)/N]. Deliberately coarse (24 bands,
- * a 512-point FFT per point gated to one transform per ~512 samples) to keep
- * the cost negligible — see FilterProcessor.h's spectrum DESIGN NOTE.
+ * The math reimplements FilterProcessor.cpp's DSP paths.
+ * TPT, first-order and RBJ biquad stay separate functions.
+ * So each is checkable against JUCE source.
  *
- * The math below is a frontend-only reimplementation of
- * Source/Nodes/FilterProcessor.cpp's own three DSP paths — juce::dsp::
- * StateVariableTPTFilter's analog-prototype magnitude response (cascaded per
- * Slope's stage count, see tptStageCount) for LowPass/HighPass/BandPass at
- * Slope12/Slope24, a genuine first-order analog-prototype response for
- * LowPass/HighPass at Slope6 (see firstOrderMagnitudeDb), and the RBJ Audio
- * EQ Cookbook biquad formulas (the same ones juce::dsp::IIR::Coefficients::
- * makeLowShelf/makeHighShelf/makePeakFilter use internally) for
- * LowShelf/HighShelf/Peak, which ignore Slope entirely. Same "no shared
- * schema, replicate the formula" situation ui/src/types.ts's own hand-sync
- * gotcha already documents for data shapes — this is the same thing for a
- * formula instead of a struct. Kept in small pure functions
- * (tptMagnitudeDb/firstOrderMagnitudeDb/biquadMagnitudeDb) rather than one
- * branching function so each stays checkable against its own JUCE source
- * directly.
- *
- * Param ids below are Source/Nodes/FilterProcessor.h's own constexpr ids,
- * hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts gotcha).
+ * Param ids are hand-synced with FilterProcessor.h.
  */
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -58,18 +29,14 @@ const GAIN_PARAM_ID = 4;
 const SLOPE_PARAM_ID = 5;
 const AUTO_GAIN_PARAM_ID = 6;
 
-// FilterProcessor::Mode's declaration order (FilterProcessor.h).
+// FilterProcessor::Mode order.
 const MODE_LOW_PASS = 0;
 const MODE_HIGH_PASS = 1;
 const MODE_BAND_PASS = 2;
 const MODE_LOW_SHELF = 3;
 const MODE_HIGH_SHELF = 4;
 
-// FilterProcessor::Slope's declaration order (FilterProcessor.h) — only
-// meaningful for Low/High/Band-pass, see this file's own conditional
-// rendering and FilterProcessor.h's Slope DESIGN NOTE for what each step
-// means per mode (Low/High-pass: first-order/1-stage/2-stage TPT;
-// Band-pass: 1/2/4-stage TPT, always 6dB/oct per side per stage).
+// FilterProcessor::Slope order. Only for LP/HP/BP.
 const SLOPE_6 = 0;
 const SLOPE_12 = 1;
 
@@ -80,14 +47,12 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
 const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.standard;
 const VIS_MARGIN = 3;
-const DB_RANGE = 24;   // +-24dB drawn range, matches Gain's own backend clamp (FilterProcessor::setParamValue)
+const DB_RANGE = 24;   // +-24dB, matches the backend Gain clamp
 const FREQ_MIN = 20;
 const FREQ_MAX = 20000;
 const CURVE_POINTS = 64;
 
-// log-scaled Hz axis, matching every real EQ plot and Cutoff's own knob
-// treatment (ParamDescriptor::logarithmic — see its own comment — already
-// marks "Cutoff" logarithmic for the same perceptual reason).
+// Log Hz axis, like Cutoff's knob.
 function xToHz(x: number): number {
   const t = x / VIS_WIDTH;
   return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, t);
@@ -99,18 +64,10 @@ function dbToY(db: number): number {
   return VIS_HEIGHT - VIS_MARGIN - t * (VIS_HEIGHT - 2 * VIS_MARGIN);
 }
 
-// juce::dsp::StateVariableTPTFilter's magnitude response — derived from its
-// own analog state-variable prototype (see the JUCE header's own reference
-// to Vadim Zavalishin's TPT documentation), evaluated directly in the
-// z-domain via the bilinear-equivalent g/twoR terms rather than a full
-// pole-zero derivation, since only |H(f)| is needed here, never phase.
+// Magnitude of juce::dsp::StateVariableTPTFilter's analog prototype.
 function tptMagnitudeDb(mode: number, cutoffHz: number, resonance: number, freqHz: number): number {
   const twoR = 1 / Math.max(0.05, resonance);
-  // Normalized-frequency form of the TPT state-variable transfer function
-  // (s = j*wRatio, wRatio = f/cutoff) — sampleRate drops out entirely once
-  // expressed as a ratio to the driving frequency this way, so it's never
-  // needed here (unlike the biquad path below, which does need a real
-  // sample rate to place its w0 term).
+  // Using f/cutoff ratios removes sampleRate entirely.
   const s = freqHz / cutoffHz;
   const denomRe = 1 - s * s;
   const denomIm = twoR * s;
@@ -134,11 +91,7 @@ function tptMagnitudeDb(mode: number, cutoffHz: number, resonance: number, freqH
   return 10 * Math.log10(Math.max(1e-12, magSq));
 }
 
-// RBJ Audio EQ Cookbook biquad magnitude response — the same formulas
-// juce::dsp::IIR::Coefficients::makeLowShelf/makeHighShelf/makePeakFilter
-// implement (FilterProcessor.cpp calls those directly), evaluated here via
-// the standard b0..a2 biquad transfer function at z = e^(j*2*pi*f/fs)
-// instead of re-deriving |H| symbolically.
+// RBJ cookbook biquad magnitude, as JUCE's shelf/peak coefficients.
 function biquadMagnitudeDb(mode: number, cutoffHz: number, q: number, gainDb: number, freqHz: number, sampleRate: number): number {
   const A = Math.pow(10, gainDb / 40);
   const w0 = (2 * Math.PI * cutoffHz) / sampleRate;
@@ -192,24 +145,15 @@ function biquadMagnitudeDb(mode: number, cutoffHz: number, q: number, gainDb: nu
   return 10 * Math.log10(Math.max(1e-12, numMagSq / Math.max(1e-12, denMagSq)));
 }
 
-// First-order (6dB/oct) analog-prototype magnitude response — the same
-// ratio-of-frequencies trick tptMagnitudeDb uses (s = freqHz/cutoffHz, no
-// sample rate needed), for FilterProcessor's Slope6 Low/High-pass path
-// (juce::dsp::IIR::Coefficients::makeFirstOrderLowPass/HighPass — a real
-// single pole, not a cascade, so it needs its own formula rather than
-// reusing tptMagnitudeDb's 2-pole one).
+// 6dB/oct single pole, for Slope6 LP/HP.
 function firstOrderMagnitudeDb(mode: number, cutoffHz: number, freqHz: number): number {
   const s = freqHz / cutoffHz;
   const magSq = mode === MODE_LOW_PASS ? 1 / (1 + s * s) : (s * s) / (1 + s * s);
   return 10 * Math.log10(Math.max(1e-12, magSq));
 }
 
-// Cascaded stage count per Slope step — mirrors FilterProcessor.cpp's own
-// activeTptStages/useFirstOrderLpHp derivation exactly (see FilterProcessor.h's
-// Slope DESIGN NOTE for why Low/High-pass and Band-pass map differently).
-// N identical cascaded stages multiply the linear magnitude by itself N
-// times, i.e. add N times a single stage's dB — cascading is why this
-// returns a stage count rather than a slope-specific formula.
+// Stage count per Slope, mirroring activeTptStages in FilterProcessor.cpp.
+// N identical stages add N times the dB.
 function tptStageCount(mode: number, slope: number): number {
   const isLowOrHighPass = mode === MODE_LOW_PASS || mode === MODE_HIGH_PASS;
   if (isLowOrHighPass) return slope === SLOPE_6 ? 0 : slope === SLOPE_12 ? 1 : 2;
@@ -225,9 +169,7 @@ function responseDb(mode: number, cutoffHz: number, resonance: number, gainDb: n
   return biquadMagnitudeDb(mode, cutoffHz, resonance, gainDb, freqHz, 48000);
 }
 
-// With Auto Gain on, the whole curve is shifted by the backend's static
-// compensation (FilterProcessor.h's Auto Gain DESIGN NOTE), so the plot
-// shows what actually leaves the node.
+// Auto Gain shifts the curve like the backend does.
 function responsePoints(mode: number, cutoffHz: number, resonance: number, gainDb: number, slope: number, autoGain: boolean): Array<[number, number]> {
   const at = (hz: number) => responseDb(mode, cutoffHz, resonance, gainDb, slope, hz);
   const offset = autoGain ? autoGainCompensationDb(at) : 0;
@@ -239,8 +181,7 @@ function responsePoints(mode: number, cutoffHz: number, resonance: number, gainD
   return points;
 }
 
-// One bar per band, the bands sharing the plot's log Hz axis, so band i
-// spans x [i/N, (i+1)/N] of the box.
+// Band i spans `x [i/N, (i+1)/N]`.
 function fillBands(ctx: CanvasRenderingContext2D, box: VizBox, bands: number[] | undefined): void {
   if (!bands || bands.length === 0) return;
   const bandW = box.w / bands.length;
@@ -253,12 +194,9 @@ function fillBands(ctx: CanvasRenderingContext2D, box: VizBox, bands: number[] |
   }
 }
 
-// The static canvas holds the frequency grid. The live low-res spectra are
-// bars drawn on the overlay BEHIND the response curve (pre-filter first,
-// post-filter over it), so the curve, the 0 dB line, the cutoff marker and
-// the hover labels are painted there too, after the bars, rather than on
-// the canvas where the bars would cover them.
-// dB on the left edge, clear of the frequency labels along the bottom.
+// Spectra draw behind the curve on the overlay.
+// So curve and labels paint there too.
+// dB labels left, clear of frequency labels.
 function filterLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   const y = (db: number) => box.y + (dbToY(db) / VIS_HEIGHT) * box.h;
   vizFreqLabels(ctx, box);
@@ -326,7 +264,7 @@ function FilterVisualizer({
     },
     debug: () => drawn.current,
   });
-  // The curve and cutoff marker change with the node's own params.
+  // Curve and marker follow node params.
   useLayoutEffect(() => {
     invalidate();
   }, [curve, cutoffHz, invalidate]);
@@ -407,22 +345,14 @@ function FilterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="filter-node__params node-box__params">
-        {/* Mode (two columns) and Auto Gain fill the first row, the knobs the second. */}
+        {/* Mode and Auto Gain first row, knobs second. */}
         {modeParam && <ParamKnob {...paramKnobProps(modeParam)} />}
         {autoGainParam && <ParamKnob {...paramKnobProps(autoGainParam)} />}
         {cutoffParam && <ParamKnob {...paramKnobProps(cutoffParam)} />}
         {resonanceParam && <ParamKnob {...paramKnobProps(resonanceParam)} />}
-        {/* Slope only does anything on Low/High/Band-pass — see
-            FilterProcessor::processBlock, which never reads it for the
-            three shelf/peak modes — same conditional-visibility precedent
-            as Gain just below, gated on the opposite condition. */}
+        {/* The backend ignores Slope for shelf/peak modes. */}
         {!isShelfOrPeak && slopeParam && <ParamKnob {...paramKnobProps(slopeParam)} />}
-        {/* Gain only does anything on the three shelf/peak modes — see
-            FilterProcessor::processBlock, which never reads it for
-            LowPass/HighPass/BandPass — so it's hidden rather than shown
-            inert, same "one control, conditional visibility" precedent
-            LfoNode.tsx's own Rate knob (Hz vs. division, gated on Sync)
-            already established. */}
+        {/* Gain only applies to shelf/peak modes. */}
         {isShelfOrPeak && gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
       </div>
     </div>

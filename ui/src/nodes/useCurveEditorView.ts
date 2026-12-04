@@ -1,12 +1,6 @@
 /**
- * The Custom Curve editor's toolbar state (grid, Snap, Snap Y, Link Ends,
- * Paint), persisted on the node itself through NodeDescriptor.editorView
- * so it survives closing the editor, switching nodes and reloading the
- * project. View state: no undo step (store.ts setEditorView).
- *
- * The store is the only copy: the hook derives the view from the node's
- * editorView string on every render and writes the whole merged object
- * back, so there is no local state to drift from it.
+ * Curve editor toolbar state, saved on the node.
+ * No undo step. The store is the only copy.
  */
 import { useGraphStore } from "@/store";
 import { DEFAULT_GRID_LABEL, GRID_DIVISION_OPTIONS } from "@/nodes/curveLfoEditorMath";
@@ -27,8 +21,7 @@ export const DEFAULT_CURVE_EDITOR_VIEW: CurveEditorView = {
   paint: false,
 };
 
-// Tolerant: a missing, malformed or partial string falls back field by
-// field, so a later toggle never breaks an older project's saved view.
+// Falls back field by field for old projects.
 export function parseCurveEditorView(raw: string | undefined): CurveEditorView {
   if (!raw) return DEFAULT_CURVE_EDITOR_VIEW;
   let parsed: unknown;

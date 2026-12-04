@@ -1,19 +1,6 @@
 /**
- * The Custom Curve node â€” modulation system, bespoke component (not
- * DeviceNode's generic path) for the same reasons Source/Nodes/
- * LfoProcessor.h's own comment gives for LfoNode.tsx, plus one more: a
- * curve visualizer needs somewhere to draw, Rate needs to swap shape (a
- * continuous Hz knob vs. a fixed-division select) depending on Sync, AND
- * the waveform itself needs a real drag-to-edit surface, too big to fit in
- * this compact node â€” see CurveLfoEditor.tsx, opened by the "Edit"
- * button below in the docked bottom panel (EditorPanel.tsx), the same
- * "compact node + a bigger panel for real editing" split
- * PianoRollNode.tsx/PianoRollEditor.tsx already established. Still
- * reuses ParamKnob/PortRow directly for every actual control, same as
- * LfoNode.tsx/EnvelopeNode.tsx do.
- *
- * Param ids below are Source/Nodes/CurveLfoProcessor.h's own constexpr ids,
- * hand-synced (no shared schema â€” see AGENTS.md's ui/src/types.ts gotcha).
+ * Custom Curve node. Editing happens in CurveLfoEditor.tsx.
+ * Param ids are hand-synced with CurveLfoProcessor.h.
  */
 import { memo, useMemo, useRef } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -47,8 +34,7 @@ import {
   UNIPOLAR_PARAM_ID,
 } from "@/nodes/curveLfoParams";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
-// Source/Graph/GraphTypes.h kControlSourceQualityParamId â€” the Low/High
-// per-sample-delivery select shared by every Control-rate modulation source.
+// GraphTypes.h kControlSourceQualityParamId, Low or High delivery.
 const QUALITY_PARAM_ID = 500;
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
@@ -57,7 +43,7 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
 
 const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3; // matches LfoNode.tsx's own VIS_MARGIN
+const VIS_MARGIN = 3; // matches LfoNode.tsx
 
 function CurveLfoVisualizer({
   nodeId,
@@ -70,11 +56,11 @@ function CurveLfoVisualizer({
   oneShot: boolean;
   stage: CurveOutputStage;
 }) {
-  // The playhead is painted on the live overlay; the canvas below is static.
+  // Playhead paints on the overlay; canvas stays static.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useVisualizerPlayhead(canvasRef, "curveLfoPhases", nodeId);
-  // Like LfoNode, the preview shows the output, Amount/Offset/Unipolar
-  // applied. Only then is it sampled: the plain path is exact and cheaper.
+  // Preview shows output with Amount, Offset and Unipolar.
+  // Sampled only then; the plain path is cheaper.
   const { unipolar, amount, offset } = stage;
   const curve = useMemo(() => {
     const s = { unipolar, amount, offset };
@@ -131,9 +117,7 @@ function CurveLfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       />
     );
 
-  // Rate, Delay and Rise each have one Hz/ms param and one beats param.
-  // Sync picks which one shows, never both, same swap LfoNode.tsx's own
-  // Rate does.
+  // Sync picks the Hz or beats param, never both.
   const timed = (freeId: number, syncedId: number, min?: number) => {
     if (!synced) return knob(byId(freeId));
     const param = byId(syncedId);
@@ -167,24 +151,18 @@ function CurveLfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {knob(syncParam)}
         {timed(RATE_HZ_PARAM_ID, SYNC_DIVISION_PARAM_ID)}
         {knob(byId(PHASE_OFFSET_PARAM_ID))}
-        {/* One Shot runs the curve once per trigger and holds its last
-            point. Delay/Rise fade the output in after each trigger. */}
+        {/* One Shot holds the last point after each trigger. */}
         {knob(oneShotParam)}
         {timed(DELAY_MS_PARAM_ID, DELAY_BEATS_PARAM_ID, 0)}
         {timed(RISE_MS_PARAM_ID, RISE_BEATS_PARAM_ID, 0)}
 
-        {/* The output stage, CurveLfoProcessor.h's "output stage" DESIGN
-            NOTE: Unipolar maps the drawn -1..1 onto 0..1, Amount/Offset
-            scale and shift like the LFO's, Slew rounds off hard edges. */}
+        {/* Output stage, see CurveLfoProcessor.h. */}
         {knob(byId(UNIPOLAR_PARAM_ID))}
         {knob(byId(AMOUNT_PARAM_ID))}
         {knob(byId(OFFSET_PARAM_ID))}
         {knob(byId(SLEW_MS_PARAM_ID))}
 
-        {/* Quality: Low (per-block delivery, ~10ms target smoothing) vs High
-            (per-sample delivery straight into the target, no smoothing) â€”
-            see Source/Graph/GraphTypes.h's kControlSourceQualityParamId.
-            Renders as a checkbox (stepped, range 0..1). */}
+        {/* Quality: Low smooths per block, High per sample. */}
         {knob(byId(QUALITY_PARAM_ID))}
       </div>
     </div>

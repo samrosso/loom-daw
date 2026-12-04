@@ -1,14 +1,7 @@
 /**
- * The Audio Loop clip inspector: gain, pitch, fades and their curves, stretch,
- * reverse and mute for the selected clips. One component for both places
- * that select Audio Loop clips: the docked editor's selection row and the
- * Arrangement panel's header, so the two can never offer different
- * options. A mixed selection shows "Mixed" and an edit sets every clip.
- *
- * Edits go out through `onEdit` as a clipEdits function: the host applies
- * it to its own selection and commits once. A knob drag sends its edit to
- * `onPreview` on every move and commits on release, so the drag is one
- * undo step and the clips still redraw live.
+ * Audio Loop clip inspector, for dock and Arrangement header.
+ * A mixed selection shows "Mixed"; edits set every clip.
+ * A knob drag previews, then commits one undo step.
  */
 import { useEffect, useState } from "react";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
@@ -34,15 +27,14 @@ import { Select } from "@/lib/Select";
 export interface AudioLoopClipInspectorProps {
   clips: AudioLoopClipDescriptor[];
   onEdit: (edit: ClipEdit) => void;
-  // A ClipEdit is a function: a host storing it with a useState setter
-  // must wrap it, setX(() => edit), or React runs it as an updater.
+  // ClipEdit is a function. In useState, wrap it:
+  // setX(() => edit), or React runs it as updater.
   onPreview: (edit: ClipEdit | null) => void;
-  // "row": the docked editor's selection strip. "header": the Arrangement
-  // header, tighter and without the empty-selection hint.
+  // "header" is tighter, without the empty-selection hint.
   variant: "row" | "header";
 }
 
-// A knob that previews while dragged and commits once on release.
+// Previews while dragged, commits once on release.
 function useDragValue(base: number, make: (v: number) => ClipEdit, onEdit: (e: ClipEdit) => void, onPreview: (e: ClipEdit | null) => void) {
   const [local, setLocal] = useState(base);
   const [dragging, setDragging] = useState(false);
@@ -98,9 +90,9 @@ export function AudioLoopClipInspector({ clips, onEdit, onPreview, variant }: Au
   const inCurveEdit = useNumericValueEdit(MIN_FADE_CURVE, MAX_FADE_CURVE, inCurve.change, inCurve.commit);
   const outCurveEdit = useNumericValueEdit(MIN_FADE_CURVE, MAX_FADE_CURVE, outCurve.change, outCurve.commit);
 
-  // The BPM field commits once, on drag release or a typed Enter/blur:
-  // committing "1" on the way to "140" would rescale the clip to 20 BPM
-  // first. Empty commits 0: no stretch.
+  // Commit on release or Enter/blur, not per keystroke.
+  // Typing "140" would first rescale clips to 1 BPM.
+  // Empty commits 0, meaning no stretch.
   const projectTempo = useGraphStore((st) => st.tempo);
 
   const rootClass = `audio-loop-inspector audio-loop-inspector--${variant}`;

@@ -1,19 +1,7 @@
 /**
- * The collapsed Group box — node grouping. Its `data.ports` are real,
- * ordinary NodeDescriptor ports (mirrored 1:1 from whatever the group's
- * Group Input/Output children currently declare — see
- * ProjectController::addGroupPort), not synthesized on the frontend, so
- * this renders almost exactly like DeviceNode: reuses PortRow unchanged.
- *
- * Two things it adds on top of DeviceNode's shape: an editable title
- * (double-click to rename, mirrors TempoField's local-state-then-commit-
- * on-blur pattern in Canvas.tsx) and an explicit "Enter ▸" button that
- * navigates the canvas into the group's own scope (store.ts's
- * groupViewStack). Double-click-to-rename and click-to-enter are kept as
- * two separate, deliberate gestures (title vs. a dedicated button) rather
- * than one ambient "double-click the body" handler, the same way
- * PianoRollNode.tsx uses an explicit "Edit" button rather than an ambient
- * double-click — doing both on the node body would conflict.
+ * Collapsed Group box. Its ports are real descriptor ports.
+ * Title renames on double-click, "Enter ▸" navigates.
+ * A body double-click would conflict, so none.
  */
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -27,11 +15,9 @@ function portsByDirection(data: LoomNode["data"], direction: "in" | "out") {
   return data.ports.filter((p) => p.direction === direction);
 }
 
-// A Group knob is a copy of a member's param (same name, range, value),
-// but it lives on a "group" node, so ParamKnob's kind-keyed lookups (value
-// format, stepped option labels, note-division menus) would miss. Follows
-// the mirror back to the real member node, through nested Groups, and
-// returns that node's kind. A primitive, so it is a safe zustand selector.
+// Mirror knobs sit on "group", so kind lookups miss.
+// Follows mirrors to the real node's kind.
+// Returns a primitive, safe as a zustand selector.
 function mirrorSourceKind(nodes: LoomNode[], param: ParamDescriptor): string | undefined {
   let nodeId = param.groupExposedFromNode;
   let paramId = param.groupExposedFromParam;
@@ -136,12 +122,7 @@ function GroupNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {localName}
           </span>
         )}
-        {/* Overview panel: entering a group navigates the MAIN canvas into
-            that scope — a canvas the Overview isn't even necessarily
-            showing, and navigation isn't this panel's job anyway (that's
-            what Reveal in Graph, just below, is for). Hidden rather than
-            wired to some Overview-local notion of "enter," which doesn't
-            exist — see the design's own "Enter Group ... hidden" row. */}
+        {/* Entering navigates the main canvas; hidden here. */}
         {!isOverview && (
           <button
             type="button"
@@ -152,9 +133,7 @@ function GroupNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             Enter ▸
           </button>
         )}
-        {/* GroupNode predates NodeTitle (DeviceNode.tsx) and keeps its own
-            bespoke title markup above, so it renders RevealButton directly
-            rather than inheriting it — see that button's own comment. */}
+        {/* Own title markup, so RevealButton goes here. */}
         {isOverview && <RevealButton nodeId={nodeId} />}
       </div>
 
@@ -163,16 +142,8 @@ function GroupNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      {/* Node grouping: a Group's own params list contains only mirrored
-          copies of a member's param the user exposed via the "grp" button
-          (ParamKnob, DeviceNode.tsx) — no filter needed, unlike DeviceNode's
-          macro strip. canExposeToGroup here is what lets a NESTED group's
-          own mirrored knob be re-exposed one level further up.
-          mappedControlPort is threaded through too — a mirror can be its
-          OWN modulation target (a Control edge wired straight onto the
-          Group's own knob), independent of whether the real source is
-          also mapped; GraphModel::resolveModulationTarget chases either
-          one through to the real (node, param) pair. */}
+      {/* Params are only exposed mirrors, so no filter.
+          Mirrors can be modulation targets themselves. */}
       {data.params.length > 0 && (
         <div className="group-node__params node-box__params">
           {data.params.map((p) => (

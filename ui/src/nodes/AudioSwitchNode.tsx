@@ -1,8 +1,6 @@
 /**
- * The Audio Clips node (NodeKind::AudioSwitch, Source/Nodes/
- * AudioSwitchProcessor.h): several audio inputs, one crossfaded output.
- * Its whole body is shared with the MIDI Clips node; see
- * nodes/clips/ClipsNodeBody.tsx.
+ * Audio Clips node, NodeKind::AudioSwitch.
+ * Body is shared with MIDI Clips: ClipsNodeBody.tsx.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";

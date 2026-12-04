@@ -1,35 +1,14 @@
 /**
- * The Sequencer node's step lane: one gate strip over one value lane, with
- * lens tabs picking which per-step value the lane draws: bars for
- * Velocity, Decay, Pitch and Chance, stacked hit segments for Ratchet, a
- * short label for Condition. It replaced a stack
- * of 16px knobs per step (one row per value), where a pattern's shape read
- * as dial angles and a ramp over 16 steps took 16 drags. A later per-step
- * value is one more lens, not one more row.
+ * Sequencer node step lane: gate strip and value lane.
+ * Lens tabs pick the value drawn.
  *
- * Gestures follow Loom's Knob (lib/knob/Knob.tsx), so nothing is new:
- * - Gate strip: click a step on or off, drag across to paint. Click the
- *   seam between two lit steps to tie the first into the second (legato,
- *   SequencerProcessor's beyond-MIDI DESIGN NOTE); click it again to untie.
- *   A tie whose next step is off still holds to that step's start, so it
- *   stays drawn as an open stub and its seam still unties it.
- * - Value lane: drag draws the lens across active steps, straight-line
- *   filled on a fast drag. Shift-drag adjusts the step under the pointer
- *   finely, six times the travel, like a knob. Double-click resets a step.
- *   Right-click: Set Value, Reset Step, Reset Row. Alt+wheel nudges the
- *   hovered step, Shift for one unit, committing once the wheel is still.
- * - Plain wheel scrolls a pattern longer than one bar sideways.
- * - Condition lens: a click cycles a step forward, Shift+click back, the
- *   right-click menu picks one directly.
+ * Gestures follow Knob.tsx.
+ * Clicking a seam between lit steps ties them.
+ * Value lane drags draw; Shift is fine.
+ * Alt+wheel nudges, committing once the wheel rests.
  *
- * Groove hints: a swung odd step's gate is drawn late by the swing amount,
- * and with a Scale on the Pitch lens draws the snapped pitch over a ghost
- * of the raw value. With a non-Forward Direction the step highlight follows
- * the step the processor reports, not the time position.
- *
- * Every gesture previews locally and commits once (one setSequencerSteps
- * call, one undo step), the knobs' own contract. The lens is per-session
- * view state (sequencerView.ts), never saved.
+ * Swung gates and snapped pitches show as hints.
+ * One undo step per gesture. Lens is session-only.
  */
 import {
   memo,
@@ -50,26 +29,21 @@ import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, paintGates, setRowValues, toggleTie,
 import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
 import type { MidiNoteDescriptor } from "@/types";
 
-// The narrowest a step column gets (1/16 in 4/4). Slower rates widen the
-// columns so one bar still fills the fixed-width window.
+// Min step width. Slower rates widen columns.
 export const COLUMN_W = 30;
 const GATE_H = 18;
 const LANE_H = 56;
 const STEP_AREA_H = GATE_H + LANE_H;
-// How far a fully swung step's gate is drawn late. Half a step would push
-// the pill into the next column, so it is a hint, not to scale.
+// Swung gate offset: a hint, not to scale.
 const GATE_SWING_PX = 7;
-// The seam between two gate pills: this close to a column edge, a click
-// ties or unties instead of painting. Matches the pill's own inset.
+// Seam clicks tie or untie. Matches pill inset.
 const SEAM_PX = 5;
-// Knob.tsx's PRECISE_DRAG_MULTIPLIER: Shift stretches the same value change
-// over six times the pointer travel.
+// Knob.tsx's PRECISE_DRAG_MULTIPLIER.
 const PRECISE_MULTIPLIER = 6;
-// Knob.tsx's WHEEL_COMMIT_DELAY_MS: the wheel has no release event.
+// Knob.tsx's WHEEL_COMMIT_DELAY_MS: wheels have no release.
 const WHEEL_COMMIT_DELAY_MS = 350;
 
-// Plain wheel over the steps scrolls them sideways. Alt+wheel belongs to
-// the lane's own nudge (below), so it is left alone here.
+// Alt+wheel is left for the lane's nudge.
 function scrollStepsWithWheel(e: ReactWheelEvent<HTMLDivElement>) {
   if (e.altKey) return;
   const el = e.currentTarget;
@@ -77,20 +51,15 @@ function scrollStepsWithWheel(e: ReactWheelEvent<HTMLDivElement>) {
   el.scrollLeft += e.deltaX !== 0 ? e.deltaX : e.deltaY;
 }
 
-// The one-bar window over the steps, with a drawn scrollbar under it when
-// the pattern is longer. Not a native scroller on purpose: Chromium composites
-// every user-scrollable box at this DPI, and on a large graph each composited
-// scroller splits the page into dozens of overlap layers that every later
-// re-layerize pays for (node drag p95 53 -> 36 ms on a project with fourteen
-// Sequencers). The window clips with overflow: hidden, the wheel scrolls it
-// from script (scrollStepsWithWheel), and the bar mirrors the old native one:
-// same 10px strip, a pill thumb to drag, a click on the track jumps there.
+// One-bar step window with a drawn scrollbar.
+// Not native: composited scrollers cost layers on big graphs.
+// Node drag p95 fell 53 to 36 ms.
 function StepWindow({ width, scrolls, children }: { width: number; scrolls: boolean; children: ReactNode }) {
   const areaRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
 
-  // Thumb size and position from the window's scroll state.
+  // Thumb size and position from scroll state.
   const syncThumb = useCallback(() => {
     const area = areaRef.current;
     const thumb = thumbRef.current;
@@ -115,8 +84,7 @@ function StepWindow({ width, scrolls, children }: { width: number; scrolls: bool
     };
   }, [scrolls, syncThumb]);
 
-  // Track px to scrollLeft px. The canvas zoom scales pointer deltas, so they
-  // are divided by it (bounding width over layout width).
+  // Pointer deltas are divided by canvas zoom.
   function scrollPerTrackPx(): { area: HTMLDivElement; perPx: number; zoom: number } | null {
     const area = areaRef.current;
     const thumb = thumbRef.current;
@@ -183,9 +151,7 @@ interface ViewRange {
   max: number;
 }
 
-// The span the lane draws. Pitch's stored range is +-36 semitones, which
-// leaves under a pixel per semitone in the lane, so it shows +-12 and widens
-// to +-24 or +-36 only when a step already goes past.
+// Pitch shows +-12, widening only when needed.
 function viewRangeFor(lens: ValueRow, values: number[]): ViewRange {
   const spec = ROW_SPECS[lens];
   if (lens !== "pitch") return { min: spec.min, max: spec.max };
@@ -200,18 +166,17 @@ function fractionOf(value: number, view: ViewRange): number {
 
 interface StepColumnProps {
   on: boolean;
-  value: number | null; // null: an inactive step, nothing to draw
-  ghost: number | null; // Pitch with a Scale on: the raw value behind the snapped one
+  value: number | null; // null: inactive step
+  ghost: number | null; // raw pitch behind the snapped one
   lens: ValueRow;
-  zero: number; // the bar's base, as a fraction of the lane height
+  zero: number; // bar base, fraction of lane height
   viewMin: number;
   viewMax: number;
   width: number;
   beatBoundary: boolean;
   hovered: boolean;
-  gateShift: number; // px, a swung step's late start
-  // Held legato into the next step: a bridge into a lit one, an open stub
-  // when the next step is off or past the end.
+  gateShift: number; // px of swing delay.
+  // "bridge" into a lit step, else "open" stub.
   tie: "none" | "bridge" | "open";
 }
 
@@ -282,7 +247,7 @@ export interface SequencerLaneProps {
   nodeId: number;
   notes: MidiNoteDescriptor[];
   numSteps: number;
-  // The window's fixed width and each step's column width, both px.
+  // Window and column widths, px.
   windowW: number;
   columnW: number;
   stepLengthBeats: number;
@@ -290,8 +255,7 @@ export interface SequencerLaneProps {
   patternLengthBeats: number;
   anchorPpq: number;
   oneShot: boolean;
-  // Groove pass: Swing 0..1, the Scale's intervals (null when Off), and
-  // whether Direction is Forward (the playhead then follows time).
+  // Swing 0..1, scale intervals, Forward flag.
   swing: number;
   scaleIntervals: number[] | null;
   forward: boolean;
@@ -327,7 +291,7 @@ function SequencerLaneImpl({
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  // Stored value per step for the current lens, null where the step is off.
+  // Null where the step is off.
   const stored: (number | null)[] = Array.from({ length: numSteps }, (_, step) => {
     const note = findStep(notes, step, stepLengthBeats);
     return note ? spec.get(note, stepLengthBeats) : null;
@@ -349,7 +313,7 @@ function SequencerLaneImpl({
   const zero = spec.bipolar ? fractionOf(0, view) : 0;
   const snapping = lens === "pitch" && scaleIntervals !== null;
 
-  // Latest render's data for the native wheel listener, attached once.
+  // For the native wheel listener, attached once.
   const latest = useRef({ notes, lens, stored, view, numSteps, columnW, stepLengthBeats, onCommit });
   latest.current = { notes, lens, stored, view, numSteps, columnW, stepLengthBeats, onCommit };
 
@@ -358,8 +322,7 @@ function SequencerLaneImpl({
     if (values.size > 0) onCommit(setRowValues(notes, row, values, stepLengthBeats));
   }, []);
 
-  // Pointer geometry. The canvas zoom scales the grid, so positions are
-  // measured against its bounding box and divided back to layout px.
+  // Canvas zoom is divided out.
   function geometry() {
     const grid = gridRef.current;
     if (!grid) return null;
@@ -373,15 +336,14 @@ function SequencerLaneImpl({
       valueAt: (clientY: number) => {
         const y = (clientY - rect.top) / zoom - GATE_H;
         const f = clamp(1 - y / LANE_H, 0, 1);
-        // Segments: the pointer's height picks how many are lit.
+        // Pointer height picks how many segments light.
         if (spec.display === "segments") return clamp(Math.ceil(f * view.max), view.min, view.max);
         return Math.round(view.min + f * (view.max - view.min));
       },
     };
   }
 
-  // Shared window-listener drag idiom (SequencerEditor.tsx's trackDrag). A
-  // cancelled pointer drops the gesture with no commit.
+  // A cancelled pointer drops without commit.
   function trackDrag(onMove: (ev: PointerEvent) => void, onUp: () => void) {
     function cleanup() {
       window.removeEventListener("pointermove", onMove);
@@ -432,7 +394,7 @@ function SequencerLaneImpl({
     };
 
     if (fine) {
-      // Shift: the one step under the pointer, relative to where it was.
+      // Shift: only the step under the pointer.
       const start = stored[first];
       if (start === null) return;
       const startY = clientY;
@@ -461,7 +423,7 @@ function SequencerLaneImpl({
       (ev) => {
         const step = g.stepAt(ev.clientX);
         const value = g.valueAt(ev.clientY);
-        // Fill skipped steps on a fast drag with a straight line.
+        // Interpolate skipped steps on fast drags.
         const span = Math.abs(step - lastStep);
         for (let k = 0; k <= span; k++) {
           const s = lastStep + Math.sign(step - lastStep) * k;
@@ -483,7 +445,7 @@ function SequencerLaneImpl({
     const g = geometry();
     if (!g) return;
     const step = g.stepAt(e.clientX);
-    // Right-click: remember the step for the context menu, nothing else.
+    // Right-click only records the step.
     if (e.button === 2) {
       setMenuStep(step);
       return;
@@ -491,8 +453,7 @@ function SequencerLaneImpl({
     if (e.button !== 0) return;
     e.preventDefault();
     if (g.yAt(e.clientY) < GATE_H) {
-      // A seam between two lit steps ties them; a tied step's seam always
-      // unties, even once the next step is off. Anywhere else paints.
+      // Seams tie or untie; elsewhere paints.
       const x = (e.clientX - g.rect.left) / g.zoom - step * columnW;
       const left = x >= columnW - SEAM_PX ? step : x <= SEAM_PX ? step - 1 : -1;
       const canTie = left + 1 < numSteps && stored[left + 1] !== null;
@@ -502,14 +463,14 @@ function SequencerLaneImpl({
       }
       beginGatePaint(step, g);
     } else if (spec.display === "label") {
-      // Condition: a click steps through the choices, no drawing.
+      // Condition: click cycles, no drawing.
       const current = stored[step];
       if (current === null || e.detail >= 2) return;
       const count = spec.max - spec.min + 1;
       const next = spec.min + ((current - spec.min + (e.shiftKey ? -1 : 1) + count) % count);
       commitValues(lens, new Map([[step, next]]));
     } else if (e.detail < 2) {
-      // A second click is a double-click: Reset handles it, not a redraw.
+      // Second click is double-click, handled by Reset.
       beginValueDraw(step, e.clientY, e.shiftKey, g);
     }
   }
@@ -523,13 +484,12 @@ function SequencerLaneImpl({
   }
 
   function handlePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (dragCleanupRef.current) return; // a drag tracks hover itself
+    if (dragCleanupRef.current) return; // drags track hover themselves
     const g = geometry();
     if (g) setHover(g.stepAt(e.clientX));
   }
 
-  // Alt+wheel nudges the hovered step. Native and non-passive, like the
-  // knob's, so it can stop the canvas zoom and the sideways scroll.
+  // Native non-passive, to block canvas zoom and scroll.
   const wheelValues = useRef<{ row: ValueRow; values: Map<number, number> } | null>(null);
   const wheelTimer = useRef(0);
   useEffect(() => {
@@ -570,14 +530,14 @@ function SequencerLaneImpl({
     return () => {
       el.removeEventListener("wheel", onWheel);
       window.clearTimeout(wheelTimer.current);
-      // Unmounted mid-gesture: still commit, or the change is never saved.
+      // Unmounted mid-gesture: still commit.
       const pending = wheelValues.current;
       wheelValues.current = null;
       if (pending) commitValues(pending.row, pending.values);
     };
   }, [commitValues]);
 
-  // Set Value from the context menu: a small field over the step's bar.
+  // Set Value field over the step.
   const edit = useNumericValueEdit(
     spec.min,
     spec.max,

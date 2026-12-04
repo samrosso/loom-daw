@@ -1,8 +1,6 @@
 /**
- * The user's curve library (Source/App/PresetListing.h's "Curve presets"),
- * for any curve editor. The list is cached at module scope so reopening an
- * editor shows it at once while a fresh listing loads behind it; every
- * save or delete re-lists from disk, the one source of truth.
+ * User curve library, cached at module scope.
+ * Every save or delete re-lists from disk.
  */
 import { useCallback, useEffect, useState } from "react";
 import * as bridge from "@/bridge";

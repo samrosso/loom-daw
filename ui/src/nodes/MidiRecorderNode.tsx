@@ -1,25 +1,9 @@
 /**
- * The MIDI Recorder node — bespoke component (not DeviceNode's generic
- * path): RecorderNode.tsx's arm/record UI + take history (this node shares
- * its exact arm/transport lifecycle — see Source/Nodes/MidiRecorderProcessor.h)
- * plus a passive preview of the latest take. There is no note editor here:
- * a take worth editing goes through "To Piano Roll", which drops a new
- * PianoRoll node holding it (ProjectController::
- * createPianoRollFromMidiRecorderTake), edited there like any other roll.
- *
- * MIDI In -> MIDI Out is always a plain, unmodified passthrough — this node
- * never plays its captured pattern back itself (see NodeKind::MidiRecorder's
- * own comment in GraphTypes.h for that scope decision). The pattern shown
- * here is purely a static "freeze" of whatever was captured, reused
- * elsewhere (turned into a PianoRoll node) rather than played by this node.
- *
- * Param id below is Source/Nodes/MidiRecorderProcessor.h's own constexpr id,
- * hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts gotcha).
- * Armed/recording/elapsed/capturedEventCount/overflowed values come from the
- * live store's `midiRecorderStates` channel (bridge.onMidiRecorderStateUpdate,
- * ~30Hz), same self-contained-readout shape RecorderNode.tsx's own
- * `recorderStates` channel establishes. Armed/recording/overflowed are React
- * state; the running counter changes every tick and is drawn into the DOM.
+ * MIDI Recorder node: arm, takes and take preview.
+ * No editor: "To Piano Roll" copies a take there.
+ * MIDI passes through; the node never plays takes.
+ * The running counter draws into the DOM.
+ * Param ids are hand-synced with MidiRecorderProcessor.h.
  */
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx } from "@/lib/viz/vizDraw";
@@ -43,9 +27,7 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Same look as every other record surface (lib/RecordArmButton.tsx). The
-// param wiring stays local: this node's arm param shares RecorderNode's id
-// (ARM_PARAM_ID = 1) purely by coincidence, not by any real coupling.
+// ARM_PARAM_ID matching RecorderNode's is coincidence.
 function ArmRecordButton({ nodeId, armed, recording }: { nodeId: number; armed: boolean; recording: boolean }) {
   const setParamValue = useGraphStore((s) => s.setParamValue);
   const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
@@ -66,8 +48,7 @@ function ArmRecordButton({ nodeId, armed, recording }: { nodeId: number; armed: 
   );
 }
 
-// The running take time and event count, only mounted while recording and
-// painted on the live overlay (room for a six digit event count).
+// Mounted only while recording, painted on the overlay.
 function RecorderCounter({ nodeId }: { nodeId: number }) {
   return (
     <LiveText
@@ -83,14 +64,7 @@ function RecorderCounter({ nodeId }: { nodeId: number }) {
   );
 }
 
-// A read-only, non-interactive compact preview of the captured pattern —
-// the same "compact node shows a passive thumbnail, full editing lives in
-// the docked panel" precedent AudioLoop's own static waveform thumbnails
-// establish (see RecorderNode.tsx's WaveformPanel). Deliberately not
-// PianoRollNode.tsx's full interactive click-to-add/remove grid: this
-// node's body already has to fit Arm/counter/take-history in one box, and
-// notes land here by recording, not by clicking, so a passive preview is
-// both cheaper and more honest about how this node is actually used.
+// Passive preview: notes arrive by recording, not clicks.
 function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescriptor[]; patternLengthBeats: number }) {
   if (notes.length === 0 || patternLengthBeats <= 0) return null;
 
@@ -119,14 +93,8 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
   );
 }
 
-// Take history + per-take export — see ProjectController::
-// getMidiRecorderTakeHistory/exportMidiRecorderTake/
-// createPianoRollFromMidiRecorderTake.
-// Fetches on mount and whenever `recording` transitions true -> false (a
-// take just finished), same precedent RecorderNode.tsx's own
-// TakeHistoryPanel sets. Renders newest-first but exports using the
-// ORIGINAL oldest-first index every time, same reasoning that component's
-// own comment gives.
+// Refetches when a take finishes.
+// Shown newest-first, exported by oldest-first index.
 function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
   const getMidiRecorderTakeHistory = useGraphStore((s) => s.getMidiRecorderTakeHistory);
   const createPianoRollFromMidiRecorderTake = useGraphStore((s) => s.createPianoRollFromMidiRecorderTake);
@@ -205,8 +173,7 @@ function MidiRecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const notes = data.notes ?? [];
   const patternLengthBeats = data.patternLengthBeats ?? 8;
 
-  // Armed, recording and overflowed as three bits, so a tick that changes none
-  // of them renders nothing.
+  // Packed bits, so unchanged ticks render nothing.
   const stateBits = useLiveSelector(
     "midiRecorderStates",
     nodeId,

@@ -1,26 +1,9 @@
 /**
- * CurvePointCanvas: the drawable breakpoint canvas shared by the Oscillator's
- * Custom waveform editor (OscillatorWaveformEditor.tsx) and the Saturation's
- * Custom curve editor (SaturationCurveEditor.tsx). Extracted when Saturation
- * became the third consumer of the same gestures, so the fork stops here.
- *
- * CurveLfoEditor.tsx does not use it, deliberately: it grew paint tools,
- * linked endpoints, a playhead and preset menus on top of these gestures,
- * and folding those in would turn this into a configuration maze for two
- * callers that need none of it. Its four base gestures match this file's.
- *
- * Gestures, all on one SVG canvas (x 0..1 across the width, y -1..+1 up):
- *  - click empty space -> add a point there (sorted back into place by x)
- *  - Shift+click a point (no real movement) -> remove it. Refused below
- *    MIN_POINTS, on the first point (pinned at x 0), and on the last when
- *    `pinLast` pins it at x 1. The app-wide "Shift+click removes" rule.
- *  - drag a point -> move it, x clamped between its neighbours
- *  - drag the curve line between points -> bend that segment's tension
- *
- * Every draft and every commit passes through `constrain` when given (the
- * Saturation editor's Mirror), with the x the gesture happened at, so a
- * caller can rebuild the curve around the edit. Commits happen once, on
- * pointerup: one undo step per gesture.
+ * Breakpoint canvas for Oscillator and Saturation custom curves.
+ * CurveLfoEditor.tsx stays separate: its extras don't fit.
+ * Its four base gestures match this file's.
+ * Drafts and commits pass through `constrain` when given.
+ * One undo step per gesture.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -50,7 +33,7 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
-/** Canvas y (viewBox units) of curve value `y`. Exported for callers' overlays. */
+/** Canvas y of curve value `y`, for overlays. */
 export function curveYToPixel(y: number): number {
   return MID - y * AMP;
 }
@@ -66,18 +49,17 @@ function pixelToX(px: number): number {
 export interface CurvePointCanvasProps {
   points: CurveLfoPoint[];
   onCommit: (points: CurveLfoPoint[]) => void;
-  // true: a periodic cycle whose last point bends back to the first (the
-  // Oscillator). false: the ends hold flat past the first and last points.
+  // true: periodic cycle. false: ends hold flat.
   wrap: boolean;
-  // Pins the last point at x 1 and makes it undeletable.
+  // Pins the last point at x 1, undeletable.
   pinLast?: boolean;
-  // Rebuilds a draft or commit around the x the gesture happened at.
+  // Rebuilds a draft around the gesture's x.
   constrain?: (points: CurveLfoPoint[], focusX: number) => CurveLfoPoint[];
-  // Narrows where a dragged point may go, given the x it started at.
+  // Limits drag x, given the start x.
   clampDragX?: (x: number, startX: number) => number;
   gridDivisions: number;
   color: string;
-  // Extra SVG drawn under and over the curve, in viewBox units.
+  // Extra SVG under and over the curve.
   underlay?: ReactNode;
   overlay?: ReactNode;
 }
@@ -102,8 +84,7 @@ export function CurvePointCanvas({
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  // preserveAspectRatio="none" stretches x and y independently, so each
-  // point's transform applies the inverse per-axis scale to stay a circle.
+  // preserveAspectRatio="none" stretches points; invert it per point.
   const [renderedSize, setRenderedSize] = useState({ width: CURVE_CANVAS_WIDTH, height: CURVE_CANVAS_HEIGHT });
   useEffect(() => {
     const el = svgRef.current;
@@ -127,8 +108,7 @@ export function CurvePointCanvas({
     };
   }
 
-  // One pointermove/pointerup pair on window per gesture, torn down on
-  // pointerup or unmount.
+  // One window listener pair per gesture.
   function track(onMove: (ev: PointerEvent) => void, onUp: () => void) {
     function cleanup() {
       window.removeEventListener("pointermove", onMove);
@@ -210,8 +190,7 @@ export function CurvePointCanvas({
     const working = points.map((p) => ({ ...p }));
     let moved = false;
 
-    // Vertical travel bends the segment; up always bows it up, the same
-    // gesture as the Custom Curve editor and the automation lanes.
+    // Vertical travel bends; up always bows up.
     function recompute(clientY: number) {
       working[segment!.index] = {
         ...working[segment!.index],

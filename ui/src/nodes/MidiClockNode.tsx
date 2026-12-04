@@ -1,12 +1,7 @@
 /**
- * MIDI Clock: an internal pulse generator, one note per pulse on MIDI Out.
- * See Source/Nodes/MidiClockProcessor.h. Bespoke rather than DeviceNode for
- * two things: the pulse LED in the header, and Rate swapping shape with
- * Sync (an ms ParamKnob, or the shared SyncLengthRow), same as LfoNode.tsx.
- *
- * The LED is a live overlay slot reading the midiClockLeds channel, so a
- * pulse never re-renders React. Param ids are MidiClockProcessor.h's own,
- * hand-synced (AGENTS.md's types.ts gotcha).
+ * MIDI Clock: one note per internal pulse.
+ * The LED is a live overlay slot, never re-rendering.
+ * Param ids are hand-synced with MidiClockProcessor.h.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -117,7 +112,7 @@ function MidiClockNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <div className="device-node__params node-box__params">
         {knob(syncParam)}
-        {/* Rate: one slot, two shapes, never both. See MidiClockTraits.cpp. */}
+        {/* Rate: one slot, two shapes. See MidiClockTraits.cpp. */}
         {!synced && knob(rateMsParam)}
         {synced && rateBeatsParam && (
           <SyncLengthRow nodeId={nodeId} param={rateBeatsParam} canExposeToGroup={canExposeToGroup} />

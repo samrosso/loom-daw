@@ -1,23 +1,8 @@
 /**
- * NodeKind::Meter — an "advanced" dB meter with five views on a tab row
- * under the header (MeterViewTabs): Level (L/R peak and RMS gauges, a dB
- * scale, the true-peak/clip footer, AdvancedDbMeter in nodes/meterShared.tsx),
- * Spectrum (Curve, Bars or the Sono spectrogram), Loudness, Stereo and Scope.
- * Every view but Level gets the status strip (MeterStatusStrip). The node's
- * session (meter/meterSession.ts) owns every latch and history, so a tab
- * switch keeps them.
- *
- * Its live processor is a dedicated MeterProcessor (Source/Nodes/
- * MeterProcessor.h, GraphModel::createProcessorForKind) that owns its own
- * peak/RMS/true-peak/clip/loudness/stereo/spectrum/scope analysis, pushed at
- * ~30Hz via bridge.onMeterNodeUpdate into the live store's meterNodeState — unlike
- * OutputNode.tsx, which still reads the level tap already inserted on the
- * edge feeding its input (its live processor, AudioGraphIOProcessor, has
- * nothing of its own to read from).
- *
- * Resizable (NodeResizer, meterWidth/meterHeight) — same drag-then-commit-
- * once-on-onResizeEnd contract NoteNode.tsx already established, just with
- * setMeterSize instead of setNoteSize.
+ * Meter node with five tabbed views.
+ * meterSession owns latches and history across tab switches.
+ * Its MeterProcessor pushes analysis at ~30Hz.
+ * Resize previews, then commits once on release.
  */
 import { memo, useRef } from "react";
 import { NodeResizer, type NodeProps } from "@xyflow/react";
@@ -54,15 +39,7 @@ import { MeterStatusStrip } from "@/nodes/meter/MeterStatusStrip";
 import type { ParamDescriptor } from "@/types";
 import { useMeterSession, type MeterSession } from "@/nodes/meter/meterSession";
 
-// Mirrors Source/Graph/GraphTypes.h's kMeterViewParamId/kMeterScaleParamId/
-// kMeterBallisticsParamId/kMeterTargetParamId/kMeterSpectrumSlopeParamId/
-// kMeterSpectrumHoldParamId/kMeterScopeWindowParamId/
-// kMeterLoudnessTargetParamId/kMeterScopeSyncParamId/
-// kMeterScopeDivisionParamId/kMeterScopeModParamId/
-// kMeterScopeQualityParamId/kMeterSpectrumQualityParamId/
-// kMeterSpectrumShapeParamId/kMeterResetOnPlayParamId/kMeterChannelModeParamId/
-// kMeterSpectrumSpeedParamId/kMeterSpectrumRangeParamId exactly — hand-synced, same caveat as every
-// other backend/frontend id pair in this codebase (see AGENTS.md gotcha #8).
+// Hand-synced with kMeter*ParamId in GraphTypes.h, AGENTS.md #8.
 const VIEW_PARAM_ID = 603;
 const SCALE_PARAM_ID = 600;
 const BALLISTICS_PARAM_ID = 601;
@@ -82,10 +59,7 @@ const CHANNEL_MODE_PARAM_ID = 615;
 const SPECTRUM_SPEED_PARAM_ID = 616;
 const SPECTRUM_RANGE_PARAM_ID = 617;
 
-// The live-data half of the node, in its own component. It holds no live
-// data itself: each view reads the Meter's readings straight from the live
-// store and draws them imperatively (see meterShared.tsx), so a ~30Hz tick
-// re-renders nothing here. This only re-renders for params and the active view.
+// Views draw live data imperatively, so ticks never render.
 function MeterViews({
   nodeId,
   session,
@@ -119,7 +93,7 @@ function MeterViews({
   const spectrumSpeedParam = byId(SPECTRUM_SPEED_PARAM_ID);
   const spectrumRangeParam = byId(SPECTRUM_RANGE_PARAM_ID);
   const channelMode = channelModeFromIndex(channelModeParam?.value ?? 0);
-  // One write path for every stepped Meter choice: live, then committed.
+  // Live, then committed.
   const setStepped = (param: ParamDescriptor | undefined, v: number) => {
     if (!param) return;
     setParamValueLive(nodeId, param.id, v);
@@ -265,7 +239,7 @@ function MeterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const setMeterSize = useGraphStore((s) => s.setMeterSize);
 
   const viewParam = data.params.find((p) => p.id === VIEW_PARAM_ID);
-  // Owns every latch and history, so a tab switch keeps them.
+  // Owns latches and history across tab switches.
   const session = useMeterSession(nodeId);
   const activeView = viewParam?.value ?? 0;
   const activeViewName = meterViewFromIndex(activeView);
@@ -307,13 +281,8 @@ function MeterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             activeView={activeView}
             onSelect={(index) => {
               if (!viewParam) return;
-              // setParamValue alone never patches data.params back (syncState()
-              // only re-syncs canUndo/canRedo/tempo/isPlaying) — every other
-              // one-shot control in this codebase (RecorderNode's ArmRecordButton,
-              // MixerNode's MixerMuteButton, DeviceNode's stepped-param Select)
-              // pairs it with setParamValueLive first for exactly that reason.
-              // Omitting it here was the bug: the tab looked clickable but never
-              // visibly switched.
+              // setParamValue never patches data.params back.
+              // Without setParamValueLive the tab won't switch.
               setParamValueLive(nodeId, viewParam.id, index);
               void setParamValue(nodeId, viewParam.id, index);
             }}

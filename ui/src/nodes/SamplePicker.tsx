@@ -1,23 +1,8 @@
 /**
- * The Sampler's and Granular's "Load Sample…" popover: the sidebar's Files
- * tab (FileBrowser.tsx) cut down to audio. Same tree, same rows, same
- * preview strip, so a sample is found the same way in both places.
- *
- *  - The configured folders, Favorites and Records are fold-out roots.
- *    Folders unfold in place and are listed when they open, nothing is
- *    pre-scanned. The fold state outlives the popover, like the sidebar's.
- *  - It opens with the loaded sample's folder unfolded and its row in view.
- *    A sample outside every configured folder gets its folder as an extra
- *    root, so its neighbours stay one click away.
- *  - Two or more letters search every folder (store.searchFiles), audio and
- *    folders only, flat, with the parent folder as a tag.
- *  - Keyboard stays in the search box: arrows move and fold, Enter loads.
- *    With the preview strip open, moving onto a file previews it.
- *  - A click on a file loads it. ▶ previews it without loading.
- *  - "Browse other file…" still reaches the native chooser.
- *  - Arrows either side of the trigger step through the loaded sample's
- *    folder, wrapping at the ends. Disabled with nothing loaded or a
- *    sample alone in its folder.
+ * Sample load popover for Sampler and Granular.
+ * Mirrors the sidebar Files tab, audio only.
+ * Folders list when opened; nothing is pre-scanned.
+ * Keyboard stays in the search box throughout.
  */
 import {
   useCallback,
@@ -39,10 +24,8 @@ import { FileGlyph, SamplePreviewStrip, StarButton, fileColorClass, openChain, p
 const MIN_SEARCH_LENGTH = 2;
 const SEARCH_DEBOUNCE_MS = 200;
 
-// Shared by every picker instance, so each opens folded the way the last
-// one was left.
-// One folder open at a time (FileBrowser.openChain); undefined root means
-// none chosen yet, which opens the first.
+// Shared fold state across picker instances.
+// Undefined root opens the first.
 let rememberedExpanded: ReadonlySet<string> = new Set();
 let rememberedOpenRoot: string | null | undefined = undefined;
 
@@ -67,18 +50,17 @@ function baseName(path: string): string {
   return segments[segments.length - 1] ?? path;
 }
 
-// The folder holding `samplePath`, or "" when it has none.
+// "" when it has no folder.
 function parentFolder(samplePath: string): string {
   const cut = samplePath.search(/[\\/][^\\/]*$/);
   if (cut <= 0) return "";
   const folder = samplePath.slice(0, cut);
-  // "C:" alone is drive-relative; keep the root separator.
+  // "C:" alone is drive-relative; keep the separator.
   return folder.endsWith(":") ? samplePath.slice(0, cut + 1) : folder;
 }
 
-// The folders to unfold below `rootPath` to reach `folder`, `folder`
-// included. Null when `folder` isn't inside `rootPath`. Built on the root's
-// own spelling, since that is what the backend's child paths start with.
+// Folders to unfold from rootPath, or null.
+// Uses the root's spelling, matching backend child paths.
 function folderChain(folder: string, rootPath: string): string[] | null {
   const base = trimSeparators(rootPath);
   const target = trimSeparators(folder);
@@ -132,7 +114,7 @@ function SamplePickerPanel({
 
   const [query, setQuery] = useState("");
   const [roots, setRoots] = useState<FileBrowserEntry[] | null>(null);
-  // The loaded sample's folder, when no configured root holds it.
+  // For samples outside configured roots.
   const [extraRoot, setExtraRoot] = useState<FileBrowserEntry | null>(null);
   const [folders, setFolders] = useState<Record<string, FileBrowserEntry[] | undefined>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(rememberedExpanded);
@@ -143,8 +125,7 @@ function SamplePickerPanel({
   const playingPath = useLiveSelector("samplePreview", "current", (state) => (state?.playing ? state.path : null));
 
   const treeRef = useRef<HTMLDivElement>(null);
-  // The row to bring into view once it renders: set by the keyboard and on
-  // open, never by a fetch landing, so a mouse scroll isn't yanked back.
+  // Set by keyboard and open, never by fetches.
   const scrollTarget = useRef<{ key: string; block: ScrollLogicalPosition } | null>(null);
   const startedPreview = useRef(false);
 
@@ -163,8 +144,7 @@ function SamplePickerPanel({
     [listFileFolder]
   );
 
-  // Opening: the path down to the loaded sample, or else the folder left
-  // unfolded last time.
+  // Unfold to the loaded sample, else last folder.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -178,7 +158,7 @@ function SamplePickerPanel({
 
       const folder = samplePath ? parentFolder(samplePath) : "";
       if (samplePath && folder) {
-        // The deepest root wins: Records may sit inside a configured folder.
+        // Deepest root wins: Records may nest.
         let best: { root: FileBrowserEntry; chain: string[] } | null = null;
         for (const root of nextRoots) {
           if (root.isFavoritesFolder) continue;
@@ -212,7 +192,7 @@ function SamplePickerPanel({
     };
   }, [samplePath, listFileFolder, fetchFolder]);
 
-  // A preview started here stops with the popover.
+  // Preview stops with the popover.
   useEffect(
     () => () => {
       if (startedPreview.current) void stopPreviewSample();
@@ -310,8 +290,7 @@ function SamplePickerPanel({
           entries: prev.entries.map((e) => (e.path === entry.path ? { ...e, isFavorite: !entry.isFavorite } : e)),
         }
     );
-    // Re-list what's on screen: the star itself, and Favorites appearing
-    // or vanishing with the first or last one.
+    // Re-list for the star and Favorites root.
     const nextRoots = await listFileFolder("", true);
     setRoots(nextRoots);
     if (openRoot) void fetchFolder(openRoot);
@@ -347,7 +326,7 @@ function SamplePickerPanel({
       }
       case "ArrowRight":
       case "ArrowLeft": {
-        // In a typed query the arrows move the caret.
+        // In a query, arrows move the caret.
         if (query !== "" || !current) return;
         e.preventDefault();
         const expandable = current.type === "root" || current.entry.isDirectory;
@@ -360,7 +339,7 @@ function SamplePickerPanel({
           activate(current);
           return;
         }
-        // Up to the folder holding this row.
+        // Up to the parent folder.
         const depth = rowDepth(current);
         for (let i = index - 1; i >= 0; i--) {
           if (rowDepth(navRows[i]) < depth) {
@@ -372,7 +351,7 @@ function SamplePickerPanel({
       }
       case "Enter": {
         e.preventDefault();
-        // Nothing picked yet: the first file, so "type, Enter" loads the top hit.
+        // "Type, Enter" loads the top hit.
         const target = current ?? navRows.find((r) => r.type === "file" && !r.entry.isDirectory);
         if (target) activate(target);
         return;
@@ -380,7 +359,7 @@ function SamplePickerPanel({
     }
   }
 
-  // Rows never take focus, so the search box keeps the keyboard after a click.
+  // Rows never take focus from the search box.
   const keepFocus = (e: ReactMouseEvent) => e.preventDefault();
 
   function renderRow(row: Row) {
@@ -502,8 +481,7 @@ function SamplePickerPanel({
   );
 }
 
-// The popover body, for any Popover.Root: the Sampler's trigger button
-// below, and DrumKitNode.tsx's pads, anchored on the pad.
+// Popover body, also anchored on DrumKit pads.
 export function SamplePickerContent({
   samplePath,
   onPick,
@@ -516,16 +494,14 @@ export function SamplePickerContent({
   return (
     <Popover.Portal>
       <Popover.Content side="right" align="start" sideOffset={8} className="nodrag sample-picker popup-surface">
-        {/* Mounted only while open, so every open starts fresh and a
-            preview stops with the popover. */}
+        {/* Mounted only while open: fresh each time. */}
         <SamplePickerPanel samplePath={samplePath} onPick={onPick} onBrowse={onBrowse} />
       </Popover.Content>
     </Popover.Portal>
   );
 }
 
-// The audio files beside the loaded sample, in the listing's order. Empty
-// when nothing is loaded or the folder can't be listed.
+// Audio siblings of the loaded sample, listing order.
 function useSiblingSamples(samplePath?: string): string[] {
   const listFileFolder = useGraphStore((s) => s.listFileFolder);
   const [siblings, setSiblings] = useState<string[]>([]);
@@ -582,7 +558,7 @@ export function SamplePicker({
   const current = samplePath ? siblings.findIndex((p) => p.toLowerCase() === samplePath.toLowerCase()) : -1;
   const canStep = current !== -1 && siblings.length > 1 && !isLoading;
 
-  // Wraps at both ends of the folder.
+  // Wraps at both ends.
   function step(delta: number) {
     if (!canStep) return;
     const next = siblings[(current + delta + siblings.length) % siblings.length];

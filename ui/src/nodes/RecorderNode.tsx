@@ -1,23 +1,9 @@
 /**
- * The Recorder node — bespoke component (not DeviceNode's generic path),
- * for the same reason CompressorNode.tsx is: a live, time-varying readout
- * (armed/recording state, elapsed time, a Peak/RMS meter) needs somewhere
- * to draw that a generic params list can't express, plus two toggle
- * buttons (Arm/Monitor) that read better as dedicated controls than as
- * generic 0/1 knobs — same "own component for a dedicated button, not a
- * knob" precedent MixerNode.tsx's own Mute button already set.
- *
- * Param ids below are Source/Nodes/RecorderProcessor.h's own constexpr
- * ids, hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts
- * gotcha). Armed/recording/elapsed/meter values come from the live store's
- * `recorderStates` channel (bridge.onRecorderStateUpdate, ~30Hz) rather than
- * the params array — see that event's own doc comment in types.ts for why
- * `armed` is duplicated there even though it's also visible as an ordinary
- * param value: this readout is meant to be self-contained.
- *
- * Only armed/recording are React state here (useLiveSelector, so a change
- * re-renders the node). Elapsed time, the level meter and the live waveform
- * change every tick and draw straight into the DOM instead.
+ * Recorder node: arm, monitor, live readouts.
+ * Values come from the recorderStates channel.
+ * Only armed/recording are React state.
+ * Time, meter and waveform draw into the DOM.
+ * Param ids are hand-synced with RecorderProcessor.h.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -44,16 +30,13 @@ const BIT_DEPTH_PARAM_ID = 4;
 
 const BIT_DEPTH_LABELS = ["16-bit", "24-bit", "32-bit float"];
 
-// The waveform's drawing area: 13rem minus the node's own border and the
-// row's padding leaves 190px, minus the shared visualizer frame's 1px
-// border on each side.
+// 13rem minus borders and padding leaves 190px.
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Ctrl+click arms with the take starting on the next bar line
-// (ProjectController::armRecordAtNextBar); `waitingForBar` is that wait.
+// Ctrl+click arms for the next bar line.
 function ArmRecordButton({
   nodeId,
   armed,
@@ -141,17 +124,10 @@ function BitDepthSelector({ nodeId, bitDepthParam }: { nodeId: number; bitDepthP
   );
 }
 
-// Live waveform panel — accumulated by the store's syncRecorderWaveform
-// (bridge.getRecorderWaveform), triggered off the same recorder-state-update
-// push ArmRecordButton's own readouts use. Stays visible after recording
-// stops, frozen on the last take's shape, until the next take's generation
-// bump clears it (store.ts's own reset contract) — no extra logic needed
-// here. `vizWaveform` folds any bucket count into one column per device
-// pixel, so a long take renders as an increasingly dense shape rather than
-// scrolling.
+// Live waveform, frozen after stop until the next take.
+// vizWaveform folds any bucket count into device columns.
 function WaveformPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
-  // Only whether a waveform exists is React state; the path itself is painted
-  // on the live overlay over a static canvas while buckets accumulate.
+  // Only existence is React state.
   const hasWaveform = useLiveSelector("recorderWaveforms", nodeId, (w) => (w?.minPeaks.length ?? 0) > 0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -167,7 +143,7 @@ function WaveformPanel({ nodeId, recording }: { nodeId: number; recording: boole
     },
     debug: () => liveStore.get("recorderWaveforms", nodeId)?.minPeaks.length ?? 0,
   });
-  // The canvas only exists once a waveform does, and the colors follow `recording`.
+  // Canvas mounts late; colours follow `recording`.
   useLayoutEffect(() => {
     remeasure();
     invalidate();
@@ -188,8 +164,7 @@ function WaveformPanel({ nodeId, recording }: { nodeId: number; recording: boole
   );
 }
 
-// The running take time, only mounted while recording. Painted on the live
-// overlay ("100:00" is the longest it reads before the minutes widen).
+// Running time on the overlay, mounted while recording.
 function RecorderElapsed({ nodeId }: { nodeId: number }) {
   return (
     <LiveText
@@ -201,14 +176,9 @@ function RecorderElapsed({ nodeId }: { nodeId: number }) {
     />
   );
 }
-// Take history + per-take export — see ProjectController::
-// getRecorderTakeHistory/exportRecorderTake. Fetches on mount and whenever
-// `recording` transitions true -> false (a take just finished), rather than
-// polling — take history changes only on a successful stop/finalize.
-// Renders newest-first (most useful takes read first) but exports using the
-// ORIGINAL oldest-first index every time — `.reverse()` below only changes
-// render order, `index` always stays tied to getRecorderTakeHistory()'s own
-// ordering, which exportRecorderTake resolves against on the native side.
+// Take history and export.
+// Refetches when a take finishes, no polling.
+// Shown newest-first, exported by oldest-first index.
 function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
   const getRecorderTakeHistory = useGraphStore((s) => s.getRecorderTakeHistory);
   const exportRecorderTake = useGraphStore((s) => s.exportRecorderTake);
@@ -269,8 +239,7 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
 
-  // Armed/recording/waiting-for-bar as bits, so a tick that changes none
-  // renders nothing.
+  // Packed bits, so unchanged ticks render nothing.
   const stateBits = useLiveSelector(
     "recorderStates",
     nodeId,

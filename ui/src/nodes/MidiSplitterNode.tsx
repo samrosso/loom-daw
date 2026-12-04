@@ -1,17 +1,8 @@
 /**
- * NodeKind::MidiSplitter: one MIDI In, 2..8 MIDI Outs (see
- * Source/Nodes/MidiSplitterProcessor.h). Mode picks how each note finds its
- * output: Key split, Velocity split, Channel, or Round Robin.
- *
- * Bespoke rather than DeviceNode: outputs are added and removed at runtime,
- * and each output row pairs its own source Handle with the one control the
- * current Mode reads (its Key split, Velocity split or Channel). Outputs
- * are positional: removing one renumbers the rest, and their cables and
- * params follow (GraphModel::removeMidiSplitterOutput). Out 1 always starts
- * at the bottom of the range, so it shows no split control.
- *
- * Key and Velocity splits are passed to ParamKnob under short names so the
- * shared format table matches all eight outputs. Channel is a bare Select.
+ * MIDI Splitter: one In, 2 to 8 Outs.
+ * Outputs are positional, so removal renumbers the rest.
+ * Out 1 starts the range, so no split control.
+ * Short ParamKnob names let one format table match.
  */
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
@@ -79,8 +70,7 @@ function SplitterParam({
   );
 }
 
-// A bare select rather than ParamKnob's stepped cell: one titled
-// "Channel" cell per row repeated the same header eight times.
+// Bare select: titled cells would repeat per row.
 function ChannelSelect({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
   const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const setParamValue = useGraphStore((s) => s.setParamValue);
@@ -127,8 +117,7 @@ function OutputRow({
     <div className="midi-splitter-node__row node-list__row">
       <span className="midi-splitter-node__label">Out {number}</span>
       <div className="midi-splitter-node__control">{control}</div>
-      {/* Overview panel: removing an output is structural, hidden there
-          like every self-growing node's remove button. */}
+      {/* Structural, so hidden in the Overview. */}
       {!isOverview && (
         <button
           type="button"
@@ -169,7 +158,7 @@ function MidiSplitterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputs = data.ports
     .filter((p) => p.direction === "out" && p.kind === "midi")
     .sort((a, b) => a.id - b.id);
-  // MIDI In plus any "mod" Control In a split param grew.
+  // MIDI In plus any "mod" Control Ins.
   const inPorts = data.ports.filter((p) => p.direction === "in");
 
   return (
