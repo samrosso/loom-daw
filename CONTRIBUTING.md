@@ -99,9 +99,8 @@ These are not checked by the compiler, so review checks them.
   changing `Source/App/Bridge/` or `ui/src/bridge.ts`.
   `ui/src/types.ts` mirrors `Source/Graph/GraphTypes.h` by hand, so change
   both together.
-- **Design decisions.** Where the code departs from the original design
-  in [docs/loom-build-guide.md](docs/loom-build-guide.md), it says why in
-  a `DESIGN NOTE` comment. Add one when you make such a choice.
+- **Design decisions.** The code records why it made a choice in a
+  `DESIGN NOTE` comment. Add one when you make such a choice.
 - **Styling.** Use the CSS variables, not raw colours or sizes, and the
   shared menu and checkbox components, not native `<select>` or
   checkboxes. `css-audit.ps1` flags the rest.

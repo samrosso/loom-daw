@@ -19,7 +19,6 @@ namespace loom
 {
 
 /** Multi-mode saturation, NodeKind::Saturation.
-    docs/superpowers/specs/2026-11-14-distortion-node-design.md
 
     DESIGN NOTE, dry reference: taken after Input Gain.
     DESIGN NOTE, shaper: pure, bounded modes. NaN maps to 0.

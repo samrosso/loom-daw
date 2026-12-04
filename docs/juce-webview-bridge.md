@@ -5,15 +5,14 @@ Everything here was verified against the vendored JUCE 9.0.0
 Windows 11 / WebView2 151.0.4129.59.
 
 **Read this before touching `MainComponent.cpp`, `Source/App/Bridge/` or `ui/src/bridge.ts`.** The
-build guide's §6.1 describes an API that does not exist, and a previous attempt
-at this project lost real time to it and shipped a workaround for the wrong
-problem.
+obvious API guess does not exist. A previous attempt at this project lost real
+time to it and shipped a workaround for the wrong problem.
 
 ---
 
 ## 1. `withNativeFunction` does not put anything on `window.__JUCE__.backend`
 
-The build guide (`docs/loom-build-guide.md` §6.1) shows:
+The tempting form is:
 
 ```ts
 // WRONG — this API has never existed.
