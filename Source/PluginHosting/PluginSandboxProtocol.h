@@ -13,41 +13,15 @@ namespace loom::sandbox
 {
 
 /**
-    M9, §5.3/§8: the wire protocol between a SandboxedPluginNode (coordinator,
-    running in the main process) and a PluginSandboxWorker (worker, running in
-    its own disposable child process). Shared by both sides' .cpp files so
-    they can't drift apart, same rationale as every other coordinator/worker
-    pair in this project (the CLAP header the host and every fixture both
-    include, the ValueTree identifiers ProjectState.cpp centralises).
+    Wire protocol between SandboxedPluginNode and PluginSandboxWorker.
 
-    Two channels, matching §5.3's design exactly:
-      - Control (this file's Message/MessageType): juce::ChildProcessCoordinator/
-        Worker, one juce::MemoryBlock per call, background-thread callbacks.
-        Used for the handshake (load a plugin, size and attach the shared
-        audio region, request/apply full state) and for crash simulation -
-        nothing here is audio-rate.
-      - Audio (this file's RegionHeader/RegionView): a lock-free single-slot
-        handshake in shared memory (a juce::MemoryMappedFile-backed temp
-        file, mapped independently by each process - see
-        SandboxedPluginNode.cpp/PluginSandboxWorker.cpp). Audio-rate,
-        touched by SandboxedPluginNode::processBlock() every block.
+    Control channel: ChildProcessCoordinator messages. Nothing audio-rate.
+    Audio channel: lock-free handshake in a memory-mapped temp file.
 
-    DESIGN NOTE: §5.3 says "a lock-free SPSC ring buffer in shared memory".
-    What's actually implemented is a single-slot handshake (ringDepth == 1
-    in spirit) rather than a multi-slot ring. The reason: SandboxedPluginNode
-    ::processBlock() is synchronous by construction - AudioProcessorGraph's
-    pull model needs *this block's* output before processBlock() returns, so
-    a deeper ring would only smooth over jitter the parent isn't actually
-    equipped to tolerate (it can't return early and collect the result
-    later). A single slot, entered only by the producer (parent) once it has
-    positively confirmed the previous occupant was already consumed - either
-    by a completed wait, or by discovering on a later block that a
-    previously-abandoned wait has since resolved - is provably race-free
-    (see SandboxedPluginNode::processBlock's comment) and is exactly as much
-    machinery as that synchronous contract can actually use. A multi-slot
-    ring is the right design if a future milestone adds real look-ahead
-    latency compensation (process block N, report output for block N-k); it
-    would be premature complexity for what M9 asks for.
+    DESIGN NOTE: a single slot, not a multi-slot SPSC ring.
+    processBlock() needs this block's output before returning.
+    A deeper ring only helps with look-ahead latency.
+    The producer refills only a confirmed consumed slot.
 */
 
 //==============================================================================
@@ -55,23 +29,19 @@ namespace loom::sandbox
 
 enum class MessageType : uint32_t
 {
-    loadPlugin = 1,          // coordinator -> worker
-    loadResult = 2,          // worker -> coordinator
-    attachSharedMemory = 3,  // coordinator -> worker
-    attachAck = 4,           // worker -> coordinator
-    getState = 5,            // coordinator -> worker
-    stateResult = 6,         // worker -> coordinator
-    setState = 7,            // coordinator -> worker
-    setStateAck = 8,         // worker -> coordinator
-    simulateCrash = 9,       // coordinator -> worker (no reply - see PluginSandboxWorker)
+    loadPlugin = 1,          // coordinator -> worker.
+    loadResult = 2,          // worker -> coordinator.
+    attachSharedMemory = 3,  // coordinator -> worker.
+    attachAck = 4,           // worker -> coordinator.
+    getState = 5,            // coordinator -> worker.
+    stateResult = 6,         // worker -> coordinator.
+    setState = 7,            // coordinator -> worker.
+    setStateAck = 8,         // worker -> coordinator.
+    simulateCrash = 9,       // coordinator -> worker No reply.
 };
 
-// Peeks the message type without decoding the rest - every message starts
-// with one uint32 written via writeInt, matching juce::MemoryInputStream's
-// readInt(). Returns an out-of-range value (0) for a malformed/empty block
-// rather than asserting - a coordinator/worker pair only ever exchanges
-// messages this file produced, but §2.3 still prefers a clean failure path
-// over trusting IPC input unconditionally.
+// Returns 0 for a malformed or empty block.
+// IPC input is not trusted.
 inline MessageType peekMessageType (const juce::MemoryBlock& mb)
 {
     if (mb.getSize() < sizeof (uint32_t))
@@ -161,9 +131,8 @@ inline juce::MemoryBlock encodeSetState (const juce::MemoryBlock& state)
     return mb;
 }
 
-// A length or count read off the wire, clamped to what the stream still
-// holds. A negative or huge value from a truncated or corrupt message would
-// otherwise become a multi-gigabyte allocation (bad_alloc) or a runaway loop.
+// Clamps a wire count to what the stream still holds.
+// Corrupt messages would otherwise cause huge allocations.
 inline int clampedWireCount (juce::MemoryInputStream& in, int count, int minBytesEach = 1)
 {
     const auto remaining = juce::jmax ((juce::int64) 0, in.getNumBytesRemaining());
@@ -188,10 +157,8 @@ inline juce::MemoryBlock decodeSetState (const juce::MemoryBlock& mb)
 
 //--- worker -> coordinator ----------------------------------------------------
 
-// What the coordinator needs to shape its own proxy like the real plugin:
-// main audio channel counts (an instrument has no input) and MIDI in/out.
-// Sent with the load result because SandboxedPluginNode's JUCE bus layout is
-// fixed at construction, which happens only after this reply arrives.
+// Lets the coordinator shape its proxy like the real plugin.
+// Sent with the load result, before the proxy exists.
 struct PluginShape
 {
     int numInputChannels = 2;
@@ -237,7 +204,7 @@ inline LoadResult decodeLoadResult (const juce::MemoryBlock& mb)
     r.error = in.readString();
     r.name = in.readString();
     r.vendor = in.readString();
-    // Each entry is at least a string terminator plus a float.
+    // Minimum entry: a string terminator plus a float.
     const auto count = clampedWireCount (in, in.readInt(), 5);
     r.params.reserve (static_cast<size_t> (count));
     for (int i = 0; i < count; ++i)
@@ -255,17 +222,8 @@ inline LoadResult decodeLoadResult (const juce::MemoryBlock& mb)
     return r;
 }
 
-// latencySamples (latency-compensation pass): the worker's own
-// plugin->getLatencySamples(), read right after the plugin->prepareToPlay()
-// call handleAttachSharedMemory() already makes (see PluginSandboxWorker.cpp)
-// - the earliest point in this protocol a sandboxed plugin's *real* latency
-// (as opposed to whatever it reports before ever being prepared, which for
-// both VST3 and CLAP is meaningless/zero) is actually known, matching how
-// SandboxedPluginNode::prepareToPlay() is also the one place this project's
-// sandboxed PDC support re-queries it - load-time (and reattach-time) only,
-// deliberately no separate async "latency changed" notification, the same
-// scope cut ClapPluginFormat.cpp's own hostGetExtension() comment documents
-// for the in-process CLAP path.
+// Latency is only meaningful after the worker's prepareToPlay().
+// Queried at attach only. No change notification.
 inline juce::MemoryBlock encodeAttachAck (bool success, int latencySamples = 0)
 {
     juce::MemoryBlock mb;
@@ -305,12 +263,8 @@ inline juce::MemoryBlock decodeStateResult (const juce::MemoryBlock& mb)
     return decodeBlob (in);
 }
 
-// Reported after a setState apply: the plugin's own current value for every
-// parameter, in the same order LoadResult reported them - so the
-// coordinator's proxy SandboxParameter cache can be resynced the same way
-// M8's ClapParameter::updateFromProcessor resyncs after a CLAP state load
-// (see its class comment) - without this, getValue()/the UI's macro knobs
-// would keep showing whatever was cached before the state changed.
+// Returns every parameter value after setState, in LoadResult order.
+// Without it, the proxy cache and knobs go stale.
 inline juce::MemoryBlock encodeSetStateAck (bool success, const std::vector<float>& currentValues)
 {
     juce::MemoryBlock mb;
@@ -339,27 +293,21 @@ inline SetStateAck decodeSetStateAck (const juce::MemoryBlock& mb)
 }
 
 //==============================================================================
-// Audio channel: a memory-mapped region both processes open independently by
-// path (see SandboxedPluginNode::loadAndAttach / PluginSandboxWorker::
-// handleAttachSharedMemory).
+// Audio channel: a file both processes memory-map by path.
 //
-// Layout: RegionHeader | params | audio | MIDI in | MIDI out. Audio holds
-// max(in, out) channels of the hosted plugin, so an instrument (no input)
-// or a mono plugin is carried as it really is, not forced to stereo.
+// Layout: RegionHeader | params | audio | MIDI in | MIDI out.
+// Audio holds max(in, out) channels, never forced stereo.
 
 inline constexpr int maxChannels = 32;
 
-// Bytes per direction for one frame's MIDI. Each event is a 4-byte sample
-// position, a 2-byte length, then the raw bytes. 64 KiB is thousands of
-// short messages per frame; past it, events are dropped, never reallocated.
+// Per direction, per frame. Overflow events are dropped.
+// Each event: 4-byte position, 2-byte length, raw bytes.
 inline constexpr int midiAreaBytes = 64 * 1024;
 
 enum class SlotState : uint32_t { empty = 0, filled = 1, processed = 2 };
 
-// The coordinator's play head at the start of the frame, flattened to plain
-// data so the worker can hand it to the hosted plugin (tempo-synced plugins
-// in the sandbox follow Loom's transport). Written before the `filled`
-// store and read after it, so the slot handshake orders it.
+// Play head at frame start, for tempo-synced plugins.
+// Written before `filled`, read after it. That orders it.
 struct TransportBlock
 {
     enum Flags : uint32_t
@@ -428,31 +376,25 @@ inline juce::Optional<juce::AudioPlayHead::PositionInfo> unpackTransport (const 
     return p;
 }
 
-// Plain-old-data, placement-constructed once by the coordinator (the region's
-// creator) immediately after the backing file is sized - see
-// SandboxedPluginNode::loadAndAttach. The worker only ever reinterpret_casts
-// the same mapped bytes; it never reconstructs the atomics, since both
-// processes' mappings back the same physical memory.
+// The coordinator placement-constructs this once.
+// The worker only reinterpret_casts the same bytes.
 struct RegionHeader
 {
     std::atomic<uint32_t> state { static_cast<uint32_t> (SlotState::empty) };
     std::atomic<int> numChannels { 0 };
     std::atomic<int> numSamples { 0 };
-    int maxBlockSize = 0;   // fixed for the region's lifetime, set once at creation
-    int numParams = 0;      // ditto
-    int channelCapacity = 0;   // ditto: audio channels the region holds
+    int maxBlockSize = 0;   // Fixed at region creation.
+    int numParams = 0;      // Fixed too.
+    int channelCapacity = 0;   // Audio channels held. Fixed too.
 
-    // 1 while the worker's pump thread is blocked on (or about to block on)
-    // the WakeEvent, 0 while it is processing or spinning. The coordinator
-    // only pays the SetEvent syscall when this reads 1. Both sides use
-    // seq_cst for this flag and for the `filled` store that pairs with it
-    // (store mine, then load yours), so at least one side always sees the
-    // other and a wake is never lost. See SandboxWakeEvent.h.
+    // 1 while the pump thread blocks on the WakeEvent.
+    // The coordinator only pays SetEvent when it reads 1.
+    // This flag and `filled` must both use seq_cst.
+    // Store mine, then load yours, so no wake is lost.
     std::atomic<uint32_t> workerWaiting { 0 };
 
-    // Used bytes of each MIDI area, written alongside the slot handshake:
-    // coordinator -> worker before `filled`, worker -> coordinator before
-    // `processed`.
+    // Used bytes per MIDI area.
+    // Written before `filled` inbound, before `processed` outbound.
     std::atomic<int> midiInBytes { 0 };
     std::atomic<int> midiOutBytes { 0 };
 
@@ -467,8 +409,8 @@ inline size_t regionSizeFor (int numParams, int maxBlockSize, int numChannels) n
          + 2 * static_cast<size_t> (midiAreaBytes);
 }
 
-// Writes `midi` events whose sample position lies in [0, numSamples) into a
-// MIDI area. Returns the bytes used. Events that don't fit are dropped.
+// Writes events in [0, numSamples). Returns bytes used.
+// Events that don't fit are dropped.
 inline int writeMidiArea (uint8_t* area, const juce::MidiBuffer& midi, int capacity = midiAreaBytes) noexcept
 {
     int used = 0;
@@ -488,10 +430,8 @@ inline int writeMidiArea (uint8_t* area, const juce::MidiBuffer& midi, int capac
     return used;
 }
 
-// Appends a MIDI area's events to `midi`. Bounds-checks every record, since
-// the other process wrote it. `maxSamplePosition` (when >= 0) clamps late
-// positions: a plugin that stamps an event at its block length would
-// otherwise land past the frame and never be played out.
+// Bounds-checks every record, since another process wrote it.
+// maxSamplePosition >= 0 clamps late stamps into the frame.
 inline void readMidiArea (const uint8_t* area, int bytes, juce::MidiBuffer& midi, int maxSamplePosition = -1) noexcept
 {
     bytes = juce::jlimit (0, midiAreaBytes, bytes);
@@ -514,22 +454,11 @@ inline void readMidiArea (const uint8_t* area, int bytes, juce::MidiBuffer& midi
     }
 }
 
-// A view over an already-mapped region's bytes - never owns the memory.
-// Constructed identically by both processes once each has independently
-// memory-mapped the same backing file (see regionSizeFor's call sites).
+// View over mapped bytes. Never owns them.
 //
-// DESIGN NOTE: treating a shared-memory mapping's raw (zero-filled-by-the-OS)
-// bytes as already-valid std::atomic objects is undefined behaviour in the
-// strict standard sense, even though it works on every mainstream platform/
-// compiler for lock-free atomics of trivially-copyable types (the actual
-// object representation is just the plain type, no hidden state) - the same
-// judgement call most hand-rolled shared-memory IPC code makes. To avoid
-// relying on that where it's easy not to, the region's *creator* (the
-// coordinator - see SandboxedPluginNode::prepareToPlay) explicitly placement-
-// constructs every atomic via createNew() below; the worker's own mapping of
-// the same already-initialised bytes just wraps them with the plain
-// constructor, since both processes' mappings back the same physical memory
-// and construction only needs to happen once.
+// DESIGN NOTE: raw mapped bytes as std::atomic is technically UB.
+// It works for lock-free atomics on mainstream compilers.
+// The creator still placement-constructs via createNew().
 class RegionView
 {
 public:
@@ -545,11 +474,8 @@ public:
     {
     }
 
-    // Placement-constructs the header and every param atomic over `base`
-    // (which must be at least regionSizeFor(numParams, maxBlockSize, numChannels) bytes),
-    // then returns a view over them exactly like the plain constructor
-    // would. Called exactly once per region, by whichever process created
-    // the backing file.
+    // Placement-constructs header and atomics over `base`. Call once.
+    // `base` needs regionSizeFor() bytes.
     static RegionView createNew (void* base, int numParams, int maxBlockSize, int numChannels) noexcept
     {
         auto* header = new (base) RegionHeader();
@@ -586,9 +512,7 @@ private:
     int numParamsCached, maxBlockSizeCached, numChannelsCached;
 };
 
-// commandLineUniqueID for juce::ChildProcessCoordinator::launchWorkerProcess /
-// juce::ChildProcessWorker::initialiseFromCommandLine - must be short and
-// alphanumeric (no spaces), per both methods' doc comments.
+// For launchWorkerProcess. Must be short and alphanumeric.
 inline const juce::String commandLineUniqueID { "loomPluginSandbox" };
 
 } // namespace loom::sandbox

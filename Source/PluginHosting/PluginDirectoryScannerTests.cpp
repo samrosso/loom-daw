@@ -12,19 +12,12 @@ namespace loom
 
 namespace
 {
-    // Same fixtures PluginScannerTests.cpp already uses. Rather than staging
-    // a fresh folder and copying bundles into it, this points the scanner
-    // straight at each fixture's own build-output directory (one folder per
-    // fixture) — findChildFiles()'s wildcard only ever picks up the *.vst3/
-    // *.clap entries actually in there, so a real crash-vs-well-behaved
-    // mixed sweep doesn't need any file staging to prove the point.
+    // Scans the fixtures' build output folders directly.
     juce::String goodPluginPath() { return LOOM_TEST_PLUGIN_VST3_PATH; }
     juce::String crashPluginPath() { return LOOM_CRASH_TEST_PLUGIN_VST3_PATH; }
     juce::String goodClapPluginPath() { return LOOM_CLAP_TEST_PLUGIN_PATH; }
 
-    // Same "pump the message loop until an async result lands" discipline
-    // PluginSandboxTests.cpp already established for a different kind of
-    // asynchrony (§2.3: manual listening isn't a CI-safe correctness test).
+    // Pumps the message loop until an async result lands.
     bool waitUntil (const std::function<bool()>& predicate, int timeoutMs)
     {
         const auto deadline = juce::Time::getMillisecondCounter() + static_cast<uint32_t> (timeoutMs);
@@ -37,8 +30,7 @@ namespace
         return predicate();
     }
 
-    // Same TempProjectFile/TempSettingsFile precedent as elsewhere in this
-    // test suite — deletes on scope exit regardless of how the test returns.
+    // Deleted on scope exit.
     struct TempEmptyDirectory
     {
         juce::File dir { juce::File::getSpecialLocation (juce::File::tempDirectory)
@@ -50,12 +42,7 @@ namespace
 }
 
 /**
-    §8, M10 polish: PluginDirectoryScanner's background sweep — the actual
-    point being proven is the same one M6's PluginScannerTests.cpp proves for
-    a single file, extended to a multi-file sweep: a crashing plugin
-    encountered partway through must not stop the rest of the sweep or take
-    this test process down with it (each file still goes through its own
-    isolated child process — see scanIsolatedAndDescribe()).
+    A crashing plugin mid-sweep must not stop the sweep.
 */
 class PluginDirectoryScannerTests final : public juce::UnitTest
 {
@@ -125,18 +112,12 @@ private:
                                                         || p.identifier.containsIgnoreCase (".vst3/Contents/"); });
         expect (! foundBundleInternals, "a bundle's inner binary is the same plugin, so it must not be listed again");
 
-        // The point of this whole test: still running, in the same process,
-        // with the rest of the suite still to come.
+        // Still running proves isolation held.
         logMessage ("sweep survived a crashing plugin mid-folder - isolation held");
     }
 
-    // The crashing fixture is exactly the right tool to prove the skip-cache
-    // path actually skips the real scan, not just that it produces the same
-    // result either way: a real isolated re-scan of this file always fails
-    // it (see runMixedFolderSweepTest), so if a knownGood entry describing it
-    // as already-verified survives into the sweep's result, that can only
-    // have happened via the skip-cache short-circuit, never via an actual
-    // re-scan.
+    // A real scan of the crasher always fails.
+    // So it surviving proves the skip-cache skipped.
     void runSkipCacheTrustedTest()
     {
         const juce::File crasher (crashPluginPath());
@@ -190,10 +171,7 @@ private:
                 sweepFinished = true;
         });
 
-        // Same identifier as a "known good" entry, but the recorded size no
-        // longer matches the real file — the skip-cache must not trust this,
-        // so the sweep has to fall back to a real isolated scan, which
-        // correctly rejects the crashing fixture.
+        // Size mismatch forces a real scan, which rejects it.
         const auto fp = fingerprintPluginFile (crasher);
         const std::vector<AvailablePluginInfo> staleKnownGood {
             { crasher.getFullPathName(), "FakeCrasher", "Test", "VST3", fp.size + 1, fp.modTimeMs },
@@ -214,7 +192,7 @@ private:
         expect (! foundCrasher, "a stale skip-cache entry must not suppress the real (and correctly failing) re-scan");
     }
 
-    // Runs a sweep and returns the final catalogue, or nothing on timeout.
+    // Returns the final catalogue, or nothing on timeout.
     std::optional<std::vector<AvailablePluginInfo>> sweep (const juce::StringArray& folders,
                                                            const std::vector<AvailablePluginInfo>& knownGood = {})
     {
@@ -241,8 +219,7 @@ private:
         const juce::File good (goodPluginPath());
         const auto folder = good.getParentDirectory();
 
-        // The same folder three times: as-is, upper-cased, and via its
-        // parent, which also reaches it recursively.
+        // Same folder as-is, upper-cased, and via its parent.
         const auto result = sweep ({ folder.getFullPathName(),
                                      folder.getFullPathName().toUpperCase(),
                                      folder.getParentDirectory().getFullPathName() });

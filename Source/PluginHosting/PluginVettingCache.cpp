@@ -9,8 +9,7 @@ namespace
     constexpr const char* rootTag = "LoomPluginVetting";
     constexpr const char* entryTag = "VETTED";
     constexpr const char* keyAttribute = "key";
-    // Strings, not XmlElement's int overload: ms-since-epoch is past int32.
-    // Same reason as PluginCache.cpp.
+    // Strings: ms since epoch overflows int32.
     constexpr const char* sizeAttribute = "size";
     constexpr const char* modTimeAttribute = "modTime";
 }
@@ -39,9 +38,7 @@ PluginVettingCache::PluginVettingCache (juce::File storeFile)
 
     if (marker.exists())
     {
-        // The last session never reached the destructor: it crashed or was
-        // killed, possibly inside a plugin this store vouched for. See the
-        // class comment's guard paragraph.
+        // Unclean last exit, maybe a trusted plugin's fault.
         discarded = true;
         file.deleteFile();
         juce::Logger::writeToLog ("PluginVettingCache: previous session did not exit cleanly, "
@@ -70,8 +67,7 @@ juce::File PluginVettingCache::defaultStoreFile()
 
 juce::String PluginVettingCache::keyFor (const juce::String& formatName, const juce::String& pluginPath)
 {
-    // Windows paths compare case-insensitively (PluginIdentifier::same), so
-    // the path part is folded; the CLAP sub-id is kept as-is.
+    // Windows paths ignore case. The CLAP sub-id doesn't.
     const auto id = PluginIdentifier::parse (pluginPath);
     return formatName + "|" + PluginIdentifier::make (juce::File (id.path).getFullPathName().toLowerCase(), id.subId);
 }

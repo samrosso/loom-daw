@@ -11,8 +11,7 @@ namespace
     juce::String goodPluginPath() { return LOOM_TEST_PLUGIN_VST3_PATH; }
     juce::String crashPluginPath() { return LOOM_CRASH_TEST_PLUGIN_VST3_PATH; }
 
-    // Never the real per-machine store. Cleans up the store and its session
-    // marker however the test returns.
+    // Never the real store. Cleans up on return.
     struct TempStore
     {
         juce::File dir { juce::File::getSpecialLocation (juce::File::tempDirectory)
@@ -25,10 +24,8 @@ namespace
 }
 
 /**
-    PluginVettingCache: isolated-scan passes that survive a restart, so a
-    project's plugins aren't re-vetted by a child process on every launch.
-    The crashing fixture proves a trusted entry really skips the child: a
-    real scan of it always fails.
+    Scan passes must survive a restart.
+    A trusted crasher proves the child was skipped.
 */
 class PluginVettingCacheTests final : public juce::UnitTest
 {
@@ -109,7 +106,7 @@ private:
             earlierLaunch.recordPass ("VST3", crasher, std::nullopt);
         }
 
-        // Rewrite the recorded fingerprint so it no longer matches the file.
+        // Break the recorded fingerprint.
         auto xml = juce::parseXML (temp.file);
         expect (xml != nullptr);
         if (xml == nullptr)

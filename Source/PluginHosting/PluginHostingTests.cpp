@@ -12,13 +12,10 @@ namespace
     constexpr double testSampleRate = 44100.0;
     constexpr int testBlockSize = 512;
 
-    // Set by CMakeLists.txt via JUCE_PLUGIN_ARTEFACT_FILE on the
-    // TestFixtures/LoomTestPlugin VST3 target — see the comment there.
+    // JUCE_PLUGIN_ARTEFACT_FILE of the test plugin, from CMakeLists.txt.
     juce::String testPluginPath() { return LOOM_TEST_PLUGIN_VST3_PATH; }
 
-    // The hosted plugin can expose more parameters than it declares (see the
-    // DESIGN NOTE in runLoadFixtureTest()), so tests locate the one they
-    // actually care about by name instead of assuming an index.
+    // Find by name: the VST3 wrapper may add parameters.
     const ParamDescriptor* findParamByName (const NodeDescriptor& desc, const juce::String& name)
     {
         for (const auto& p : desc.params)
@@ -49,18 +46,9 @@ namespace
 }
 
 /**
-    Offline, deterministic coverage of M5's plugin hosting (§5/§6.2) — no
-    real audio device, no interactive file chooser, no manual GUI clicking.
-    Loads the real LoomTestPlugin VST3 (TestFixtures/LoomTestPlugin) built as
-    part of this same CMake configure, so this is exercising the actual
-    AudioPluginFormatManager/VST3PluginFormat path end to end, not a mock.
+    Offline plugin hosting tests against the real LoomTestPlugin VST3.
 
-    §8 M5's acceptance criterion "adjusting a mapped parameter in the
-    plugin's own GUI updates the corresponding macro knob" is exercised via
-    RangedAudioParameter::setValueNotifyingHost() directly on the live
-    instance — the exact call LoomTestPluginEditor's SliderParameterAttachment
-    makes when its slider is dragged (juce_ParameterAttachments.cpp), so this
-    proves the real mechanism without needing pixel-level GUI automation.
+    setValueNotifyingHost() stands in for the plugin's GUI slider.
 */
 class PluginHostingTests final : public juce::UnitTest
 {
@@ -120,16 +108,8 @@ private:
 
         expectEquals (result.description.name, juce::String ("LoomTestPlugin"));
 
-        // DESIGN NOTE: this is >= 1, not == 1, even though the fixture only
-        // declares one parameter. First run asserted == 1 and failed — JUCE's
-        // own VST3 client wrapper auto-adds a spec-mandated bypass parameter
-        // to any plugin that doesn't declare one of its own
-        // (juce_audio_plugin_client's VST3 wrapper), so the *hosted* plugin
-        // legitimately exposes more parameters than its own source code
-        // declares. Real finding, not a test bug: it's exactly why
-        // buildPluginDescriptor()/syncPluginParams() locate a parameter by
-        // id (== its live index) rather than ever assuming "index 0 is
-        // whatever I declared first."
+        // DESIGN NOTE: >= 1, not == 1.
+        // JUCE's VST3 wrapper adds a bypass parameter.
         expect (result.instance->getParameters().size() >= 1, "the fixture's own parameter should be present");
         expectEquals (result.instance->getTotalNumInputChannels(), 2);
         expectEquals (result.instance->getTotalNumOutputChannels(), 2);
@@ -162,8 +142,7 @@ private:
                    && desc->ports[1].channels == 2);
         }
 
-        // >= 1, not == 1 — see the DESIGN NOTE in runLoadFixtureTest(). Find
-        // "Level" by name rather than assuming it's params[0].
+        // See the DESIGN NOTE in runLoadFixtureTest().
         expect (! desc->params.empty(), "the fixture's own parameter should be present");
         const auto* levelParam = findParamByName (*desc, "Level");
         expect (levelParam != nullptr, "a param named \"Level\" should be in the descriptor");
@@ -192,11 +171,7 @@ private:
         // Nothing changed yet.
         expectEquals (controller.syncPluginParams().size(), (size_t) 0);
 
-        // This is exactly what LoomTestPluginEditor's SliderParameterAttachment
-        // calls when its slider is dragged (see class comment). paramId is the
-        // live parameter's own index (see buildPluginDescriptor), so this
-        // reaches the same "Level" parameter regardless of where the VST3
-        // wrapper's auto-added bypass parameter landed.
+        // The call the plugin's slider attachment makes.
         auto* processor = controller.getGraphModel().getLiveProcessor (result.id);
         expect (processor != nullptr);
         if (processor == nullptr)
@@ -217,36 +192,14 @@ private:
                                    0.75f, 1.0e-3f,
                                    "the descriptor (what the frontend's macro knob reads) should reflect the new value");
 
-        // Settled — nothing left to report.
+        // Settled. Nothing left to report.
         expectEquals (controller.syncPluginParams().size(), (size_t) 0);
     }
 
     /**
-        Regression test for the modulation system's sync/router feedback
-        loop: syncPluginParams() used to treat ANY live value that differed
-        from the cached base as an external edit worth reporting (and, via
-        setParam(), re-basing onto) - which is exactly wrong for a param
-        that's a live modulation target, since ModulationRouter::
-        deliverBlock() is *expected* to keep moving its live value away from
-        the base every single block. Left unguarded, this ~30Hz poll would
-        read that expected drift back through setParam() and stomp the
-        cached base with it (and, since setParam() also reseeds
-        ModulationRouter's own base cell whenever mappedControlPort is set,
-        the next block's delivery would compound on top of an already-
-        modulated base) - a runaway feedback loop, not a one-off glitch. This
-        is what the "changing rate/waveform/amount doesn't seem to do
-        anything" and "dragging a modulated knob behaves strangely" bug
-        reports traced back to. See ProjectController::syncPluginParams's own
-        comment for the fix (skip any param with mappedControlPort set).
-
-        Doesn't need a real LFO/graph wiring to prove the guard: directly
-        calling setValueNotifyingHost() on the live parameter is exactly what
-        a plugin's own GUI does (see runSyncPluginParamsTest above) and
-        exactly what ModulationRouter::deliverBlock() does too (both are just
-        "the live value moved without going through setParam()") - the point
-        of this test is that the *reason* it moved is irrelevant once the
-        param is a modulation target; syncPluginParams() must ignore it
-        either way.
+        syncPluginParams() must skip modulation targets.
+        Their live value drifts from the base by design.
+        Reading it back caused a runaway feedback loop.
     */
     void runSyncPluginParamsIgnoresModulatedParamTest()
     {
@@ -281,27 +234,9 @@ private:
     }
 
     /**
-        Same regression as runSyncPluginParamsIgnoresModulatedParamTest above,
-        for the second door into the identical hazard: a MIDI Learn mapping
-        onto a CONTINUOUS target (M-MIDI.5) has no mappedControlPort at all
-        (see GraphModel::MidiModulationRoute's own comment), so the guard
-        above alone doesn't cover it - it needs its own
-        GraphModel::isMidiModulationTarget check in syncPluginParams(). Left
-        unguarded, this reproduced as "MIDI Learn on a plugin knob makes the
-        knob keep moving by itself in the last direction the physical knob
-        was turned" - every ~30Hz poll tick re-based the cached value onto
-        the just-delivered modulated sample, so the next block's delivery
-        compounded on top of an already-modulated base, walking the param
-        into its range clamp within a second or two of turning the physical
-        controller.
-
-        syncMidiModulationRoutes() alone is enough to make
-        isMidiModulationTarget() true for this param - it doesn't require an
-        actual audio block to have run (see GraphModel::setMidiModulationRoutes),
-        so this test doesn't need a real MIDI device or ModulationRouter
-        delivery either, same "the live value moved without going through
-        setParam(), the reason doesn't matter" simplification the sibling
-        test above already uses.
+        Same guard for MIDI Learn continuous targets.
+        They have no mappedControlPort, so need their own check.
+        syncMidiModulationRoutes() alone makes the param a target.
     */
     void runPluginGuiLifecycleTest()
     {
@@ -324,14 +259,11 @@ private:
         if (events.size() == 2)
             expect (events.back().first == result.id && events.back().second == false);
 
-        // Re-showing reuses the same window/editor rather than creating a
-        // second one — see PluginGuiManager::showEditor.
+        // Re-showing reuses the same window.
         expect (controller.showPluginGui (result.id));
 
-        // The real hazard this guards against: removeNode() must close the
-        // editor *before* destroying the live processor it points at, or the
-        // AudioProcessorEditor is left referencing freed memory. Not
-        // crashing here is the actual assertion.
+        // removeNode() must close the editor before destroying the processor.
+        // Not crashing is the assertion.
         controller.removeNode (result.id);
         expect (controller.getGraphModel().getNodeDescriptor (result.id) == nullptr);
 
@@ -340,14 +272,8 @@ private:
         controller.hidePluginGui (result.id);
     }
 
-    // PluginBridge's real async bridge path runs prepareLoadPlugin() on a
-    // background thread, then finishInstantiatePlugin() on the message
-    // thread with the result — see PluginInstantiationWorkerTests.cpp for
-    // the background-thread half. This test drives just the message-thread
-    // half directly (prepareLoadPlugin() called synchronously here stands in
-    // for "the background phase already finished"), proving
-    // finishInstantiatePlugin() fills in the node exactly like
-    // instantiatePlugin() does.
+    // Drives only the message-thread half of async loading.
+    // prepareLoadPlugin() runs synchronously here.
     void runFinishInstantiatePluginTest()
     {
         ProjectController controller;
@@ -384,8 +310,7 @@ private:
         expect (controller.canUndo());
         controller.undo (testSampleRate, testBlockSize);
 
-        // Back to empty — same node id, no exception taken to removing it
-        // outright, matching addNode(PluginInstance)'s own "empty node" shape.
+        // Same node id, back to empty.
         const auto* reverted = controller.getGraphModel().getNodeDescriptor (id);
         expect (reverted != nullptr, "undo should revert to the empty node, not remove it");
         if (reverted == nullptr)
@@ -429,12 +354,8 @@ private:
         expect (graph.getLiveProcessor (id) != nullptr, "redo should bring its live processor back");
     }
 
-    // A rename is neither a param/position step nor a node/edge add/remove,
-    // so it takes undoOrRedo()'s full rebuild. That rebuild used to
-    // re-instantiate every plugin in the project. Now an unchanged plugin
-    // keeps its running instance: same pointer, editor still open, edges
-    // rewired, and live state the tree never saw (a param moved on the
-    // plugin itself, not yet polled back) left alone.
+    // A rename forces undoOrRedo()'s full rebuild.
+    // Unchanged plugins must keep their instance, editor and state.
     void runFullRebuildUndoKeepsLivePluginsTest()
     {
         ProjectController controller;
@@ -536,9 +457,7 @@ private:
         const auto* enabledBus = findBusByIndex (*enabledDesc, 1);
         expect (enabledBus != nullptr && enabledBus->enabled, "pluginInputBuses should reflect the new state too");
 
-        // Reaches the *live* processor, not just the cached descriptor —
-        // same "don't just update metadata" bar setParam()'s own regression
-        // test (runSetParamReachesLivePluginTest) already holds this file to.
+        // Must reach the live processor, not just the descriptor.
         expectEquals (processor->getTotalNumInputChannels(), 4, "main (2) + sidechain (2) channels");
 
         expect (controller.setPluginBusEnabled (result.id, 1, false), "disabling it again should succeed");
@@ -564,14 +483,8 @@ private:
         expect (controller.setPluginBusEnabled (result.id, 1, true), "setup: enabling the sidechain bus should succeed");
         expectEquals (controller.getGraphModel().getNodeDescriptor (result.id)->ports.size(), (size_t) 3);
 
-        // undo()/redo() both go through reloadLivePluginNodes() — a full
-        // teardown and fresh PluginHost::loadPlugin() of this node, not just
-        // an in-place descriptor edit. This is what actually proves the
-        // persisted bus-enabled state round-trips: a fresh instance starts
-        // with every non-main bus at its format's own default (disabled),
-        // so if ProjectController::reloadLivePluginNodes didn't reapply it,
-        // the reloaded live processor's channel count would silently regress
-        // to 2 even though the descriptor still claims a 3rd port.
+        // undo() reloads the plugin fresh, with default bus state.
+        // So this proves the persisted bus state is reapplied.
         controller.undo (testSampleRate, testBlockSize);
         const auto* reverted = controller.getGraphModel().getNodeDescriptor (result.id);
         expect (reverted != nullptr);
@@ -592,9 +505,7 @@ private:
             expect (findBusByIndex (*redone, 1) != nullptr && findBusByIndex (*redone, 1)->enabled);
         }
 
-        // The real point of this test: the *reloaded* live instance (a
-        // brand-new PluginHost::loadPlugin() call, not the original one)
-        // must actually have the sidechain bus enabled too.
+        // The reloaded instance must have the sidechain enabled.
         auto* redoneProcessor = controller.getGraphModel().getLiveProcessor (result.id);
         expect (redoneProcessor != nullptr);
         if (redoneProcessor != nullptr)
@@ -602,14 +513,8 @@ private:
                          "reloadLivePluginNodes must reapply persisted bus state onto the fresh instance");
     }
 
-    // LoomTestPluginProcessor::prepareToPlay() reports a fixed 128 samples
-    // (see its own comment). This is JUCE's own VST3PluginInstance code
-    // relaying it, not anything Loom's PluginHosting layer implements
-    // itself - the point of this test is proving that relay genuinely
-    // reaches Loom's plugin-loading pipeline for a real fixture, since
-    // AudioProcessorGraph's own automatic delay compensation (see
-    // juce_AudioProcessorGraph.cpp) is only as good as what
-    // getLatencySamples() actually reports for every node in the graph.
+    // The fixture reports 128 samples in prepareToPlay().
+    // Graph delay compensation depends on that arriving.
     void runLatencyReportedTest()
     {
         ProjectController controller;
@@ -623,8 +528,7 @@ private:
         if (processor == nullptr)
             return;
 
-        // Offline test - nothing has called prepareToPlay() yet, so the
-        // fixture's own setLatencySamples(128) call hasn't run.
+        // Not prepared yet, so no latency.
         expectEquals (processor->getLatencySamples(), 0, "no latency reported before prepareToPlay");
 
         processor->prepareToPlay (testSampleRate, testBlockSize);

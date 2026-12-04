@@ -20,9 +20,8 @@ juce::String pluginFormatToString (NodeDescriptor::Format format)
     return "VST3";
 }
 
-// Writes back any exposed param the plugin's own editor moved away from
-// Loom's stored value. Params under modulation, MIDI mapping or automation
-// are skipped: their live value is Loom's own, not the editor's.
+// Writes back params the plugin's editor moved.
+// Skips modulated, mapped or automated ones: Loom drives those.
 void pollPluginInstance (const NodePollContext& ctx)
 {
     auto* processor = ctx.graph.getLiveProcessor (ctx.id);
@@ -54,25 +53,19 @@ void pollPluginInstance (const NodePollContext& ctx)
 
 void writePluginInstanceBridge (const NodeDescriptor& d, juce::DynamicObject& obj, bool crashed)
 {
-    // §8, M10 polish: empty on a freshly-added, not-yet-picked node
-    // (the palette's "Plugin" entry). PluginDeviceNode.tsx's
-    // empty-state check is `!data.pluginIdentifier`.
+    // Empty until a plugin is picked. The UI checks that.
     obj.setProperty ("pluginIdentifier", d.pluginIdentifier);
     obj.setProperty ("pluginName", d.pluginName);
     obj.setProperty ("pluginVendor", d.pluginVendor);
     obj.setProperty ("pluginFormat", pluginFormatToString (d.pluginFormat));
 
-    // M9, §5.3/§8: sandboxed is static for the node's lifetime, set at
-    // load time. `crashed` is read fresh from ProjectController::
-    // hasPluginCrashed on every getGraphState call, so a full refresh
-    // (e.g. right after loadProject()) shows the right state immediately.
+    // `crashed` is read fresh, so full refreshes show it.
     obj.setProperty ("sandboxed", d.sandboxed);
     if (d.audioThreadOnly)
         obj.setProperty ("audioThreadOnly", true);
     obj.setProperty ("crashed", d.sandboxed && crashed);
 
-    // M11: only present when the plugin declares more than its main
-    // input bus, see PluginBusDescriptor's comment.
+    // Only when the plugin has extra input buses.
     juce::Array<juce::var> buses;
     for (const auto& bus : d.pluginInputBuses)
     {

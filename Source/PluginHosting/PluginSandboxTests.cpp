@@ -18,16 +18,10 @@ namespace
     constexpr double testSampleRate = 44100.0;
     constexpr int testBlockSize = 512;
 
-    // Set by CMakeLists.txt from the LoomClapTestPlugin target - same
-    // fixture ClapHostingTests.cpp already exercises in-process. Reused
-    // here (rather than a purpose-built fixture) because the interesting
-    // thing this file tests is the IPC/process boundary, not the plugin
-    // itself - a real, already-proven plugin is the stronger proof.
+    // The CLAP fixture. The process boundary is under test.
     juce::String testPluginPath() { return LOOM_CLAP_TEST_PLUGIN_PATH; }
 
-    // The CLAP instrument fixture (no audio input, note ports both ways,
-    // tempo echoed as CC 119 on channel 16). See TestFixtures/
-    // LoomClapSynthTestPlugin.
+    // CLAP instrument fixture. Echoes tempo as CC 119, channel 16.
     juce::String synthPluginPath() { return LOOM_CLAP_SYNTH_TEST_PLUGIN_PATH; }
 
     struct FixedTempoPlayHead final : juce::AudioPlayHead
@@ -41,24 +35,8 @@ namespace
         }
     };
 
-    // ChildProcessCoordinator::handleConnectionLost() fires once the killed
-    // worker process's connection is actually confirmed dropped - not
-    // synchronously with simulateCrash()/the child's std::abort() (see
-    // SandboxedPluginNode::simulateCrash's comment). Confirmed by reading
-    // juce_ConnectedChildProcess.cpp rather than assuming: the coordinator-
-    // side Connection detects this via ChildProcessPingThread, which
-    // reports failure through juce::AsyncUpdater::triggerAsyncUpdate() -
-    // meaning the callback only actually runs once something pumps the
-    // message loop. --run-tests never starts one (LoomApplication::
-    // runUnitTests() calls quit() before JUCEApplicationBase::main() would
-    // otherwise start it) - unlike the real running app, where the normal
-    // event loop already does this continuously - so this bounded wait
-    // pumps it explicitly, standing in for what the app's own loop would
-    // otherwise be doing. Still the deterministic, CI-safe way to observe
-    // an inherently asynchronous *real* process death (not a mock of one) -
-    // the same "manual listening is not a CI-safe correctness test"
-    // discipline (§2.3) applied to a different kind of asynchrony than this
-    // test suite's audio-render checks.
+    // Crash detection arrives asynchronously via the message loop.
+    // --run-tests starts none, so pump it here.
     bool waitUntil (const std::function<bool()>& predicate, int timeoutMs)
     {
         const auto deadline = juce::Time::getMillisecondCounter() + static_cast<uint32_t> (timeoutMs);
@@ -78,16 +56,8 @@ namespace
                 buffer.setSample (ch, i, 1.0f);
     }
 
-    // The real round trip (shared-memory write, the sandboxed child's own
-    // pump thread noticing and running the actual plugin, writing back) can
-    // legitimately take a block or two to land, unlike the in-process CLAP
-    // path's single synchronous call (ClapHostingTests.cpp) - the child
-    // polls the shared region on its own ~1ms schedule (PluginSandboxWorker::
-    // PumpThread) rather than inline within this call. Retrying across a
-    // few blocks tolerates that scheduling jitter without weakening what's
-    // actually asserted: the expected gain must genuinely arrive through
-    // the real pipeline within a bounded number of attempts, not "eventually,
-    // no matter how long".
+    // The child may take a few blocks, so retry.
+    // Attempts stay bounded.
     float renderUntilGainApplied (juce::AudioProcessor& processor, float expectedGain, int maxAttempts = 25)
     {
         juce::AudioBuffer<float> buffer (2, 128);
@@ -111,20 +81,8 @@ namespace
 }
 
 /**
-    M9 (§5.3/§8) - out-of-process real-time isolation. Exercises
-    ProjectController::loadPluginSandboxed/simulatePluginCrash/
-    hasPluginCrashed/restartPlugin against the same real LoomClapTestPlugin
-    fixture ClapHostingTests.cpp already hosts in-process - a real child
-    process, real IPC (juce::ChildProcessCoordinator/Worker), and a real
-    abnormal process termination (PluginSandboxWorker's simulateCrash
-    handler calls std::abort(), the same guaranteed-abnormal-termination
-    technique §8 M6's LoomCrashTestPluginProcessor already established -
-    see its class comment), not a mock of any of it.
-
-    §8 M9's actual acceptance criterion: "forcibly killing the child process
-    hosting one plugin node... leaves the rest of the graph playing, visibly
-    marks that node crashed, and a 'restart plugin' action successfully
-    reloads it with its prior parameter state."
+    Out-of-process plugin tests.
+    Real child process, real IPC and a real abort().
 */
 class PluginSandboxTests final : public juce::UnitTest
 {
@@ -207,14 +165,8 @@ private:
         if (processor == nullptr)
             return;
 
-        // Not called automatically here - this offline test never calls
-        // AudioProcessorGraph::prepareToPlay() on the whole graph (no real
-        // device involved), so no node in it gets auto-prepared (see
-        // juce_AudioProcessorGraph.cpp's NodeStates::applySettings). Same
-        // reason ClapHostingTests.cpp/ProjectPersistenceTests.cpp call this
-        // directly on the live processor too. For a SandboxedPluginNode,
-        // this is also what actually performs the shared-memory attach
-        // handshake - see its own definition.
+        // Nothing auto-prepares nodes offline.
+        // This also performs the shared-memory attach.
         processor->prepareToPlay (testSampleRate, testBlockSize);
 
         processor->getParameters().getUnchecked (static_cast<int> (paramId))->setValueNotifyingHost (0.25f);
@@ -258,17 +210,11 @@ private:
         expectWithinAbsoluteError (pluginBuffer.getSample (0, 0), 0.0f, 1.0e-6f,
                                    "a crashed node should output silence, not garbage");
 
-        // ...while an unrelated node in the same graph is completely
-        // unaffected - the actual thing §8 M9's acceptance criterion asks
-        // for ("leaves the rest of the graph playing").
+        // The rest of the graph keeps playing.
         dynamic_cast<ParameterizedNode*> (gainProcessor)->setParamValue (1, juce::Decibels::gainToDecibels (0.5f));
         juce::AudioBuffer<float> gainBuffer (2, 128);
 
-        // GainProcessor ramps over 20ms (~882 samples at 44.1kHz - see its
-        // prepareToPlay) rather than jumping instantly, so the first block
-        // right after setParamValue is still mid-ramp; render enough blocks
-        // for it to settle before checking, same as any other smoothed-
-        // parameter check would need to.
+        // Gain ramps over 20 ms, so let it settle.
         for (int block = 0; block < 10; ++block)
         {
             fillWithOnes (gainBuffer);
@@ -297,10 +243,7 @@ private:
             return;
 
         processor->prepareToPlay (testSampleRate, testBlockSize);
-        // Deliberately non-default (the fixture's own default is 0.5, same
-        // as ClapHostingTests.cpp/ProjectPersistenceTests.cpp already rely
-        // on) - the whole point is proving this survives the crash+restart,
-        // not just that *some* value does.
+        // Non-default, to prove it survives the restart.
         processor->getParameters().getUnchecked (static_cast<int> (paramId))->setValueNotifyingHost (0.75f);
 
         controller.simulatePluginCrash (plugin.id);
@@ -321,35 +264,22 @@ private:
         if (restartedProcessor == nullptr)
             return;
 
-        // Same reason as runParamAndAudioTest's own comment: this offline
-        // test never drives the whole graph's prepareToPlay(), so the
-        // replacement node needs this called directly too - which is also
-        // what performs its own fresh shared-memory attach handshake.
+        // The replacement needs preparing too, which attaches it.
         restartedProcessor->prepareToPlay (testSampleRate, testBlockSize);
 
-        // Host-side value: proves ProjectController::restartPlugin actually
-        // re-applied the pre-crash value onto the *replacement* node's own
-        // parameter cache (see SandboxedPluginNode::applyCachedParamValues),
-        // rather than it silently resetting to the plugin's construction-
-        // time default.
+        // restartPlugin() must reapply the pre-crash value.
         expectWithinAbsoluteError (
             restartedProcessor->getParameters().getUnchecked (static_cast<int> (paramId))->getValue(), 0.75f, 1.0e-3f,
             "the restarted node's parameter should read 0.75, not the plugin's 0.5 default");
 
-        // DSP-level proof, same discipline as every other audio check in
-        // this file: render a block and confirm the actual gain applied
-        // reflects the restored value, not just a cache agreeing with itself.
+        // DSP proof, not just the cache.
         const auto sample = renderUntilGainApplied (*restartedProcessor, 0.75f);
         expectWithinAbsoluteError (sample, 0.75f, 1.0e-2f,
                                    "the restarted node's DSP should apply the restored 0.75 gain");
     }
 
-    // Sub-block rendering (LoomAudioEngine's own loop) must not multiply the
-    // IPC round trips per device callback. SandboxedPluginNode accumulates
-    // sub-blocks into one device-buffer-sized frame and crosses the process
-    // boundary once, when the frame fills. The price is one frame of
-    // buffering latency on top of the plugin's own, and output that lags
-    // input by exactly one frame.
+    // Sub-blocks accumulate into one frame per IPC round trip.
+    // Output lags input by exactly one frame.
     void runFrameBufferingLatencyTest()
     {
         ProjectController controller;
@@ -365,10 +295,7 @@ private:
 
         processor->prepareToPlay (testSampleRate, testBlockSize);
 
-        // frameSize == jmax(testBlockSize, 64) == 512. The CLAP fixture
-        // reports 256 internal latency and applies out = in * 0.5 with no
-        // real delay of its own (TestFixtures/LoomClapTestPlugin), so the
-        // node's total reported latency is the plugin's 256 plus our frame.
+        // Fixture reports 256 latency. Add one frame.
         const int frameSize = juce::jmax (testBlockSize, 64);
         expectEquals (processor->getLatencySamples(), 256 + frameSize,
                       "the node must add exactly one device-buffer frame of latency on top of the plugin's own");
@@ -387,20 +314,13 @@ private:
                 for (int i = 0; i < n; ++i)
                     outFirstChannel.push_back (b.getSample (0, i));
 
-                // The child polls the shared region on its own ~1ms
-                // schedule (PluginSandboxWorker::PumpThread) - give it room
-                // to keep up, same as renderUntilGainApplied's own retry
-                // sleep. This is an offline correctness test, not a
-                // realtime one.
+                // Give the child time. Not a realtime test.
                 juce::Thread::sleep (1);
             }
         };
 
-        // Warm-up: drive 20 whole frames of input == 1.0 in 128-sample
-        // sub-blocks until the round trip is reliably flowing and the
-        // declick ramp has settled to a steady 0.5 output. 512 is a
-        // multiple of 128, so every 4th sub-block lands on a frame boundary
-        // and warm-up ends exactly on one.
+        // Warm up 20 frames until steady at 0.5.
+        // Ends exactly on a frame boundary.
         std::vector<float> warm;
         drive (1.0f, 128, frameSize * 20, warm);
         expectWithinAbsoluteError (warm.back(), 0.5f, 2.0e-2f,
@@ -408,9 +328,7 @@ private:
         if (std::abs (warm.back() - 0.5f) > 2.0e-2f)
             return;
 
-        // Probe: switch input to 2.0 (expected steady output 1.0) exactly on
-        // a frame boundary, and find the global sample index at which the
-        // output first crosses 0.75 (halfway between 0.5 and 1.0).
+        // Step input at a boundary. Find output crossing 0.75.
         std::vector<float> probe;
         drive (2.0f, 128, frameSize * 4, probe);
 
@@ -424,10 +342,8 @@ private:
         processor->releaseResources();
     }
 
-    // Drives `processor` in 128-sample sub-blocks for `frames` whole frames,
-    // feeding `midiAt` (frame index -> events, offsets relative to that
-    // frame) and collecting channel 0 plus every MIDI event at its global
-    // sample index.
+    // Renders 128-sample sub-blocks, feeding midiAt per frame.
+    // Collects channel 0 and MIDI at global positions.
     struct Rendered
     {
         std::vector<float> audio;
@@ -463,7 +379,7 @@ private:
                 for (const auto meta : midi)
                     out.midi.emplace_back (base + meta.samplePosition, meta.getMessage());
 
-                juce::Thread::sleep (1);   // let the child's pump keep up, see runFrameBufferingLatencyTest
+                juce::Thread::sleep (1);   // let the child's pump keep up
             }
         }
 
@@ -495,9 +411,7 @@ private:
         processor->prepareToPlay (testSampleRate, testBlockSize);
         const int frameSize = juce::jmax (testBlockSize, 64);
 
-        // Warm up so the round trip is flowing and the declick ramp is open,
-        // then hold a full-velocity note from 64 samples into frame 0 of
-        // the probe.
+        // Warm up, then hold a note from sample 64.
         drive (*processor, frameSize, 20, nullptr);
 
         const auto probe = drive (*processor, frameSize, 4, [] (int frame, juce::MidiBuffer& m)
@@ -520,10 +434,8 @@ private:
         processor->releaseResources();
     }
 
-    // AudioProcessorGraph answers a device change (new buffer size or sample
-    // rate) with releaseResources() then prepareToPlay() on every node. Both
-    // processes still map the old region file at that point, so the second
-    // attach must not depend on replacing that file on disk.
+    // A device change re-prepares while both map the old file.
+    // So re-attach must not depend on replacing it.
     void runReprepareTest()
     {
         ProjectController controller;
@@ -554,10 +466,8 @@ private:
         processor->releaseResources();
     }
 
-    // A project can load before the graph is prepared (no audio device yet),
-    // so the state calls must work through the control channel alone. They
-    // used to no-op until prepareToPlay, dropping the saved state, and the
-    // next save then wrote an empty blob over it.
+    // Projects can load before the graph is prepared.
+    // State calls must work without an attach.
     void runStateWithoutAttachTest()
     {
         ProjectController controller;
@@ -578,8 +488,7 @@ private:
         sourceProcessor->getParameters().getUnchecked (paramIndex)->setValueNotifyingHost (0.25f);
         targetProcessor->setStateInformation (nullptr, 0);   // empty: must be a harmless no-op
 
-        // The source's change only reaches its child through the shared
-        // region, so push it through a real attach before saving.
+        // Attach once so the change reaches the child.
         sourceProcessor->prepareToPlay (testSampleRate, testBlockSize);
         expectWithinAbsoluteError (renderUntilGainApplied (*sourceProcessor, 0.25f), 0.25f, 1.0e-2f);
 
@@ -611,8 +520,7 @@ private:
         targetProcessor->releaseResources();
     }
 
-    // The fixture's state is { level, extra }, and `extra` is no parameter,
-    // so only a full state restore brings it back after a restart.
+    // `extra` is no parameter. Only full state restores it.
     void runRestartFullStateTest()
     {
         ProjectController controller;

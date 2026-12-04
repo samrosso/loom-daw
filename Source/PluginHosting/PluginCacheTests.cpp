@@ -7,9 +7,7 @@ namespace loom
 
 namespace
 {
-    // Same rationale as AppSettingsTests.cpp's TempSettingsFile: never let a
-    // test touch the real per-machine cache file, and clean up regardless of
-    // how the test returns.
+    // Never touches the real per-machine cache.
     struct TempCacheFile
     {
         juce::File file { juce::File::createTempFile (".xml") };
@@ -18,10 +16,7 @@ namespace
 }
 
 /**
-    §8, M10 polish: PluginCache's load/save round trip — the persistence
-    that lets the plugin picker show last session's catalogue immediately on
-    launch, instead of sitting empty until PluginDirectoryScanner's fresh
-    sweep re-finds everything.
+    PluginCache load/save round trip.
 */
 class PluginCacheTests final : public juce::UnitTest
 {
@@ -42,9 +37,7 @@ private:
     {
         TempCacheFile temp;
 
-        // Non-trivial size/modTime values (not 0, and not equal to each
-        // other) so a field mix-up in load()/save() would actually be
-        // caught rather than accidentally passing via two matching zeros.
+        // Distinct non-zero values catch field mix-ups.
         const std::vector<AvailablePluginInfo> plugins {
             { "C:/VST3/Foo.vst3", "Foo", "Acme", "VST3", 123456, 1700000000000LL },
             { "C:/CLAP/Bar.clap", "Bar", "Acme", "CLAP", 654321, 1700000005000LL },
@@ -74,8 +67,7 @@ private:
     {
         TempCacheFile temp;
 
-        // Same file spelled two ways, plus two distinct sub-plugins of
-        // one .clap that must both survive.
+        // One file spelled twice, plus two sub-plugins.
         PluginCache (temp.file).save ({ { "C:\\VST3\\Foo.vst3", "Foo", "Acme", "VST3" },
                                         { "c:/vst3/foo.vst3", "Foo", "Acme", "VST3" },
                                         { "C:\\CLAP\\Multi.clap|a", "A", "Acme", "CLAP" },

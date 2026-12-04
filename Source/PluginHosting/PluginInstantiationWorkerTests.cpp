@@ -16,11 +16,7 @@ namespace
     juce::String crashingVst3PluginPath() { return LOOM_CRASH_TEST_PLUGIN_VST3_PATH; }
     juce::String goodClapPluginPath() { return LOOM_CLAP_TEST_PLUGIN_PATH; }
 
-    // Same "pump the message loop until an async result lands" discipline
-    // PluginDirectoryScannerTests.cpp/PluginSandboxTests.cpp already
-    // established — --run-tests never starts a real message loop, so
-    // MessageManager::callAsync (what PluginInstantiationWorker::run() uses
-    // to deliver its result) needs someone to pump it manually.
+    // No message loop in --run-tests, so pump callAsync.
     bool waitUntil (const std::function<bool()>& predicate, int timeoutMs)
     {
         const auto deadline = juce::Time::getMillisecondCounter() + static_cast<uint32_t> (timeoutMs);
@@ -35,13 +31,7 @@ namespace
 }
 
 /**
-    prepareLoadPlugin() (PluginLoadPreparation.h) and PluginInstantiationWorker
-    (PluginInstantiationWorker.h) — the background-thread-safe split behind
-    PluginBridge's async instantiatePlugin bridge call, which used to run
-    this same isolated-scan/sandbox-launch work synchronously on the message
-    thread and freeze the WebView for however long it took. See
-    ProjectController::finishInstantiatePlugin for the message-thread half
-    that consumes what these two produce.
+    prepareLoadPlugin() and PluginInstantiationWorker, the background load path.
 */
 class PluginInstantiationWorkerTests final : public juce::UnitTest
 {
@@ -71,8 +61,7 @@ private:
         expect (prepared.error.isNotEmpty(), "a crashing plugin's isolated scan must be rejected, not crash this "
                                               "process");
 
-        // The point of this whole test: still running, in the same process,
-        // with the rest of the suite still to come.
+        // Still running proves isolation held.
         logMessage ("prepareLoadPlugin survived a crashing plugin - isolation held");
     }
 

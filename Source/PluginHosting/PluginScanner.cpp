@@ -10,12 +10,8 @@ juce::String PluginScanner::currentExecutablePath()
 
 namespace
 {
-    // Shared by scanIsolated()/scanIsolatedAndDescribe() — launches the
-    // isolated child, waits up to timeoutMs (killing and failing it if it
-    // doesn't finish in time), and maps its exit code to the same pass/fail
-    // contract both callers need. `wantOutput` opts into capturing the
-    // child's stdout (scanIsolatedAndDescribe() only — scanIsolated() has no
-    // use for it, see its own "no capture needed" precedent).
+    // Runs the child, killing it on timeout.
+    // `wantOutput` captures its stdout.
     bool runScannerChild (const juce::StringArray& args, bool wantOutput, juce::String& capturedOutput,
                           juce::String& errorMessage, const juce::String& pluginPath, int timeoutMs)
     {
@@ -40,9 +36,7 @@ namespace
         const auto exitCode = child.getExitCode();
         if (exitCode != 0)
         {
-            // A crash and a graceful "this file isn't a valid plugin" failure
-            // both land here as a non-zero exit code — from the caller's
-            // perspective both mean the same thing: don't load this in-process.
+            // Crash or invalid file: either way, don't load it.
             errorMessage = "scanner process exited with code " + juce::String (exitCode);
             juce::Logger::writeToLog ("PluginScanner: plugin marked unusable - " + errorMessage + " (" + pluginPath + ")");
             return false;
@@ -56,15 +50,9 @@ bool PluginScanner::scanIsolated (const juce::String& pluginPath, const juce::St
                                   juce::String& errorMessage, int timeoutMs,
                                   std::optional<juce::PluginDescription>* outDescription)
 {
-    // The StringArray overload of ChildProcess::start() quotes each argument
-    // itself — this repo's own path ("...Projets Perso\LOOM DAW\...") has
-    // spaces in it, so building a single command-line string by hand here
-    // would be a real, not theoretical, way to get this wrong.
+    // The StringArray overload quotes arguments. Paths have spaces.
 
-    // Session memo (see PluginScanner.h's perf DESIGN NOTE): a path this
-    // instance already vetted once is trusted for the rest of the session,
-    // so reopening a project / undo / redo / duplicate doesn't re-spawn one
-    // isolated child per plugin instance every time.
+    // Session memo. See the header's perf DESIGN NOTE.
     const auto memoKey = formatName + "|" + pluginPath;
     std::shared_ptr<PluginVettingCache> persistent;
     {
@@ -78,8 +66,7 @@ bool PluginScanner::scanIsolated (const juce::String& pluginPath, const juce::St
         persistent = persistentVetting;
     }
 
-    // Passed in an earlier launch and the file is unchanged since: trust it
-    // without a child. See PluginVettingCache's DESIGN NOTE.
+    // Passed in an earlier launch and unchanged: trust it.
     if (persistent != nullptr)
     {
         if (auto earlier = persistent->lookup (formatName, pluginPath))
@@ -95,8 +82,7 @@ bool PluginScanner::scanIsolated (const juce::String& pluginPath, const juce::St
         }
     }
 
-    // The child writes the description here (see PluginScanner.h's DESIGN
-    // NOTE on why a file and not stdout). Deleted whatever the outcome.
+    // Deleted whatever the outcome.
     const auto descFile = juce::File::createTempFile (".loomscan.xml");
     juce::StringArray args { currentExecutablePath(), "--scan-plugin", pluginPath, formatName,
                              descFile.getFullPathName() };
@@ -142,15 +128,9 @@ bool PluginScanner::scanIsolatedAndDescribe (const juce::String& pluginPath, con
     if (! runScannerChild (args, true, output, errorMessage, pluginPath, timeoutMs))
         return false;
 
-    // Main.cpp's runScanPlugin() prints "SCAN_PLUGIN PASS: <name>\t<vendor>"
-    // as its last line on success (see its report() calls) — find that line
-    // rather than assuming it's the only output (JUCE/plugin startup code
-    // can write other things to stdout first).
-    //
-    // It also prints one "SCAN_PLUGIN ENTRY: <identifier>\t<name>\t<vendor>"
-    // line per plugin the file exports (a multi-plugin .clap lists several,
-    // see PluginIdentifier.h). The PASS line alone still means one plugin
-    // under the bare path.
+    // Other output may precede the PASS line.
+    // ENTRY lines list each plugin of multi-plugin files.
+    // PASS alone means one plugin under the bare path.
     outPlugins.clear();
     const auto lines = juce::StringArray::fromLines (output);
     bool passed = false;

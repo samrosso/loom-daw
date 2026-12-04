@@ -14,7 +14,7 @@ namespace loom
 
 namespace
 {
-    // Accepts a bare path or a "path|clapId" identifier (PluginIdentifier.h).
+    // Accepts a bare path or "path|clapId". See PluginIdentifier.h.
     juce::File clapFileOf (const juce::String& fileOrIdentifier)
     {
         return juce::File::createFileWithoutCheckingPath (PluginIdentifier::parse (fileOrIdentifier).path);
@@ -27,15 +27,8 @@ namespace
     }
 
     //==============================================================================
-    // RAII around one open CLAP DSO. Deliberately *not* shared/reference-counted
-    // across instances the way JUCE's own LADSPAModuleHandle is - CLAP's entry.h
-    // explicitly designs init()/deinit() to tolerate being called more than once
-    // across independent callers ("a host should make an absolute best effort to
-    // call init() and deinit() once, and always in matched pairs" - each
-    // ClapDsoHandle *is* one such matched pair), so giving every plugin instance
-    // its own handle is spec-compliant and far simpler than a shared cache with
-    // its own lifetime/locking to get right for a milestone with exactly one real
-    // fixture to test against.
+    // RAII around one open CLAP DSO. Each instance owns its own.
+    // CLAP allows repeated init()/deinit() in matched pairs.
     class ClapDsoHandle
     {
     public:
@@ -92,9 +85,7 @@ namespace
         return false;
     }
 
-    // CLAP's plugin-features.h is the only place a CLAP plugin says what it
-    // is; there is no separate "isSynth" flag the way VST3's subcategories
-    // carry one. "instrument" is the documented main category for a synth.
+    // CLAP has no isSynth flag. "instrument" marks a synth.
     void fillCategoryFromClap (juce::PluginDescription& pd, const clap_plugin_descriptor_t& d)
     {
         pd.isInstrument = descriptorHasFeature (d, CLAP_PLUGIN_FEATURE_INSTRUMENT);
@@ -113,14 +104,9 @@ namespace
         pd.name = d.name != nullptr ? juce::String (juce::CharPointer_UTF8 (d.name)) : juce::String ("Unknown");
         pd.manufacturerName = d.vendor != nullptr ? juce::String (juce::CharPointer_UTF8 (d.vendor)) : juce::String();
         pd.version = d.version != nullptr ? juce::String (juce::CharPointer_UTF8 (d.version)) : juce::String();
-        // DESIGN NOTE: one .clap DSO can export more than one plugin (its
-        // factory is indexed, VST3-shell-style). Loom keys plugins by
-        // fileOrIdentifier alone (it becomes NodeDescriptor::
-        // pluginIdentifier), so in a multi-plugin file each one gets
-        // "path|clapId" - see PluginIdentifier.h for why the id, not the
-        // index. A single-plugin file keeps its bare path. The factory index
-        // still rides in uniqueId/deprecatedUid, as JUCE's own
-        // LADSPAPluginFormatHeadless does for multi-plugin .so files.
+        // DESIGN NOTE: Loom keys plugins by fileOrIdentifier alone.
+        // Multi-plugin files therefore use "path|clapId" per plugin.
+        // The factory index still rides in uniqueId/deprecatedUid.
         pd.fileOrIdentifier = fileHasSeveral && d.id != nullptr
                                 ? PluginIdentifier::make (file.getFullPathName(), juce::String (juce::CharPointer_UTF8 (d.id)))
                                 : file.getFullPathName();
@@ -150,14 +136,9 @@ namespace
     }
 
     //==============================================================================
-    // Fixed-capacity event list behind both clap_input_events_t and
-    // clap_output_events_t. Events are variable-size (a note, a param value,
-    // a raw MIDI message, a sysex pointer), so each is copied into an
-    // 8-byte-aligned arena and indexed by pointer. Both vectors are sized
-    // once, off the audio thread (ClapPluginInstance's constructor), and
-    // only cleared/appended-within-capacity from then on - §2.3: nothing in
-    // a node's processBlock may allocate. A full list rejects the push,
-    // which try_push()'s contract allows ("out of memory?").
+    // Fixed-capacity list behind CLAP's input and output events.
+    // Events are copied into an 8-byte-aligned arena.
+    // Sized off the audio thread, never grown. Full rejects pushes.
     class ClapEventList
     {
     public:
@@ -175,12 +156,9 @@ namespace
             usedWords = 0;
         }
 
-        // DESIGN NOTE: a sysex event only points at its payload, and CLAP
-        // (events.h) keeps that pointer valid just for the try_push() call.
-        // Output events are read after process() returns, so the payload
-        // is copied into the arena right after the event and the copy's
-        // `buffer` repointed at it. A payload that doesn't fit drops the
-        // whole event, like any other full-list push.
+        // DESIGN NOTE: CLAP only keeps sysex pointers during try_push().
+        // The payload is copied into the arena and repointed.
+        // A payload that doesn't fit drops the event.
         bool push (const clap_event_header_t* event) noexcept
         {
             if (event == nullptr || event->size < sizeof (clap_event_header_t))
@@ -241,14 +219,8 @@ namespace
     };
 
     //==============================================================================
-    // M8, §7: adapts CLAP's clap.state stream callbacks onto a
-    // juce::MemoryBlock, the same ctx-pointer pattern ClapEventList uses
-    // above for events. Each call here always moves every byte it's handed
-    // in one go (an in-memory MemoryBlock has no short-write/short-read
-    // reason to stop early) - it's the *plugin's own* save()/load() that
-    // must loop against however many bytes a given write()/read() call
-    // actually reports moving (stream.h's own docs note this), not this
-    // host-side adapter.
+    // clap.state stream callbacks over a juce::MemoryBlock.
+    // Each call moves every byte. The plugin must loop itself.
     int64_t CLAP_ABI writeToMemoryBlock (const clap_ostream_t* stream, const void* buffer, uint64_t size)
     {
         static_cast<juce::MemoryBlock*> (stream->ctx)->append (buffer, (size_t) size);
@@ -273,20 +245,11 @@ namespace
     }
 
     //==============================================================================
-    // The host side of the CLAP handshake: clap_host_t and the host
-    // extensions it hands out. Lives in its own heap object, created before
-    // the plugin is, because of a construction-order knot:
+    // Host side of the CLAP handshake, created before the plugin.
     //
-    // DESIGN NOTE: JUCE fixes an AudioProcessor's bus layout at C++
-    // construction time, but CLAP only lets a host ask for audio and note
-    // ports after plugin->init(), and init() needs a live clap_host_t whose
-    // host_data stays valid for the plugin's whole life. Earlier builds used
-    // the ClapPluginInstance itself as host_data, so they had to construct
-    // it with a guessed fixed stereo/stereo layout and then reject any
-    // plugin that didn't match - which shut out every CLAP instrument. With
-    // the host side split out, ClapPluginInstance::create() can create and
-    // init the plugin first, read its real ports, and only then construct
-    // the JUCE object with buses that match.
+    // DESIGN NOTE: JUCE fixes buses at construction.
+    // CLAP reveals ports only after init(), which needs a host.
+    // So host_data lives here, not on ClapPluginInstance.
     struct ClapHostSide
     {
         ClapHostSide()
@@ -312,15 +275,12 @@ namespace
         clap_host_t host {};
         clap_host_gui_t gui {};
 
-        // [thread-safe] request_callback: set from any thread, serviced on
-        // the message thread by ClapPluginInstance::timerCallback().
+        // Set from any thread, serviced by the instance's timer.
         std::atomic<bool> callbackRequested { false };
         std::atomic<bool> guiDestroyedByPlugin { false };
 
-        // [thread-safe] request_resize: the plugin's wanted size in physical
-        // pixels, packed (width << 32 | height) so the pair can't tear. 0
-        // means none pending. Applied on the message thread by
-        // ClapPluginInstance::timerCallback().
+        // Physical pixels, packed width << 32 | height. No tearing.
+        // 0 means none. Applied by the instance's timer.
         std::atomic<uint64_t> requestedGuiSize { 0 };
 
     private:
@@ -330,17 +290,9 @@ namespace
         {
             if (id != nullptr && std::strcmp (id, CLAP_EXT_GUI) == 0)
                 return &from (h).gui;
-            // DESIGN NOTE (latency-compensation pass): deliberately does not
-            // answer CLAP_EXT_LATENCY here. clap_host_latency::changed() exists
-            // so a plugin can tell the host its latency changed *while already
-            // active*, prompting a request_restart()-driven deactivate/reactivate
-            // cycle - this host's PDC support only ever re-reads latency at
-            // (re)activation time (see prepareToPlay()'s own comment), so
-            // advertising a live-change notification we'd never act on would be
-            // worse than not advertising it: a well-behaved plugin that sees
-            // get_extension(CLAP_EXT_LATENCY) return nullptr is expected to just
-            // keep using its initial reported latency for the session, which is
-            // exactly what this host actually provides.
+            // DESIGN NOTE: no CLAP_EXT_LATENCY on purpose.
+            // Latency is only re-read at activation.
+            // Advertising change notifications we ignore would mislead.
             return nullptr;
         }
 
@@ -354,12 +306,8 @@ namespace
 
         static void CLAP_ABI guiResizeHintsChanged (const clap_host_t*) {}
 
-        // DESIGN NOTE: this used to refuse every request, so a plugin that
-        // resizes itself (a zoom menu in its own GUI) was cropped by, or
-        // floated in, a window of the old size. gui.h lets the host accept
-        // and apply the size asynchronously when called off the main thread,
-        // and this callback may come from any thread, so it only records the
-        // size; the instance's message-thread timer resizes the editor.
+        // DESIGN NOTE: may come from any thread.
+        // Only records the size. The timer resizes later.
         static bool CLAP_ABI guiRequestResize (const clap_host_t* h, uint32_t width, uint32_t height)
         {
             if (width == 0 || height == 0)
@@ -371,13 +319,7 @@ namespace
         static bool CLAP_ABI guiRequestShow (const clap_host_t*) { return true; }
         static bool CLAP_ABI guiRequestHide (const clap_host_t*) { return true; }
 
-        // [thread-safe] per clap/ext/gui.h - the floating window closed, or the
-        // host-embedded connection was lost from the plugin's side. Embedded
-        // (non-floating) is the only mode ClapPluginEditor uses, and this
-        // project's PluginEditorWindow always drives gui->destroy() itself from
-        // its own titlebar close button rather than waiting to be told - so this
-        // is a defensive backstop for a badly-behaved plugin, not a path
-        // LoomClapTestPlugin's own lifecycle relies on.
+        // Backstop for badly behaved plugins.
         static void CLAP_ABI guiClosed (const clap_host_t* h, bool wasDestroyed)
         {
             if (wasDestroyed)
@@ -388,10 +330,8 @@ namespace
     };
 
     //==============================================================================
-    // One CLAP audio port and where it lands in JUCE's bus list. CLAP ports
-    // keep their own index order (that's the order clap_process_t's buffer
-    // arrays must follow); `juceBus` is the JUCE bus index, or -1 for a
-    // zero-channel port that gets no JUCE bus at all.
+    // Ports keep CLAP index order, as clap_process_t requires.
+    // juceBus is -1 for zero-channel ports.
     struct ClapAudioPort
     {
         juce::String name;
@@ -416,12 +356,8 @@ namespace
         ClapNotePort noteIn, noteOut;
     };
 
-    // JUCE treats bus 0 as the main bus (PluginHost force-enables it,
-    // ProjectController::buildPluginAudioPorts names it "Audio In"), so the
-    // port CLAP flags CLAP_AUDIO_PORT_IS_MAIN goes first and every other
-    // port follows in CLAP order. A plugin with no flagged main port gets
-    // its index 0 treated as main, which is what CLAP's own docs say a
-    // host should assume.
+    // JUCE's bus 0 is main, so CLAP's main leads.
+    // Without a flagged main, CLAP says assume index 0.
     bool readAudioPorts (const clap_plugin_t* plugin, const clap_plugin_audio_ports_t* ext, bool isInput,
                          std::vector<ClapAudioPort>& ports, uint32_t& totalChannels, juce::String& error)
     {
@@ -474,8 +410,7 @@ namespace
         return true;
     }
 
-    // Only the first note port in each direction is used: Loom's node model
-    // has one MIDI In and one MIDI Out per plugin, same as VST3 hosting.
+    // Only the first note port per direction. Like VST3 hosting.
     ClapNotePort readNotePort (const clap_plugin_t* plugin, const clap_plugin_note_ports_t* ext, bool isInput)
     {
         ClapNotePort result;
@@ -492,8 +427,7 @@ namespace
         result.midiDialect = (info.supported_dialects & (CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI_MPE)) != 0;
         result.mpeDialect = (info.supported_dialects & CLAP_NOTE_DIALECT_MIDI_MPE) != 0;
 
-        // A port that names no dialect we speak still gets notes: CLAP's
-        // own note events are the dialect every CLAP plugin must parse.
+        // CLAP note events are mandatory, so fall back to them.
         if (! result.clapDialect && ! result.midiDialect)
             result.clapDialect = true;
 
@@ -535,9 +469,7 @@ public:
             return nullptr;
         }
 
-        // A "path|clapId" identifier names its plugin outright; a bare path
-        // falls back to the factory index the description carries (0 for a
-        // plain path, i.e. the file's first plugin).
+        // "path|clapId" names its plugin. Bare paths use the index.
         auto index = static_cast<uint32_t> (desc.uniqueId != 0 ? desc.uniqueId : desc.deprecatedUid);
         const clap_plugin_descriptor_t* clapDesc = nullptr;
 
@@ -566,9 +498,7 @@ public:
             return nullptr;
         }
 
-        // See ClapHostSide's DESIGN NOTE: the plugin is created and
-        // initialised before the JUCE object, so its real ports can shape
-        // the JUCE bus layout.
+        // Plugin init comes first so real ports shape the buses.
         auto hostSide = std::make_unique<ClapHostSide>();
 
         const auto* plugin = factory->create_plugin (factory, &hostSide->host, clapDesc->id);
@@ -632,10 +562,7 @@ public:
     bool producesMidi() const override { return clapPorts.noteOut.present; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    // Any bus may be switched off; an enabled bus must keep the exact
-    // channel count its CLAP port declared. CLAP has no host-driven port
-    // reconfiguration in this build (clap.audio-ports-config is not
-    // implemented), so there is nothing else to negotiate.
+    // Buses may be off. Enabled ones keep CLAP's channel count.
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override
     {
         auto matches = [] (const juce::Array<juce::AudioChannelSet>& buses, const std::vector<ClapAudioPort>& ports)
@@ -678,28 +605,12 @@ public:
         outScratch.setSize ((int) clapPorts.totalOutputChannels, maxFrames, false, true, false);
         scratchMidiOut.ensureSize (8192);
 
-        // start_processing() is [audio-thread] in clap/plugin.h, so the
-        // first processBlock() calls it, not this main-thread prepare.
+        // start_processing() is audio thread only, so not here.
         isActivated = plugin->activate (plugin, newSampleRate, 1, (uint32_t) maxFrames);
         startProcessingRefused.store (false, std::memory_order_relaxed);
 
-        // Plugin delay compensation (latency-compensation pass): clap/ext/
-        // latency.h's own doc comment says get() is only valid once
-        // activated, and that a plugin's latency "is only allowed to change
-        // during plugin->activate" - so querying it right here,
-        // unconditionally on every (re)activation, is the textbook-correct
-        // place. It also means a block-size change (which deactivates and
-        // reactivates, just above) naturally re-reads it, the same way
-        // VST3PluginInstance::prepareToPlay (JUCE's own code, confirmed by
-        // reading juce_VST3PluginFormatImpl.h) re-reads its plugin's own
-        // latency on every prepareToPlay rather than only once at load.
-        // AudioProcessorGraph reads this via getLatencySamples() to insert
-        // its own automatic per-path delay compensation - see
-        // juce_AudioProcessorGraph.cpp's addDelayChannelOp. Deliberately does
-        // NOT implement clap_host_latency (the "tell the host my latency
-        // changed while already active" callback) - see ClapHostSide::
-        // getExtension()'s own comment for why that's a deliberate scope
-        // cut, not an oversight.
+        // latency.h: only valid once activated, fixed during activate.
+        // So re-read on every activation.
         setLatencySamples (isActivated && latencyExt != nullptr ? (int) latencyExt->get (plugin) : 0);
 
         steadyTime = 0;
@@ -731,10 +642,7 @@ public:
 
         scratchMidiOut.clear();
 
-        // The plugin was activated with maxFrames as its hard ceiling, so a
-        // longer block than prepareToPlay announced is split rather than
-        // handed over whole (CLAP's process() contract forbids exceeding
-        // it, and some plugins size internal buffers from it).
+        // CLAP forbids blocks over maxFrames, so split them.
         for (int start = 0; start < numSamples; start += maxFrames)
         {
             const int len = juce::jmin (maxFrames, numSamples - start);
@@ -742,10 +650,8 @@ public:
                           hasTransport ? &transport : nullptr);
         }
 
-        // Same as JUCE's own VST3 host: the node's MIDI output is only what
-        // the plugin produced, never the input passed through. swapWith
-        // trades preallocated storage instead of copying, so nothing here
-        // allocates on the audio thread.
+        // Output only what the plugin produced, like JUCE's VST3.
+        // swapWith never allocates.
         midi.swapWith (scratchMidiOut);
     }
 
@@ -758,11 +664,7 @@ public:
     const juce::String getProgramName (int) override          { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
-    // M8, §7: CLAP's own state-persistence extension. A plugin that doesn't
-    // implement clap.state (stateExt == nullptr) just leaves destData empty /
-    // ignores setStateInformation - the same "plugin has nothing to restore"
-    // outcome ProjectController's reload path already treats as fine for a
-    // node whose descriptor carries an empty pluginState blob.
+    // Without clap.state, there is nothing to save or restore.
     void getStateInformation (juce::MemoryBlock& destData) override
     {
         if (plugin == nullptr || stateExt == nullptr)
@@ -782,19 +684,8 @@ public:
         if (! stateExt->load (plugin, &stream))
             return;
 
-        // The plugin's own internal state just changed from underneath every
-        // ClapParameter - resync each one's cache from clap.params::
-        // get_value() (the same "ask the plugin what it actually has"
-        // approach getValueForText()/getText() already use elsewhere in this
-        // class), and lastSentPlainValue so processBlock() doesn't treat the
-        // resync itself as a fresh host-initiated change on the next block.
-        // Without this, AudioProcessorParameter::getValue() - what
-        // ProjectController::syncPluginParams() and the UI's macro knobs
-        // read - would keep showing whatever the plugin's constructor
-        // default was, even though the DSP is already using the just-loaded
-        // state: exactly the kind of mismatch §8 M8's "plugin parameter
-        // values are identical to before quitting" acceptance criterion
-        // rules out.
+        // Resync parameter caches, or knobs show pre-load values.
+        // Also lastSentPlainValue, so it is not pushed back.
         if (paramsExt != nullptr)
         {
             for (size_t i = 0; i < paramList.size(); ++i)
@@ -828,13 +719,8 @@ private:
 
         float getValue() const override { return cachedNormalised.load(); }
 
-        // Called by the host (or, for this project, by a test standing in for
-        // the plugin's own GUI - see ClapHostingTests.cpp) to change the
-        // value. Only updates the cache; ClapPluginInstance::processBlock is
-        // the single place that actually pushes the change into the plugin,
-        // on the audio thread, at the top of the next block - see its
-        // comment. This keeps setValue() itself lock-free and safe to call
-        // from any thread, matching AudioProcessorParameter's contract.
+        // Only updates the cache, from any thread.
+        // processBlock pushes it to the plugin.
         void setValue (float newValue) override
         {
             cachedNormalised.store (juce::jlimit (0.0f, 1.0f, newValue));
@@ -869,11 +755,11 @@ private:
 
         bool isAutomatable() const override { return (info.flags & CLAP_PARAM_IS_AUTOMATABLE) != 0; }
 
-        // Plugin -> host direction - see handleOutputEvents()'s call site.
+        // Plugin to host.
         void updateFromProcessor (double plainValue)
         {
             if (! std::isfinite (plainValue))
-                return;   // a NaN would stick in the cache and be echoed back
+                return;   // NaN would stick in the cache and echo.
 
             cachedNormalised.store (plainToNormalised (plainValue));
             sendValueChangedMessageToListeners (cachedNormalised.load());
@@ -890,9 +776,7 @@ private:
             return (float) juce::jlimit (0.0, 1.0, (plain - info.min_value) / (info.max_value - info.min_value));
         }
 
-        // A CLAP_PARAM_IS_STEPPED parameter only takes whole values
-        // (clap/ext/params.h). A knob or modulation landing between steps
-        // used to send the plugin fractional values like 2.37.
+        // Stepped params only take whole values.
         double normalisedToPlain (float normalised) const
         {
             const auto plain = info.min_value + (double) juce::jlimit (0.0f, 1.0f, normalised) * (info.max_value - info.min_value);
@@ -919,8 +803,7 @@ private:
         clapPorts.noteIn = readNotePort (plugin, notePorts, true);
         clapPorts.noteOut = readNotePort (plugin, notePorts, false);
 
-        // A MIDI-only note effect (an arpeggiator, say) legitimately has no
-        // audio ports at all; a plugin with neither kind has nothing to wire.
+        // MIDI-only effects are fine. Neither kind is not.
         if (clapPorts.inputs.empty() && clapPorts.outputs.empty() && ! clapPorts.noteIn.present && ! clapPorts.noteOut.present)
         {
             error = "CLAP plugin declares no audio or note ports";
@@ -949,10 +832,8 @@ private:
                 const bool isMainBus = port->juceBus == 0;
                 const auto name = isMainBus ? juce::String (isInput ? "Input" : "Output") : port->name;
 
-                // Only the main bus starts enabled. Secondary inputs (a
-                // sidechain) are opt-in through Loom's bus toggle, same as
-                // VST3 sidechains; secondary outputs stay off so the node's
-                // single "Audio Out" port carries just the main mix.
+                // Only main starts enabled. Sidechains are opt-in.
+                // Secondary outputs stay off.
                 props.addBus (isInput, name, channelSetFor (port->channels), isMainBus);
             }
         };
@@ -985,8 +866,7 @@ private:
         setupParameters();
         setRateAndBufferSizeDetails (sampleRate, initialBlockSize);
 
-        // Flat pointer arrays, one slot per CLAP channel, sized once here;
-        // processChunk() only rewrites the pointers in them.
+        // Sized once. processChunk() only rewrites the pointers.
         inPtrs.assign (clapPorts.totalInputChannels, nullptr);
         outPtrs.assign (clapPorts.totalOutputChannels, nullptr);
         clapInputs.assign (clapPorts.inputs.size(), clap_audio_buffer_t {});
@@ -1004,8 +884,7 @@ private:
             clapOutputs[i].data32 = clapPorts.outputs[i].channels > 0 ? outPtrs.data() + clapPorts.outputs[i].firstChannel : nullptr;
         }
 
-        // Generous fixed capacity: a dense MIDI block plus one change per
-        // parameter. Past it, events are dropped, never reallocated.
+        // Fixed capacity. Overflow events are dropped.
         inputEvents.allocate (paramList.size() + 4096, (paramList.size() + 4096) * 64);
         outputEvents.allocate (paramList.size() + 4096, (paramList.size() + 4096) * 64);
         scratchMidiOut.ensureSize (8192);
@@ -1014,21 +893,15 @@ private:
         for (size_t i = 0; i < paramList.size(); ++i)
             lastSentPlainValue[i] = paramList[i]->currentPlainValue();
 
-        // clap_host::request_callback asks for plugin->on_main_thread() to
-        // be called "as soon as possible" on the main thread. A timer that
-        // polls the flag ClapHostSide sets keeps that request RT-safe on
-        // the plugin's side (no message posting from the audio thread).
-        // The sandbox child has no message loop; it just never services it.
+        // A timer polls request_callback, avoiding audio-thread messaging.
+        // The sandbox child has no message loop.
         if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
             startTimerHz (30);
     }
 
-    // DESIGN NOTE: clap/plugin.h marks start_processing() [audio-thread &
-    // active & !processing]. It used to be called from prepareToPlay() on
-    // the message thread, which a plugin checking its threads (through its
-    // own means, or a future clap.thread-check here) rejects. It now runs
-    // once per activation, on the first audio callback. A refusal is not
-    // retried every block; the node stays silent until the next prepare.
+    // DESIGN NOTE: start_processing() is audio thread only.
+    // So it runs on the first audio callback.
+    // A refusal stays silent until the next prepare.
     bool ensureProcessing() noexcept
     {
         if (isProcessing.load (std::memory_order_relaxed))
@@ -1043,10 +916,8 @@ private:
         return started;
     }
 
-    // stop_processing() is [audio-thread] too, but deactivation happens on
-    // the message thread once the graph has stopped calling processBlock(),
-    // so there is no audio callback left to do it from. Every CLAP host
-    // stops on its way to deactivate() in that situation.
+    // Also audio thread by spec. But no callback remains here.
+    // CLAP hosts commonly stop right before deactivate().
     void stopProcessingIfNeeded() noexcept
     {
         if (isProcessing.exchange (false, std::memory_order_relaxed))
@@ -1092,9 +963,7 @@ private:
     }
 
     //==============================================================================
-    // Built from the graph's play head (TransportState), the same source a
-    // VST3 instrument reads through JUCE's own ProcessContext bridge, so a
-    // tempo-synced CLAP LFO or arpeggiator follows Loom's transport.
+    // From the graph's play head, so tempo sync follows Loom.
     bool fillTransport (clap_event_transport_t& t)
     {
         auto* hostPlayHead = getPlayHead();
@@ -1158,12 +1027,8 @@ private:
     }
 
     //==============================================================================
-    // Host -> plugin: any parameter whose cached value moved since the
-    // last block gets a CLAP_EVENT_PARAM_VALUE. Polling here (rather than
-    // queueing at ClapParameter::setValue() time, which can be called
-    // from any thread per AudioProcessorParameter's contract) means the
-    // audio thread is the only writer to lastSentPlainValue, so it needs
-    // no lock of its own - see ClapParameter's class comment.
+    // Polled here, so only the audio thread writes lastSentPlainValue.
+    // No lock needed.
     void pushParamChanges()
     {
         for (size_t i = 0; i < paramList.size(); ++i)
@@ -1186,17 +1051,10 @@ private:
         }
     }
 
-    // Host -> plugin MIDI, picked by what the plugin's note port speaks:
-    //
-    //  - MPE dialect, or no CLAP dialect: every message goes raw
-    //    (CLAP_EVENT_MIDI), notes included, so a plugin's own MPE engine
-    //    sees member channels exactly as the controller sent them.
-    //  - CLAP plus plain MIDI: notes as CLAP note events (the canonical
-    //    form), everything else raw, so the plugin applies its own bend
-    //    range and CC mappings.
-    //  - CLAP only: notes as CLAP note events, and the per-note parts of
-    //    MIDI become CLAP note expressions (see pushExpressionFromMidi),
-    //    since such a plugin has no other way to hear them.
+    // MIDI form depends on the note port's dialect:
+    //  - MPE or no CLAP: everything raw, notes included.
+    //  - CLAP plus MIDI: CLAP notes, the rest raw.
+    //  - CLAP only: CLAP notes plus note expressions.
     void pushMidiInput (const juce::MidiBuffer& midi, int start, int len, bool firstChunk, bool lastChunk)
     {
         if (! clapPorts.noteIn.present)
@@ -1230,7 +1088,7 @@ private:
                 clap_event_midi_sysex_t ev {};
                 ev.header = makeHeader ((uint32_t) sizeof (ev), time, CLAP_EVENT_MIDI_SYSEX);
                 ev.port_index = 0;
-                ev.buffer = data;   // valid until processBlock returns, which outlives process()
+                ev.buffer = data;   // valid until processBlock returns, outliving process()
                 ev.size = (uint32_t) size;
                 inputEvents.push (&ev.header);
                 continue;
@@ -1258,8 +1116,7 @@ private:
                 if (isNoteOn)
                 {
                     heldNotes[channel][key] = true;
-                    // A member channel's bend/pressure/slide can arrive before
-                    // its note; MPE expects the note to start with them.
+                    // MPE notes must start with pre-sent member channel expression.
                     if (! port.midiDialect)
                         pushCurrentExpressions (channel, key, time);
                 }
@@ -1312,10 +1169,7 @@ private:
         inputEvents.push (&ev.header);
     }
 
-    // MPE's standard ranges: the zone's master channel (MIDI channel 1)
-    // bends every note by +-2 semitones, a member channel (2 to 16) bends
-    // its own notes by +-48. A plain single-channel keyboard plays on
-    // channel 1, so it gets the usual +-2 too.
+    // MPE default bend ranges. Plain channel 1 gets master range.
     static constexpr double masterBendRange = 2.0;
     static constexpr double memberBendRange = 48.0;
 
@@ -1344,9 +1198,7 @@ private:
                         fn (ch, key);
     }
 
-    // CLAP-only plugins: pitch bend becomes per-note tuning, channel and
-    // polyphonic aftertouch become pressure, CC74 becomes brightness, and
-    // All Notes Off / All Sound Off release what that channel holds.
+    // For CLAP-only plugins, MIDI controls become note expressions.
     void pushExpressionFromMidi (const uint8_t* data, int size, uint32_t time)
     {
         const int kind = data[0] & 0xF0;
@@ -1413,9 +1265,7 @@ private:
         scratchMidiOut.addEvent (bytes, size, samplePosition);
     }
 
-    // Plugin -> host: parameter changes the plugin reported (e.g. its native
-    // GUI moving a control) land on the cached ClapParameter objects, so
-    // ProjectController::syncPluginParams() picks them up on its next poll.
+    // Updates cached params for syncPluginParams() to poll.
     // Notes and MIDI become the node's MIDI output.
     void handleOutputEvents (int start, int len)
     {
@@ -1436,8 +1286,7 @@ private:
                     if (index >= 0)
                     {
                         paramList[(size_t) index]->updateFromProcessor (ev->value);
-                        // The plugin already has this value; don't echo it
-                        // back as a host change on the next block.
+                        // Already known to the plugin. Don't echo it back.
                         lastSentPlainValue[(size_t) index] = paramList[(size_t) index]->currentPlainValue();
                     }
                     break;
@@ -1494,8 +1343,8 @@ private:
         }
     }
 
-    // JUCE channel index of one channel of a CLAP port, or -1 when its bus
-    // is off or the buffer doesn't carry it.
+    // JUCE channel index for a CLAP port channel.
+    // -1 if the bus is off or absent.
     int bufferChannelFor (const ClapAudioPort& port, bool isInput, uint32_t ch, int numBufferChannels) const
     {
         if (port.juceBus < 0)
@@ -1519,9 +1368,8 @@ private:
             pushParamChanges();
         pushMidiInput (midi, start, len, firstChunk, lastChunk);
 
-        // Inputs are copied out first: input and output buses share the
-        // same JUCE buffer channels, and CLAP only allows a plugin to be
-        // handed aliased in/out buffers when it opted in via in_place_pair.
+        // Copy inputs first: JUCE shares in/out channels.
+        // CLAP only allows aliasing with in_place_pair.
         for (const auto& port : clapPorts.inputs)
         {
             for (uint32_t ch = 0; ch < port.channels; ++ch)
@@ -1593,8 +1441,8 @@ private:
     const clap_plugin_latency_t* latencyExt = nullptr;
 
     bool isActivated = false;
-    // Written on the audio thread (ensureProcessing), read on the message
-    // thread once the graph stopped rendering (stopProcessingIfNeeded).
+    // Written on the audio thread.
+    // Read on the message thread after rendering stops.
     std::atomic<bool> isProcessing { false }, startProcessingRefused { false };
     int64_t steadyTime = 0;
     int maxFrames = 1;
@@ -1620,20 +1468,10 @@ private:
 };
 
 //==============================================================================
-// Embeds the plugin's native win32 GUI into its own PluginEditorWindow, the
-// same wrapper VST3's editors use (Source/PluginHosting/PluginEditorWindow.h)
-// - neither that class nor PluginGuiManager know or care that this editor's
-// content comes from CLAP rather than VST3, which is the actual mechanism
-// behind M7's "same Edit button behavior" acceptance criterion.
+// Embeds the plugin's win32 GUI, like VST3 editors.
 //
-// DESIGN NOTE: JUCE doesn't hand out a per-Component native child HWND -
-// only a top-level Component's peer has one. Embedding therefore targets the
-// *window's* peer HWND (available once this editor is parented into a
-// visible PluginEditorWindow - see attachIfPossible()), the same approach
-// JUCE's own VST3 editor wrapper uses internally for VST3's native view.
-// Because PluginEditorWindow's content *is* the editor (setContentOwned with
-// no sibling components), the plugin's embedded child window ends up sized
-// to the same area either way.
+// DESIGN NOTE: JUCE gives only top-level components an HWND.
+// So embed into the window's peer. See attachIfPossible().
 class ClapPluginEditor final : public juce::AudioProcessorEditor
 {
 public:
@@ -1651,10 +1489,8 @@ public:
         uint32_t w = 400, h = 300;
         if (guiCreated)
         {
-            // gui.h's embedding order: set_scale, can_resize, get_size,
-            // then set_parent. The window has no peer yet, so the display
-            // it opens on (PluginEditorWindow centres on the main one)
-            // gives the first guess; attachIfPossible() corrects it.
+            // gui.h order: set_scale, can_resize, get_size, set_parent.
+            // No peer yet, so guess the primary display's scale.
             if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
                 scale = juce::jmax (0.1, display->scale);
 
@@ -1673,10 +1509,7 @@ public:
     ~ClapPluginEditor() override
     {
        #if JUCE_WINDOWS
-        // If the plugin already told the host (via clap_host_gui::closed)
-        // that it tore its own GUI down, calling hide()/destroy() again
-        // would operate on resources the plugin considers already freed -
-        // see ClapHostSide::guiClosed().
+        // After guiClosed teardown, hide()/destroy() would hit freed resources.
         if (guiCreated && ! owner.hostSide->guiDestroyedByPlugin.load()
             && owner.guiExt != nullptr && owner.plugin != nullptr)
         {
@@ -1699,8 +1532,7 @@ public:
             owner.guiExt->adjust_size (owner.plugin, &w, &h);
             owner.guiExt->set_size (owner.plugin, w, h);
 
-            // The plugin snapped the drag to a size it supports: follow it,
-            // or the window and the plugin's child window disagree.
+            // The plugin snapped the size. Follow it.
             if (toLogical (w) != getWidth() || toLogical (h) != getHeight())
             {
                 const juce::ScopedValueSetter<bool> guard (applyingPluginSize, true);
@@ -1710,9 +1542,7 @@ public:
        #endif
     }
 
-    // The plugin asked for this size itself (request_resize), in physical
-    // pixels. Not echoed back through set_size: gui.h doesn't require it,
-    // and the plugin already has the size.
+    // Physical pixels. Not echoed through set_size.
     void applyPluginRequestedSize (uint32_t width, uint32_t height)
     {
         const juce::ScopedValueSetter<bool> guard (applyingPluginSize, true);
@@ -1720,12 +1550,9 @@ public:
     }
 
 private:
-    // DESIGN NOTE: a win32 CLAP GUI sizes itself in physical pixels
-    // (clap/ext/gui.h, CLAP_WINDOW_API_WIN32), while JUCE components are in
-    // logical ones, and Loom is per-monitor DPI aware. The editor used to
-    // take the plugin's pixel size as its logical size and never call
-    // set_scale, so at 125% scaling the window was 25% larger than the
-    // plugin, and a host resize told the plugin a size 25% too small.
+    // DESIGN NOTE: CLAP win32 GUIs use physical pixels.
+    // JUCE uses logical ones, and Loom is per-monitor DPI aware.
+    // Skipping conversion breaks sizing on scaled displays.
     int toLogical (uint32_t physical) const noexcept { return juce::jmax (1, juce::roundToInt ((double) physical / scale)); }
     uint32_t toPhysical (int logical) const noexcept { return (uint32_t) juce::jmax (1, juce::roundToInt ((double) logical * scale)); }
 
@@ -1768,8 +1595,8 @@ private:
     ClapPluginInstance& owner;
     bool guiCreated = false;
     bool attached = false;
-    bool attaching = false;            // re-entry guard: setSize below calls resized()
-    bool applyingPluginSize = false;   // a size from the plugin, not to echo back
+    bool attaching = false;            // Re-entry guard: setSize calls resized().
+    bool applyingPluginSize = false;   // Plugin-sent size. Don't echo it.
     bool canResize = false;
     double scale = 1.0;                // physical pixels per logical pixel
 

@@ -8,8 +8,7 @@ PluginHost::PluginHost()
     juce::addDefaultFormatsToManager (formatManager);
     formatManager.addFormat (std::make_unique<ClapPluginFormat>());
 
-    // JUCE_PLUGINHOST_VST3=1 (CMakeLists.txt) is what makes addDefaultFormatsToManager
-    // register a VST3PluginFormat at all — if this fires, that define is missing.
+    // Fails if JUCE_PLUGINHOST_VST3=1 is missing from CMakeLists.txt.
     jassert (findFormat ("VST3") != nullptr);
     jassert (findFormat ("CLAP") != nullptr);
 }
@@ -57,10 +56,8 @@ PluginHost::LoadResult PluginHost::loadPlugin (const juce::String& path, const j
         return result;
     }
 
-    // Compared as files, not strings: the child process re-derives the path
-    // from its own command line, so separators or case could differ. A bare
-    // path also accepts a description of the file's first plugin, which is
-    // what the child scanned for it.
+    // Compare as files: the child may spell paths differently.
+    // A bare path also accepts the first plugin.
     if (knownDescription != nullptr && knownDescription->pluginFormatName == formatName
         && (PluginIdentifier::same (knownDescription->fileOrIdentifier, path)
             || (id.subId.isEmpty() && juce::File (PluginIdentifier::parse (knownDescription->fileOrIdentifier).path)
@@ -94,21 +91,9 @@ PluginHost::LoadResult PluginHost::loadPlugin (const juce::String& path, const j
     }
     result.instance = formatManager.createPluginInstance (result.description, sampleRate, blockSize, result.error);
 
-    // Some plugins (confirmed: Valhalla VintageVerb VST3) come back from
-    // createPluginInstance() with their main bus 0 left disabled rather than
-    // defaulting to enabled, so ProjectController::buildPluginAudioPorts sees
-    // mainIn->isEnabled() == false and instance.getTotalNumOutputChannels()
-    // == 0, and the node gets built with no Audio In/Out ports at all.
-    //
-    // Deliberately only touches bus 0 (in and out), not
-    // AudioProcessor::enableAllBuses() (what JUCE's own reference host,
-    // ThirdParty/JUCE/extras/AudioPluginHost/Source/Plugins/PluginGraph.cpp,
-    // calls) - that would also force-enable every extra bus beyond 0 (e.g. a
-    // sidechain input), which buildPluginAudioPorts and
-    // ProjectController::setPluginBusEnabled deliberately leave at the
-    // plugin's own declared default (off, typically) until the user opts in
-    // via the UI toggle. Confirmed against PluginHostingTests.cpp's sidechain
-    // fixture, which asserts exactly that "disabled by default" behaviour.
+    // Some plugins leave bus 0 disabled, yielding no ports.
+    // Seen with Valhalla VintageVerb VST3.
+    // Only bus 0: sidechains stay off until the user opts in.
     if (result.instance != nullptr)
     {
         if (auto* mainIn = result.instance->getBus (true, 0); mainIn != nullptr && ! mainIn->isEnabled())
