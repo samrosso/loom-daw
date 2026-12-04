@@ -244,6 +244,10 @@ public:
     void setMinimapVisible (bool value);
     [[nodiscard]] bool isSignalFieldEnabled() const noexcept { return signalFieldEnabled; }
     void setSignalFieldEnabled (bool value);
+    // Stops the canvas's live node visuals below a zoom-out threshold, for
+    // frame rate on big projects (ui LiveOverlay.ts). On by default.
+    [[nodiscard]] bool isStillWhenZoomedOut() const noexcept { return stillWhenZoomedOut; }
+    void setStillWhenZoomedOut (bool value);
 
     // Settings > Visual's accent color, as an OKLCH hue in degrees [0, 360).
     // The UI builds its whole accent scale (selection, focus, the "on" state
@@ -299,6 +303,7 @@ private:
     bool canvasGridVisible = true;
     bool minimapVisible = true;
     bool signalFieldEnabled = true;
+    bool stillWhenZoomedOut = true;
     double accentHue = defaultAccentHue;
     bool metronomeEnabled = false;
 

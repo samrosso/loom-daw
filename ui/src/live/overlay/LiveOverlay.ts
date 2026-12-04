@@ -137,8 +137,9 @@ const MAX_MOVED_PARTIAL = 8;
  * project at its fit view (zoom 0.16, playing) the overlay cost about 40%
  * of the main thread's time and 75% of the GPU process's. A user choice
  * (2026-11-30): off, not throttled. The static node markup stays.
+ * Settings > Visual can turn this off (stillWhenZoomedOut), via setStillWhenZoomedOut.
  */
-const STILL_BELOW_ZOOM = 0.35;
+export const STILL_BELOW_ZOOM = 0.35;
 
 function intersects(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -262,6 +263,15 @@ export class LiveOverlay {
   private stillZoom = STILL_BELOW_ZOOM;
   // True once the canvas was cleared for a zoomed-out view.
   private stillCleared = false;
+
+  /** Settings > Visual's switch: false keeps drawing at every zoom. */
+  setStillWhenZoomedOut(on: boolean): void {
+    const next = on ? STILL_BELOW_ZOOM : 0;
+    if (next === this.stillZoom) return;
+    this.stillZoom = next;
+    this.needFull = true;
+    this.drawNow();
+  }
 
   tune(opts: { clipUncovered?: boolean; skip?: string[]; stillZoom?: number }): void {
     if (opts.clipUncovered !== undefined) this.clipUncovered = opts.clipUncovered;
@@ -837,6 +847,7 @@ export class LiveOverlay {
       fullFrames: this.fullFrames,
       partialFrames: this.partialFrames,
       dpr: this.dpr,
+      stillZoom: this.stillZoom,
       canvas: this.canvas === null ? null : { w: this.canvas.width, h: this.canvas.height },
       byKind,
       slots,

@@ -553,6 +553,7 @@ juce::var SettingsBridge::handleGetVisualSettings() const
     obj->setProperty ("canvasGridVisible", appSettings.isCanvasGridVisible());
     obj->setProperty ("minimapVisible", appSettings.isMinimapVisible());
     obj->setProperty ("signalFieldEnabled", appSettings.isSignalFieldEnabled());
+    obj->setProperty ("stillWhenZoomedOut", appSettings.isStillWhenZoomedOut());
     obj->setProperty ("accentHue", appSettings.getAccentHue());
     return juce::var (obj);
 }
@@ -575,6 +576,8 @@ juce::var SettingsBridge::handleSetVisualSettings (const juce::Array<juce::var>&
         appSettings.setMinimapVisible (static_cast<bool> (request.getProperty ("minimapVisible", true)));
     if (request.hasProperty ("signalFieldEnabled"))
         appSettings.setSignalFieldEnabled (static_cast<bool> (request.getProperty ("signalFieldEnabled", true)));
+    if (request.hasProperty ("stillWhenZoomedOut"))
+        appSettings.setStillWhenZoomedOut (static_cast<bool> (request.getProperty ("stillWhenZoomedOut", true)));
     if (request.hasProperty ("accentHue"))
         appSettings.setAccentHue (static_cast<double> (request.getProperty ("accentHue", AppSettings::defaultAccentHue)));
 

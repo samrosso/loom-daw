@@ -966,13 +966,16 @@ export interface GeneralSettings {
 // AppSettings::setPageZoom). canvasGridVisible draws the dot grid behind the
 // main canvas and the Overview. minimapVisible is the canvas minimap
 // toggle. signalFieldEnabled turns the canvas Signal Field background on
-// or off. accentHue is the OKLCH hue of the accent color (lib/theme.ts),
-// wrapped to [0, 360) server-side. All five persist in AppSettings.
+// or off. stillWhenZoomedOut stops the live node visuals below a zoom-out
+// threshold (live/overlay/LiveOverlay.ts). accentHue is the OKLCH hue of
+// the accent color (lib/theme.ts), wrapped to [0, 360) server-side. All six
+// persist in AppSettings.
 export interface VisualSettings {
   pageZoom: number;
   canvasGridVisible: boolean;
   minimapVisible: boolean;
   signalFieldEnabled: boolean;
+  stillWhenZoomedOut: boolean;
   accentHue: number;
 }
 

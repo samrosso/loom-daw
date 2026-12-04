@@ -39,6 +39,7 @@ namespace
     constexpr const char* canvasGridVisibleAttribute = "canvasGridVisible";
     constexpr const char* minimapVisibleAttribute = "minimapVisible";
     constexpr const char* signalFieldEnabledAttribute = "signalFieldEnabled";
+    constexpr const char* stillWhenZoomedOutAttribute = "stillWhenZoomedOut";
     constexpr const char* accentHueAttribute = "accentHue";
     constexpr const char* metronomeEnabledAttribute = "metronomeEnabled";
     constexpr const char* powerSchemeToRestoreAttribute = "powerSchemeToRestore";
@@ -134,6 +135,7 @@ void AppSettings::load()
     canvasGridVisible = xml->getBoolAttribute (canvasGridVisibleAttribute, true);
     minimapVisible = xml->getBoolAttribute (minimapVisibleAttribute, true);
     signalFieldEnabled = xml->getBoolAttribute (signalFieldEnabledAttribute, true);
+    stillWhenZoomedOut = xml->getBoolAttribute (stillWhenZoomedOutAttribute, true);
     accentHue = wrapAccentHue (xml->getDoubleAttribute (accentHueAttribute, defaultAccentHue));
     metronomeEnabled = xml->getBoolAttribute (metronomeEnabledAttribute, false);
 }
@@ -201,6 +203,7 @@ void AppSettings::save() const
     root.setAttribute (canvasGridVisibleAttribute, canvasGridVisible);
     root.setAttribute (minimapVisibleAttribute, minimapVisible);
     root.setAttribute (signalFieldEnabledAttribute, signalFieldEnabled);
+    root.setAttribute (stillWhenZoomedOutAttribute, stillWhenZoomedOut);
     root.setAttribute (accentHueAttribute, accentHue);
     root.setAttribute (metronomeEnabledAttribute, metronomeEnabled);
 
@@ -255,6 +258,12 @@ void AppSettings::setMinimapVisible (bool value)
 void AppSettings::setSignalFieldEnabled (bool value)
 {
     signalFieldEnabled = value;
+    save();
+}
+
+void AppSettings::setStillWhenZoomedOut (bool value)
+{
+    stillWhenZoomedOut = value;
     save();
 }
 

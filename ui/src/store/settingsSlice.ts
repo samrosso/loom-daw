@@ -29,6 +29,10 @@ export interface SettingsSlice {
   // up on separate intensity knobs for one "wire activity" preference.
   signalFieldEnabled: boolean;
 
+  // Settings > Visual: stop the live node visuals when the canvas is zoomed
+  // far out (live/overlay/LiveOverlay.ts). Persisted, defaults to on.
+  stillWhenZoomedOut: boolean;
+
   // Audio output/driver settings (Settings.tsx's "Audio" section). Null
   // until the Settings dialog first fetches them — nothing else in the app
   // reads these, unlike meterIntensity, so there's no need to fetch at
@@ -122,6 +126,7 @@ function applyVisualSettings(set: StoreSet, v: VisualSettings) {
     canvasGridVisible: v.canvasGridVisible,
     minimapVisible: v.minimapVisible,
     signalFieldEnabled: v.signalFieldEnabled,
+    stillWhenZoomedOut: v.stillWhenZoomedOut ?? true,
     accentHue,
   });
 }
@@ -129,6 +134,7 @@ function applyVisualSettings(set: StoreSet, v: VisualSettings) {
 export const createSettingsSlice = (set: StoreSet, get: StoreGet): SettingsSlice => ({
   meterIntensity: 1,
   signalFieldEnabled: true,
+  stillWhenZoomedOut: true,
   generalSettings: null,
   audioDeviceOptions: null,
   audioDeviceSettings: null,

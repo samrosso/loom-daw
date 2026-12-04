@@ -287,6 +287,7 @@ function VisualTab() {
   const setVisualSettings = useGraphStore((s) => s.setVisualSettings);
   const fetchVisualSettings = useGraphStore((s) => s.fetchVisualSettings);
   const signalFieldEnabled = useGraphStore((s) => s.signalFieldEnabled);
+  const stillWhenZoomedOut = useGraphStore((s) => s.stillWhenZoomedOut);
   const meterIntensity = useGraphStore((s) => s.meterIntensity);
   const setMeterIntensity = useGraphStore((s) => s.setMeterIntensity);
   const accentHue = useGraphStore((s) => s.accentHue);
@@ -378,6 +379,17 @@ function VisualTab() {
         <p className="settings-dialog__hint">
           The animated glow behind the canvas that reacts to cable activity. Turn this off on a lower-end GPU, or if
           you'd rather have a plain background. The wires' own glow is unaffected either way.
+        </p>
+      </div>
+
+      <div className="settings-dialog__divider-block">
+        <label className="settings-dialog__field-label">
+          <span>Pause node animations when zoomed out</span>
+          <Switch checked={stillWhenZoomedOut} onChange={(v) => void setVisualSettings({ stillWhenZoomedOut: v })} />
+        </label>
+        <p className="settings-dialog__hint">
+          Meters, scopes and other live node visuals stop drawing when the canvas is zoomed far out. Keeps big
+          projects smooth. Turn off to keep them moving at every zoom.
         </p>
       </div>
 

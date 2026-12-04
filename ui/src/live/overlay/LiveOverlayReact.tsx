@@ -14,6 +14,7 @@ import { useStoreApi } from "@xyflow/react";
 import { LiveOverlay, type FlowStoreLike, type LiveSlotHandle, type LiveSlotSpec } from "@/live/overlay/LiveOverlay";
 import { LiveWires, type WireSpec } from "@/live/overlay/LiveWires";
 import { perfFlags } from "@/live/overlay/slotStyle";
+import { useGraphStore } from "@/store";
 
 /** One overlay (node visuals, above the nodes) and one wire layer (under them) per React Flow instance. */
 interface LiveOverlayHost {
@@ -75,6 +76,10 @@ export function LiveOverlayProvider({ name, children }: { name: string; children
       host.wires.dispose();
     };
   }, [host]);
+  const stillWhenZoomedOut = useGraphStore((s) => s.stillWhenZoomedOut);
+  useLayoutEffect(() => {
+    host.overlay.setStillWhenZoomedOut(stillWhenZoomedOut);
+  }, [host, stillWhenZoomedOut]);
   return <LiveOverlayContext.Provider value={host}>{children}</LiveOverlayContext.Provider>;
 }
 

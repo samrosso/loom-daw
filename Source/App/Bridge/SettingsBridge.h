@@ -99,7 +99,7 @@ private:
     juce::var handleGetGeneralSettings() const;
     juce::var handleSetGeneralSettings (const juce::Array<juce::var>& args);
 
-    // Settings > Visual: { pageZoom, canvasGridVisible, minimapVisible, signalFieldEnabled, accentHue }.
+    // Settings > Visual: { pageZoom, canvasGridVisible, minimapVisible, signalFieldEnabled, stillWhenZoomedOut, accentHue }.
     // Same partial-update shape as setGeneralSettings. A pageZoom change is
     // applied to the WebView at once, then returned clamped.
     juce::var handleGetVisualSettings() const;
