@@ -147,7 +147,7 @@ public:
 
         splashStartMs = juce::Time::getMillisecondCounter();
         splash = std::make_unique<LoomSplash>();
-        splash->setStage ("Starting audio engine", 0.05f);
+        splash->setStage ("Starting audio engine", 0.05f, 0.42f);
 
         mainWindow = std::make_unique<MainWindow> (getApplicationName(), [this] { revealMainWindow(); });
 
@@ -156,11 +156,11 @@ public:
         if (const auto project = fileassoc::findProjectFileArgument (getCommandLineParameterArray());
             project != juce::File{})
         {
-            splash->setStage ("Opening " + project.getFileNameWithoutExtension(), 0.45f);
+            splash->setStage ("Opening " + project.getFileNameWithoutExtension(), 0.45f, 0.58f);
             mainWindow->openProjectFile (project, true);
         }
 
-        splash->setStage ("Loading interface", 0.6f);
+        splash->setStage ("Loading interface", 0.6f, 0.92f);
 
         // Shows Loom even if the page never reports ready.
         juce::Timer::callAfterDelay (20000, [this] { revealMainWindow(); });
@@ -168,16 +168,21 @@ public:
 
     void revealMainWindow()
     {
-        if (splash == nullptr)
+        if (splash == nullptr || revealing)
             return;
 
-        juce::Logger::writeToLog ("Startup: UI ready after "
-                                  + juce::String (juce::Time::getMillisecondCounter() - splashStartMs) + " ms");
+        revealing = true;
+        splash->finish ([this]
+        {
+            if (mainWindow != nullptr)
+                mainWindow->reveal();
 
-        if (mainWindow != nullptr)
-            mainWindow->reveal();
+            splash.reset();
 
-        splash.reset();
+            // Scripts wait for this line, so it follows reveal.
+            juce::Logger::writeToLog ("Startup: UI ready after "
+                                      + juce::String (juce::Time::getMillisecondCounter() - splashStartMs) + " ms");
+        });
     }
 
     // A second launch while this instance is running (the single-instance
@@ -706,6 +711,7 @@ private:
 
     std::unique_ptr<LoomSplash> splash;
     juce::uint32 splashStartMs = 0;
+    bool revealing = false;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<PluginSandboxWorker> sandboxWorker;   // M9, §5.3/§8: only ever set in worker mode
 };

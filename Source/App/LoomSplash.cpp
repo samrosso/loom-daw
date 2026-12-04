@@ -49,6 +49,13 @@ namespace
                                            : juce::FontOptions ("Segoe UI", px, bold ? juce::Font::bold : juce::Font::plain);
         return juce::Font (options.withPointHeight (px).withKerningFactor (trackingPx / px));
     }
+
+    juce::Rectangle<float> trackBounds (int componentWidth)
+    {
+        return { ((float) componentWidth - 160.0f) / 2.0f, 248.0f, 160.0f, 2.0f };
+    }
+
+    constexpr int fillMs = 350;
 }
 
 LoomSplash::LoomSplash()
@@ -76,12 +83,18 @@ LoomSplash::LoomSplash()
     applyNativeChrome();
     setVisible (true);
     toFront (false);
-    startTimerHz (60);
+
+    // The message thread blocks during startup, so the bar animates here.
+    animating = true;
+    animator = std::thread ([this] { animate(); });
 }
 
 LoomSplash::~LoomSplash()
 {
-    stopTimer();
+    animating = false;
+
+    if (animator.joinable())
+        animator.join();
 }
 
 void LoomSplash::applyNativeChrome()
@@ -102,31 +115,98 @@ void LoomSplash::applyNativeChrome()
 
     DwmSetWindowAttribute (hwnd, cornerPreferenceAttribute, &roundCorners, sizeof (roundCorners));
     nativeBorder = SUCCEEDED (DwmSetWindowAttribute (hwnd, borderColourAttribute, &borderColour, sizeof (borderColour)));
+
+    nativeWindow = hwnd;
+    barPixels = (trackBounds (getWidth()) * (float) peer->getPlatformScaleFactor()).getSmallestIntegerContainer();
    #endif
 }
 
-void LoomSplash::setStage (const juce::String& label, float progress)
+void LoomSplash::setStage (const juce::String& label, float progress, float ceiling)
 {
+    const auto elapsed = (int) (juce::Time::getMillisecondCounter() - stageStartMs);
+
+    if (stageStartMs != 0 && elapsed < minStageMs)
+        juce::Thread::sleep (minStageMs - elapsed);
+
     status = label;
-    targetProgress = juce::jmax (targetProgress, progress);
-    shownProgress = targetProgress;
+    stageProgress = juce::jmax (stageProgress.load(), progress);
+    stageCeiling = juce::jmax (stageProgress.load(), ceiling);
+    stageStartMs = juce::Time::getMillisecondCounter();
     repaint();
 
     if (auto* peer = getPeer())
         peer->performAnyPendingRepaintsNow();
 }
 
-void LoomSplash::timerCallback()
+void LoomSplash::finish (std::function<void()> done)
 {
-    // Creeps toward 90% so slow loads never look frozen.
-    targetProgress += (0.9f - targetProgress) * 0.004f;
-    const auto next = shownProgress + (targetProgress - shownProgress) * 0.2f;
+    const auto elapsed = (int) (juce::Time::getMillisecondCounter() - stageStartMs);
+    stageProgress = 1.0f;
+    stageCeiling = 1.0f;
 
-    if (std::abs (next - shownProgress) > 0.0005f)
+    juce::Timer::callAfterDelay (juce::jmax (minStageMs - elapsed, fillMs),
+                                 [safe = juce::Component::SafePointer<LoomSplash> (this), done = std::move (done)]
+                                 {
+                                     if (safe != nullptr)
+                                         done();
+                                 });
+}
+
+void LoomSplash::animate()
+{
+    auto creep = 0.0f, drawn = -1.0f;
+
+    while (animating)
     {
-        shownProgress = next;
-        repaint (getLocalBounds().withTrimmedTop (240).withHeight (16));
+        // Creeps toward the stage ceiling so long stages keep moving.
+        creep = juce::jmax (creep, stageProgress.load());
+        creep += (stageCeiling.load() - creep) * 0.012f;
+
+        auto shown = shownProgress.load();
+        shown += (creep - shown) * 0.18f;
+        shownProgress = shown;
+
+        if (std::abs (shown - drawn) > 0.0005f)
+        {
+            drawBarDirect();
+            drawn = shown;
+        }
+
+        std::this_thread::sleep_for (std::chrono::milliseconds (16));
     }
+}
+
+void LoomSplash::drawBarDirect()
+{
+   #if JUCE_WINDOWS
+    // GDI on a window DC is safe from any thread.
+    const auto hwnd = (HWND) nativeWindow;
+    if (hwnd == nullptr || barPixels.isEmpty())
+        return;
+
+    const auto dc = GetDC (hwnd);
+    if (dc == nullptr)
+        return;
+
+    const auto fillRect = [&] (int x0, int x1, juce::Colour c)
+    {
+        if (x1 <= x0)
+            return;
+
+        SetDCBrushColor (dc, RGB (c.getRed(), c.getGreen(), c.getBlue()));
+        const RECT r { barPixels.getX() + x0, barPixels.getY(), barPixels.getX() + x1, barPixels.getBottom() };
+        FillRect (dc, &r, (HBRUSH) GetStockObject (DC_BRUSH));
+    };
+
+    const auto w = barPixels.getWidth();
+    const auto fill = juce::jlimit (0.0f, 1.0f, shownProgress.load()) * (float) w;
+    const auto full = (int) fill;
+
+    fillRect (0, full, textPrimary);
+    fillRect (full, juce::jmin (full + 1, w), border.interpolatedWith (textPrimary, fill - (float) full));
+    fillRect (full + 1, w, border);
+    ReleaseDC (hwnd, dc);
+   #endif
 }
 
 void LoomSplash::paint (juce::Graphics& g)
@@ -153,11 +233,11 @@ void LoomSplash::paint (juce::Graphics& g)
     g.setFont (makeFont (mono, 11.0f, 0.5f, false));
     g.drawText (version, centred (206.0f, 14.0f), juce::Justification::centred, false);
 
-    const juce::Rectangle<float> track ((w - 160.0f) / 2.0f, 248.0f, 160.0f, 2.0f);
+    const auto track = trackBounds (getWidth());
     g.setColour (border);
-    g.fillRoundedRectangle (track, 1.0f);
+    g.fillRect (track);
     g.setColour (textPrimary);
-    g.fillRoundedRectangle (track.withWidth (track.getWidth() * juce::jlimit (0.0f, 1.0f, shownProgress)), 1.0f);
+    g.fillRect (track.withWidth (track.getWidth() * juce::jlimit (0.0f, 1.0f, shownProgress.load())));
 
     g.setColour (textMuted);
     g.setFont (makeFont (sans, 12.0f, 0.0f, false));
