@@ -117,7 +117,8 @@ juce::var ProjectBridge::handleOpenExample (const juce::Array<juce::var>& args)
 
     const auto xml = juce::String::fromUTF8 (data, size);
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-    const bool ok = controller.loadUntitledProjectFromXml (xml, sampleRate, blockSize);
+    const bool ok = loadBehindSplash (args[0].toString(),
+                                      [&] { return controller.loadUntitledProjectFromXml (xml, sampleRate, blockSize); });
     juce::Logger::writeToLog ("Example " + args[0].toString() + (ok ? " loaded" : " failed to load"));
 
     if (ok)
@@ -178,7 +179,8 @@ void ProjectBridge::handleLoadProject (std::function<void (juce::var)> complete)
         }
 
         const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-        const bool ok = controller.loadProjectFromFile (file, sampleRate, blockSize);
+        const bool ok = loadBehindSplash (file.getFileNameWithoutExtension(),
+                                          [&] { return controller.loadProjectFromFile (file, sampleRate, blockSize); });
         if (ok)
         {
             // New ids: back to sending everything until the canvas reports.
@@ -186,6 +188,19 @@ void ProjectBridge::handleLoadProject (std::function<void (juce::var)> complete)
         }
         complete (juce::var (ok));
     });
+}
+
+bool ProjectBridge::loadBehindSplash (const juce::String& name, const std::function<bool()>& load)
+{
+    if (ctx.projectLoadStarting)
+        ctx.projectLoadStarting (name);
+
+    const bool ok = load();
+
+    if (ctx.projectLoadEnded)
+        ctx.projectLoadEnded (ok);
+
+    return ok;
 }
 
 juce::var ProjectBridge::handleNewProject()
@@ -215,7 +230,8 @@ bool ProjectBridge::loadProjectFromShellFile (const juce::File& file)
         return false;
 
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-    const bool ok = controller.loadProjectFromFile (file, sampleRate, blockSize);
+    const bool ok = loadBehindSplash (file.getFileNameWithoutExtension(),
+                                      [&] { return controller.loadProjectFromFile (file, sampleRate, blockSize); });
     juce::Logger::writeToLog ("Shell open: " + file.getFullPathName() + (ok ? " loaded" : " failed to load"));
 
     if (ok)

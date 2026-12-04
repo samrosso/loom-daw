@@ -31,6 +31,8 @@ MainComponent::MainComponent()
                         &midiBridge, &windowBridge, &settingsBridge, &graphBridge, &nodeEditBridge,
                         &recordingBridge };
     context.frontendReady = [this] { if (onFrontendReady) onFrontendReady(); };
+    context.projectLoadStarting = [this] (const juce::String& name) { if (onProjectLoadStarting) onProjectLoadStarting (name); };
+    context.projectLoadEnded = [this] (bool ok) { if (onProjectLoadEnded) onProjectLoadEnded (ok); };
 
     // GUI startup only, never --run-tests: the test runner must not write
     // into the real user preset folder. After the first launch this is one

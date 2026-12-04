@@ -30,6 +30,8 @@
  #define WIN32_LEAN_AND_MEAN
  #define NOMINMAX
  #include <windows.h>
+ #include <dwmapi.h>
+ #pragma comment (lib, "dwmapi")
 #endif
 
 namespace loom
@@ -161,9 +163,49 @@ public:
         }
 
         splash->setStage ("Loading interface", 0.6f, 0.92f);
+        armRevealFallback();
 
-        // Shows Loom even if the page never reports ready.
-        juce::Timer::callAfterDelay (20000, [this] { revealMainWindow(); });
+        // Set after the cold-start open, which already has the splash.
+        if (auto* content = mainWindow->getMainComponent())
+        {
+            content->onProjectLoadStarting = [this] (const juce::String& name) { beginProjectSwitch (name); };
+            content->onProjectLoadEnded = [this] (bool ok) { endProjectSwitch (ok); };
+        }
+    }
+
+    void beginProjectSwitch (const juce::String& name)
+    {
+        if (splash != nullptr || mainWindow == nullptr)
+            return;
+
+        splashStartMs = juce::Time::getMillisecondCounter();
+        revealing = false;
+        mainWindow->hideForProjectSwitch();
+        splash = std::make_unique<LoomSplash>();
+        splash->setStage ("Opening " + name, 0.05f, 0.7f);
+        armRevealFallback();
+    }
+
+    void endProjectSwitch (bool ok)
+    {
+        if (splash == nullptr)
+            return;
+
+        // A failed load reports nothing back, so reveal at once.
+        if (ok)
+            splash->setStage ("Loading interface", 0.75f, 0.95f);
+        else
+            revealMainWindow();
+    }
+
+    // Shows Loom even if the page never reports ready.
+    void armRevealFallback()
+    {
+        juce::Timer::callAfterDelay (20000, [this, generation = ++splashGeneration]
+        {
+            if (generation == splashGeneration)
+                revealMainWindow();
+        });
     }
 
     void revealMainWindow()
@@ -180,8 +222,9 @@ public:
             splash.reset();
 
             // Scripts wait for this line, so it follows reveal.
-            juce::Logger::writeToLog ("Startup: UI ready after "
+            juce::Logger::writeToLog ((startupDone ? "Project switch" : "Startup") + juce::String (": UI ready after ")
                                       + juce::String (juce::Time::getMillisecondCounter() - splashStartMs) + " ms");
+            startupDone = true;
         });
     }
 
@@ -552,7 +595,7 @@ private:
             centreWithSize (1280, 720);
             windowedBounds = getBounds();
             // Off screen until reveal(). A hidden WebView2 loads 3x slower.
-            setTopLeftPosition (juce::Desktop::getInstance().getDisplays().getTotalBounds (true).getRight() + 100, 0);
+            moveOffScreen();
             setVisible (true);
            #if JUCE_WINDOWS
             installSessionEndHook();
@@ -562,13 +605,35 @@ private:
         void reveal()
         {
             setBounds (windowedBounds);
-            setFullScreen (true);   // start maximised rather than windowed
-            // Works around a JUCE bug that leaves a borderless maximised
-            // window covering the Windows taskbar. See this function's
-            // comment in Bridge/WindowBridge.cpp for the mechanism.
-            fixMaximizedWindowBoundsForTaskbar (*this);
+
+            if (restoreFullScreen)
+            {
+                setFullScreen (true);
+                // Works around a JUCE bug that leaves a borderless maximised
+                // window covering the Windows taskbar. See this function's
+                // comment in Bridge/WindowBridge.cpp for the mechanism.
+                fixMaximizedWindowBoundsForTaskbar (*this);
+            }
+
             toFront (true);
         }
+
+        // Stays visible: a hidden WebView2 renders the reload 3x slower.
+        void hideForProjectSwitch()
+        {
+            // Cloaked, so the un-maximise is never seen.
+            setCloaked (true);
+            restoreFullScreen = isFullScreen();
+
+            if (restoreFullScreen)
+                setFullScreen (false);
+
+            windowedBounds = getBounds();
+            moveOffScreen();
+            setCloaked (false);
+        }
+
+        MainComponent* getMainComponent() { return dynamic_cast<MainComponent*> (getContentComponent()); }
 
         ~MainWindow() override
         {
@@ -705,13 +770,31 @@ private:
         }
 
         juce::Rectangle<int> windowedBounds;
+        bool restoreFullScreen = true;
+
+        void moveOffScreen()
+        {
+            setTopLeftPosition (juce::Desktop::getInstance().getDisplays().getTotalBounds (true).getRight() + 100, 0);
+        }
+
+        void setCloaked (bool cloaked)
+        {
+           #if JUCE_WINDOWS
+            if (auto* peer = getPeer())
+            {
+                const BOOL value = cloaked ? TRUE : FALSE;
+                DwmSetWindowAttribute ((HWND) peer->getNativeHandle(), DWMWA_CLOAK, &value, sizeof (value));
+            }
+           #endif
+        }
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 
     std::unique_ptr<LoomSplash> splash;
     juce::uint32 splashStartMs = 0;
-    bool revealing = false;
+    bool revealing = false, startupDone = false;
+    int splashGeneration = 0;
     std::unique_ptr<MainWindow> mainWindow;
     std::unique_ptr<PluginSandboxWorker> sandboxWorker;   // M9, §5.3/§8: only ever set in worker mode
 };

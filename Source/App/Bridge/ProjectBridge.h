@@ -65,6 +65,7 @@ private:
     // Shared by openProjectFileFromShell and handleResolvePendingProjectOpen:
     // load, resync MIDI mappings, push project-opened {ok, fileName}.
     bool loadProjectFromShellFile (const juce::File& file);
+    bool loadBehindSplash (const juce::String& name, const std::function<bool()>& load);
 
     // Frontend's answer to project-open-request. args[0]: accepted. Loads
     // pendingShellOpenFile on true, drops it either way. The path itself

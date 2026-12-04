@@ -163,6 +163,8 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
       return;
     }
     await get().refresh();
+    // Closes the splash ProjectBridge opened for this load.
+    void bridge.frontendReady();
     // See undo()'s own comment on why this needs an explicit refetch.
     void get().fetchMidiMappings();
   },
@@ -180,6 +182,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
       return;
     }
     await get().refresh();
+    void bridge.frontendReady();
     void get().fetchMidiMappings();
   },
 

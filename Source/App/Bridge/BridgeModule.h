@@ -116,8 +116,12 @@ struct BridgeContext
     // refused while it is set.
     bool offlineRenderActive = false;
 
-    // The page's first graph fetch finished. Main.cpp closes the splash then.
+    // The page finished fetching a graph. Main.cpp closes the splash then.
     std::function<void()> frontendReady;
+
+    // A user-opened project load. Main.cpp swaps the window for the splash.
+    std::function<void (const juce::String& name)> projectLoadStarting;
+    std::function<void (bool ok)> projectLoadEnded;
 
     TickStats tickStats;
 

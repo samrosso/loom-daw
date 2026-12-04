@@ -621,7 +621,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         set({ lastError: `Could not open ${fileName} — the current project is unchanged.` });
         return;
       }
-      void get().refresh();
+      void get().refresh().finally(() => void bridge.frontendReady());
       void get().fetchMidiMappings();
     });
 
