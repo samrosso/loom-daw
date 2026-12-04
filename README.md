@@ -4,10 +4,9 @@
 
 # Loom
 
-Loom is a node-based desktop DAW for Windows. There are no fixed tracks
-or channel strips. Every instrument, effect, modulator, send and
-recorder is a node, and you build the signal flow by wiring them
-together on a canvas.
+Loom is a node-based desktop DAW for Windows.
+Every instrument, effect, modulator, send and recorder is a node, 
+and you build the signal flow by wiring them.
 
 ![A Loom patch: Sequencers and a Piano Roll driving Samplers and VST3 synths through Delay, Filter and sidechain Duck into a Mixer and the Output](docs/screenshot.png)
 
@@ -16,8 +15,8 @@ together on a canvas.
 Get the installer or the portable zip from the
 [latest release](https://github.com/samrosso/loom-daw/releases/latest).
 It needs Windows 10 or 11 x64 and the WebView2 Runtime, which Loom
-offers to install if it is missing. Start with **File > Examples > First
-Patch**.
+offers to install if it is missing. 
+Start with **File > Examples > FirstPatch**.
 
 Releases are not code-signed yet, so SmartScreen may warn on first run.
 Choose "More info", then "Run anyway". Each release lists SHA-256
