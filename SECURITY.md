@@ -25,8 +25,8 @@ credited in the advisory unless you ask not to be.
 
 In scope:
 
-- Opening a crafted `.loomproj` project or preset file, beyond loading the
-  plugins it names.
+- Harm caused by opening a crafted `.loomproj` project or preset file,
+  other than what the plugins it names do.
 - The bridge between the interface and the engine, for example a way for
   content to reach native calls it should not.
 - The installer and the portable build, for example a file written or

@@ -45,8 +45,11 @@ Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -Source nugetRepositor
 ```
 
 The tests are compiled into `Loom.exe`, and `Loom.exe --run-tests` runs
-them headlessly. A new `*Tests.cpp` file goes in `target_sources` in
-`CMakeLists.txt` next to the others. Close Loom before running the
+them headlessly. The suite is deliberately small. It covers the graph,
+persistence, undo, parallel rendering, timing, MIDI release and plugin
+hosting. Please don't add per-node or helper suites, or benchmarks. A new
+`*Tests.cpp` file goes in `target_sources` in `CMakeLists.txt` next to
+the others. Close Loom before running the
 tests. `loom.log` in `%APPDATA%\Loom\` records startup details and each
 native call.
 

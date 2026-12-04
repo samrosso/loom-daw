@@ -49,6 +49,7 @@ checksums and carries a GitHub build attestation.
 
 ```powershell
 git clone --recurse-submodules https://github.com/samrosso/loom-daw.git
+cd loom-daw
 .\scripts\build.ps1        # Release, writes build\Loom_artefacts\Release\Loom.exe
 .\scripts\test.ps1
 ```
@@ -68,8 +69,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io),
 certificate by [SignPath Foundation](https://signpath.org).
 
 Release binaries are built from this repository by GitHub Actions
-([release.yml](.github/workflows/release.yml)) and signed only after
-manual approval of each signing request.
+([release.yml](.github/workflows/release.yml)). Signing is not active
+yet. Once it is, each signing request needs manual approval.
 
 | Role | Members |
 |---|---|
