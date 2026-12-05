@@ -4989,22 +4989,94 @@ button.sequencer-editor__label--target:hover {
    The overlay paints meters, peak dot and gain digits. */
 
 .saturation-node {
-  width: var(--loom-node-width-lg);
+  width: var(--loom-node-width-xl);
 }
 
-.saturation-node__modes {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
+/* Flex, so the base grid's full-row span is moot. */
+.saturation-node__body {
+  display: flex;
+  gap: var(--loom-space-lg);
+}
+
+.saturation-node__scope-col {
+  display: flex;
+  width: 11rem;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--loom-node-gap);
+}
+
+.saturation-node__controls-col {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
   gap: var(--loom-space-sm);
 }
 
-.saturation-node__modes--single {
-  grid-template-columns: minmax(0, 1fr);
+/* One row per tab. The floor fixes node height. */
+.saturation-node__panel {
+  min-height: 3.75rem;
+  align-content: start;
+}
+
+.saturation-node__tabs {
+  display: flex;
+  gap: var(--loom-space-2xs);
+  border-bottom: 1px solid oklch(var(--loom-border-subtle));
+}
+
+/* Mirrors the Sequencer lane tabs, in the accent. */
+.saturation-node__tab {
+  position: relative;
+  background: transparent;
+  padding: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.saturation-node__tab:hover {
+  color: oklch(var(--loom-text));
+}
+
+.saturation-node__tab--on,
+.saturation-node__tab--on:hover {
+  color: oklch(var(--loom-color-accent-400));
+}
+
+.saturation-node__tab--on::after {
+  position: absolute;
+  right: 0.25rem;
+  bottom: -1px;
+  left: 0.25rem;
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-accent-500));
+  content: "";
+}
+
+/* Absolute, so marks never widen the strip. */
+.saturation-node__tab-mark {
+  position: absolute;
+  top: 3px;
+  right: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--loom-radius-full);
+}
+
+.saturation-node__tab-mark--changed {
+  background-color: oklch(var(--loom-color-accent-500));
+}
+
+.saturation-node__tab-mark--driven {
+  background-color: oklch(var(--loom-color-purple-400));
 }
 
 .saturation-node__transfer {
   display: flex;
+  min-height: 4.5rem;
+  flex: 1 1 auto;
   align-items: stretch;
   gap: var(--loom-space-sm);
 }
@@ -5038,8 +5110,7 @@ button.sequencer-editor__label--target:hover {
   align-self: stretch;
 }
 
-.saturation-node__latency {
-  grid-column: span 2;
+.saturation-node__latency .device-node__param-ctl {
   font-family: var(--loom-font-mono);
   font-size: var(--loom-font-size-xs);
   color: oklch(var(--loom-text-subtle));
