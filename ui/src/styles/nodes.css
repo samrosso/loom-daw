@@ -3891,13 +3891,19 @@ button.sequencer-editor__label--target:hover {
   font-family: var(--loom-font-mono);
 }
 
-/* Randomize's Min/Max over the selected range. */
-.sequencer-editor__guide {
+/* Out of Randomize's Min..Max, while Generate is open. */
+.sequencer-editor__shade {
   position: absolute;
-  height: 0;
-  border-top: 1px dashed oklch(var(--loom-color-amber-400) / .85);
+  background-color: oklch(var(--shade) / .2);
   pointer-events: none;
 }
+
+.sequencer-editor__shade--velocity { --shade: var(--loom-seq-velocity); }
+.sequencer-editor__shade--decay { --shade: var(--loom-seq-decay); }
+.sequencer-editor__shade--pitch { --shade: var(--loom-seq-pitch); }
+.sequencer-editor__shade--chance { --shade: var(--loom-seq-chance); }
+.sequencer-editor__shade--ratchet { --shade: var(--loom-seq-ratchet); }
+.sequencer-editor__shade--condition { --shade: var(--loom-seq-condition); }
 
 /* Same green as the Piano Roll's selection box. */
 .sequencer-editor__selection-band {

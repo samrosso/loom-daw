@@ -229,6 +229,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const [density, setDensity] = useState(DEFAULT_DENSITY);
   const [euclidHits, setEuclidHits] = useState(DEFAULT_EUCLID_HITS);
   const [euclidRotation, setEuclidRotation] = useState(0);
+  const [generateOpen, setGenerateOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const rootW = useElementWidth(rootRef);
   const compact = rootW > 0 && rootW < DOCK_COMPACT_PX;
@@ -480,8 +481,8 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const scopeText = selection
     ? range.from === range.to
       ? `Step ${range.from + 1}`
-      : `Steps ${range.from + 1}-${range.to + 1}`
-    : `All steps · ${numSteps}`;
+      : `Steps ${range.from + 1}–${range.to + 1}`
+    : "All steps";
   const scopeWords = selection ? "the selected steps" : "every step";
 
   // By beat position, so slow Rates draw bars.
@@ -554,20 +555,25 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
     );
   }
 
-  // Dashed Min/Max guides on the target row.
+  // Shades what Randomize cannot reach on the target row.
+  // Only while Generate is open.
   function renderGuides(row: ValueRow) {
-    if (row !== targetRow) return null;
+    if (!generateOpen || row !== targetRow) return null;
     const spec = ROW_SPECS[row];
     const { min, max } = minMax[row];
+    if (min <= spec.min && max >= spec.max) return null;
+    const view = viewRangeFor(row);
+    const lo = fractionOf(min, view);
+    const hi = fractionOf(max, view);
     const left = range.from * cellW;
     const width = rangeLength * cellW;
-    return [min, max].map((v, i) => (
-      <div
-        key={i}
-        className="sequencer-editor__guide"
-        style={{ left, width, bottom: `${((v - spec.min) / (spec.max - spec.min)) * 100}%` }}
-      />
-    ));
+    const cls = `sequencer-editor__shade sequencer-editor__shade--${row}`;
+    return (
+      <>
+        {lo > 0 && <div className={cls} style={{ left, width, bottom: 0, height: `${lo * 100}%` }} />}
+        {hi < 1 && <div className={cls} style={{ left, width, top: 0, height: `${(1 - hi) * 100}%` }} />}
+      </>
+    );
   }
 
   function renderTail(row: SequencerRow | null) {
@@ -611,15 +617,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   return (
     <div ref={rootRef} tabIndex={-1} onKeyDown={handleKeyDown} className="curve-lfo-editor sequencer-editor">
       <DockHeader
-        meta={
-          readout ? (
-            <span className="sequencer-editor__readout">{readout}</span>
-          ) : (
-            <span>
-              {numSteps} {numSteps === 1 ? "step" : "steps"}
-            </span>
-          )
-        }
+        meta={readout ? <span className="sequencer-editor__readout">{readout}</span> : undefined}
         tools={
           <>
             <DockMenu label="Pattern" value={patternValue} compact={compact} hint="Length, Rate, Direction and playback. The node's own settings">

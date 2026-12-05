@@ -38,11 +38,13 @@ export function DockMenu({
   disabled = false,
   className = "",
   popoverClassName = "",
+  onOpenChange,
   children,
 }: {
   label?: string;
   value: ReactNode;
   hint: string;
+  onOpenChange?: (open: boolean) => void;
   // Narrow dock: the grey label drops, the value stays.
   compact?: boolean;
   disabled?: boolean;
@@ -53,6 +55,9 @@ export function DockMenu({
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  useEffect(() => onOpenChangeRef.current?.(open), [open]);
   return (
     <>
       <button
