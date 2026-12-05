@@ -44,6 +44,8 @@ import {
   numStepsFromPatternLength,
   patternLengthFromNumSteps,
   stepLengthBeatsForRateIndex,
+  DEFAULT_STEP_COUNT,
+  DEFAULT_RATE_DIVISION_INDEX,
 } from "@/nodes/sequencerShared";
 import { COLUMN_W, SequencerLane } from "@/nodes/SequencerLane";
 import type { MidiNoteDescriptor, ParamDescriptor, PortDescriptor } from "@/types";
@@ -194,7 +196,7 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const stepLengthBeats = stepLengthBeatsForRateIndex(rateParam?.value);
   // At least 1: slow Rates round to 0.
   const stepsPerBeat = Math.max(1, Math.round(1 / stepLengthBeats));
-  const patternLengthBeats = data.patternLengthBeats ?? patternLengthFromNumSteps(16, stepLengthBeats);
+  const patternLengthBeats = data.patternLengthBeats ?? patternLengthFromNumSteps(DEFAULT_STEP_COUNT, stepLengthBeats);
   const numSteps = numStepsFromPatternLength(patternLengthBeats, stepLengthBeats);
 
   const setSequencerSteps = useGraphStore((s) => s.setSequencerSteps);
@@ -226,7 +228,7 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     <div className={`sequencer-node node-box ${selected ? "node-box--selected" : ""}`}>
       <div className="sequencer-node__header node-box__header">
         <NodeTitle nodeId={nodeId} name={data.name} fallback="Sequencer" className="sequencer-node__title" />
-        <RateSelectField rateIndex={Math.round(rateParam?.value ?? 1)} onChange={changeRate} />
+        <RateSelectField rateIndex={Math.round(rateParam?.value ?? DEFAULT_RATE_DIVISION_INDEX)} onChange={changeRate} />
         <LengthField
           beats={patternLengthBeats}
           onChange={changePatternLength}

@@ -63,6 +63,7 @@ import {
   patternLengthFromNumSteps,
   stepLengthBeatsForRateIndex,
   DEFAULT_STEP_COUNT,
+  DEFAULT_RATE_DIVISION_INDEX,
   CONDITION_SHORT,
   isTied,
 } from "@/nodes/sequencerShared";
@@ -199,7 +200,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const data = node.data;
   const notes = data.notes ?? [];
   const paramValue = (id: number, fallback: number) => data.params.find((p) => p.id === id)?.value ?? fallback;
-  const rateIndex = Math.round(paramValue(RATE_PARAM_ID, 1));
+  const rateIndex = Math.round(paramValue(RATE_PARAM_ID, DEFAULT_RATE_DIVISION_INDEX));
   const isOneShot = paramValue(ONE_SHOT_PARAM_ID, 0) >= 0.5;
   const direction = Math.round(paramValue(DIRECTION_PARAM_ID, DIRECTION_FORWARD));
   const keyRoot = Math.round(paramValue(KEY_PARAM_ID, 0));
