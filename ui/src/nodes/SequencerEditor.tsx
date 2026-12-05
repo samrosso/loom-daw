@@ -274,23 +274,51 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     if (activeInRange > 0) commit(clearRange(notes, range, stepLengthBeats));
   }
 
+  // Keeps the length, clamped at both ends.
+  function moveSelection(delta: number) {
+    if (!selection) {
+      setSelection({ from: 0, to: 0 });
+      return;
+    }
+    const d = clamp(delta, -range.from, numSteps - 1 - range.to);
+    setSelection({ from: selection.from + d, to: selection.to + d });
+  }
+
+  function resizeSelection(delta: number) {
+    if (!selection) {
+      setSelection({ from: 0, to: 0 });
+      return;
+    }
+    setSelection({ from: selection.from, to: clamp(selection.to + delta, 0, numSteps - 1) });
+  }
+
+  function moveTargetRow(delta: number) {
+    const i = ALL_ROWS.indexOf(targetRow);
+    setTargetRow(ALL_ROWS[clamp(i + delta, 0, ALL_ROWS.length - 1)]);
+  }
+
   // Handled keys stop here, or canvas acts too.
+  // Del with nothing selected is swallowed, never clears all.
   function handleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
+    const arrow = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     let handled = true;
     if (ctrl && key === "c") copy();
     else if (ctrl && key === "v") paste();
     else if (ctrl && key === "d") duplicate();
-    else if (ctrl && key === "a") setSelection({ from: 0, to: numSteps - 1 });
-    else if (!ctrl && (e.key === "Delete" || e.key === "Backspace")) clear();
-    else if (e.key === "Escape" && selection) setSelection(null);
-    else if (!ctrl && e.key === "ArrowLeft") {
-      if (canShift) shift(-1);
-    } else if (!ctrl && e.key === "ArrowRight") {
-      if (canShift) shift(1);
-    } else handled = false;
+    else if (ctrl && key === "a") setSelection(null);
+    else if (!ctrl && (e.key === "Delete" || e.key === "Backspace")) {
+      if (selection) clear();
+    } else if (e.key === "Escape" && selection) setSelection(null);
+    else if (!ctrl && arrow !== 0) {
+      if (e.altKey) {
+        if (canShift) shift(arrow);
+      } else if (e.shiftKey) resizeSelection(arrow);
+      else moveSelection(arrow);
+    } else if (!ctrl && (e.key === "ArrowUp" || e.key === "ArrowDown")) moveTargetRow(e.key === "ArrowUp" ? -1 : 1);
+    else handled = false;
     if (handled) {
       e.preventDefault();
       e.stopPropagation();
@@ -686,8 +714,8 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
 
         <DockMenu value="Transform" hint="Shift, reverse or invert the steps">
           <DockPopSection title="Time">
-            <DockMenuItem label="Shift left" shortcut="←" disabled={!canShift} onSelect={() => shift(-1)} hint={`Move ${scopeWords}, every row, one step left, wrapping inside the range`} />
-            <DockMenuItem label="Shift right" shortcut="→" disabled={!canShift} onSelect={() => shift(1)} hint={`Move ${scopeWords}, every row, one step right, wrapping inside the range`} />
+            <DockMenuItem label="Shift left" shortcut="Alt+←" disabled={!canShift} onSelect={() => shift(-1)} hint={`Move ${scopeWords}, every row, one step left, wrapping inside the range`} />
+            <DockMenuItem label="Shift right" shortcut="Alt+→" disabled={!canShift} onSelect={() => shift(1)} hint={`Move ${scopeWords}, every row, one step right, wrapping inside the range`} />
           </DockPopSection>
           <DockPopSection title="Order">
             <DockMenuItem
@@ -707,12 +735,11 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
           </DockPopSection>
         </DockMenu>
 
-        <DockMenu value="Edit" hint="Copy, paste, duplicate, select, clear, with their shortcuts">
+        <DockMenu value="Edit" hint="Copy, paste, duplicate, clear, with their shortcuts">
           <DockMenuItem label="Copy" shortcut="Ctrl+C" onSelect={copy} hint={`Copy ${scopeWords}, every row`} />
           <DockMenuItem label="Paste" shortcut="Ctrl+V" disabled={!clip} onSelect={paste} hint="Paste at the range start, wrapping past the end" />
           <DockMenuItem label="Duplicate" shortcut="Ctrl+D" disabled={!canDuplicate} onSelect={duplicate} hint="Repeat the selected steps right after themselves, cut off at the last step" />
-          <DockMenuItem label="Select all" shortcut="Ctrl+A" onSelect={() => setSelection({ from: 0, to: numSteps - 1 })} />
-          <DockMenuItem label={selection ? "Clear" : "Clear all"} shortcut="Del" disabled={activeInRange === 0} onSelect={clear} hint={`Turn ${scopeWords} off`} />
+          <DockMenuItem label={selection ? "Clear" : "Clear all"} shortcut={selection ? "Del" : undefined} disabled={activeInRange === 0} onSelect={clear} hint={`Turn ${scopeWords} off`} />
         </DockMenu>
       </div>
 
@@ -720,7 +747,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
         <div className="sequencer-editor__grid" style={{ width: LABEL_W + numSteps * CELL_W, height: gridHeight }}>
           <div className="sequencer-editor__row sequencer-editor__row--ruler" style={{ height: RULER_H }}>
             <div className="sequencer-editor__label sequencer-editor__label--ruler" style={{ width: LABEL_W }} />
-            <div className="sequencer-editor__strip sequencer-editor__ruler" onPointerDown={beginSelect} data-hint="[Drag]: select steps   [Esc]: all steps again">
+            <div className="sequencer-editor__strip sequencer-editor__ruler" onPointerDown={beginSelect} data-hint="[Drag]: select steps   [←/→]: move selection   [Shift+←/→]: resize   [Alt+←/→]: shift steps   [↑/↓]: target row   [Esc]: all steps again">
               {Array.from({ length: numSteps }, (_, step) => (
                 <div
                   key={step}
