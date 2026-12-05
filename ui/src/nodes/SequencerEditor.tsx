@@ -85,6 +85,7 @@ import {
   randomizeRow,
   reverseRow,
   shiftRow,
+  fractionOf,
   viewRangeFor,
   type SequencerRow,
   type StepRange,
@@ -769,6 +770,9 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
                 onDoubleClick={gestures.onDoubleClick}
               >
                 {Array.from({ length: numSteps }, (_, step) => (row === "gate" ? renderGateCell(step) : renderValueCell(row, step)))}
+                {row !== "gate" && ROW_SPECS[row].bipolar && (
+                  <div className="sequencer-lane__zero" style={{ top: (1 - fractionOf(0, viewRangeFor(row))) * rowHeight(row) }} />
+                )}
                 {row !== "gate" && renderGuides(row)}
               </div>
             </div>
