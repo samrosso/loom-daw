@@ -182,6 +182,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
 
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
+  const conditionPress = useRef<{ x: number; y: number } | null>(null);
 
   // Value rows fill the panel height.
   const [frameHeight, setFrameHeight] = useState(0);
@@ -438,13 +439,19 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     );
   }
 
-  // Condition is cycled, never drawn.
-  function cycleConditionAt(e: ReactPointerEvent<HTMLDivElement>) {
+  // Condition is cycled on click, never drawn.
+  function pressCondition(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     e.preventDefault();
     focusPanel();
     setTargetRow("condition");
-    if (e.detail >= 2) return;
+    conditionPress.current = { x: e.clientX, y: e.clientY };
+  }
+
+  function cycleConditionAt(e: React.MouseEvent<HTMLDivElement>) {
+    const press = conditionPress.current;
+    conditionPress.current = null;
+    if (!press || e.detail >= 2 || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
     const step = stepAt(e.currentTarget.getBoundingClientRect(), e.clientX);
     const note = findStep(notes, step, stepLengthBeats);
     if (note) commit(setRowValues(notes, "condition", new Map([[step, cycleCondition(note, e.shiftKey ? -1 : 1)]]), stepLengthBeats));
@@ -775,8 +782,9 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
               <div
                 className="sequencer-editor__strip"
                 onPointerDown={(e) =>
-                  row === "gate" ? beginGatePaint(e) : row === "condition" ? cycleConditionAt(e) : beginValueDraw(e, row)
+                  row === "gate" ? beginGatePaint(e) : row === "condition" ? pressCondition(e) : beginValueDraw(e, row)
                 }
+                onClick={row === "condition" ? cycleConditionAt : undefined}
                 onDoubleClick={row === "condition" ? resetConditionAt : undefined}
               >
                 {Array.from({ length: numSteps }, (_, step) => (row === "gate" ? renderGateCell(step) : renderValueCell(row, step)))}
