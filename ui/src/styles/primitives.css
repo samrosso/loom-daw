@@ -34,6 +34,10 @@
   min-width: 190px;
 }
 
+.menu-bar__content--recent {
+  max-width: 20rem;
+}
+
 .popup-surface__item {
   display: flex;
   cursor: pointer;

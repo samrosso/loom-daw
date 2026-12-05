@@ -182,6 +182,7 @@ void MainComponent::answerQuitPrompt (int button)
     {
         if (controller.saveProjectToFile (file))
         {
+            appSettings.addRecentProject (file.getFullPathName());
             finishQuitFlow (true);
             return;
         }

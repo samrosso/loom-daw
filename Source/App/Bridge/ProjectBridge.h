@@ -68,6 +68,14 @@ private:
     // Synchronous. Always true, to match save and load.
     juce::var handleNewProject();
 
+    // [{ path, name }], newest first. Missing files are skipped.
+    juce::var handleListRecentProjects();
+    // args = `(path)`, which must be listed. Returns bool.
+    // Then behaves like a shell open.
+    juce::var handleOpenRecentProject (const juce::Array<juce::var>& args);
+    juce::var handleClearRecentProjects();
+    bool saveAndRemember (const juce::File& file);
+
     // Examples are compiled into Loom.exe.
     // openExample loads one as untitled and returns bool.
     // The frontend asks about unsaved changes first.

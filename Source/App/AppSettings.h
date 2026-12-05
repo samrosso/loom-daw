@@ -42,6 +42,12 @@ public:
     [[nodiscard]] juce::StringArray getFavoriteFilePaths() const { return favoriteFilePaths; }
     void setFileFavorite (const juce::String& path, bool favorite);
 
+    // Full project paths, newest first.
+    static constexpr int maxRecentProjects = 10;
+    [[nodiscard]] juce::StringArray getRecentProjects() const { return recentProjectPaths; }
+    void addRecentProject (const juce::String& path);
+    void clearRecentProjects();
+
     // Audio output settings. Empty or 0 means unset:
     // keep JUCE's default. No validation here.
     [[nodiscard]] juce::String getAudioDeviceType() const { return audioDeviceType; }
@@ -181,6 +187,7 @@ private:
     float meterIntensity = 1.0f;
     juce::StringArray favoritePluginIds;
     juce::StringArray favoriteFilePaths;
+    juce::StringArray recentProjectPaths;
     juce::String audioDeviceType;
     juce::String audioOutputDeviceName;
     juce::String audioInputDeviceName;

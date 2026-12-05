@@ -767,6 +767,22 @@ export const listExamples = native<[], string[]>("listExamples");
  */
 export const openExample = native<[name: string], boolean>("openExample");
 
+export interface RecentProject {
+  path: string;
+  name: string;
+}
+
+/** Newest first, existing files only. */
+export const listRecentProjects = native<[], RecentProject[]>("listRecentProjects");
+
+/**
+ * Asks first if dirty. The project-opened push refreshes.
+ * False if missing or rendering.
+ */
+export const openRecentProject = native<[path: string], boolean>("openRecentProject");
+
+export const clearRecentProjects = native<[], boolean>("clearRecentProjects");
+
 /** Help > About info. */
 export const getAppInfo = native<[], AppInfo>("getAppInfo");
 

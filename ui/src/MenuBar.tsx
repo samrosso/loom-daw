@@ -3,7 +3,13 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useState, type ReactNode } from "react";
 import { useGraphStore } from "@/store";
 import { confirmDialog } from "@/ConfirmDialog";
-import { listExamples } from "@/bridge";
+import {
+  clearRecentProjects,
+  listExamples,
+  listRecentProjects,
+  openRecentProject,
+  type RecentProject,
+} from "@/bridge";
 import { SUB_ALIGN_OFFSET, SUB_SIDE_OFFSET, SubChevron } from "@/ContextMenu";
 
 function MenuButton({ label, children }: { label: string; children: ReactNode }) {
@@ -35,14 +41,17 @@ function MenuItem({
   shortcut,
   onSelect,
   disabled,
+  title,
 }: {
   children: ReactNode;
   shortcut?: string;
   onSelect: () => void;
   disabled?: boolean;
+  title?: string;
 }) {
   return (
     <DropdownMenu.Item
+      title={title}
       disabled={disabled}
       onSelect={onSelect}
       className="context-menu__item popup-surface__item"
@@ -85,6 +94,51 @@ function ExamplesMenu() {
               {name}
             </MenuItem>
           ))}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+
+/** Refetched each time the File menu opens. */
+function RecentProjectsMenu() {
+  const [projects, setProjects] = useState<RecentProject[]>([]);
+  useEffect(() => {
+    listRecentProjects().then(setProjects, () => setProjects([]));
+  }, []);
+
+  const open = (project: RecentProject) => {
+    void openRecentProject(project.path).then((ok) => {
+      if (!ok) useGraphStore.setState({ lastError: `Could not open ${project.name}.` });
+    });
+  };
+
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger
+        disabled={projects.length === 0}
+        className="context-menu__item context-menu__sub-trigger popup-surface__item"
+      >
+        <span className="context-menu__text">Open Recent</span>
+        <SubChevron />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          sticky="always"
+          collisionPadding={8}
+          sideOffset={SUB_SIDE_OFFSET}
+          alignOffset={SUB_ALIGN_OFFSET}
+          className="menu-bar__content menu-bar__content--recent popup-surface popup-menu"
+        >
+          {projects.map((project) => (
+            <MenuItem key={project.path} title={project.path} onSelect={() => open(project)}>
+              {project.name}
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem onSelect={() => void clearRecentProjects().then(() => setProjects([]))}>
+            Clear Recent
+          </MenuItem>
         </DropdownMenu.SubContent>
       </DropdownMenu.Portal>
     </DropdownMenu.Sub>
@@ -149,6 +203,7 @@ export function MenuBar({
         <MenuItem shortcut="Ctrl+O" onSelect={() => void loadProject()}>
           Open Project…
         </MenuItem>
+        <RecentProjectsMenu />
         <ExamplesMenu />
         <MenuSeparator />
         <MenuItem shortcut="Ctrl+E" onSelect={onOpenExportSong}>

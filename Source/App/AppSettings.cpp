@@ -12,6 +12,7 @@ namespace
     constexpr const char* legacySampleFolderTag = "SAMPLE_FOLDER";
     constexpr const char* favoritePluginTag = "FAVORITE_PLUGIN";
     constexpr const char* favoriteSampleTag = "FAVORITE_SAMPLE";
+    constexpr const char* recentProjectTag = "RECENT_PROJECT";
     constexpr const char* pathAttribute = "path";
     constexpr const char* idAttribute = "id";
     constexpr const char* meterIntensityAttribute = "meterIntensity";
@@ -90,6 +91,10 @@ void AppSettings::load()
     for (auto* child : xml->getChildWithTagNameIterator (favoriteSampleTag))
         favoriteFilePaths.add (child->getStringAttribute (pathAttribute));
 
+    for (auto* child : xml->getChildWithTagNameIterator (recentProjectTag))
+        if (recentProjectPaths.size() < maxRecentProjects)
+            recentProjectPaths.add (child->getStringAttribute (pathAttribute));
+
     // Missing attributes take the in-class default.
     // Clamp like the setters; files may be hand-edited.
     meterIntensity = juce::jlimit (0.0f, 2.0f, static_cast<float> (xml->getDoubleAttribute (meterIntensityAttribute, 1.0)));
@@ -160,6 +165,12 @@ void AppSettings::save() const
     for (const auto& path : favoriteFilePaths)
     {
         auto* child = root.createNewChildElement (favoriteSampleTag);
+        child->setAttribute (pathAttribute, path);
+    }
+
+    for (const auto& path : recentProjectPaths)
+    {
+        auto* child = root.createNewChildElement (recentProjectTag);
         child->setAttribute (pathAttribute, path);
     }
 
@@ -299,6 +310,21 @@ void AppSettings::setFileFavorite (const juce::String& path, bool favorite)
     else
         favoriteFilePaths.removeString (path);
 
+    save();
+}
+
+void AppSettings::addRecentProject (const juce::String& path)
+{
+    // Windows paths are case-insensitive.
+    recentProjectPaths.removeString (path, true);
+    recentProjectPaths.insert (0, path);
+    recentProjectPaths.removeRange (maxRecentProjects, recentProjectPaths.size());
+    save();
+}
+
+void AppSettings::clearRecentProjects()
+{
+    recentProjectPaths.clear();
     save();
 }
 

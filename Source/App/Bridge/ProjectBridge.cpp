@@ -81,6 +81,59 @@ void ProjectBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("resolvePendingProjectOpen", this, &ProjectBridge::handleResolvePendingProjectOpen);
     r.add ("listExamples", this, &ProjectBridge::handleListExamples);
     r.add ("openExample", this, &ProjectBridge::handleOpenExample);
+    r.add ("listRecentProjects", this, &ProjectBridge::handleListRecentProjects);
+    r.add ("openRecentProject", this, &ProjectBridge::handleOpenRecentProject);
+    r.add ("clearRecentProjects", this, &ProjectBridge::handleClearRecentProjects);
+}
+
+juce::var ProjectBridge::handleListRecentProjects()
+{
+    juce::Array<juce::var> result;
+    for (const auto& path : appSettings.getRecentProjects())
+    {
+        // Kept in settings: the drive may come back.
+        const juce::File file (path);
+        if (! file.existsAsFile())
+            continue;
+
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("path", path);
+        obj->setProperty ("name", file.getFileNameWithoutExtension());
+        result.add (juce::var (obj));
+    }
+    return juce::var (result);
+}
+
+juce::var ProjectBridge::handleOpenRecentProject (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 1) || ctx.offlineRenderActive)
+        return juce::var (false);
+
+    // The page can only open paths Loom itself recorded.
+    const auto path = args[0].toString();
+    if (! appSettings.getRecentProjects().contains (path))
+        return juce::var (false);
+
+    const juce::File file (path);
+    if (! file.existsAsFile())
+        return juce::var (false);
+
+    openProjectFileFromShell (file, false);
+    return juce::var (true);
+}
+
+juce::var ProjectBridge::handleClearRecentProjects()
+{
+    appSettings.clearRecentProjects();
+    return juce::var (true);
+}
+
+bool ProjectBridge::saveAndRemember (const juce::File& file)
+{
+    const bool ok = controller.saveProjectToFile (file);
+    if (ok)
+        appSettings.addRecentProject (file.getFullPathName());
+    return ok;
 }
 
 juce::var ProjectBridge::handleListExamples()
@@ -133,7 +186,7 @@ void ProjectBridge::handleSaveProject (const juce::Array<juce::var>& args, std::
     // Plain save with a known file: no dialog.
     if (! saveAs && current != juce::File{} && current.getParentDirectory().isDirectory())
     {
-        complete (juce::var (controller.saveProjectToFile (current)));
+        complete (juce::var (saveAndRemember (current)));
         return;
     }
 
@@ -155,7 +208,7 @@ void ProjectBridge::handleSaveProject (const juce::Array<juce::var>& args, std::
         if (! file.hasFileExtension ("loomproj"))
             file = file.withFileExtension ("loomproj");
 
-        complete (juce::var (controller.saveProjectToFile (file)));
+        complete (juce::var (saveAndRemember (file)));
     });
 }
 
@@ -181,6 +234,7 @@ void ProjectBridge::handleLoadProject (std::function<void (juce::var)> complete)
                                           [&] { return controller.loadProjectFromFile (file, sampleRate, blockSize); });
         if (ok)
         {
+            appSettings.addRecentProject (file.getFullPathName());
             // New ids: back to sending everything until the canvas reports.
             ctx.projectChanged (ProjectChange::replaced);
         }
@@ -230,10 +284,11 @@ bool ProjectBridge::loadProjectFromShellFile (const juce::File& file)
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
     const bool ok = loadBehindSplash (file.getFileNameWithoutExtension(),
                                       [&] { return controller.loadProjectFromFile (file, sampleRate, blockSize); });
-    juce::Logger::writeToLog ("Shell open: " + file.getFullPathName() + (ok ? " loaded" : " failed to load"));
+    juce::Logger::writeToLog ("Open file: " + file.getFullPathName() + (ok ? " loaded" : " failed to load"));
 
     if (ok)
     {
+        appSettings.addRecentProject (file.getFullPathName());
         ctx.projectChanged (ProjectChange::replaced);
     }
 
