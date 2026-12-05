@@ -811,6 +811,9 @@ export function Canvas() {
   // Armed before the Pane's pointerdown, disarmed before its pointerup.
   // So a plain Ctrl+click still clears selection.
   const boxSelectBaseRef = useRef<{ nodes: Set<string>; edges: Set<string> } | null>(null);
+  // Only a box-made selection carries into the next box.
+  // Any other selection change clears it.
+  const boxOwnedRef = useRef<{ nodes: Set<string>; edges: Set<string> } | null>(null);
   const reactFlowStore = useStoreApi<LoomNode, LoomEdge>();
 
   // Redraw visualizers once zoom settles.
@@ -826,9 +829,10 @@ export function Canvas() {
   const armAdditiveBoxSelect = (event: React.PointerEvent) => {
     if (!event.ctrlKey || event.button !== 0) return;
     const { nodes: allNodes, edges: allEdges } = useGraphStore.getState();
+    const owned = boxOwnedRef.current;
     boxSelectBaseRef.current = {
-      nodes: new Set(allNodes.filter((n) => n.selected).map((n) => n.id)),
-      edges: new Set(allEdges.filter((e) => e.selected).map((e) => e.id)),
+      nodes: new Set(allNodes.filter((n) => n.selected && owned?.nodes.has(n.id)).map((n) => n.id)),
+      edges: new Set(allEdges.filter((e) => e.selected && owned?.edges.has(e.id)).map((e) => e.id)),
     };
   };
 
@@ -839,6 +843,7 @@ export function Canvas() {
   const handleNodesChange = useCallback(
     (changes: NodeChange<LoomNode>[]) => {
       const base = boxSelectBaseRef.current;
+      if (!base && changes.some((c) => c.type === "select")) boxOwnedRef.current = null;
       onNodesChange(base ? keepBaseSelected(changes, base.nodes) : changes);
     },
     [onNodesChange]
@@ -847,6 +852,7 @@ export function Canvas() {
   const handleEdgesChange = useCallback(
     (changes: EdgeChange<LoomEdge>[]) => {
       const base = boxSelectBaseRef.current;
+      if (!base && changes.some((c) => c.type === "select")) boxOwnedRef.current = null;
       onEdgesChange(base ? keepBaseSelected(changes, base.edges) : changes);
     },
     [onEdgesChange]
@@ -856,7 +862,12 @@ export function Canvas() {
   // Deferred: it writes its value after this.
   const handleSelectionEnd = () => {
     queueMicrotask(() => {
-      if (useGraphStore.getState().nodes.some((n) => n.selected)) {
+      const { nodes: allNodes, edges: allEdges } = useGraphStore.getState();
+      boxOwnedRef.current = {
+        nodes: new Set(allNodes.filter((n) => n.selected).map((n) => n.id)),
+        edges: new Set(allEdges.filter((e) => e.selected).map((e) => e.id)),
+      };
+      if (allNodes.some((n) => n.selected)) {
         reactFlowStore.setState({ nodesSelectionActive: true });
       }
     });
