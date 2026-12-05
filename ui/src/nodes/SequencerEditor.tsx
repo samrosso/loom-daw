@@ -14,6 +14,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -24,7 +25,10 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
-import { useLiveValue } from "@/live/useLive";
+import { useLiveEffect, useLiveValue } from "@/live/useLive";
+import { liveStore } from "@/live/liveStore";
+import { useShallow } from "zustand/react/shallow";
+import { meterSegments, type MeterSegment } from "@/arrangement/arrangementMath";
 import { DockHeader } from "@/dock/dockSlots";
 import {
   DOCK_COMPACT_PX,
@@ -132,7 +136,35 @@ const VALUE_ROW_MAX_H = 120;
 const VALUE_ROW_DEFAULT_H = 48;
 const DEFAULT_DENSITY = 50;
 const DEFAULT_EUCLID_HITS = 5;
-const BEATS_PER_BAR = 4;
+// A beat label needs this much room.
+const MIN_BEAT_LABEL_PX = 28;
+
+/**
+ * The meter at the transport.
+ * Re-renders only when that meter changes, never per frame.
+ */
+function useMeterAtTransport(): MeterSegment {
+  const meter = useGraphStore(
+    useShallow((s) => ({ beatsPerBar: s.arrangement.beatsPerBar, beatUnit: s.arrangement.beatUnit, meterChanges: s.arrangement.meterChanges }))
+  );
+  const segments = useMemo(() => meterSegments(meter), [meter]);
+  const segmentAt = (ppq: number) => Math.max(0, segments.findIndex((seg) => ppq >= seg.start - 1e-6 && ppq < seg.end - 1e-6));
+  const [index, setIndex] = useState(() => segmentAt(liveStore.get("transport", "ppqPosition") ?? 0));
+  const indexRef = useRef(index);
+  useEffect(() => {
+    const next = segmentAt(liveStore.get("transport", "ppqPosition") ?? 0);
+    indexRef.current = next;
+    setIndex(next);
+  }, [segments]);
+  useLiveEffect("transport", "ppqPosition", (ppq) => {
+    const next = segmentAt(ppq ?? 0);
+    if (next !== indexRef.current) {
+      indexRef.current = next;
+      setIndex(next);
+    }
+  });
+  return segments[index] ?? segments[0];
+}
 
 // Fits the 52px label column.
 const SHORT_LABELS: Record<SequencerRow, string> = {
@@ -217,6 +249,8 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
     observer.observe(el);
     observerRef.current = observer;
   }, []);
+  const meter = useMeterAtTransport();
+  const barBeats = meter.beats;
   const zoomCellW = useSequencerView((s) => s.cellW[nodeId]);
   const setCellW = useSequencerView((s) => s.setCellW);
   const zoomRef = useRef({ cellW: MIN_CELL_W });
@@ -451,10 +485,19 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const scopeWords = selection ? "the selected steps" : "every step";
 
   // By beat position, so slow Rates draw bars.
+  // Bars count from step 1.
   const beatOf = (step: number) => step * stepLengthBeats;
-  const isWhole = (v: number) => Math.abs(v - Math.round(v)) < 1e-9;
-  const isBarStart = (step: number) => isWhole(beatOf(step) / BEATS_PER_BAR);
-  const isBeatStart = (step: number) => isWhole(beatOf(step));
+  const isWhole = (v: number) => Math.abs(v - Math.round(v)) < 1e-6;
+  const barIndexOf = (step: number) => Math.floor(beatOf(step) / barBeats + 1e-6);
+  const beatInBar = (step: number) => beatOf(step) - barIndexOf(step) * barBeats;
+  const isBarStart = (step: number) => isWhole(beatOf(step) / barBeats);
+  const isBeatStart = (step: number) => isWhole(beatInBar(step) / meter.unit);
+  const showBeats = (cellW / stepLengthBeats) * meter.unit >= MIN_BEAT_LABEL_PX || patternLengthBeats <= barBeats + 1e-6;
+  function tickLabel(step: number): string | null {
+    if (isBarStart(step)) return String(barIndexOf(step) + 1);
+    if (showBeats && isBeatStart(step)) return `${barIndexOf(step) + 1}.${Math.round(beatInBar(step) / meter.unit) + 1}`;
+    return null;
+  }
 
   function cellClass(step: number): string {
     if (isBarStart(step)) return "sequencer-editor__cell sequencer-editor__cell--bar";
@@ -676,7 +719,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
         </span>
         <span className="dock-subbar__spacer" />
 
-        <DockMenu value="Generate" hint="Randomize the target row, or spread Euclid hits on the Gate row">
+        <DockMenu value="Generate" onOpenChange={setGenerateOpen} hint="Randomize the target row, or spread Euclid hits on the Gate row">
           <DockPopSection
             title={
               <>
@@ -798,7 +841,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
                   className={`sequencer-editor__tick${isBarStart(step) ? " sequencer-editor__tick--bar" : isBeatStart(step) ? " sequencer-editor__tick--beat" : ""}`}
                   style={{ width: cellW }}
                 >
-                  {isBarStart(step) ? Math.round(beatOf(step) / BEATS_PER_BAR) + 1 : null}
+                  {tickLabel(step)}
                 </div>
               ))}
             </div>
