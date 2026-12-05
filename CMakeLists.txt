@@ -1,6 +1,6 @@
 cmake_minimum_required (VERSION 3.20)
 
-project (Loom VERSION 1.0.0 LANGUAGES CXX C)
+project (Loom VERSION 1.0.1 LANGUAGES CXX C)
 
 # ON also serves Vite dev server scripts. A release security risk.
 option (LOOM_DEV_SERVER "Allow the Vite dev server origin to reach the resource provider" OFF)
