@@ -3615,6 +3615,19 @@ input.device-node__depth-readout {
   opacity: 0.6;
 }
 
+/* Hovered tie target, centred on the step boundary. */
+.sequencer-lane__seam {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  bottom: 2px;
+  left: calc(100% - 3px);
+  width: 6px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-seq-gate) / .45);
+  cursor: pointer;
+}
+
 .sequencer-lane__value-cell {
   position: relative;
   flex-shrink: 0;
@@ -3655,7 +3668,6 @@ input.device-node__depth-readout {
 }
 
 .sequencer-lane__segment--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
-
 /* Nothing for Always. */
 .sequencer-lane__label {
   position: absolute;
@@ -3840,53 +3852,9 @@ button.sequencer-editor__label--target:hover {
   box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-500) / .85);
 }
 
-.sequencer-editor__gate {
-  position: absolute;
-  inset: 5px 4px;
-  border-radius: var(--loom-radius);
-  border: 1px solid oklch(var(--loom-border-subtle));
-}
-
-.sequencer-editor__gate--on {
-  border-color: oklch(var(--loom-seq-gate));
-  background-color: oklch(var(--loom-seq-gate) / .7);
-}
-
-.sequencer-editor__gate--tied {
-  right: -5px;
-  z-index: 1;
-}
-
-.sequencer-editor__bar {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  border-radius: var(--loom-radius);
-  pointer-events: none;
-}
-
-.sequencer-editor__bar--velocity { background-color: oklch(var(--loom-seq-velocity) / .85); }
-.sequencer-editor__bar--decay { background-color: oklch(var(--loom-seq-decay) / .85); }
-.sequencer-editor__bar--pitch { background-color: oklch(var(--loom-seq-pitch) / .85); }
-.sequencer-editor__bar--chance { background-color: oklch(var(--loom-seq-chance) / .85); }
-.sequencer-editor__bar--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
-
-.sequencer-editor__bar--ghost {
-  background-color: transparent;
-  outline: 1px dashed oklch(var(--loom-seq-pitch) / .5);
-  outline-offset: -1px;
-}
-
-.sequencer-editor__cell-label {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.sequencer-editor__readout {
+  white-space: pre;
   font-family: var(--loom-font-mono);
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text));
-  pointer-events: none;
 }
 
 /* Randomize's Min/Max over the selected range. */

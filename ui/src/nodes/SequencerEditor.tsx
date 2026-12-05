@@ -18,7 +18,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
-import { useGraphStore } from "@/store";
+import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
 import { useLiveValue } from "@/live/useLive";
@@ -65,8 +65,6 @@ import {
   stepLengthBeatsForRateIndex,
   DEFAULT_STEP_COUNT,
   DEFAULT_RATE_DIVISION_INDEX,
-  CONDITION_SHORT,
-  isTied,
 } from "@/nodes/sequencerShared";
 import {
   ALL_ROWS,
@@ -75,23 +73,25 @@ import {
   VALUE_ROWS,
   clearRange,
   copyRange,
-  cycleCondition,
   duplicateRange,
   euclidGates,
   invertRow,
   normalizeRange,
-  paintGates,
   pasteClip,
   randomizeGates,
   randomizeRow,
   reverseRow,
-  setRowValues,
   shiftRow,
+  viewRangeFor,
   type SequencerRow,
   type StepRange,
   type ValueRow,
 } from "@/nodes/sequencerEdit";
 import { useSequencerView } from "@/nodes/sequencerView";
+import { SequencerStepCell } from "@/nodes/SequencerStepCell";
+import { SequencerStepMenu } from "@/nodes/SequencerStepMenu";
+import { seamNear, useStepGestures, type StepGeometry } from "@/nodes/useStepGestures";
+import { KnobValueText } from "@/lib/knob/Knob";
 import type { MidiNoteDescriptor } from "@/types";
 
 const CELL_W = 26;
@@ -152,11 +152,12 @@ function intCommit(min: number, max: number, onCommit: (v: number) => void) {
 
 const rowColor = (row: SequencerRow) => `oklch(var(--loom-seq-${row}))`;
 
-// Drag in progress, keyed by step.
-type DrawPreview = { row: "gate"; values: Map<number, boolean> } | { row: ValueRow; values: Map<number, number> };
-
 export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const node = useGraphStore((s) => s.nodes.find((n) => Number(n.id) === nodeId));
+  return node ? <SequencerEditorBody nodeId={nodeId} node={node} /> : null;
+}
+
+function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode }) {
   const setSequencerSteps = useGraphStore((s) => s.setSequencerSteps);
   const setSequencerRate = useGraphStore((s) => s.setSequencerRate);
   const anchorPpq = useLiveValue("sequencerAnchors", nodeId, 0);
@@ -169,13 +170,12 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const [density, setDensity] = useState(DEFAULT_DENSITY);
   const [euclidHits, setEuclidHits] = useState(DEFAULT_EUCLID_HITS);
   const [euclidRotation, setEuclidRotation] = useState(0);
-  const [preview, setPreview] = useState<DrawPreview | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const rootW = useElementWidth(rootRef);
   const compact = rootW > 0 && rootW < DOCK_COMPACT_PX;
 
   const pointerDrag = usePointerDrag();
-  const conditionPress = useRef<{ x: number; y: number } | null>(null);
+  const stripRefs = useRef<Partial<Record<SequencerRow, HTMLDivElement | null>>>({});
 
   // Value rows fill the panel height.
   const [frameHeight, setFrameHeight] = useState(0);
@@ -188,8 +188,6 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     observer.observe(el);
     observerRef.current = observer;
   }, []);
-
-  if (!node) return null;
 
   const data = node.data;
   const notes = data.notes ?? [];
@@ -209,9 +207,11 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const numSteps = numStepsFromPatternLength(patternLengthBeats, stepLengthBeats);
   const range: StepRange = selection ? normalizeRange(selection, numSteps) : { from: 0, to: numSteps - 1 };
   const rangeLength = range.to - range.from + 1;
+  const cellW = CELL_W;
   const valueRowHeight = fitValueRowHeight(frameHeight);
   const rowHeight = (row: SequencerRow) => (row === "gate" ? GATE_ROW_H : valueRowHeight);
   const gridHeight = RULER_H + ALL_ROWS.reduce((h, r) => h + rowHeight(r), 0);
+  const rowTop = (row: SequencerRow) => RULER_H + ALL_ROWS.slice(0, ALL_ROWS.indexOf(row)).reduce((h, r) => h + rowHeight(r), 0);
 
   const commit = (next: MidiNoteDescriptor[]) => void setSequencerSteps(nodeId, next, patternLengthBeats);
 
@@ -327,14 +327,9 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     setMinMax((prev) => ({ ...prev, [row]: { ...prev[row], [field]: value } }));
   }
 
-  // Cancelled pointers drop the gesture and listeners.
-  function trackDrag(onMove: (ev: PointerEvent) => void, onUp: () => void) {
-    pointerDrag.track({ onMove, onUp: () => onUp(), onCancel: () => setPreview(null) });
-  }
-
   // Step under a pointer x.
   const stepAt = (rect: DOMRect, clientX: number) =>
-    clamp(Math.floor((clientX - rect.left) / CELL_W), 0, numSteps - 1);
+    clamp(Math.floor((clientX - rect.left) / cellW), 0, numSteps - 1);
 
   function beginSelect(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
@@ -343,101 +338,44 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     const rect = e.currentTarget.getBoundingClientRect();
     const anchor = stepAt(rect, e.clientX);
     setSelection({ from: anchor, to: anchor });
-    trackDrag(
-      (ev) => setSelection({ from: anchor, to: stepAt(rect, ev.clientX) }),
-      () => {}
-    );
+    pointerDrag.track({ onMove: (ev) => setSelection({ from: anchor, to: stepAt(rect, ev.clientX) }), onUp: () => {} });
   }
 
-  function beginGatePaint(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    focusPanel();
-    setTargetRow("gate");
-    const rect = e.currentTarget.getBoundingClientRect();
-    const first = stepAt(rect, e.clientX);
-    const turnOn = findStep(notes, first, stepLengthBeats) == null;
-    const values = new Map<number, boolean>([[first, turnOn]]);
-    let last = first;
-    setPreview({ row: "gate", values: new Map(values) });
-    trackDrag(
-      (ev) => {
-        const step = stepAt(rect, ev.clientX);
-        const lo = Math.min(last, step);
-        const hi = Math.max(last, step);
-        for (let s = lo; s <= hi; s++) values.set(s, turnOn);
-        last = step;
-        setPreview({ row: "gate", values: new Map(values) });
+  // Rects are read once per gesture.
+  function geometry(): StepGeometry | null {
+    const gate = stripRefs.current.gate;
+    if (!gate) return null;
+    const left = gate.getBoundingClientRect().left;
+    const rects = ALL_ROWS.map((row) => ({ row, rect: stripRefs.current[row]?.getBoundingClientRect() }));
+    const rectOf = (row: SequencerRow) => rects.find((r) => r.row === row)?.rect;
+    return {
+      stepAt: (x) => clamp(Math.floor((x - left) / cellW), 0, numSteps - 1),
+      rowAt: (y) => rects.find((r) => r.rect && y >= r.rect.top && y < r.rect.bottom)?.row ?? null,
+      fractionAt: (row, y) => {
+        const r = rectOf(row);
+        return r && r.height > 0 ? 1 - (y - r.top) / r.height : 0;
       },
-      () => {
-        setPreview(null);
-        commit(paintGates(notes, values, stepLengthBeats));
-      }
-    );
-  }
-
-  function beginValueDraw(e: ReactPointerEvent<HTMLDivElement>, row: ValueRow) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    focusPanel();
-    setTargetRow(row);
-    const spec = ROW_SPECS[row];
-    const rect = e.currentTarget.getBoundingClientRect();
-    const valueAt = (clientY: number) =>
-      Math.round(clamp(spec.max - ((clientY - rect.top) / rect.height) * (spec.max - spec.min), spec.min, spec.max));
-    const values = new Map<number, number>();
-    const put = (step: number, value: number) => {
-      if (findStep(notes, step, stepLengthBeats)) values.set(step, value);
+      rowHeight: (row) => rowHeight(row),
+      seamAt: (x) => seamNear(x - left, cellW, 1, numSteps),
+      zoom: () => 1,
     };
-    let lastStep = stepAt(rect, e.clientX);
-    let lastValue = valueAt(e.clientY);
-    put(lastStep, lastValue);
-    setPreview({ row, values: new Map(values) });
-    trackDrag(
-      (ev) => {
-        const step = stepAt(rect, ev.clientX);
-        const value = valueAt(ev.clientY);
-        // Interpolate skipped steps on fast drags.
-        const span = Math.abs(step - lastStep);
-        for (let k = 0; k <= span; k++) {
-          const s = lastStep + Math.sign(step - lastStep) * k;
-          put(s, span === 0 ? value : Math.round(lastValue + ((value - lastValue) * k) / span));
-        }
-        lastStep = step;
-        lastValue = value;
-        setPreview({ row, values: new Map(values) });
-      },
-      () => {
-        setPreview(null);
-        if (values.size > 0) commit(setRowValues(notes, row, values, stepLengthBeats));
-      }
-    );
   }
 
-  // Condition is cycled on click, never drawn.
-  function pressCondition(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    focusPanel();
-    setTargetRow("condition");
-    conditionPress.current = { x: e.clientX, y: e.clientY };
-  }
-
-  function cycleConditionAt(e: React.MouseEvent<HTMLDivElement>) {
-    const press = conditionPress.current;
-    conditionPress.current = null;
-    if (!press || e.detail >= 2 || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
-    const step = stepAt(e.currentTarget.getBoundingClientRect(), e.clientX);
-    const note = findStep(notes, step, stepLengthBeats);
-    if (note) commit(setRowValues(notes, "condition", new Map([[step, cycleCondition(note, e.shiftKey ? -1 : 1)]]), stepLengthBeats));
-  }
-
-  function resetConditionAt(e: React.MouseEvent<HTMLDivElement>) {
-    const step = stepAt(e.currentTarget.getBoundingClientRect(), e.clientX);
-    if (findStep(notes, step, stepLengthBeats)) {
-      commit(setRowValues(notes, "condition", new Map([[step, ROW_SPECS.condition.defaultValue]]), stepLengthBeats));
-    }
-  }
+  const gestures = useStepGestures({
+    notes,
+    numSteps,
+    stepLengthBeats,
+    geometry,
+    commit,
+    onPress: ({ row }) => {
+      focusPanel();
+      setTargetRow(row);
+    },
+  });
+  const { wheelRef } = gestures;
+  const setGridRef = useCallback((el: HTMLDivElement | null) => wheelRef(el), [wheelRef]);
+  const menuStep = gestures.menuTarget?.step;
+  const menuNote = menuStep === undefined ? undefined : findStep(notes, menuStep, stepLengthBeats);
 
   const scopeText = selection
     ? range.from === range.to
@@ -459,50 +397,51 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function renderGateCell(step: number) {
-    const note = findStep(notes, step, stepLengthBeats);
-    const on = preview?.row === "gate" && preview.values.has(step) ? preview.values.get(step)! : note != null;
-    // A tie into an off step stays drawn.
-    const tied = on && isTied(note);
-    const into = findStep(notes, step + 1, stepLengthBeats) != null ? `tied into ${step + 2}` : "tied, holds to the next step";
+    const on = gestures.isOn(step);
+    const tie = gestures.tieOf(step);
+    const hint =
+      tie === "bridge" ? `Step ${step + 1}: tied into ${step + 2}` : tie === "open" ? `Step ${step + 1}: tied, holds to the next step` : undefined;
     return (
-      <div key={step} className={cellClass(step)} style={{ width: CELL_W }} data-hint={tied ? `Step ${step + 1}: ${into}` : undefined}>
-        <div className={`sequencer-editor__gate${on ? " sequencer-editor__gate--on" : ""}${tied ? " sequencer-editor__gate--tied" : ""}`} />
-      </div>
+      <SequencerStepCell
+        key={step}
+        row="gate"
+        className={cellClass(step)}
+        width={cellW}
+        height={GATE_ROW_H}
+        on={on}
+        tie={tie}
+        seamHint={gestures.hoverSeam === step ? `Tie into step ${step + 2}   [Click]: tie` : undefined}
+        hint={hint}
+      />
     );
   }
 
-  function renderValueCell(row: ValueRow, step: number) {
+  // Pitch shows what plays, the drawn value as a ghost.
+  function stepText(row: ValueRow, step: number): { value: number | null; ghost: number | null; text: string } {
     const spec = ROW_SPECS[row];
-    const note = findStep(notes, step, stepLengthBeats);
-    if (!note) return <div key={step} className={cellClass(step)} style={{ width: CELL_W }} />;
-    const drawn = preview?.row === row ? (preview.values as Map<number, number>).get(step) : undefined;
-    const value = drawn ?? spec.get(note, stepLengthBeats);
-    if (spec.display === "label") {
-      return (
-        <div key={step} className={cellClass(step)} style={{ width: CELL_W }} data-hint={`Step ${step + 1}: ${spec.format(value)}`}>
-          <span className="sequencer-editor__cell-label">{CONDITION_SHORT[value] ?? ""}</span>
-        </div>
-      );
-    }
-    const span = spec.max - spec.min;
-    // Bipolar bars grow from zero.
-    const zero = spec.bipolar ? (0 - spec.min) / span : 0;
-    const bar = (v: number, extra = "") => {
-      const pos = (v - spec.min) / span;
-      return (
-        <div
-          className={`sequencer-editor__bar sequencer-editor__bar--${row}${extra}`}
-          style={{ bottom: `${Math.min(zero, pos) * 100}%`, height: `${Math.max(Math.abs(pos - zero), 0.02) * 100}%` }}
-        />
-      );
-    };
-    const played = row === "pitch" ? playedStepOffset(value, pitchMod, scaleIntervals) : value;
-    const hint = played !== value ? `${spec.format(value)} > ${spec.format(played)}` : spec.format(value);
+    const raw = gestures.isOn(step) ? gestures.shownValue(row, step) : null;
+    if (raw === null) return { value: null, ghost: null, text: "" };
+    const played = row === "pitch" ? playedStepOffset(raw, pitchMod, scaleIntervals) : raw;
+    const text = played !== raw ? `${spec.format(raw)} > ${spec.format(played)}` : spec.format(raw);
+    return { value: played, ghost: played !== raw ? raw : null, text };
+  }
+
+  function renderValueCell(row: ValueRow, step: number) {
+    const view = viewRangeFor(row);
+    const { value, ghost, text } = stepText(row, step);
     return (
-      <div key={step} className={cellClass(step)} style={{ width: CELL_W }} data-hint={`Step ${step + 1}: ${hint}`}>
-        {played !== value && bar(value, " sequencer-editor__bar--ghost")}
-        {bar(played)}
-      </div>
+      <SequencerStepCell
+        key={step}
+        row={row}
+        className={cellClass(step)}
+        width={cellW}
+        height={rowHeight(row)}
+        value={value}
+        ghost={ghost}
+        viewMin={view.min}
+        viewMax={view.max}
+        hint={value === null ? undefined : `Step ${step + 1}: ${text}`}
+      />
     );
   }
 
@@ -511,8 +450,8 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     if (row !== targetRow) return null;
     const spec = ROW_SPECS[row];
     const { min, max } = minMax[row];
-    const left = range.from * CELL_W;
-    const width = rangeLength * CELL_W;
+    const left = range.from * cellW;
+    const width = rangeLength * cellW;
     return [min, max].map((v, i) => (
       <div
         key={i}
@@ -521,6 +460,13 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
       />
     ));
   }
+
+  const hover = gestures.hover;
+  let readout = "";
+  if (gestures.hoverSeam !== null) readout = `Tie into step ${gestures.hoverSeam + 2}`;
+  else if (hover && hover.row !== "gate" && gestures.isOn(hover.step)) {
+    readout = `Step ${hover.step + 1}  ${ROW_LABELS[hover.row]} ${stepText(hover.row, hover.step).text}`;
+  } else if (hover) readout = `Step ${hover.step + 1}  ${gestures.isOn(hover.step) ? "on" : "off"}`;
 
   const targetName = ROW_LABELS[targetRow];
   const valueSpec = targetRow === "gate" ? null : ROW_SPECS[targetRow];
@@ -533,9 +479,13 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     <div ref={rootRef} tabIndex={-1} onKeyDown={handleKeyDown} className="curve-lfo-editor sequencer-editor">
       <DockHeader
         meta={
-          <span>
-            {numSteps} {numSteps === 1 ? "step" : "steps"}
-          </span>
+          readout ? (
+            <span className="sequencer-editor__readout">{readout}</span>
+          ) : (
+            <span>
+              {numSteps} {numSteps === 1 ? "step" : "steps"}
+            </span>
+          )
         }
         tools={
           <>
@@ -727,15 +677,16 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
       </div>
 
       <div ref={frameRef} onWheel={scrollSideways} className="nowheel node-editor-chrome__scroll-frame sequencer-editor__scroll">
-        <div className="sequencer-editor__grid" style={{ width: LABEL_W + numSteps * CELL_W, height: gridHeight }}>
+        <SequencerStepMenu gestures={gestures} note={menuNote}>
+        <div ref={setGridRef} className="sequencer-editor__grid" style={{ width: LABEL_W + numSteps * cellW, height: gridHeight }}>
           <div className="sequencer-editor__row sequencer-editor__row--ruler" style={{ height: RULER_H }}>
             <div className="sequencer-editor__label sequencer-editor__label--ruler" style={{ width: LABEL_W }} />
-            <div className="sequencer-editor__strip sequencer-editor__ruler" onPointerDown={beginSelect} data-hint="[Drag]: select steps   [←/→]: move selection   [Shift+←/→]: resize   [Alt+←/→]: shift steps   [↑/↓]: target row   [Esc]: all steps again">
+            <div className="sequencer-editor__strip sequencer-editor__ruler" onPointerDown={beginSelect} onContextMenu={(e) => e.preventDefault()} data-hint="[Drag]: select steps   [←/→]: move selection   [Shift+←/→]: resize   [Alt+←/→]: shift steps   [↑/↓]: target row   [Esc]: all steps again">
               {Array.from({ length: numSteps }, (_, step) => (
                 <div
                   key={step}
                   className={`sequencer-editor__tick${isBarStart(step) ? " sequencer-editor__tick--bar" : isBeatStart(step) ? " sequencer-editor__tick--beat" : ""}`}
-                  style={{ width: CELL_W }}
+                  style={{ width: cellW }}
                 >
                   {isBarStart(step) ? Math.round(beatOf(step) / BEATS_PER_BAR) + 1 : null}
                 </div>
@@ -750,17 +701,20 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
                 className={`sequencer-editor__label sequencer-editor__label--${row}${targetRow === row ? " sequencer-editor__label--target" : ""}`}
                 style={{ width: LABEL_W }}
                 onClick={() => setTargetRow(row)}
+                onContextMenu={(e) => e.preventDefault()}
                 data-hint={`${ROW_LABELS[row]}   [Click]: make it the target of Randomize, Reverse and Invert`}
               >
                 {SHORT_LABELS[row]}
               </button>
               <div
+                ref={(el) => {
+                  stripRefs.current[row] = el;
+                }}
                 className="sequencer-editor__strip"
-                onPointerDown={(e) =>
-                  row === "gate" ? beginGatePaint(e) : row === "condition" ? pressCondition(e) : beginValueDraw(e, row)
-                }
-                onClick={row === "condition" ? cycleConditionAt : undefined}
-                onDoubleClick={row === "condition" ? resetConditionAt : undefined}
+                onPointerDown={gestures.onPointerDown}
+                onPointerMove={gestures.onPointerMove}
+                onPointerLeave={gestures.onPointerLeave}
+                onDoubleClick={gestures.onDoubleClick}
               >
                 {Array.from({ length: numSteps }, (_, step) => (row === "gate" ? renderGateCell(step) : renderValueCell(row, step)))}
                 {row !== "gate" && renderGuides(row)}
@@ -768,10 +722,20 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
             </div>
           ))}
 
+          {gestures.edit.editing && gestures.editTarget && (
+            <div
+              className="sequencer-lane__edit"
+              style={{ left: LABEL_W + gestures.editTarget.step * cellW, top: rowTop(gestures.editTarget.row) + 2 }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <KnobValueText edit={gestures.edit}>{null}</KnobValueText>
+            </div>
+          )}
+
           {selection && (
             <div
               className="sequencer-editor__selection-band"
-              style={{ left: LABEL_W + range.from * CELL_W, width: rangeLength * CELL_W, height: gridHeight }}
+              style={{ left: LABEL_W + range.from * cellW, width: rangeLength * cellW, height: gridHeight }}
             />
           )}
 
@@ -779,7 +743,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
             numSteps={numSteps}
             patternLengthBeats={patternLengthBeats}
             rowCount={1}
-            cellPx={CELL_W}
+            cellPx={cellW}
             rowPx={gridHeight}
             labelWidthPx={LABEL_W}
             stepLengthBeats={stepLengthBeats}
@@ -788,6 +752,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
             stepNodeId={forward ? undefined : nodeId}
           />
         </div>
+        </SequencerStepMenu>
       </div>
     </div>
   );

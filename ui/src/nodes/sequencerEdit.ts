@@ -141,6 +141,27 @@ export const ROW_SPECS: Record<ValueRow, ValueRowSpec> = {
   },
 };
 
+export interface ViewRange {
+  min: number;
+  max: number;
+}
+
+// Full spec range everywhere, so a drag reaches every value.
+export function viewRangeFor(row: ValueRow): ViewRange {
+  return { min: ROW_SPECS[row].min, max: ROW_SPECS[row].max };
+}
+
+export function fractionOf(value: number, view: ViewRange): number {
+  return view.max > view.min ? clamp((value - view.min) / (view.max - view.min), 0, 1) : 0;
+}
+
+/** Value at a 0..1 height. Segments light by pointer height. */
+export function valueAtFraction(row: ValueRow, f: number, view: ViewRange): number {
+  const t = clamp(f, 0, 1);
+  if (ROW_SPECS[row].display === "segments") return clamp(Math.ceil(t * view.max), view.min, view.max);
+  return Math.round(view.min + t * (view.max - view.min));
+}
+
 // Dropped at default, keeping old steps byte-identical.
 function withField(
   n: MidiNoteDescriptor,
