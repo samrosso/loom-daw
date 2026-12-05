@@ -12,6 +12,8 @@
  */
 import {
   useCallback,
+  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,6 +22,7 @@ import {
 } from "react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
+import { chipButtonClass } from "@/lib/buttonStyles";
 import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
 import { useLiveValue } from "@/live/useLive";
 import { DockHeader } from "@/dock/dockSlots";
@@ -94,7 +97,12 @@ import { seamNear, useStepGestures, type StepGeometry } from "@/nodes/useStepGes
 import { KnobValueText } from "@/lib/knob/Knob";
 import type { MidiNoteDescriptor } from "@/types";
 
-const CELL_W = 26;
+// Cell width bounds; Fit picks within them.
+const MIN_CELL_W = 14;
+const MAX_CELL_W = 96;
+const DEFAULT_CELL_W = 26;
+// Right of the grid, for the row knobs.
+const TAIL_W = 0;
 // Matches Piano Roll's keyboard column.
 const LABEL_W = 52;
 const RULER_H = 20;
@@ -177,17 +185,49 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const pointerDrag = usePointerDrag();
   const stripRefs = useRef<Partial<Record<SequencerRow, HTMLDivElement | null>>>({});
 
-  // Value rows fill the panel height.
-  const [frameHeight, setFrameHeight] = useState(0);
+  // Value rows fill the panel height, cells its width.
+  const [frameSize, setFrameSize] = useState({ w: 0, h: 0 });
+  const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
   const frameRef = useCallback((el: HTMLDivElement | null) => {
     observerRef.current?.disconnect();
     observerRef.current = null;
+    setFrameEl(el);
     if (!el) return;
-    const observer = new ResizeObserver(() => setFrameHeight(el.clientHeight));
+    const observer = new ResizeObserver(() => setFrameSize({ w: el.clientWidth, h: el.clientHeight }));
     observer.observe(el);
     observerRef.current = observer;
   }, []);
+  const zoomCellW = useSequencerView((s) => s.cellW[nodeId]);
+  const setCellW = useSequencerView((s) => s.setCellW);
+  const zoomRef = useRef({ cellW: MIN_CELL_W });
+  const pendingScroll = useRef<number | null>(null);
+
+  // Ctrl+wheel zooms time around the pointer, as Piano Roll.
+  useEffect(() => {
+    if (!frameEl) return;
+    const el = frameEl;
+    function onWheel(e: WheelEvent) {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const cur = zoomRef.current.cellW;
+      const px = Math.max(0, e.clientX - el.getBoundingClientRect().left - LABEL_W);
+      const pos = (px + el.scrollLeft) / cur;
+      const next = clamp(Math.round(cur * Math.exp(-e.deltaY * 0.0015)), MIN_CELL_W, MAX_CELL_W);
+      if (next === cur) return;
+      pendingScroll.current = Math.max(0, pos * next - px);
+      setCellW(nodeId, next);
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [frameEl, nodeId, setCellW]);
+
+  useLayoutEffect(() => {
+    if (pendingScroll.current === null || !frameEl) return;
+    frameEl.scrollLeft = pendingScroll.current;
+    pendingScroll.current = null;
+  });
 
   const data = node.data;
   const notes = data.notes ?? [];
@@ -207,8 +247,11 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const numSteps = numStepsFromPatternLength(patternLengthBeats, stepLengthBeats);
   const range: StepRange = selection ? normalizeRange(selection, numSteps) : { from: 0, to: numSteps - 1 };
   const rangeLength = range.to - range.from + 1;
-  const cellW = CELL_W;
-  const valueRowHeight = fitValueRowHeight(frameHeight);
+  const fitting = zoomCellW === undefined;
+  const fitCellW = frameSize.w > 0 ? clamp(Math.floor((frameSize.w - LABEL_W - TAIL_W) / numSteps), MIN_CELL_W, MAX_CELL_W) : DEFAULT_CELL_W;
+  const cellW = zoomCellW ?? fitCellW;
+  zoomRef.current.cellW = cellW;
+  const valueRowHeight = fitValueRowHeight(frameSize.h);
   const rowHeight = (row: SequencerRow) => (row === "gate" ? GATE_ROW_H : valueRowHeight);
   const gridHeight = RULER_H + ALL_ROWS.reduce((h, r) => h + rowHeight(r), 0);
   const rowTop = (row: SequencerRow) => RULER_H + ALL_ROWS.slice(0, ALL_ROWS.indexOf(row)).reduce((h, r) => h + rowHeight(r), 0);
@@ -547,6 +590,15 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
                 <div className="dock-pop-note">Played pitches snap to this scale.</div>
               </DockPopSection>
             </DockMenu>
+            <button
+              type="button"
+              onClick={() => setCellW(nodeId, null)}
+              aria-pressed={fitting}
+              className={chipButtonClass(fitting ? "selected" : "neutral")}
+              data-hint="Fit every step in the width   [Ctrl]+[Wheel]: zoom time"
+            >
+              Fit
+            </button>
           </>
         }
       />
