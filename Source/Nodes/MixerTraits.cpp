@@ -27,6 +27,7 @@ void buildMixer (NodeDescriptor& d)
                            std::nullopt, true });
     d.params.push_back ({ MixerProcessor::recordArmParamBase + 2, "Rec 2", 0.0f, { 0.0f, 1.0f }, false,
                            std::nullopt, true });
+    d.params.push_back (MixerProcessor::makeOutputLevelParam());
 }
 
 void pollMixer (const NodePollContext& ctx)

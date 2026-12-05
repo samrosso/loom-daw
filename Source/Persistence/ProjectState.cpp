@@ -1892,9 +1892,9 @@ bool ProjectState::fromXmlString (const juce::String& xml)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: dropped " + juce::String (dropped)
                                   + " stale duplicate <Node> child(ren) - keeping the last of each id");
 
-    if (const auto added = addMissingMixerRecordParams(); added > 0)
+    if (const auto added = addMissingMixerParams(); added > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
-                                  + " Mixer record-arm param(s) missing from an older project");
+                                  + " Mixer param(s) missing from an older project");
 
     if (const auto converted = migrateLegacyParams (tree); converted > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: rewrote " + juce::String (converted)
@@ -2435,7 +2435,7 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
     return static_cast<int> (remaps.size());
 }
 
-int ProjectState::addMissingMixerRecordParams()
+int ProjectState::addMissingMixerParams()
 {
     int added = 0;
 
@@ -2459,6 +2459,12 @@ int ProjectState::addMissingMixerRecordParams()
             ParamDescriptor rec { MixerProcessor::recordArmParamBase + n, "Rec " + juce::String (n), 0.0f,
                                   { 0.0f, 1.0f }, false, std::nullopt, true };
             node.appendChild (paramDescriptorToVT (rec), nullptr);
+            ++added;
+        }
+
+        if (ids.count (MixerProcessor::outputLevelParamId) == 0)
+        {
+            node.appendChild (paramDescriptorToVT (MixerProcessor::makeOutputLevelParam()), nullptr);
             ++added;
         }
     }

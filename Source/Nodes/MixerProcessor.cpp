@@ -6,6 +6,13 @@
 namespace loom
 {
 
+ParamDescriptor MixerProcessor::makeOutputLevelParam()
+{
+    ParamDescriptor p { outputLevelParamId, "Output Level", 0.0f, { minLevelDb, maxLevelDb }, true };
+    p.resetValue = p.defaultValue;
+    return p;
+}
+
 MixerProcessor::MixerProcessor()
     : AudioProcessor (BusesProperties()
                            .withInput ("In", juce::AudioChannelSet::discreteChannels (maxInputs * 2))
@@ -17,6 +24,7 @@ MixerProcessor::MixerProcessor()
         gain.store (1.0f, std::memory_order_relaxed);
     appliedLevel.fill (1.0f);
     muteSwitchAt.fill (-1);
+    outputLevel.setCurrentAndTargetValue (1.0f);
 }
 
 void MixerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -36,6 +44,11 @@ void MixerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     for (auto& level : levels)
         level.prepare (sampleRate, samplesPerBlock);
+
+    appliedOutputGain = outputGain.load (std::memory_order_relaxed);
+    outputLevel.setCurrentAndTargetValue (appliedOutputGain);
+    outputLevel.prepare (sampleRate, samplesPerBlock);
+
     dbToGainScratch.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
     mixScratchL.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
     mixScratchR.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
@@ -118,6 +131,13 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     for (auto& level : levels)
         level.beginBlock();
 
+    if (const float g = outputGain.load (std::memory_order_relaxed); g != appliedOutputGain)
+    {
+        appliedOutputGain = g;
+        outputLevel.setTargetValue (g);
+    }
+    outputLevel.beginBlock();
+
     // DESIGN NOTE: pair-outer loop, from benchmarks.
     // Static pairs are one vectorized multiply-add.
     // Summing order keeps output bit-identical.
@@ -186,6 +206,27 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             }
         }
 
+        // Unity skips the multiply, keeping bit-identity.
+        const bool outputSettled = outputLevel.rampSamplesThisBlock() == 0
+                                   && outputLevel.getCurrentValue() == outputLevel.getTargetValue();
+        if (outputSettled)
+        {
+            const float g = outputLevel.getTargetValue();
+            if (g != 1.0f)
+            {
+                juce::FloatVectorOperations::multiply (accL, g, n);
+                juce::FloatVectorOperations::multiply (accR, g, n);
+            }
+        }
+        else
+        {
+            float* const gains = gainScratch.data();
+            for (int i = 0; i < n; ++i)
+                gains[i] = outputLevel.getNextValue();
+            juce::FloatVectorOperations::multiply (accL, gains, n);
+            juce::FloatVectorOperations::multiply (accR, gains, n);
+        }
+
         std::copy (accL, accL + n, channelData[0] + start);
         if (hasRight)
             std::copy (accR, accR + n, channelData[1] + start);
@@ -204,6 +245,13 @@ void MixerProcessor::setParamValue (uint32_t paramId, float value)
         // `value` is dB; stored gain is linear.
         const auto clampedDb = juce::jlimit (minLevelDb, maxLevelDb, value);
         levelGain[idx].store (juce::Decibels::decibelsToGain (clampedDb), std::memory_order_relaxed);
+        return;
+    }
+
+    if (paramId == outputLevelParamId)
+    {
+        const auto clampedDb = juce::jlimit (minLevelDb, maxLevelDb, value);
+        outputGain.store (juce::Decibels::decibelsToGain (clampedDb), std::memory_order_relaxed);
         return;
     }
 
@@ -228,6 +276,12 @@ void MixerProcessor::setParamValue (uint32_t paramId, float value)
 
 void MixerProcessor::setParamValueRamp (uint32_t paramId, const float* values, int numSamples)
 {
+    if (paramId == outputLevelParamId)
+    {
+        outputLevel.pushRampDecibels (values, numSamples, { minLevelDb, maxLevelDb, false });
+        return;
+    }
+
     if (paramId < 1 || paramId > (uint32_t) maxInputs)
     {
         ParameterizedNode::setParamValueRamp (paramId, values, numSamples);
@@ -249,6 +303,8 @@ void MixerProcessor::setParamModulated (uint32_t paramId, int mode)
 {
     if (paramId >= 1 && paramId <= (uint32_t) maxInputs)
         levels[(size_t) (paramId - 1)].setModulationMode (mode);
+    else if (paramId == outputLevelParamId)
+        outputLevel.setModulationMode (mode);
 }
 
 bool MixerProcessor::prepareChannelTake (int pairIndex, const juce::File& file)

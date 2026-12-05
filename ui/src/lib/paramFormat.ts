@@ -238,7 +238,7 @@ const DRUM_PAD_FORMATS: Record<string, ParamFormat> = {
 export function paramFormatFor(kind: string | undefined, name: string): ParamFormat {
   if (!kind) return "number";
   // Mixer channels "Level N" grow at runtime.
-  if (kind === "mixer" && name.startsWith("Level")) return "db";
+  if (kind === "mixer" && (name.startsWith("Level") || name === "Output Level")) return "db";
   if (kind === "drumKit") return DRUM_PAD_FORMATS[name.split(" ").pop() ?? ""] ?? "number";
   // Backend "Band N Freq", or ParametricEqNode.tsx's short "Freq".
   if (kind === "parametricEq") {

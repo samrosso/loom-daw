@@ -401,9 +401,9 @@ private:
     // Returns how many it dropped.
     int dropDuplicateNodeChildren();
 
-    // Adds "Rec N" params to old Mixers. Not undoable.
-    // Returns how many it added.
-    int addMissingMixerRecordParams();
+    // Adds "Rec N" and Output Level to old Mixers.
+    // Not undoable. Returns how many it added.
+    int addMissingMixerParams();
 
     void setParamImpl (NodeId nodeId, uint32_t paramId, float value);
     [[nodiscard]] bool isViewStateParamOf (NodeId nodeId, uint32_t paramId) const;

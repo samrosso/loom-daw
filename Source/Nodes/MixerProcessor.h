@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Graph/GraphTypes.h"
 #include "ModulatableParam.h"
 #include "ParameterizedNode.h"
 #include "StereoTakeWriter.h"
@@ -35,6 +36,9 @@ public:
     // ProjectController opens files, so restores never record.
     static constexpr uint32_t recordArmParamBase = 200;
 
+    // Post-mix gain, same dB range as Level.
+    static constexpr uint32_t outputLevelParamId = 300;
+
     // Fixed 24-bit for every channel take.
     static constexpr int recordBitsPerSample = 24;
 
@@ -42,6 +46,9 @@ public:
     // The -60 floor matches the meters. Mute silences.
     static constexpr float minLevelDb = -60.0f;
     static constexpr float maxLevelDb = 3.0f;
+
+    // Shared by buildDescriptor and the old-project migration.
+    static ParamDescriptor makeOutputLevelParam();
 
     MixerProcessor();
 
@@ -108,6 +115,11 @@ private:
 
     // Knob gain. Message writes, audio reads.
     std::array<std::atomic<float>, maxInputs> levelGain;
+
+    // Same split as levels: atomic in, audio applies.
+    ModulatableParam outputLevel;
+    std::atomic<float> outputGain { 1.0f };
+    float appliedOutputGain = 1.0f;
 
     // Bit 0 muted, bit 1 at next bar.
     // One atomic keeps them consistent.

@@ -122,7 +122,7 @@ private:
         const auto* mixerDesc = controller.getGraphModel().getNodeDescriptor (mixer);
         expect (mixerDesc != nullptr, "mixer node should exist in GraphModel");
         expectEquals (mixerDesc->ports.size(), (size_t) 3, "mixer should have 2 inputs + 1 output");
-        expectEquals (mixerDesc->params.size(), (size_t) 6, "mixer should have 2 level params + 2 mute params + 2 rec params");
+        expectEquals (mixerDesc->params.size(), (size_t) 7, "mixer should have 2 Level + 2 Mute + 2 Rec + Output Level");
     }
 
     void runRemoveNodeTest()
@@ -458,7 +458,7 @@ private:
             { return p.kind == PortKind::Audio && p.direction == PortDirection::In; });
         };
         expectEquals (countAudioIn (*desc), 2, "should be down to 2 inputs");
-        expectEquals (desc->params.size(), (size_t) 6, "back down to 2 Level + 2 Mute + 2 Rec params");
+        expectEquals (desc->params.size(), (size_t) 7, "back down to 2 Level + 2 Mute + 2 Rec + Output Level");
 
         // Input 1 keeps its id and name.
         const auto port1 = std::find_if (desc->ports.begin(), desc->ports.end(),

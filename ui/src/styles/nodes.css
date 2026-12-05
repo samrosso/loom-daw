@@ -667,7 +667,75 @@ input.device-node__depth-readout {
 
 .mixer-node__output {
   border-top: 1px solid var(--loom-node-rule);
-  padding-top: var(--loom-space-xs);
+}
+
+.mixer-node__output-title {
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-text-strong));
+}
+
+/* Knob left, viz panel right, on the zone tint. */
+.mixer-node__zone {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+  border-top: 1px solid var(--loom-node-rule-soft);
+  background-color: var(--loom-node-zone-bg);
+  padding-inline: var(--loom-node-pad-x);
+  padding-block: var(--loom-space-sm);
+}
+
+/* Fixed, so panels line up across rows. */
+.mixer-node__knob {
+  width: 3rem;
+  flex-shrink: 0;
+}
+
+.mixer-node__panel {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+}
+
+/* Held peak and clip LED sit above the bar.
+   Doubled class outranks .channel-db-meter, declared later. */
+.mixer-node__meter.channel-db-meter {
+  flex-direction: column-reverse;
+  gap: var(--loom-space-2xs);
+}
+
+.mixer-node__meter .channel-db-meter__footer {
+  justify-content: flex-end;
+}
+
+.mixer-node__meter .channel-db-meter__held-value {
+  width: 4.5em;
+}
+
+.mixer-node__meter .channel-db-meter__track {
+  height: 0.5rem;
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+.mixer-node__scale {
+  position: relative;
+  height: 1lh;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-faint));
+}
+
+.mixer-node__scale-mark {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.mixer-node__scale-mark:first-child {
+  transform: none;
 }
 
 /* === OutputNode.tsx === */

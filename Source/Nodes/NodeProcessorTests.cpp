@@ -231,6 +231,12 @@ private:
         // Proves ports read distinct channel ranges.
         expectWithinAbsoluteError (rms, sineRms (0.4f), 0.01f,
                                    "muting input 2 should leave exactly input 1's level");
+
+        param->setParamValue (MixerProcessor::outputLevelParamId, -6.0f);
+        const auto scaled = runSettled (graph);
+        expectWithinAbsoluteError (scaled.getRMSLevel (0, 0, blockSize),
+                                   sineRms (0.4f) * juce::Decibels::decibelsToGain (-6.0f), 0.01f,
+                                   "Output Level should scale the summed mix");
     }
 
     /**

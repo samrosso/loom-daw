@@ -292,11 +292,14 @@ export function ChannelDbMeter({
   source,
   gain = 1,
   disabledTitle,
+  markerDb,
   className = "",
 }: {
   source: ChannelSource;
   // Mixer scales the pre-fader tap by Level/Mute.
   gain?: number;
+  // Set-level tick, taller than the hold tick.
+  markerDb?: number;
   // Tooltip when there is no live edge.
   disabledTitle?: string;
   className?: string;
@@ -341,6 +344,10 @@ export function ChannelDbMeter({
         }
         ctx.fillStyle = tokenColor("neutral-50");
         ctx.fillRect(Math.max(track.x, track.x + dbToPct(heldPeakDb) * track.w - 1), track.y, 1, track.h);
+        if (markerDb !== undefined) {
+          ctx.fillStyle = tokenColor("neutral-300");
+          ctx.fillRect(Math.max(track.x, track.x + dbToPct(markerDb) * track.w - 1), track.y - 2, 1, track.h + 4);
+        }
       }
 
       if (led.w > 0) {
@@ -375,7 +382,7 @@ export function ChannelDbMeter({
   // A changed gain needs an immediate redraw.
   useLayoutEffect(() => {
     invalidate();
-  }, [gain, invalidate]);
+  }, [gain, markerDb, invalidate]);
 
   // Written on hover, avoiding per-tick DOM writes.
   const refreshTitle = (el: HTMLDivElement) => {

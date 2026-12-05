@@ -5,14 +5,15 @@
  * Port ids and channels derive from port position.
  * So removing a non-last input renumbers later ones.
  * Level is a dB fader, -60..+3dB.
+ * Output Level scales the sum; its meter is post-gain.
  * Input meters apply Level and Mute client-side.
  * The edge tap sits upstream of that gain.
  */
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, edgeChannelSource } from "@/nodes/meterShared";
+import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ChannelDbMeter, dbToPct, edgeChannelSource } from "@/nodes/meterShared";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
@@ -25,6 +26,9 @@ const MUTE_PARAM_BASE = 100;
 
 // Source/Nodes/MixerProcessor.h's MixerProcessor::recordArmParamBase.
 const RECORD_PARAM_BASE = 200;
+
+// Source/Nodes/MixerProcessor.h's MixerProcessor::outputLevelParamId.
+const OUTPUT_LEVEL_PARAM_ID = 300;
 
 // Matches MixerProcessor::maxInputs and a fresh Mixer's two.
 const MAX_INPUTS = 16;
@@ -49,6 +53,7 @@ function MixerChannelMeter({
   disabledTitle,
   gainDb,
   muted,
+  markerDb,
 }: {
   edgeId: number | undefined;
   disabledTitle: string;
@@ -56,14 +61,74 @@ function MixerChannelMeter({
   // Undefined for the output edge, already post-gain.
   gainDb?: number;
   muted?: boolean;
+  markerDb?: number;
 }) {
   const gain = muted ? 0 : gainDb === undefined ? 1 : Math.pow(10, gainDb / 20);
 
   return (
     <ChannelDbMeter
+      className="mixer-node__meter"
       source={edgeChannelSource(edgeId)}
       gain={gain}
+      markerDb={markerDb}
       disabledTitle={edgeId === undefined ? disabledTitle : undefined}
+    />
+  );
+}
+
+// Linear in dB. -48 would collide with -60.
+const SCALE_MARKS_DB = [-60, -36, -24, -12, 0];
+
+function MixerDbScale() {
+  return (
+    <div className="mixer-node__scale" aria-hidden="true">
+      {SCALE_MARKS_DB.map((db) => (
+        <span key={db} className="mixer-node__scale-mark" style={{ left: `${dbToPct(db) * 100}%` }}>
+          {db}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// Knob beside a viz panel: meter, then dB scale.
+function MixerLevelZone({ knob, meter }: { knob: React.ReactNode; meter: React.ReactNode }) {
+  return (
+    <div className="mixer-node__zone">
+      {knob && <div className="mixer-node__knob">{knob}</div>}
+      <div className="mixer-node__panel node-box__visualizer">
+        {meter}
+        <MixerDbScale />
+      </div>
+    </div>
+  );
+}
+
+function MixerLevelKnob({
+  nodeId,
+  param,
+  canExposeToGroup,
+}: {
+  nodeId: number;
+  param: ParamDescriptor;
+  canExposeToGroup: boolean;
+}) {
+  return (
+    <ParamKnob
+      nodeId={nodeId}
+      paramId={param.id}
+      name="Level"
+      format="db"
+      value={param.value}
+      rangeStart={param.rangeStart}
+      rangeEnd={param.rangeEnd}
+      resetValue={param.resetValue}
+      stepped={param.stepped}
+      logarithmic={param.logarithmic}
+      mappedControlPort={param.mappedControlPort}
+      kind="mixer"
+      exposedToGroup={param.exposedToGroup}
+      canExposeToGroup={canExposeToGroup}
     />
   );
 }
@@ -320,6 +385,9 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
   const outputPort = outputs[0];
   const outputEdgeId = outputPort ? edgeIdForOutput(outputPort.id) : undefined;
+  const outputParam = byId(OUTPUT_LEVEL_PARAM_ID);
+  const outputModPort = portForMappedControl(outputParam, portById);
+  const canExpose = data.parentGroupId !== 0;
 
   return (
     <div className={`mixer-node node-box ${selected ? "node-box--selected" : ""}`}>
@@ -353,39 +421,18 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               {/* The mod port sits under its audio input. */}
               {modPort && <PortRow port={modPort} id={String(modPort.id)} />}
 
-              {/* Level knob row with post-fader meter. */}
-              {levelParam ? (
-                <div className="node-list__inset">
-                  <ParamKnob
-                    layout="row"
-                    trail={
-                      <MixerChannelMeter
-                        edgeId={edgeId}
-                        disabledTitle="No input connected"
-                        gainDb={levelParam.value}
-                        muted={muteParam !== undefined && muteParam.value >= 0.5}
-                      />
-                    }
-                    nodeId={nodeId}
-                    paramId={levelParam.id}
-                    name="Level"
-                    value={levelParam.value}
-                    rangeStart={levelParam.rangeStart}
-                    rangeEnd={levelParam.rangeEnd}
-                    resetValue={levelParam.resetValue}
-                    stepped={levelParam.stepped}
-                    logarithmic={levelParam.logarithmic}
-                    mappedControlPort={levelParam.mappedControlPort}
-                    kind="mixer"
-                    exposedToGroup={levelParam.exposedToGroup}
-                    canExposeToGroup={data.parentGroupId !== 0}
+              <MixerLevelZone
+                knob={levelParam && <MixerLevelKnob nodeId={nodeId} param={levelParam} canExposeToGroup={canExpose} />}
+                meter={
+                  <MixerChannelMeter
+                    edgeId={edgeId}
+                    disabledTitle="No input connected"
+                    gainDb={levelParam?.value}
+                    muted={muteParam !== undefined && muteParam.value >= 0.5}
+                    markerDb={levelParam?.value}
                   />
-                </div>
-              ) : (
-                <div className="node-list__inset">
-                  <MixerChannelMeter edgeId={edgeId} disabledTitle="No input connected" />
-                </div>
-              )}
+                }
+              />
             </div>
           );
         })}
@@ -404,14 +451,29 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="mixer-node__output">
-        {outputs.map((p) => (
-          <PortRow key={p.id} port={p} id={String(p.id)} />
-        ))}
-        <div className="node-list__inset">
-          <ParamGroup title="Output">
-            <MixerChannelMeter edgeId={outputEdgeId} disabledTitle="Not connected" />
-          </ParamGroup>
+        <div className="mixer-node__input-header">
+          <span className="truncate-fill mixer-node__output-title">Output</span>
+          {outputPort && (
+            <>
+              <span className="mixer-node__output-port">{outputPort.name}</span>
+              {!isOverview && (
+                <Handle
+                  id={String(outputPort.id)}
+                  type="source"
+                  position={Position.Right}
+                  data-port-kind="audio"
+                  className="mixer-node__handle port-handle"
+                  style={{ "--port-color": PORT_COLORS.audio } as React.CSSProperties}
+                />
+              )}
+            </>
+          )}
         </div>
+        {outputModPort && <PortRow port={outputModPort} id={String(outputModPort.id)} />}
+        <MixerLevelZone
+          knob={outputParam && <MixerLevelKnob nodeId={nodeId} param={outputParam} canExposeToGroup={canExpose} />}
+          meter={<MixerChannelMeter edgeId={outputEdgeId} disabledTitle="Not connected" markerDb={outputParam?.value} />}
+        />
       </div>
     </div>
   );
