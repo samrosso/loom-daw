@@ -70,6 +70,7 @@ import {
   VALUE_ROWS,
   clearRange,
   copyRange,
+  cycleCondition,
   duplicateRange,
   euclidGates,
   invertRow,
@@ -403,6 +404,25 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     );
   }
 
+  // Condition is cycled, never drawn.
+  function cycleConditionAt(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    focusPanel();
+    setTargetRow("condition");
+    if (e.detail >= 2) return;
+    const step = stepAt(e.currentTarget.getBoundingClientRect(), e.clientX);
+    const note = findStep(notes, step, stepLengthBeats);
+    if (note) commit(setRowValues(notes, "condition", new Map([[step, cycleCondition(note, e.shiftKey ? -1 : 1)]]), stepLengthBeats));
+  }
+
+  function resetConditionAt(e: React.MouseEvent<HTMLDivElement>) {
+    const step = stepAt(e.currentTarget.getBoundingClientRect(), e.clientX);
+    if (findStep(notes, step, stepLengthBeats)) {
+      commit(setRowValues(notes, "condition", new Map([[step, ROW_SPECS.condition.defaultValue]]), stepLengthBeats));
+    }
+  }
+
   const scopeText = selection
     ? range.from === range.to
       ? `Step ${range.from + 1}`
@@ -713,7 +733,13 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
               >
                 {SHORT_LABELS[row]}
               </button>
-              <div className="sequencer-editor__strip" onPointerDown={(e) => (row === "gate" ? beginGatePaint(e) : beginValueDraw(e, row))}>
+              <div
+                className="sequencer-editor__strip"
+                onPointerDown={(e) =>
+                  row === "gate" ? beginGatePaint(e) : row === "condition" ? cycleConditionAt(e) : beginValueDraw(e, row)
+                }
+                onDoubleClick={row === "condition" ? resetConditionAt : undefined}
+              >
                 {Array.from({ length: numSteps }, (_, step) => (row === "gate" ? renderGateCell(step) : renderValueCell(row, step)))}
                 {row !== "gate" && renderGuides(row)}
               </div>

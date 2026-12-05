@@ -25,7 +25,7 @@ import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import { PianoRollPlayhead } from "@/nodes/pianoRollShared";
 import { KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { CONDITION_LABELS, CONDITION_SHORT, clamp, findStep, isTied, snapOffset } from "@/nodes/sequencerShared";
-import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, paintGates, setRowValues, toggleTie, type ValueRow } from "@/nodes/sequencerEdit";
+import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, cycleCondition, paintGates, setRowValues, toggleTie, type ValueRow } from "@/nodes/sequencerEdit";
 import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
 import type { MidiNoteDescriptor } from "@/types";
 
@@ -464,11 +464,9 @@ function SequencerLaneImpl({
       beginGatePaint(step, g);
     } else if (spec.display === "label") {
       // Condition: click cycles, no drawing.
-      const current = stored[step];
-      if (current === null || e.detail >= 2) return;
-      const count = spec.max - spec.min + 1;
-      const next = spec.min + ((current - spec.min + (e.shiftKey ? -1 : 1) + count) % count);
-      commitValues(lens, new Map([[step, next]]));
+      const note = findStep(notes, step, stepLengthBeats);
+      if (!note || e.detail >= 2) return;
+      commitValues(lens, new Map([[step, cycleCondition(note, e.shiftKey ? -1 : 1)]]));
     } else if (e.detail < 2) {
       // Second click is double-click, handled by Reset.
       beginValueDraw(step, e.clientY, e.shiftKey, g);
