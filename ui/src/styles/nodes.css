@@ -4025,7 +4025,26 @@ button.sequencer-editor__label--target:hover {
 /* === SamplerNode.tsx === */
 
 .sampler-node {
-  width: var(--loom-node-width-lg);
+  width: var(--loom-node-width-xl);
+}
+
+/* Flex, so the base grid's full-row span is moot. */
+.sampler-node__body {
+  display: flex;
+  gap: var(--loom-node-pad-x);
+}
+
+.sampler-node__col {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: var(--loom-node-gap);
+}
+
+.sampler-node__col + .sampler-node__col {
+  border-left: 1px solid var(--loom-node-rule-soft);
+  padding-left: var(--loom-node-pad-x);
 }
 
 .sampler-node__picker-row {

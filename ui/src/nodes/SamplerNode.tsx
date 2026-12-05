@@ -59,7 +59,7 @@ const LOOP_HANDLE_BAND = 14;
 const MARKER_HIT_RADIUS = 8;
 
 const WAVEFORM_WIDTH = 232;
-const WAVEFORM_HEIGHT = VIZ_HEIGHT.standard;
+const WAVEFORM_HEIGHT = VIZ_HEIGHT.meter;
 const WAVEFORM_MARGIN = 2; // keeps full peaks off the frame
 
 // Envelope is unipolar: bottom silent, top full.
@@ -593,69 +593,30 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      {/* Loading rebuilds the node, so hidden here. */}
-      {!isOverview && (
-        <div className="sampler-node__picker-wrap node-box__params">
-          <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
-        </div>
-      )}
+      <div className="sampler-node__body node-box__params">
+        <div className="sampler-node__col">
+          {/* Loading rebuilds the node, so hidden here. */}
+          {!isOverview && (
+            <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
+          )}
 
-      {data.samplePath && (
-        <div className="sampler-node__waveform-wrap node-box__params">
-          <SamplerWaveform
-            nodeId={nodeId}
-            samplePath={data.samplePath}
-            attackMs={attackValue}
-            decayMs={decayValue}
-            sustainLevel={sustainValue}
-            releaseMs={releaseValue}
-            markers={{ start: startParam, end: endParam, loopStart: loopStartParam, loopEnd: loopEndParam }}
-            oneShot={isOneShot}
-            looping={isLooping}
-            reversed={isReversed}
-            loopFadeMs={isLoopFading ? (loopFadeTimeParam?.value ?? 0) : 0}
-          />
-        </div>
-      )}
+          {data.samplePath && (
+            <SamplerWaveform
+              nodeId={nodeId}
+              samplePath={data.samplePath}
+              attackMs={attackValue}
+              decayMs={decayValue}
+              sustainLevel={sustainValue}
+              releaseMs={releaseValue}
+              markers={{ start: startParam, end: endParam, loopStart: loopStartParam, loopEnd: loopEndParam }}
+              oneShot={isOneShot}
+              looping={isLooping}
+              reversed={isReversed}
+              loopFadeMs={isLoopFading ? (loopFadeTimeParam?.value ?? 0) : 0}
+            />
+          )}
 
-      <div className="sampler-node__params node-box__params">
-        <ParamGroup
-          title="Sample"
-          extra={
-            reverseParam && (
-              <ParamToggle nodeId={nodeId} param={reverseParam} label="Reverse" title="Play the sample backwards" />
-            )
-          }
-        >
-          {startParam && <ParamKnob {...paramKnobProps(startParam)} />}
-          {endParam && <ParamKnob {...paramKnobProps(endParam)} />}
-          {tuneParam && <ParamKnob {...paramKnobProps(tuneParam)} />}
-          {oneShotParam && <ParamKnob {...paramKnobProps(oneShotParam)} />}
-        </ParamGroup>
-
-        <ParamGroup title="Play">
-          {rootParam && <ParamKnob {...paramKnobProps(rootParam)} />}
-          {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
-          {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
-        </ParamGroup>
-
-        {isOneShot ? (
-          <ParamGroup
-            title="Fades"
-            extra={gateParam && <ParamSwitch nodeId={nodeId} param={gateParam} choices={TRIGGER_CHOICES} />}
-          >
-            {attackParam && <ParamKnob {...paramKnobProps(attackParam)} name="Fade In" format="ms" />}
-            {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} name="Fade Out" format="ms" />}
-          </ParamGroup>
-        ) : (
-          <>
-            <ParamGroup title="Envelope">
-              {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
-              {decayParam && <ParamKnob {...paramKnobProps(decayParam)} />}
-              {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
-              {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
-            </ParamGroup>
-
+          {!isOneShot && (
             <ParamGroup
               title="Loop"
               extra={
@@ -680,13 +641,61 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 <ParamKnob {...paramKnobProps(loopFadeTimeParam)} />
               )}
             </ParamGroup>
-          </>
-        )}
+          )}
 
-        <ParamGroup title="Output">
-          {gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
-          {panParam && <ParamKnob {...paramKnobProps(panParam)} />}
-        </ParamGroup>
+          <ParamGroup title="Output">
+            {gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
+            {panParam && <ParamKnob {...paramKnobProps(panParam)} />}
+          </ParamGroup>
+        </div>
+
+        <div className="sampler-node__col">
+          <ParamGroup
+            title="Sample"
+            extra={
+              <>
+                {oneShotParam && (
+                  <ParamToggle
+                    nodeId={nodeId}
+                    param={oneShotParam}
+                    label="One-Shot"
+                    title="Play through with Fade In and Fade Out only"
+                  />
+                )}
+                {reverseParam && (
+                  <ParamToggle nodeId={nodeId} param={reverseParam} label="Reverse" title="Play the sample backwards" />
+                )}
+              </>
+            }
+          >
+            {startParam && <ParamKnob {...paramKnobProps(startParam)} />}
+            {endParam && <ParamKnob {...paramKnobProps(endParam)} />}
+            {tuneParam && <ParamKnob {...paramKnobProps(tuneParam)} />}
+          </ParamGroup>
+
+          <ParamGroup title="Play">
+            {rootParam && <ParamKnob {...paramKnobProps(rootParam)} />}
+            {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
+            {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
+          </ParamGroup>
+
+          {isOneShot ? (
+            <ParamGroup
+              title="Fades"
+              extra={gateParam && <ParamSwitch nodeId={nodeId} param={gateParam} choices={TRIGGER_CHOICES} />}
+            >
+              {attackParam && <ParamKnob {...paramKnobProps(attackParam)} name="Fade In" format="ms" />}
+              {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} name="Fade Out" format="ms" />}
+            </ParamGroup>
+          ) : (
+            <ParamGroup title="Envelope">
+              {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
+              {decayParam && <ParamKnob {...paramKnobProps(decayParam)} />}
+              {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
+              {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
+            </ParamGroup>
+          )}
+        </div>
       </div>
     </div>
   );

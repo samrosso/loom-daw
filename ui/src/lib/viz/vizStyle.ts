@@ -8,9 +8,9 @@ import { tokenColor, tokenPx } from "@/live/overlay/slotStyle";
 export const VIZ_HEIGHT = {
   /** Shape previews: oscillator, noise, envelope, LFO. */
   preview: 48,
-  /** Responses and waveforms: filter, delay, saturation, sampler. */
+  /** Responses and waveforms: filter, delay, saturation. */
   standard: 72,
-  /** Meters and editable graphs: scope, spectrum, loudness, parametric EQ. */
+  /** Meters and editable graphs: scope, spectrum, loudness, parametric EQ, sampler. */
   meter: 96,
 } as const;
 
