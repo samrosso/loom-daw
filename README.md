@@ -9,7 +9,7 @@ or channel strips. Every instrument, effect, modulator, send and
 recorder is a node, and you build the signal flow by wiring them
 together on a canvas.
 
-![A Loom patch: Drum Patterns, Clips nodes and Scale Fit driving a Drum Kit, Sampler and VST3 synths through Filters, sidechain Duck and reverb into Mixers](docs/screenshot.png)
+![A full Loom patch: Piano Rolls, Sequencers and Drum Patterns driving Drum Kits, a Sampler and VST3 synths, with modulation and effects feeding a Mixer and Output](docs/screenshot.png)
 
 ## Download
 
