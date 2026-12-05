@@ -12,6 +12,7 @@ import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "r
 import type { NodeProps } from "@xyflow/react";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
@@ -465,12 +466,6 @@ function SamplerWaveform({
       loopFadeMs={loopFadeMs}
     />
   );
-}
-
-function commitParam(nodeId: number, paramId: number, v: number) {
-  const graph = useGraphStore.getState();
-  graph.setParamValueLive(nodeId, paramId, v);
-  void graph.setParamValue(nodeId, paramId, v);
 }
 
 // choices[0] is value 0.

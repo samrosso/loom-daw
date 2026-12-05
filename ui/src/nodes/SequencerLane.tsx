@@ -27,6 +27,7 @@ import { KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { CONDITION_LABELS, CONDITION_SHORT, clamp, findStep, isTied, playedStepOffset } from "@/nodes/sequencerShared";
 import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, cycleCondition, paintGates, setRowValues, toggleTie, type ValueRow } from "@/nodes/sequencerEdit";
 import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
+import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
 import type { MidiNoteDescriptor } from "@/types";
 
 // Min step width. Slower rates widen columns.
@@ -293,8 +294,7 @@ function SequencerLaneImpl({
   const [editStep, setEditStep] = useState<number | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
-  const dragCleanupRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  const pointerDrag = usePointerDrag();
 
   // Null where the step is off.
   const stored: (number | null)[] = Array.from({ length: numSteps }, (_, step) => {
@@ -350,25 +350,7 @@ function SequencerLaneImpl({
 
   // A cancelled pointer drops without commit.
   function trackDrag(onMove: (ev: PointerEvent) => void, onUp: () => void) {
-    function cleanup() {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", handleUp);
-      window.removeEventListener("pointercancel", handleCancel);
-      dragCleanupRef.current = null;
-    }
-    function handleUp() {
-      cleanup();
-      onUp();
-    }
-    function handleCancel() {
-      cleanup();
-      setPreview(null);
-    }
-    dragCleanupRef.current?.();
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", handleUp);
-    window.addEventListener("pointercancel", handleCancel);
-    dragCleanupRef.current = cleanup;
+    pointerDrag.track({ onMove, onUp: () => onUp(), onCancel: () => setPreview(null) });
   }
 
   function beginGatePaint(first: number, g: NonNullable<ReturnType<typeof geometry>>) {
@@ -487,7 +469,7 @@ function SequencerLaneImpl({
   }
 
   function handlePointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (dragCleanupRef.current) return; // drags track hover themselves
+    if (pointerDrag.active()) return; // drags track hover themselves
     const g = geometry();
     if (g) setHover(g.stepAt(e.clientX));
   }

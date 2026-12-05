@@ -9,6 +9,7 @@ import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } 
 import type { NodeProps } from "@xyflow/react";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamGroup, ParamKnob, ParamSide, PortRow } from "@/nodes/DeviceNode";
 import { ParamSwitch, ParamToggle } from "@/nodes/SamplerNode";
 import { SamplePicker } from "@/nodes/SamplePicker";
@@ -61,12 +62,6 @@ const WINDOW_TITLES = [
   "Flat top with short fades: fuller grains",
   "Fast attack, falling tail: plucky grains",
 ];
-
-function commitParam(nodeId: number, paramId: number, v: number) {
-  const graph = useGraphStore.getState();
-  graph.setParamValueLive(nodeId, paramId, v);
-  void graph.setParamValue(nodeId, paramId, v);
-}
 
 /** Marker positions, in viewBox units. */
 interface Markers {

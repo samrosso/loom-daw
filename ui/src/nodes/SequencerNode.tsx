@@ -9,6 +9,7 @@
 import { memo, useCallback, useRef } from "react";
 import { type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { useLiveValue } from "@/live/useLive";
 import { edgesTargeting } from "@/store/selectors";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
@@ -67,13 +68,6 @@ const OCTAVE_OPTIONS: SelectOption[] = Array.from({ length: MAX_OCTAVE - MIN_OCT
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
-}
-
-// Optimistic live value, then undoable commit.
-function commitParam(nodeId: number, paramId: number, value: number) {
-  const { setParamValueLive, setParamValue } = useGraphStore.getState();
-  setParamValueLive(nodeId, paramId, value);
-  void setParamValue(nodeId, paramId, value);
 }
 
 // One footer select cell.

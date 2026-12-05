@@ -5,7 +5,8 @@
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { useGraphStore, type LoomNode } from "@/store";
+import { type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
 import { pitchName } from "@/nodes/pianoRollShared";
@@ -34,12 +35,6 @@ import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
-}
-
-function commitParam(nodeId: number, paramId: number, v: number) {
-  const graph = useGraphStore.getState();
-  graph.setParamValueLive(nodeId, paramId, v);
-  void graph.setParamValue(nodeId, paramId, v);
 }
 
 // Option i writes value `offset + i`.

@@ -12,7 +12,6 @@
  */
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,6 +19,8 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import { useGraphStore } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
+import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
 import { useLiveValue } from "@/live/useLive";
 import { DockHeader } from "@/dock/dockSlots";
 import {
@@ -141,13 +142,6 @@ function scrollSideways(e: ReactWheelEvent<HTMLDivElement>) {
   el.scrollLeft += e.deltaY;
 }
 
-// Optimistic live value, then undoable commit.
-function commitParam(nodeId: number, paramId: number, value: number) {
-  const { setParamValueLive, setParamValue } = useGraphStore.getState();
-  setParamValueLive(nodeId, paramId, value);
-  void setParamValue(nodeId, paramId, value);
-}
-
 // Bounded integer from a DockField.
 function intCommit(min: number, max: number, onCommit: (v: number) => void) {
   return (text: string) => {
@@ -180,8 +174,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const rootW = useElementWidth(rootRef);
   const compact = rootW > 0 && rootW < DOCK_COMPACT_PX;
 
-  const dragCleanupRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  const pointerDrag = usePointerDrag();
   const conditionPress = useRef<{ x: number; y: number } | null>(null);
 
   // Value rows fill the panel height.
@@ -336,25 +329,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
 
   // Cancelled pointers drop the gesture and listeners.
   function trackDrag(onMove: (ev: PointerEvent) => void, onUp: () => void) {
-    function cleanup() {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", handleUp);
-      window.removeEventListener("pointercancel", handleCancel);
-      dragCleanupRef.current = null;
-    }
-    function handleUp() {
-      cleanup();
-      onUp();
-    }
-    function handleCancel() {
-      cleanup();
-      setPreview(null);
-    }
-    dragCleanupRef.current?.();
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", handleUp);
-    window.addEventListener("pointercancel", handleCancel);
-    dragCleanupRef.current = cleanup;
+    pointerDrag.track({ onMove, onUp: () => onUp(), onCancel: () => setPreview(null) });
   }
 
   // Step under a pointer x.
