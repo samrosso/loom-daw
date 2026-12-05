@@ -8,6 +8,9 @@ import {
   Content as CtxContent,
   Item as CtxItem,
   Separator as CtxSeparator,
+  SubChevron,
+  SUB_ALIGN_OFFSET,
+  SUB_SIDE_OFFSET,
   Sub as CtxSub,
   SubTrigger as CtxSubTrigger,
   SubContent as CtxSubContent,
@@ -340,14 +343,16 @@ export function CurvePresetsDropdown({
             <>
               <DropdownMenu.Separator className="context-menu__separator" />
               <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger className="context-menu__sub-trigger popup-surface__item">
-                  Delete Saved
-                  <span className="context-menu__shortcut">▸</span>
+                <DropdownMenu.SubTrigger className="context-menu__item context-menu__sub-trigger popup-surface__item">
+                  <span className="context-menu__text">Delete Saved</span>
+                  <SubChevron />
                 </DropdownMenu.SubTrigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.SubContent
                     sticky="always"
                     collisionPadding={8}
+                    sideOffset={SUB_SIDE_OFFSET}
+                    alignOffset={SUB_ALIGN_OFFSET}
                     className="context-menu__content context-menu__content--sub curve-lfo-editor__presets-menu popup-surface popup-menu"
                   >
                     {presets.map((preset) => (

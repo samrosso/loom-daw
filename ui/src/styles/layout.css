@@ -192,26 +192,6 @@ button {
   background-color: oklch(var(--loom-surface-raised));
 }
 
-.menu-bar__item {
-  justify-content: space-between;
-}
-
-/* Stays lit while its submenu is open. */
-.menu-bar__sub-trigger[data-state="open"] {
-  background-color: oklch(var(--loom-surface-raised));
-}
-
-.menu-bar__shortcut {
-  margin-left: var(--loom-space-lg);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.menu-bar__separator {
-  margin-block: var(--loom-space-xs);
-  height: 1px;
-  background-color: oklch(var(--loom-surface-raised));
-}
-
 /* === TransportBar.tsx === */
 
 /* Toolbar buttons use full control height. */
@@ -388,39 +368,81 @@ button {
   min-width: 140px;
 }
 
+/* MenuBar dropdowns share these row classes. */
 .context-menu__item {
-  justify-content: space-between;
+  gap: var(--loom-space-md);
+  min-height: var(--loom-control-h);
+  padding-block: var(--loom-space-2xs);
+}
+
+/* Keyboard focus has no :hover. */
+.context-menu__item[data-highlighted] {
+  background-color: oklch(var(--loom-surface-raised));
+}
+
+.context-menu__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-menu__icon {
+  display: flex;
+  flex-shrink: 0;
 }
 
 .context-menu__item--danger {
   color: oklch(var(--loom-color-red-400));
 }
 
+.context-menu__item--danger:hover,
+.context-menu__item--danger[data-highlighted] {
+  background-color: oklch(var(--loom-color-red-500) / .2);
+  color: oklch(var(--loom-color-red-300));
+}
+
+.context-menu__item--danger .context-menu__shortcut {
+  color: inherit;
+  opacity: .7;
+}
+
 .context-menu__shortcut {
+  flex-shrink: 0;
   margin-left: var(--loom-space-lg);
+  font-size: var(--loom-font-size-base);
+  font-variant-numeric: tabular-nums;
   color: oklch(var(--loom-text-subtle));
 }
 
+/* Spans the full menu width, past the content padding. */
 .context-menu__separator {
-  margin-block: var(--loom-space-xs);
+  margin: var(--loom-space-xs) calc(-1 * var(--loom-space-xs));
   height: 1px;
-  background-color: oklch(var(--loom-surface-raised));
+  background-color: oklch(var(--loom-border-subtle));
 }
 
-.context-menu__sub-trigger {
-  justify-content: space-between;
+.context-menu__sub-chevron {
+  flex-shrink: 0;
+  margin-right: calc(-1 * var(--loom-space-2xs));
+  color: oklch(var(--loom-text-subtle));
 }
 
 /* A header, not an action. */
 .context-menu__label {
   padding: var(--loom-space-xs) var(--loom-space-md);
-  font-size: var(--loom-font-size-sm);
+  font-size: var(--loom-font-size-base);
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Keyboard opened submenus have no :hover. */
+/* Stays lit while its submenu is open. */
 .context-menu__sub-trigger[data-state="open"] {
   background-color: oklch(var(--loom-surface-raised));
+}
+
+.context-menu__sub-trigger[data-state="open"] .context-menu__sub-chevron {
+  color: oklch(var(--loom-text));
 }
 
 /* Each swatch sets its own --swatch-color inline. */
@@ -443,7 +465,14 @@ button {
   padding: 0;
 }
 
-.context-menu__color-swatch--active {
+.context-menu__color-swatch:hover,
+.context-menu__color-swatch[data-highlighted] {
+  box-shadow: 0 0 0 1px oklch(var(--loom-text-muted));
+}
+
+.context-menu__color-swatch--active,
+.context-menu__color-swatch--active:hover,
+.context-menu__color-swatch--active[data-highlighted] {
   box-shadow: 0 0 0 2px oklch(var(--loom-color-neutral-100));
 }
 

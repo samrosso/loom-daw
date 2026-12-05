@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useGraphStore } from "@/store";
 import { confirmDialog } from "@/ConfirmDialog";
 import { listExamples } from "@/bridge";
+import { SUB_ALIGN_OFFSET, SUB_SIDE_OFFSET, SubChevron } from "@/ContextMenu";
 
 function MenuButton({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -44,16 +45,16 @@ function MenuItem({
     <DropdownMenu.Item
       disabled={disabled}
       onSelect={onSelect}
-      className="menu-bar__item popup-surface__item"
+      className="context-menu__item popup-surface__item"
     >
-      <span>{children}</span>
-      {shortcut && <span className="menu-bar__shortcut">{shortcut}</span>}
+      <span className="context-menu__text">{children}</span>
+      {shortcut && <span className="context-menu__shortcut">{shortcut}</span>}
     </DropdownMenu.Item>
   );
 }
 
 function MenuSeparator() {
-  return <DropdownMenu.Separator className="menu-bar__separator" />;
+  return <DropdownMenu.Separator className="context-menu__separator" />;
 }
 
 /** Built-in example projects, fetched once. */
@@ -67,14 +68,16 @@ function ExamplesMenu() {
 
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger className="menu-bar__item menu-bar__sub-trigger popup-surface__item">
-        <span>Examples</span>
-        <span className="menu-bar__shortcut">▸</span>
+      <DropdownMenu.SubTrigger className="context-menu__item context-menu__sub-trigger popup-surface__item">
+        <span className="context-menu__text">Examples</span>
+        <SubChevron />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
         <DropdownMenu.SubContent
           sticky="always"
           collisionPadding={8}
+          sideOffset={SUB_SIDE_OFFSET}
+          alignOffset={SUB_ALIGN_OFFSET}
           className="menu-bar__content popup-surface popup-menu"
         >
           {names.map((name) => (

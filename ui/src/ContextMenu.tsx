@@ -7,7 +7,8 @@ import { Fragment, useRef, type ReactNode } from "react";
 import { useGraphStore, useNodesIgnoringPosition } from "@/store";
 import { openFreezeDialog } from "@/FreezeDialog";
 import { canFreeze as canFreezeNode, freezeTargets } from "@/lib/freezeLock";
-import { LABELS } from "@/Palette";
+import { CATEGORIES, KindIcon, LABELS } from "@/Palette";
+import { KIND_FAMILY } from "@/lib/kindFamily";
 import { PALETTE_KINDS, type PaletteNodeKind } from "@/types";
 import { ColorSwatchGrid } from "@/lib/ColorSwatchGrid";
 import { alignedPositions, type AlignMode } from "@/lib/alignNodes";
@@ -41,12 +42,14 @@ export function Content({
 
 export function Item({
   children,
+  icon,
   shortcut,
   onSelect,
   disabled,
   danger,
 }: {
   children: ReactNode;
+  icon?: ReactNode;
   shortcut?: string;
   onSelect: () => void;
   disabled?: boolean;
@@ -60,7 +63,8 @@ export function Item({
         danger ? "context-menu__item--danger" : ""
       }`}
     >
-      <span>{children}</span>
+      {icon}
+      <span className="context-menu__text">{children}</span>
       {shortcut && <span className="context-menu__shortcut">{shortcut}</span>}
     </RadixContextMenu.Item>
   );
@@ -70,22 +74,38 @@ export function Separator() {
   return <RadixContextMenu.Separator className="context-menu__separator" />;
 }
 
-export function SubTrigger({ children }: { children: ReactNode }) {
+export function SubChevron() {
   return (
-    <RadixContextMenu.SubTrigger className="context-menu__sub-trigger popup-surface__item">
-      {children}
-      <span className="context-menu__shortcut">▸</span>
+    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden className="context-menu__sub-chevron">
+      <path d="M2.5 1 L5.5 4 L2.5 7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function SubTrigger({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
+  return (
+    <RadixContextMenu.SubTrigger className="context-menu__item context-menu__sub-trigger popup-surface__item">
+      {icon}
+      <span className="context-menu__text">{children}</span>
+      <SubChevron />
     </RadixContextMenu.SubTrigger>
   );
 }
 
 // "always" lets tall submenus slide back on screen.
+// Offsets are measured from the trigger row, not the menu.
+// Borders overlap and first rows line up.
+export const SUB_SIDE_OFFSET = 4;
+export const SUB_ALIGN_OFFSET = -5;
+
 export function SubContent({ children }: { children: ReactNode }) {
   return (
     <RadixContextMenu.Portal>
       <RadixContextMenu.SubContent
         sticky="always"
         collisionPadding={8}
+        sideOffset={SUB_SIDE_OFFSET}
+        alignOffset={SUB_ALIGN_OFFSET}
         className="context-menu__content context-menu__content--sub popup-surface popup-menu"
       >
         {children}
@@ -125,7 +145,7 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
             customInputRef.current?.click();
           }}
         >
-          <span>Custom…</span>
+          <span className="context-menu__text">Custom…</span>
         </RadixContextMenu.Item>
         <input
           ref={customInputRef}
@@ -206,18 +226,33 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
       <Item shortcut="Ctrl+X" disabled={!canDissolve} onSelect={() => void dissolveNode(nodeId)}>
         Dissolve
       </Item>
-      <Item
-        disabled={!PALETTE_KINDS.includes(node?.data.kind as PaletteNodeKind)}
-        onSelect={() => void savePreset(nodeId)}
-      >
-        Save as Preset
-      </Item>
-      <Item
-        disabled={!PALETTE_KINDS.includes(node?.data.kind as PaletteNodeKind)}
-        onSelect={() => void makeDefaultPreset(nodeId)}
-      >
-        Make Default Preset
-      </Item>
+      {isGroup && (
+        <>
+          <Separator />
+          <Item onSelect={() => enterGroup(nodeId)}>Enter Group</Item>
+          <Item onSelect={() => void ungroupSelection(nodeId)}>Ungroup</Item>
+        </>
+      )}
+      <Separator />
+      {isGroup ? (
+        <Item onSelect={() => void saveGroupPreset(nodeId)}>Save Group as Preset</Item>
+      ) : (
+        <>
+          <Item
+            disabled={!PALETTE_KINDS.includes(node?.data.kind as PaletteNodeKind)}
+            onSelect={() => void savePreset(nodeId)}
+          >
+            Save as Preset
+          </Item>
+          <Item
+            disabled={!PALETTE_KINDS.includes(node?.data.kind as PaletteNodeKind)}
+            onSelect={() => void makeDefaultPreset(nodeId)}
+          >
+            Make Default Preset
+          </Item>
+        </>
+      )}
+      <Separator />
       <Item onSelect={() => void setNodeInOverview(selectedIds, !isInOverview)}>
         {isInOverview ? "Remove from Overview" : "Add to Overview"}
       </Item>
@@ -252,13 +287,6 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
           >
             Convert to Sampler
           </Item>
-        </>
-      )}
-      {isGroup && (
-        <>
-          <Item onSelect={() => enterGroup(nodeId)}>Enter Group</Item>
-          <Item onSelect={() => void ungroupSelection(nodeId)}>Ungroup</Item>
-          <Item onSelect={() => void saveGroupPreset(nodeId)}>Save Group as Preset</Item>
         </>
       )}
       <Separator />
@@ -398,11 +426,20 @@ export function ConnectDropMenuContent({
   return (
     <Content>
       {kinds.map((kind) => (
-        <Item key={kind} onSelect={() => onAddNode(kind)}>
+        <Item key={kind} icon={<MenuKindIcon kind={kind} />} onSelect={() => onAddNode(kind)}>
           {LABELS[kind]}
         </Item>
       ))}
     </Content>
+  );
+}
+
+// The palette's glyph in its cable colour.
+function MenuKindIcon({ kind }: { kind: PaletteNodeKind }) {
+  return (
+    <span className={`context-menu__icon palette--${KIND_FAMILY[kind]}`}>
+      <KindIcon kind={kind} />
+    </span>
   );
 }
 
@@ -433,10 +470,17 @@ export function PaneMenuContent({
       <RadixContextMenu.Sub>
         <SubTrigger>Add Node</SubTrigger>
         <SubContent>
-          {PALETTE_KINDS.map((kind) => (
-            <Item key={kind} onSelect={() => onAddNode(kind, position)}>
-              {LABELS[kind]}
-            </Item>
+          {CATEGORIES.map((cat) => (
+            <RadixContextMenu.Sub key={cat.name}>
+              <SubTrigger>{cat.name}</SubTrigger>
+              <SubContent>
+                {cat.kinds.map((kind) => (
+                  <Item key={kind} icon={<MenuKindIcon kind={kind} />} onSelect={() => onAddNode(kind, position)}>
+                    {LABELS[kind]}
+                  </Item>
+                ))}
+              </SubContent>
+            </RadixContextMenu.Sub>
           ))}
         </SubContent>
       </RadixContextMenu.Sub>

@@ -145,7 +145,7 @@ const DESCRIPTIONS: Record<PaletteNodeKind, string> = {
 };
 
 // Display grouping only. Each kind appears once.
-const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
+export const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
   { name: "I/O", kinds: ["output", "hardwareInput", "recorder", "resampler", "looper"] },
   { name: "Mixing", kinds: ["gain", "pan", "fade", "mixer", "stereoutility", "audioSwitch", "stereosplitter", "stereomerger"] },
   { name: "Effects", kinds: ["filter", "parametricEq", "compressor", "limiter", "gate", "saturation", "vocoder", "chorus", "phaser", "flanger", "pitchShifter", "reverb", "delay", "bandsplitter"] },
