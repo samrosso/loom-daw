@@ -15,7 +15,9 @@ constexpr int defaultPort = 47600;
 constexpr double pageRequestTimeoutMs = 10000.0;
 
 // Groups: native dialogs, file paths, page plumbing.
+// The page confirms before the project-replacing ones. The API cannot.
 const char* const blockedCommands[] = {
+    "newProject", "openExample", "openRecentProject",
     "saveProject", "loadProject", "browsePluginFolder", "browseFileFolder", "loadSample",
     "chooseDrumPadSample", "importPianoRollMidi", "exportPianoRollMidi", "exportRecorderTake",
     "exportMidiRecorderTake", "exportResamplerSection", "exportSong",

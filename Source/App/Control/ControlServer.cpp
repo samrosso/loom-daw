@@ -33,10 +33,12 @@ public:
     }
 
     // Unblocks reader and writer. Safe from any thread.
+    // StreamingSocket::close is not: two callers double-close the handle.
     void close()
     {
         open = false;
-        socket->close();
+        if (! socketClosed.exchange (true))
+            socket->close();
         wake.signal();
     }
 
@@ -91,7 +93,6 @@ private:
                             break;
                         frame = std::move (connection.outbox.front());
                         connection.outbox.pop_front();
-                        connection.outboxBytes -= frame.getSize();
                     }
                     // One send may be partial.
                     const auto* data = static_cast<const char*> (frame.getData());
@@ -107,6 +108,8 @@ private:
                         data += sent;
                         remaining -= sent;
                     }
+                    const juce::ScopedLock sl (connection.outboxLock);
+                    connection.outboxBytes -= frame.getSize();
                 }
             }
         }
@@ -127,6 +130,21 @@ private:
 
         close();
         finished = true;
+    }
+
+    // Lets the close reply go out before the socket shuts.
+    void waitForEmptyOutbox (int timeoutMs)
+    {
+        const auto deadline = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (timeoutMs);
+        while (open && juce::Time::getMillisecondCounter() < deadline)
+        {
+            {
+                const juce::ScopedLock sl (outboxLock);
+                if (outboxBytes == 0)
+                    return;
+            }
+            juce::Thread::sleep (5);
+        }
     }
 
     // Always blocking. A non-blocking JUCE read flips the socket mode.
@@ -213,6 +231,7 @@ private:
                 if (frame.opcode == ws::close)
                 {
                     sendFrame (ws::close, frame.payload.getData(), std::min<size_t> (frame.payload.getSize(), 2));
+                    waitForEmptyOutbox (500);
                     return;
                 }
                 if (frame.opcode == ws::ping)
@@ -228,13 +247,22 @@ private:
                     message.reset();
                     messageOpcode = frame.opcode;
                 }
+                else if (messageOpcode == 0)
+                {
+                    return;
+                }
                 message.append (frame.payload.getData(), frame.payload.getSize());
                 if (message.getSize() > maxMessageBytes)
                     return;
 
-                if (frame.fin && messageOpcode == ws::text)
-                    owner.callbacks.onMessage (id, juce::String::fromUTF8 (static_cast<const char*> (message.getData()),
-                                                                           static_cast<int> (message.getSize())));
+                if (frame.fin)
+                {
+                    if (messageOpcode == ws::text)
+                        owner.callbacks.onMessage (id, juce::String::fromUTF8 (static_cast<const char*> (message.getData()),
+                                                                               static_cast<int> (message.getSize())));
+                    message.reset();
+                    messageOpcode = 0;
+                }
             }
         }
     }
@@ -242,6 +270,7 @@ private:
     ControlServer& owner;
     std::unique_ptr<juce::StreamingSocket> socket;
     std::atomic<bool> open { false };
+    std::atomic<bool> socketClosed { false };
     std::atomic<bool> finished { false };
 
     juce::CriticalSection outboxLock;

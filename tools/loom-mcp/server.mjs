@@ -15,6 +15,7 @@ let loom = null;
 async function client() {
   if (loom?.open) return loom;
   loom = await connect();
+  loom.waiting = new Map();
   return loom;
 }
 
@@ -239,8 +240,11 @@ const tools = [
     },
     run: async ({ events, timeoutMs = 120000 }) => {
       const c = await client();
-      await c.call("subscribe", { events });
+      // Subscriptions are per connection, so overlapping waits share them.
+      const { waiting } = c;
+      for (const e of events) waiting.set(e, (waiting.get(e) ?? 0) + 1);
       try {
+        await c.call("subscribe", { events });
         const hit = await new Promise((resolve, reject) => {
           const timer = setTimeout(() => {
             off();
@@ -255,7 +259,16 @@ const tools = [
         });
         return text(hit);
       } finally {
-        await c.call("unsubscribe", { events }).catch(() => {});
+        const done = [];
+        for (const e of events) {
+          const left = (waiting.get(e) ?? 1) - 1;
+          if (left > 0) waiting.set(e, left);
+          else {
+            waiting.delete(e);
+            done.push(e);
+          }
+        }
+        if (done.length > 0) await c.call("unsubscribe", { events: done }).catch(() => {});
       }
     },
   },
