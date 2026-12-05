@@ -365,7 +365,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             })}
           </div>
 
-          {/* Keyed: ParamKnob's hook count differs when stepped. */}
+          {/* Keyed so knob state never leaks between tabs. */}
           <div key={tab} className="saturation-node__panel param-grid" role="tabpanel">
             {panels[tab]}
           </div>

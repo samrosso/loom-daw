@@ -1062,6 +1062,33 @@ export function ParamKnob({
     if (!dragging) setLocalValue(value);
   }, [value, dragging]);
 
+  // Continuous server-side, but whole-number only here.
+  // Typed entry must round the same way.
+  const isIntegerKnob =
+    (name === "Semitones" && kind === "midiTranspose") ||
+    (kind === "sequencer" && (name === "Pitch Mod" || name === "Seed")) ||
+    (kind === "midiVelocity" && name !== "Scale") ||
+    kind === "midiSplitter" ||
+    (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
+    (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
+    (kind === "sampler" && (name === "Root" || name === "Bend Range"));
+
+  const handleChange = (v: number) => {
+    const next = isIntegerKnob ? Math.round(v) : v;
+    setDragging(true);
+    setLocalValue(next);
+    setParamValueLive(nodeId, paramId, next);
+  };
+  const handleCommit = async (v: number) => {
+    const next = isIntegerKnob ? Math.round(v) : v;
+    setLocalValue(next);
+    // Commit before clearing `dragging`, or value flickers back.
+    await setParamValue(nodeId, paramId, next);
+    setDragging(false);
+  };
+  // Every hook stays above the stepped early returns.
+  const valueEdit = useNumericValueEdit(rangeStart, rangeEnd, handleChange, handleCommit, paramEditScale(valueFormat));
+
   // Stepped params are never modulation targets.
   const groupCorner = canExposeToGroup ? (
     <GroupExposeButton
@@ -1120,32 +1147,6 @@ export function ParamKnob({
       </ParamCell>
     );
   }
-
-  // Continuous server-side, but whole-number only here.
-  // Typed entry must round the same way.
-  const isIntegerKnob =
-    (name === "Semitones" && kind === "midiTranspose") ||
-    (kind === "sequencer" && (name === "Pitch Mod" || name === "Seed")) ||
-    (kind === "midiVelocity" && name !== "Scale") ||
-    kind === "midiSplitter" ||
-    (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
-    (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
-    (kind === "sampler" && (name === "Root" || name === "Bend Range"));
-
-  const handleChange = (v: number) => {
-    const next = isIntegerKnob ? Math.round(v) : v;
-    setDragging(true);
-    setLocalValue(next);
-    setParamValueLive(nodeId, paramId, next);
-  };
-  const handleCommit = async (v: number) => {
-    const next = isIntegerKnob ? Math.round(v) : v;
-    setLocalValue(next);
-    // Commit before clearing `dragging`, or value flickers back.
-    await setParamValue(nodeId, paramId, next);
-    setDragging(false);
-  };
-  const valueEdit = useNumericValueEdit(rangeStart, rangeEnd, handleChange, handleCommit, paramEditScale(valueFormat));
 
   // Control edges first, then MIDI mappings.
   const depthSources: DepthSource[] = [
