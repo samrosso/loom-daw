@@ -573,6 +573,21 @@ export interface GeneralSettings {
   fileAssociationEnabled: boolean;
 }
 
+// The local Control API server, ControlApiBridge.
+// forced: LOOM_CONTROL_API=1 keeps it on whatever Settings says.
+export interface ControlApiState {
+  enabled: boolean;
+  forced: boolean;
+  port: number;
+  clients: number;
+  discoveryFile: string;
+}
+
+// An API client changed the project. The UI resyncs.
+export interface ExternalChangeEvent {
+  commands: string[];
+}
+
 // Settings > Visual, persisted in AppSettings.
 // pageZoom: 1 = 100%, clamped server-side.
 // accentHue: OKLCH, wrapped to [0, 360).

@@ -933,6 +933,10 @@ public:
     [[nodiscard]] bool canUndo() const;
     [[nodiscard]] bool canRedo() const;
 
+    // See ProjectState::beginStepGroup.
+    void beginUndoGroup() { projectState.beginStepGroup(); }
+    void endUndoGroup() { projectState.endStepGroup(); }
+
     // --- Persistence, §7, M8 ---
     // Captures plugin state into the tree, writes XML.
     // Not via saveFrom(), which wipes undo history.

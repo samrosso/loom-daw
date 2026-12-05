@@ -4,6 +4,7 @@ import * as bridge from "@/bridge";
 import type {
   AudioDeviceOptions,
   AudioDeviceSettings,
+  ControlApiState,
   GeneralSettings,
   VisualSettings,
   MidiDeviceOptions,
@@ -73,6 +74,11 @@ export interface SettingsSlice {
   // Not optimistic: opening a device can fail.
   fetchMidiDeviceOptions: () => Promise<void>;
   setMidiInputDevice: (identifier: string) => Promise<{ ok: boolean; error?: string }>;
+
+  // Null until fetched. Kept live by the control-api-state push.
+  controlApi: ControlApiState | null;
+  fetchControlApi: () => Promise<void>;
+  setControlApiEnabled: (enabled: boolean) => Promise<void>;
 }
 
 function applyVisualSettings(set: StoreSet, v: VisualSettings) {
@@ -166,5 +172,15 @@ export const createSettingsSlice = (set: StoreSet, get: StoreGet): SettingsSlice
     // A device open can fail.
     await get().fetchMidiDeviceOptions();
     return result;
+  },
+
+  controlApi: null,
+
+  fetchControlApi: async () => {
+    set({ controlApi: await bridge.getControlApiState() });
+  },
+
+  setControlApiEnabled: async (enabled) => {
+    set({ controlApi: await bridge.setControlApiEnabled(enabled) });
   },
 });

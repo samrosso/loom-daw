@@ -120,6 +120,15 @@ target_sources (Loom PRIVATE
     Source/App/Bridge/WindowBridge.cpp
     Source/App/Bridge/LiveStateBridge.h
     Source/App/Bridge/LiveStateBridge.cpp
+    Source/App/Bridge/ControlApiBridge.h
+    Source/App/Bridge/ControlApiBridge.cpp
+    Source/App/Control/WebSocket.h
+    Source/App/Control/WebSocket.cpp
+    Source/App/Control/WebSocketTests.cpp
+    Source/App/Control/ControlServer.h
+    Source/App/Control/ControlServer.cpp
+    Source/App/Control/WindowCapture.h
+    Source/App/Control/WindowCapture.cpp
     Source/App/WebAssetProvider.cpp
     Source/App/LoomSplash.h
     Source/App/LoomSplash.cpp
@@ -598,6 +607,9 @@ target_compile_definitions (Loom PRIVATE
 if (NOT LOOM_SHIP)
     set_property (SOURCE Source/App/WebAssetProvider.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         LOOM_UI_DIST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/dist")
+    # LOOM_UI_DEV_URL hot reload. Never in a shipped build.
+    set_property (SOURCE Source/App/MainComponent.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        LOOM_ALLOW_UI_DEV_URL=1)
 endif ()
 
 # Help > About URL. Per file, so edits recompile one file.

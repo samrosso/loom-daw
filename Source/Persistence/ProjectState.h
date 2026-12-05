@@ -88,7 +88,12 @@ public:
     void setNodePositionNoTransaction (NodeId nodeId, juce::Point<float> position);
 
     // For callers whose NoTransaction edits may change nothing.
-    void beginUndoStep() { undoManager.beginNewTransaction(); }
+    void beginUndoStep() { beginStep(); }
+
+    // Every step begun between these joins one undo step.
+    // Nests. The Control API uses it for transactions.
+    void beginStepGroup() { ++stepGroupDepth; }
+    void endStepGroup();
 
     // Joins the latest step if that step is addNode(id).
     // So one Undo reverts a whole catalogue drop.
@@ -380,6 +385,11 @@ public:
 private:
     juce::ValueTree tree { "LoomProject" };
     juce::UndoManager undoManager;
+
+    // The only caller of beginNewTransaction, for step groups.
+    void beginStep (const juce::String& name = {});
+    int stepGroupDepth = 0;
+    bool stepGroupStarted = false;
 
     // Id lookup, synced on every insert and removal.
     // Ids are never reused, so stale entries are harmless.

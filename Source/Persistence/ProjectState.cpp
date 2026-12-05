@@ -530,7 +530,7 @@ namespace
 
 void ProjectState::setResamplerSections (NodeId nodeId, const std::vector<ResamplerSection>& sections, int selectedSection)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setResamplerSectionsImpl (tree, undoManager, nodeId, sections, selectedSection);
 }
 
@@ -748,12 +748,12 @@ namespace
 void ProjectState::beginUndoStepOrJoinNodeAdd (NodeId id)
 {
     if (undoManager.getCurrentTransactionName() != addNodeStepName (id))
-        undoManager.beginNewTransaction();
+        beginStep();
 }
 
 void ProjectState::addNode (const NodeDescriptor& d)
 {
-    undoManager.beginNewTransaction (addNodeStepName (d.id));
+    beginStep (addNodeStepName (d.id));
     // The id may already exist: loadSample() can add it first.
     // Detach so only one child remains.
     detachNodeChildren (d.id);
@@ -775,7 +775,7 @@ void ProjectState::replaceNode (const NodeDescriptor& d, bool joinNodeAdd)
     if (joinNodeAdd)
         beginUndoStepOrJoinNodeAdd (d.id);
     else
-        undoManager.beginNewTransaction();
+        beginStep();
 
     detachNodeChildren (d.id);
 
@@ -786,7 +786,7 @@ void ProjectState::replaceNode (const NodeDescriptor& d, bool joinNodeAdd)
 
 void ProjectState::removeNode (NodeId id)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     removeNodeImpl (id);
 }
 
@@ -798,7 +798,7 @@ void ProjectState::removeNodeNoTransaction (NodeId id)
 void ProjectState::connect (EdgeId edgeId, NodeId from, PortId fromPort, NodeId to, PortId toPort, float amount,
                              bool unipolar)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     connectImpl (edgeId, from, fromPort, to, toPort, amount, unipolar);
 }
 
@@ -810,7 +810,7 @@ void ProjectState::connectNoTransaction (EdgeId edgeId, NodeId from, PortId from
 
 void ProjectState::disconnect (EdgeId edgeId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     disconnectImpl (edgeId);
 }
 
@@ -823,7 +823,7 @@ void ProjectState::setParam (NodeId nodeId, uint32_t paramId, float value)
 {
     // A transaction here would only cut the current one short.
     if (! isViewStateParamOf (nodeId, paramId))
-        undoManager.beginNewTransaction();
+        beginStep();
     setParamImpl (nodeId, paramId, value);
 }
 
@@ -834,7 +834,7 @@ void ProjectState::setParamNoTransaction (NodeId nodeId, uint32_t paramId, float
 
 void ProjectState::setParamExposed (NodeId nodeId, uint32_t paramId, bool exposed)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -857,7 +857,7 @@ void ProjectState::setParamExposed (NodeId nodeId, uint32_t paramId, bool expose
 
 void ProjectState::setEdgeAmount (EdgeId edgeId, float amount)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = edgeIndex.find (edgeId);
     if (it == edgeIndex.end())
@@ -868,7 +868,7 @@ void ProjectState::setEdgeAmount (EdgeId edgeId, float amount)
 
 void ProjectState::setEdgeUnipolar (EdgeId edgeId, bool unipolar)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = edgeIndex.find (edgeId);
     if (it == edgeIndex.end())
@@ -879,7 +879,7 @@ void ProjectState::setEdgeUnipolar (EdgeId edgeId, bool unipolar)
 
 void ProjectState::addControlPort (NodeId nodeId, const PortDescriptor& port, uint32_t paramId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -901,7 +901,7 @@ void ProjectState::addControlPort (NodeId nodeId, const PortDescriptor& port, ui
 
 void ProjectState::removeControlPort (NodeId nodeId, PortId portId, uint32_t paramId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     removeControlPortNoTransaction (nodeId, portId, paramId);
 }
 
@@ -938,7 +938,7 @@ void ProjectState::removeControlPortNoTransaction (NodeId nodeId, PortId portId,
 void ProjectState::addGroupExposedParam (NodeId groupNodeId, const ParamDescriptor& mirrorParam,
                                          NodeId sourceNodeId, uint32_t sourceParamId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -975,7 +975,7 @@ void ProjectState::addGroupExposedParam (NodeId groupNodeId, const ParamDescript
 void ProjectState::removeGroupExposedParam (NodeId groupNodeId, uint32_t mirrorParamId,
                                             NodeId sourceNodeId, uint32_t sourceParamId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     removeGroupExposedParamImpl (tree, undoManager, groupNodeId, mirrorParamId, sourceNodeId, sourceParamId);
 }
 
@@ -988,14 +988,14 @@ void ProjectState::removeGroupExposedParamNoTransaction (NodeId groupNodeId, uin
 void ProjectState::setNodePorts (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                  const std::vector<PluginBusDescriptor>& buses)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePortsImpl (nodeId, ports, buses);
 }
 
 void ProjectState::setNodePortsAndParams (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                           const std::vector<ParamDescriptor>& params)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePortsAndParamsImpl (nodeId, ports, params);
 }
 
@@ -1043,7 +1043,7 @@ void ProjectState::setParamNameNoTransaction (NodeId nodeId, uint32_t paramId, c
 void ProjectState::setNodePortsAndButtonMacroButtons (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                                        const std::vector<ButtonMacroButton>& buttons)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePortsAndButtonMacroButtonsImpl (tree, undoManager, nodeId, ports, buttons);
 }
 
@@ -1069,7 +1069,7 @@ void ProjectState::setPluginState (NodeId nodeId, const juce::MemoryBlock& state
 
 void ProjectState::setMidiNotes (NodeId nodeId, const std::vector<MidiNoteDescriptor>& notes, double patternLengthBeats)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setMidiNotesImpl (nodeId, notes, patternLengthBeats);
 }
 
@@ -1133,7 +1133,7 @@ void ProjectState::setMidiNotesImpl (NodeId nodeId, const std::vector<MidiNoteDe
 
 void ProjectState::setCurveLfoPoints (NodeId nodeId, const std::vector<CurveLfoPoint>& points)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -1161,7 +1161,7 @@ void ProjectState::setCurveLfoPoints (NodeId nodeId, const std::vector<CurveLfoP
 
 void ProjectState::setOscillatorWaveform (NodeId nodeId, const std::vector<CurveLfoPoint>& points)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -1191,7 +1191,7 @@ void ProjectState::setMidiSwitchState (NodeId nodeId, MidiSwitchMode, int, int,
                                        const std::vector<MidiSwitchRotationStep>& rotation,
                                        const std::vector<MidiSwitchInputWeight>& weights)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setMidiSwitchStateImpl (tree, undoManager, nodeId, rotation, weights);
 }
 
@@ -1206,7 +1206,7 @@ void ProjectState::setAudioSwitchState (NodeId nodeId, AudioSwitchMode, int, int
                                         const std::vector<AudioSwitchRotationStep>& rotation,
                                         const std::vector<AudioSwitchInputWeight>& weights)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setAudioSwitchStateImpl (tree, undoManager, nodeId, rotation, weights);
 }
 
@@ -1219,7 +1219,7 @@ void ProjectState::setAudioSwitchStateNoTransaction (NodeId nodeId, AudioSwitchM
 
 void ProjectState::setAudioLoopTracks (NodeId nodeId, const std::vector<AudioLoopTrackDescriptor>& tracks, double loopLengthBeats)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setAudioLoopTracksImpl (tree, undoManager, nodeId, tracks, loopLengthBeats);
 }
 
@@ -1230,7 +1230,7 @@ void ProjectState::setAudioLoopTracksNoTransaction (NodeId nodeId, const std::ve
 
 void ProjectState::setTempo (double bpm)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     tree.setProperty (VT::tempo, bpm, &undoManager);
 }
 
@@ -1241,7 +1241,7 @@ double ProjectState::getTempo() const
 
 void ProjectState::setMidiMappings (const std::vector<PersistedMidiMapping>& mappings)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = tree.getNumChildren() - 1; i >= 0; --i)
         if (tree.getChild (i).getType() == VT::MidiMapping)
@@ -1300,7 +1300,7 @@ std::vector<ProjectState::PersistedMidiMapping> ProjectState::getMidiMappings() 
 
 void ProjectState::setArrangement (const PersistedArrangement& arrangement)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setArrangementNoTransaction (arrangement);
 }
 
@@ -1494,7 +1494,7 @@ ProjectState::PersistedArrangement ProjectState::getArrangement() const
 
 void ProjectState::setNodePosition (NodeId nodeId, juce::Point<float> position)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePositionNoTransaction (nodeId, position);
 }
 
@@ -1511,7 +1511,7 @@ void ProjectState::setNodePositionNoTransaction (NodeId nodeId, juce::Point<floa
 
 void ProjectState::setNodeAudioThreadOnly (NodeId nodeId, bool audioThreadOnly)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1555,7 +1555,7 @@ void ProjectState::setNodeFreezeNoTransaction (const NodeDescriptor& d)
 
 void ProjectState::setNodeInOverview (NodeId nodeId, bool inOverview)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1576,7 +1576,7 @@ void ProjectState::setNodeInOverview (NodeId nodeId, bool inOverview)
 
 void ProjectState::setOverviewNodePosition (NodeId nodeId, juce::Point<float> position)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setOverviewNodePositionNoTransaction (nodeId, position);
 }
 
@@ -1605,7 +1605,7 @@ void ProjectState::setNodeParentGroup (NodeId nodeId, NodeId parentGroupId)
 
 void ProjectState::setGroupName (NodeId nodeId, juce::String name)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1616,7 +1616,7 @@ void ProjectState::setGroupName (NodeId nodeId, juce::String name)
 
 void ProjectState::setNodeColor (NodeId nodeId, juce::String color)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1627,7 +1627,7 @@ void ProjectState::setNodeColor (NodeId nodeId, juce::String color)
 
 void ProjectState::setPianoInputDevice (NodeId nodeId, juce::String identifier, juce::String deviceName)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1647,7 +1647,7 @@ void ProjectState::setPianoInputDevice (NodeId nodeId, juce::String identifier, 
 
 void ProjectState::setMidiOutputDevice (NodeId nodeId, juce::String identifier, juce::String deviceName)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1676,7 +1676,7 @@ void ProjectState::setTunnelNoTransaction (NodeId nodeId, juce::String channel, 
 
 void ProjectState::setNoteText (NodeId nodeId, juce::String text)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1687,7 +1687,7 @@ void ProjectState::setNoteText (NodeId nodeId, juce::String text)
 
 void ProjectState::setNoteStyle (NodeId nodeId, int fontSize, juce::String color)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1699,7 +1699,7 @@ void ProjectState::setNoteStyle (NodeId nodeId, int fontSize, juce::String color
 
 void ProjectState::setNoteSize (NodeId nodeId, float width, float height)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1711,7 +1711,7 @@ void ProjectState::setNoteSize (NodeId nodeId, float width, float height)
 
 void ProjectState::setMeterSize (NodeId nodeId, float width, float height)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1723,7 +1723,7 @@ void ProjectState::setMeterSize (NodeId nodeId, float width, float height)
 
 void ProjectState::setPianoRollSize (NodeId nodeId, float width, float height)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1853,14 +1853,32 @@ std::optional<Edge> ProjectState::getEdgeFromTree (EdgeId edgeId) const
     return edgeFromVT (it->second);
 }
 
+void ProjectState::beginStep (const juce::String& name)
+{
+    if (stepGroupDepth > 0 && stepGroupStarted)
+        return;
+
+    undoManager.beginNewTransaction (name);
+    stepGroupStarted = stepGroupDepth > 0;
+}
+
+void ProjectState::endStepGroup()
+{
+    if (stepGroupDepth > 0 && --stepGroupDepth == 0)
+        stepGroupStarted = false;
+}
+
 void ProjectState::undo()
 {
+    // Grouped edits after an undo need a fresh step.
+    stepGroupStarted = false;
     undoManager.undo();
     rebuildIndices();
 }
 
 void ProjectState::redo()
 {
+    stepGroupStarted = false;
     undoManager.redo();
     rebuildIndices();
 }

@@ -29,6 +29,7 @@ namespace
     constexpr const char* autosaveIntervalMinutesAttribute = "autosaveIntervalMinutes";
     constexpr const char* debugLoggingEnabledAttribute = "debugLoggingEnabled";
     constexpr const char* debugInfoEnabledAttribute = "debugInfoEnabled";
+    constexpr const char* controlApiEnabledAttribute = "controlApiEnabled";
     constexpr const char* legacyGraphRendererAttribute = "legacyGraphRenderer";
     constexpr const char* highPerformancePowerPlanEnabledAttribute = "highPerformancePowerPlanEnabled";
     constexpr const char* fileAssociationEnabledAttribute = "fileAssociationEnabled";
@@ -116,6 +117,7 @@ void AppSettings::load()
     autosaveIntervalMinutes = juce::jlimit (1, 60, xml->getIntAttribute (autosaveIntervalMinutesAttribute, 5));
     debugLoggingEnabled = xml->getBoolAttribute (debugLoggingEnabledAttribute, true);
     debugInfoEnabled = xml->getBoolAttribute (debugInfoEnabledAttribute, false);
+    controlApiEnabled = xml->getBoolAttribute (controlApiEnabledAttribute, false);
     legacyGraphRenderer = xml->getBoolAttribute (legacyGraphRendererAttribute, false);
     highPerformancePowerPlanEnabled = xml->getBoolAttribute (highPerformancePowerPlanEnabledAttribute, true);
     fileAssociationEnabled = xml->getBoolAttribute (fileAssociationEnabledAttribute, true);
@@ -190,6 +192,7 @@ void AppSettings::save() const
     root.setAttribute (autosaveIntervalMinutesAttribute, autosaveIntervalMinutes);
     root.setAttribute (debugLoggingEnabledAttribute, debugLoggingEnabled);
     root.setAttribute (debugInfoEnabledAttribute, debugInfoEnabled);
+    root.setAttribute (controlApiEnabledAttribute, controlApiEnabled);
     root.setAttribute (legacyGraphRendererAttribute, legacyGraphRenderer);
     root.setAttribute (highPerformancePowerPlanEnabledAttribute, highPerformancePowerPlanEnabled);
     root.setAttribute (fileAssociationEnabledAttribute, fileAssociationEnabled);
@@ -416,6 +419,12 @@ void AppSettings::setDebugLoggingEnabled (bool value)
 void AppSettings::setDebugInfoEnabled (bool value)
 {
     debugInfoEnabled = value;
+    save();
+}
+
+void AppSettings::setControlApiEnabled (bool value)
+{
+    controlApiEnabled = value;
     save();
 }
 

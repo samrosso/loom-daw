@@ -25,6 +25,8 @@ import {
 import { useGraphStore, PALETTE_DEFAULT_WIDTH } from "@/store";
 import { PAGE_ZOOM_STEPS } from "@/types";
 import { frontendReady } from "@/bridge";
+import { installAutomation } from "@/automation/automation";
+import { ProposalPicker } from "@/automation/ProposalPicker";
 
 // Next zoom step; `zoom` may sit between steps.
 function stepPageZoom(zoom: number, direction: 1 | -1): number {
@@ -157,6 +159,7 @@ function Toolbar({
       </div>
 
       {lastError && <span className="app-toolbar__error">{lastError}</span>}
+      <ControlApiBadge />
       <div
         className="app-toolbar__window-controls"
         onMouseDown={stopBubbling}
@@ -188,6 +191,17 @@ function Toolbar({
         </button>
       </div>
     </header>
+  );
+}
+
+function ControlApiBadge() {
+  const clients = useGraphStore((s) => s.controlApi?.clients ?? 0);
+  if (clients === 0) return null;
+  return (
+    <span className="control-api-badge" title={`${clients} Control API client${clients === 1 ? "" : "s"} connected`}>
+      <span className="control-api-badge__dot" />
+      API
+    </span>
   );
 }
 
@@ -271,6 +285,7 @@ export default function App() {
   const fetchArrangementView = useGraphStore((s) => s.fetchArrangementView);
   const fetchVisualSettings = useGraphStore((s) => s.fetchVisualSettings);
   const fetchMetronome = useGraphStore((s) => s.fetchMetronome);
+  const fetchControlApi = useGraphStore((s) => s.fetchControlApi);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
@@ -290,7 +305,10 @@ export default function App() {
     void fetchVisualSettings();
     // The click toggle shows persisted state.
     void fetchMetronome();
+    void fetchControlApi();
+    installAutomation();
   }, [
+    fetchControlApi,
     refresh,
     subscribeToBridgeEvents,
     fetchMeterIntensity,
@@ -369,6 +387,7 @@ export default function App() {
       <ExportSongDialog open={isExportSongOpen} onOpenChange={setIsExportSongOpen} />
       <ConfirmDialogHost />
       <FreezeDialogHost />
+      <ProposalPicker />
     </div>
   );
 }

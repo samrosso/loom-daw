@@ -570,6 +570,17 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       void get().fetchMidiMappings();
     });
 
+    const offControlApiState = bridge.onControlApiState((state) => set({ controlApi: state }));
+
+    // Coalesced natively to one event per tick.
+    const offExternalChange = bridge.onExternalChange(({ commands }) => {
+      void get().refresh();
+      if (commands.some((c) => c.toLowerCase().includes("midi"))) void get().fetchMidiMappings();
+      if (commands.includes("setMetronomeEnabled")) void get().fetchMetronome();
+      if (commands.includes("setVisualSettings")) void get().fetchVisualSettings();
+      if (commands.includes("setGeneralSettings")) void get().fetchGeneralSettings();
+    });
+
     const offProjectOpenRequest = bridge.onProjectOpenRequest(({ fileName }) => {
       void confirmDialog({
         title: `Open ${fileName}?`,
@@ -628,6 +639,8 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       offMidiDeviceUpdate();
       offProjectOpened();
       offProjectOpenRequest();
+      offControlApiState();
+      offExternalChange();
     };
   },
 });

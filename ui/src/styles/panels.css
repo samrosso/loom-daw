@@ -3142,3 +3142,59 @@ body.bottom-dock-resizing {
   gap: var(--loom-space-md);
 }
 
+
+/* Control API design proposal picker. */
+.proposal-picker {
+  position: fixed;
+  right: var(--loom-space-xl);
+  bottom: var(--loom-space-3xl);
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--loom-space-md);
+  padding: var(--loom-space-md);
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text));
+}
+
+.proposal-picker__header {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+}
+
+.proposal-picker__title {
+  font-weight: var(--loom-font-weight-semibold);
+  color: oklch(var(--loom-text-strong));
+}
+
+.proposal-picker__description,
+.proposal-picker__status {
+  margin: 0;
+  color: oklch(var(--loom-text-muted));
+}
+
+.proposal-picker__variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--loom-space-xs);
+}
+
+/* Toolbar badge while an API client is connected. */
+.control-api-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
+  font-size: var(--loom-font-size-xs);
+  font-weight: var(--loom-font-weight-semibold);
+  letter-spacing: var(--loom-letter-spacing-caps);
+  text-transform: uppercase;
+  color: oklch(var(--loom-text-muted));
+}
+
+.control-api-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--loom-radius-full);
+  background-color: oklch(var(--loom-color-emerald-400));
+}

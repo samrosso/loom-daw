@@ -9,6 +9,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include <functional>
+#include <map>
 #include <type_traits>
 #include <vector>
 
@@ -50,6 +51,9 @@ public:
     // Next tick re-sends all, e.g. once nodes come into view.
     void forgetSent() { batch.reset(); }
 
+    // Sees every event before batching and dedup. Control API.
+    std::function<void (const juce::String& eventId, const juce::var& payload)> tap;
+
 private:
     juce::WebBrowserComponent* browser = nullptr;
     PushEventBatch batch;
@@ -76,6 +80,10 @@ struct TickStats
 };
 
 class BridgeModule;
+
+// One native function as registered: arguments, then completion.
+using NativeCompletion = std::function<void (juce::var)>;
+using NativeHandler = std::function<void (const juce::Array<juce::var>&, NativeCompletion)>;
 
 // State shared between modules. Owned by MainComponent.
 // Every reference here outlives every module.
@@ -109,6 +117,9 @@ struct BridgeContext
 
     // Every module, in tick order. MainComponent fills it once.
     std::vector<BridgeModule*> modules;
+
+    // Every native function by name, for the Control API.
+    std::map<juce::String, NativeHandler> commands;
 
     // See ProjectChange.
     void projectChanged (ProjectChange change);
@@ -151,17 +162,18 @@ private:
 class NativeFunctionRegistrar
 {
 public:
-    using Completion = std::function<void (juce::var)>;
+    using Completion = NativeCompletion;
 
-    explicit NativeFunctionRegistrar (juce::WebBrowserComponent::Options& optionsToExtend)
-        : options (optionsToExtend) {}
+    NativeFunctionRegistrar (juce::WebBrowserComponent::Options& optionsToExtend,
+                             std::map<juce::String, NativeHandler>& commandsToFill)
+        : options (optionsToExtend), commands (commandsToFill) {}
 
     template <typename Self, typename Handler>
     NativeFunctionRegistrar& add (const char* name, Self* self, Handler handler)
     {
         using Args = const juce::Array<juce::var>&;
 
-        options = options.withNativeFunction (name, [self, handler] (Args args, Completion complete)
+        NativeHandler native = [self, handler] (Args args, Completion complete)
         {
             juce::ignoreUnused (args);
 
@@ -173,12 +185,15 @@ public:
                 complete (std::invoke (handler, self, args));
             else
                 complete (std::invoke (handler, self));
-        });
+        };
+        commands[name] = native;
+        options = options.withNativeFunction (name, std::move (native));
         return *this;
     }
 
 private:
     juce::WebBrowserComponent::Options& options;
+    std::map<juce::String, NativeHandler>& commands;
 };
 
 class BridgeModule

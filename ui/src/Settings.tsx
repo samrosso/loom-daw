@@ -253,6 +253,34 @@ function GeneralTab() {
           you move it.
         </p>
       </div>
+
+      <ControlApiSetting />
+    </div>
+  );
+}
+
+function ControlApiSetting() {
+  const controlApi = useGraphStore((s) => s.controlApi);
+  const setControlApiEnabled = useGraphStore((s) => s.setControlApiEnabled);
+  if (!controlApi) return null;
+
+  return (
+    <div className="settings-dialog__divider-block">
+      <label className="settings-dialog__field-label">
+        <span>Control API for scripts and agents</span>
+        <Switch
+          checked={controlApi.enabled}
+          disabled={controlApi.forced}
+          onChange={(v) => void setControlApiEnabled(v)}
+        />
+      </label>
+      <p className="settings-dialog__hint">
+        Lets programs on this computer drive Loom over a local connection. Only this machine can connect, and only
+        with the key Loom writes to {controlApi.discoveryFile}.
+        {controlApi.enabled &&
+          ` Listening on port ${controlApi.port}, ${controlApi.clients} client${controlApi.clients === 1 ? "" : "s"} connected.`}
+        {controlApi.forced && " Kept on by LOOM_CONTROL_API=1."}
+      </p>
     </div>
   );
 }

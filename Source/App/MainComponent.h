@@ -6,6 +6,7 @@
 #include "SamplePreviewPlayer.h"
 #include "WebAssetProvider.h"
 #include "Bridge/BridgeModule.h"
+#include "Bridge/ControlApiBridge.h"
 #include "Bridge/FilesBridge.h"
 #include "Bridge/GraphBridge.h"
 #include "Bridge/LiveStateBridge.h"
@@ -110,6 +111,7 @@ private:
     WindowBridge windowBridge { context };
     LiveStateBridge liveStateBridge { context };
     SyncBridge syncBridge { context };
+    ControlApiBridge controlApiBridge { context };
 
     std::unique_ptr<juce::WebBrowserComponent> webBrowser;
 

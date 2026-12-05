@@ -24,7 +24,7 @@ MainComponent::MainComponent()
     // Tick order.
     context.modules = { &pluginBridge, &syncBridge, &transportBridge, &projectBridge, &liveStateBridge, &filesBridge,
                         &midiBridge, &windowBridge, &settingsBridge, &graphBridge, &nodeEditBridge,
-                        &recordingBridge };
+                        &recordingBridge, &controlApiBridge };
     context.frontendReady = [this] { if (onFrontendReady) onFrontendReady(); };
     context.projectLoadStarting = [this] (const juce::String& name) { if (onProjectLoadStarting) onProjectLoadStarting (name); };
     context.projectLoadEnded = [this] (bool ok) { if (onProjectLoadEnded) onProjectLoadEnded (ok); };
@@ -49,6 +49,13 @@ MainComponent::MainComponent()
     // LOOM_SHOT=<set> appends ?shot=<set> for ShotDirector.tsx.
     // WebAssetProvider strips query strings.
     auto url = juce::WebBrowserComponent::getResourceProviderRoot();
+   #if defined (LOOM_ALLOW_UI_DEV_URL)
+    // LOOM_UI_DEV_URL points at a Vite dev server for hot reload.
+    // Loopback only. scripts/dev.ps1 sets it.
+    if (const auto devUrl = juce::SystemStats::getEnvironmentVariable ("LOOM_UI_DEV_URL", {});
+        devUrl.startsWith ("http://localhost:") || devUrl.startsWith ("http://127.0.0.1:"))
+        url = devUrl;
+   #endif
     if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty())
         url += "?selftest=1";
     else if (const auto shot = juce::SystemStats::getEnvironmentVariable ("LOOM_SHOT", {}); shot.isNotEmpty())
@@ -59,6 +66,7 @@ MainComponent::MainComponent()
 
     settingsBridge.start();
     midiBridge.start();
+    controlApiBridge.start();
 
     // §6.1: pushed events throttle to ~30-60Hz.
     startTimerHz (30);
@@ -104,7 +112,7 @@ juce::WebBrowserComponent::Options MainComponent::buildOptions()
     options = options.withResourceProvider (std::ref (assetProvider));
    #endif
 
-    NativeFunctionRegistrar registrar (options);
+    NativeFunctionRegistrar registrar (options, context.commands);
     for (auto* module : context.modules)
         module->registerFunctions (registrar);
 

@@ -35,6 +35,8 @@ checksums and carries a GitHub build attestation.
 - Arrangement timeline with automation, tempo map, recording, freeze and
   song export.
 - Ableton Link and MIDI clock sync, MIDI Learn, undo and autosave.
+- An opt-in local Control API, so scripts and AI agents can drive any
+  node, knob or button. `tools/loom-mcp` exposes it as an MCP server.
 
 ## Building from source
 

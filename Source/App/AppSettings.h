@@ -108,6 +108,10 @@ public:
     [[nodiscard]] bool isDebugInfoEnabled() const noexcept { return debugInfoEnabled; }
     void setDebugInfoEnabled (bool value);
 
+    // Local Control API server. Off unless the user opts in.
+    [[nodiscard]] bool isControlApiEnabled() const noexcept { return controlApiEnabled; }
+    void setControlApiEnabled (bool value);
+
     // Fallback: render through juce::AudioProcessorGraph, single-threaded.
     [[nodiscard]] bool isLegacyGraphRendererEnabled() const noexcept { return legacyGraphRenderer; }
     void setLegacyGraphRendererEnabled (bool value);
@@ -201,6 +205,7 @@ private:
     int autosaveIntervalMinutes = 5;
     bool debugLoggingEnabled = true;
     bool debugInfoEnabled = false;
+    bool controlApiEnabled = false;
     bool legacyGraphRenderer = false;
     bool highPerformancePowerPlanEnabled = true;
     bool fileAssociationEnabled = true;

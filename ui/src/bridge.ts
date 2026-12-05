@@ -98,6 +98,8 @@ import type {
   ArrangementLiveEvent,
   ArrangementRecordingEvent,
   WindowMaximizeChangedEvent,
+  ControlApiState,
+  ExternalChangeEvent,
 } from "@/types";
 
 /** True inside the JUCE WebView, not a plain browser tab. */
@@ -1427,6 +1429,29 @@ function onEvent<T>(eventId: string, handler: (payload: T) => void): () => void 
     handlers.delete(wrapped);
     window.__JUCE__!.backend.removeEventListener(token);
   };
+}
+
+export const getControlApiState = native<[], ControlApiState>("getControlApiState");
+
+/** Persists the setting. Returns the live state. */
+export const setControlApiEnabled = native<[enabled: boolean], ControlApiState>("setControlApiEnabled");
+
+/** Answers one ui.* request from ControlApiBridge. */
+export const automationReply = native<
+  [requestId: number, response: { ok: boolean; value?: unknown; error?: string }],
+  boolean
+>("automationReply");
+
+/** Sends an event to API clients subscribed to it. */
+export const automationEvent = native<[eventId: string, payload: unknown], boolean>("automationEvent");
+
+export function onControlApiState(handler: (e: ControlApiState) => void): () => void {
+  return onEvent("control-api-state", handler);
+}
+
+/** Once per tick in which API calls changed the project. */
+export function onExternalChange(handler: (e: ExternalChangeEvent) => void): () => void {
+  return onEvent("external-change", handler);
 }
 
 /** Plugin editor visibility changed. See ProjectController::setPluginGuiStateCallback. */
