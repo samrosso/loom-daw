@@ -21,7 +21,7 @@ public:
     void registerFunctions (NativeFunctionRegistrar&) override;
     void tick (BridgeTick&) override;
 
-    // Double-click open, called with a .loomproj path.
+    // Opens a .loomproj: double-click, Open dialog or recent.
     // coldStart loads at once. The frontend isn't mounted.
     // Otherwise a dirty project parks the file and asks first.
     // Outcome arrives through project-opened.
@@ -62,6 +62,7 @@ private:
     // Native chooser, async. No path crosses the bridge.
     // Save writes directly when a file exists.
     // Save As always browses.
+    // Load returns false only if no file was taken.
     void handleSaveProject (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete);
     void handleLoadProject (std::function<void (juce::var)> complete);
 

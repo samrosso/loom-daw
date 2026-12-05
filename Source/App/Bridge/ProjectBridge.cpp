@@ -229,16 +229,8 @@ void ProjectBridge::handleLoadProject (std::function<void (juce::var)> complete)
             return;
         }
 
-        const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-        const bool ok = loadBehindSplash (file.getFileNameWithoutExtension(),
-                                          [&] { return controller.loadProjectFromFile (file, sampleRate, blockSize); });
-        if (ok)
-        {
-            appSettings.addRecentProject (file.getFullPathName());
-            // New ids: back to sending everything until the canvas reports.
-            ctx.projectChanged (ProjectChange::replaced);
-        }
-        complete (juce::var (ok));
+        openProjectFileFromShell (file, false);
+        complete (juce::var (true));
     });
 }
 

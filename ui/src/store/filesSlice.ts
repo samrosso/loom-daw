@@ -136,15 +136,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
 
   loadProject: async () => {
     const ok = await bridge.loadProject();
-    if (!ok) {
-      set({ lastError: "Open cancelled or failed to load — the current project is unchanged." });
-      return;
-    }
-    await get().refresh();
-    // Closes the splash opened for this load.
-    void bridge.frontendReady();
-    // See undo() for why this refetches.
-    void get().fetchMidiMappings();
+    if (!ok) set({ lastError: "Open cancelled — the current project is unchanged." });
   },
 
   newProject: async () => {

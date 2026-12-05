@@ -752,7 +752,10 @@ export const restartPlugin = native<[nodeId: number], NodePatch | false>("restar
  */
 export const saveProject = native<[saveAs?: boolean], boolean>("saveProject");
 
-/** False leaves the previous project untouched. */
+/**
+ * Shows a chooser, then asks first if dirty.
+ * The project-opened push refreshes. False if nothing was picked.
+ */
 export const loadProject = native<[], boolean>("loadProject");
 
 /** Fresh project, discarding the current one without asking. */
