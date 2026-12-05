@@ -88,7 +88,7 @@ export function SaturationCurveEditorPanel({ nodeId }: { nodeId: number }) {
               type="button"
               onClick={() => void copyModeA()}
               title="Replace the curve with Mode A's current shape"
-              className={chipButtonClass("neutral")}
+              className={chipButtonClass("action")}
             >
               Copy Mode A
             </button>

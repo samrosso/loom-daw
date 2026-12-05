@@ -758,7 +758,7 @@ function ModChip({
           {canToggleInput && (
             <button
               type="button"
-              className={chipButtonClass("neutral", "device-node__depth-popover-action")}
+              className={chipButtonClass("action", "device-node__depth-popover-action")}
               onClick={() => {
                 setOpen(false);
                 onToggleInput();

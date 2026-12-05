@@ -1644,7 +1644,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
                 <DockMenu label="View" value={viewValue} compact={compact} hint="Which rows show, and another Piano Roll as ghost notes">
                   {viewSettings}
                 </DockMenu>
-                <button type="button" onClick={fitView} className={chipButtonClass("neutral")} data-hint={fitHint}>
+                <button type="button" onClick={fitView} className={chipButtonClass("action")} data-hint={fitHint}>
                   Fit
                 </button>
               </>
@@ -1696,7 +1696,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
         <span className="dock-subbar__spacer" />
         <button
           type="button"
-          className={chipButtonClass("neutral")}
+          className={chipButtonClass("action")}
           disabled={notes.length === 0}
           onClick={quantizeScope}
           data-hint={`Snap ${summary ? "the selected" : "every"} start to the grid, at the Transform menu's strength and swing   [Q]`}

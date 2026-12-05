@@ -151,7 +151,7 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               <button
                 type="button"
                 onClick={() => openNodeEditor(nodeId, "oscillator")}
-                className={chipButtonClass("neutral", "oscillator-node__edit-button")}
+                className={chipButtonClass("action", "oscillator-node__edit-button")}
                 title="Draw the Custom waveform"
               >
                 Edit

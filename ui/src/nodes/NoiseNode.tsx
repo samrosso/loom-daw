@@ -265,7 +265,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <button
             type="button"
             onClick={reroll}
-            className={chipButtonClass("neutral")}
+            className={chipButtonClass("action")}
             title="Pick a new random Seed"
           >
             Reroll

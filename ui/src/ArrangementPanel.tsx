@@ -139,7 +139,7 @@ export function ArrangementPane() {
             </button>
             <button
               type="button"
-              className={chipButtonClass("neutral")}
+              className={chipButtonClass("action")}
               onClick={addMarkerAtPlayhead}
               title="Add a named marker at the playhead"
             >

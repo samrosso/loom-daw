@@ -1698,7 +1698,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
             )}
             <button
               type="button"
-              className={chipButtonClass("neutral")}
+              className={chipButtonClass("action")}
               onClick={() => void addAudioLoopTrack(nodeId)}
               title="Add a track to this Audio Loop"
             >

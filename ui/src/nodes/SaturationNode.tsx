@@ -245,7 +245,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <button
             type="button"
             onClick={() => openNodeEditor(nodeId, "saturation")}
-            className={chipButtonClass("neutral", "saturation-node__edit-button")}
+            className={chipButtonClass("action", "saturation-node__edit-button")}
             title="Draw the Custom transfer curve"
           >
             Edit Curve

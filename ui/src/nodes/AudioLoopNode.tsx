@@ -201,7 +201,7 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <button
           type="button"
           onClick={() => openNodeEditor(nodeId, "audioLoop")}
-          className={chipButtonClass("neutral", "audio-loop-node__edit-button")}
+          className={chipButtonClass("action", "audio-loop-node__edit-button")}
           title="Open the track arrangement editor"
         >
           Edit

@@ -178,7 +178,7 @@ export function MidiPane() {
             <button
               type="button"
               onClick={() => setPickerOpen(true)}
-              className={chipButtonClass("neutral")}
+              className={chipButtonClass("action")}
               title="Pick a param, then move a control on your MIDI device"
             >
               + Learn
@@ -196,7 +196,7 @@ export function MidiPane() {
                   setPickerOpen(false);
                 }}
               />
-              <button type="button" onClick={() => setPickerOpen(false)} className={chipButtonClass("neutral")}>
+              <button type="button" onClick={() => setPickerOpen(false)} className={chipButtonClass("action")}>
                 Cancel
               </button>
             </div>
@@ -218,7 +218,7 @@ export function MidiPane() {
                   midiLearnState.targetPortId ?? 0
                 )}
                 …
-                <button type="button" onClick={() => void cancelMidiLearn()} className={chipButtonClass("neutral")}>
+                <button type="button" onClick={() => void cancelMidiLearn()} className={chipButtonClass("action")}>
                   Cancel
                 </button>
               </div>

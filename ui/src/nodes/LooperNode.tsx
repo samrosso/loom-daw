@@ -427,7 +427,7 @@ function LooperNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 state !== STATE_WAITING
               }
               onClick={() => press(nodeId, UNDO_ACTION_ID)}
-              className={chipButtonClass("neutral")}
+              className={chipButtonClass("action")}
             >
               {canRedo ? "Redo" : "Undo"}
             </button>

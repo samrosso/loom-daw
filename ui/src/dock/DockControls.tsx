@@ -169,7 +169,7 @@ export function DockPopAction({
     <button
       type="button"
       disabled={disabled}
-      className={chipButtonClass("neutral")}
+      className={chipButtonClass("action")}
       data-hint={hint}
       onClick={() => {
         onClick();

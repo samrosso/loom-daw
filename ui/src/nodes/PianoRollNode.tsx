@@ -292,7 +292,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <button
             type="button"
             onClick={() => openNodeEditor(nodeId, "pianoroll")}
-            className={chipButtonClass("neutral", "piano-roll-node__edit-button")}
+            className={chipButtonClass("action", "piano-roll-node__edit-button")}
             title="Open the advanced piano-roll editor"
           >
             Edit

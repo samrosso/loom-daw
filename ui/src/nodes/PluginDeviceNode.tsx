@@ -35,7 +35,7 @@ function MapParameterControl({ nodeId, data }: { nodeId: number; data: NodeDescr
       />
       <button
         type="button"
-        className={chipButtonClass("neutral", "plugin-device-node__map-button")}
+        className={chipButtonClass("action", "plugin-device-node__map-button")}
         onClick={() => selected !== "" && void mapParameter(nodeId, selected, true)}
       >
         + Map

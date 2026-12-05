@@ -654,7 +654,7 @@ function SectionStrip({
       <div className="resampler-node__section-actions">
         <button
           type="button"
-          className={`${chipButtonClass("neutral")}`}
+          className={chipButtonClass("action")}
           disabled={!current}
           title="Export this section's WAV file"
           onClick={() => void exportResamplerSection(nodeId, selected)}
@@ -665,7 +665,7 @@ function SectionStrip({
         {!isOverview && (
           <button
             type="button"
-            className={`${chipButtonClass("neutral")}`}
+            className={chipButtonClass("action")}
             disabled={!current}
             title="Copy to a new Sampler node, keeping this Resampler intact"
             onClick={() => void convertResamplerToSampler(nodeId, false)}
@@ -697,7 +697,7 @@ function AutoOffsetButton({ nodeId }: { nodeId: number }) {
   return (
     <button
       type="button"
-      className={`${chipButtonClass("neutral")}`}
+      className={chipButtonClass("action")}
       title="Set Start Offset from the measured latency of everything feeding Audio In"
       onClick={() => {
         void getResamplerAutoStartOffset(nodeId).then((ms) => {

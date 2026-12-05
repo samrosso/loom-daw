@@ -194,7 +194,7 @@ function AddPortForm({ ioNodeId, direction }: { ioNodeId: number; direction: "in
         <button
           type="button"
           onClick={() => setIsOpen(false)}
-          className={chipButtonClass("neutral", "group-io-node__cancel-button")}
+          className={chipButtonClass("action", "group-io-node__cancel-button")}
         >
           Cancel
         </button>

@@ -318,6 +318,18 @@
   color: oklch(var(--loom-text-soft));
 }
 
+/* Verbs: Edit, Export. Neutral is a choice left unpicked. */
+.chip-button--action {
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-soft));
+}
+
+.chip-button--action:hover {
+  border-color: oklch(var(--loom-color-neutral-400));
+  color: oklch(var(--loom-text));
+}
+
 .chip-button--active {
   border-color: oklch(var(--loom-color-purple-500));
   color: oklch(var(--loom-color-purple-400));

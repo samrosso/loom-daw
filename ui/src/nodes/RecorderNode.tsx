@@ -223,7 +223,7 @@ function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: bo
                     setExportingIndex(null);
                   }
                 }}
-                className={chipButtonClass("neutral")}
+                className={chipButtonClass("action")}
               >
                 Export
               </button>

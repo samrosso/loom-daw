@@ -131,7 +131,7 @@ function CurveLfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <button
           type="button"
           onClick={() => openNodeEditor(nodeId, "curveLfo")}
-          className={chipButtonClass("neutral", "curve-lfo-node__edit-button")}
+          className={chipButtonClass("action", "curve-lfo-node__edit-button")}
           title="Open the curve editor"
         >
           Edit

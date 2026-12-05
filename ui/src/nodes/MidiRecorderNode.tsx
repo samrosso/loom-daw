@@ -139,7 +139,7 @@ function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: bo
                     setBusyIndex(null);
                   }
                 }}
-                className={chipButtonClass("neutral")}
+                className={chipButtonClass("action")}
               >
                 To Piano Roll
               </button>
@@ -155,7 +155,7 @@ function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: bo
                     setBusyIndex(null);
                   }
                 }}
-                className={chipButtonClass("neutral")}
+                className={chipButtonClass("action")}
               >
                 Export
               </button>

@@ -112,7 +112,7 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <button
           type="button"
           onClick={() => openNodeEditor(nodeId, "sequencer")}
-          className={chipButtonClass("neutral")}
+          className={chipButtonClass("action")}
           title="Open the editor: every row at once, Randomize, Euclid, Shift, Reverse, Invert, Copy and Paste"
         >
           Edit
