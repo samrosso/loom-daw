@@ -70,6 +70,7 @@ import {
   VALUE_ROWS,
   clearRange,
   copyRange,
+  duplicateRange,
   euclidGates,
   invertRow,
   normalizeRange,
@@ -257,8 +258,10 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   // Selection moves onto the copy.
   function duplicate() {
     if (!canDuplicate) return;
-    commit(pasteClip(notes, copyRange(notes, range, stepLengthBeats), range.to + 1, numSteps, stepLengthBeats));
-    setSelection({ from: range.to + 1, to: Math.min(numSteps - 1, range.to + rangeLength) });
+    const result = duplicateRange(notes, range, numSteps, stepLengthBeats);
+    if (!result) return;
+    commit(result.notes);
+    setSelection(result.copied);
   }
 
   function clear() {
@@ -676,7 +679,7 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
         <DockMenu value="Edit" hint="Copy, paste, duplicate, select, clear, with their shortcuts">
           <DockMenuItem label="Copy" shortcut="Ctrl+C" onSelect={copy} hint={`Copy ${scopeWords}, every row`} />
           <DockMenuItem label="Paste" shortcut="Ctrl+V" disabled={!clip} onSelect={paste} hint="Paste at the range start, wrapping past the end" />
-          <DockMenuItem label="Duplicate" shortcut="Ctrl+D" disabled={!canDuplicate} onSelect={duplicate} hint="Repeat the selected steps right after themselves" />
+          <DockMenuItem label="Duplicate" shortcut="Ctrl+D" disabled={!canDuplicate} onSelect={duplicate} hint="Repeat the selected steps right after themselves, cut off at the last step" />
           <DockMenuItem label="Select all" shortcut="Ctrl+A" onSelect={() => setSelection({ from: 0, to: numSteps - 1 })} />
           <DockMenuItem label={selection ? "Clear" : "Clear all"} shortcut="Del" disabled={activeInRange === 0} onSelect={clear} hint={`Turn ${scopeWords} off`} />
         </DockMenu>

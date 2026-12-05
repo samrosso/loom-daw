@@ -421,6 +421,36 @@ export function copyRange(notes: MidiNoteDescriptor[], range: StepRange, stepLen
 }
 
 /**
+ * Copies the range to just after itself, never wrapping.
+ * The copy is clipped at the last step.
+ * Null when the range already ends on the last step.
+ */
+export function duplicateRange(
+  notes: MidiNoteDescriptor[],
+  range: StepRange,
+  numSteps: number,
+  stepLengthBeats: number
+): { notes: MidiNoteDescriptor[]; numSteps: number; copied: StepRange } | null {
+  const at = range.to + 1;
+  if (at >= numSteps) return null;
+  const copied: StepRange = { from: at, to: Math.min(numSteps - 1, at + range.to - range.from) };
+  const clip = copyRange(notes, range, stepLengthBeats);
+  const next = notes.filter((n) => !inRange(stepIndexOf(n, stepLengthBeats), copied));
+  for (const s of clip.steps) {
+    const step = at + s.offset;
+    if (step > copied.to) continue;
+    next.push({ ...s.note, startBeat: step * stepLengthBeats, lengthBeats: Math.max(0.01, s.decayFraction) * stepLengthBeats });
+  }
+  return { notes: next, numSteps, copied };
+}
+
+/** Next or previous condition, wrapping. */
+export function cycleCondition(note: MidiNoteDescriptor, dir: 1 | -1): number {
+  const count = CONDITION_LABELS.length;
+  return (conditionOf(note) + dir + count) % count;
+}
+
+/**
  * Pastes at `at`, wrapping.
  * Covered steps are replaced, so empty slots clear.
  */
