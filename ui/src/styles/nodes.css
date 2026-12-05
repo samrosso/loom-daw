@@ -566,41 +566,63 @@ input.device-node__param-value {
   opacity: 0.3;
 }
 
-/* Keeps the readout positioned against the cell. */
-.device-node__depth {
-  display: contents;
+/* Open: lifts the pill over the next cell's dial. */
+.device-node__mod-chip--open {
+  z-index: 3;
 }
 
-/* Floats above the cell and its live pill.
-   20px: pill offset 4, height 13, gap 3. */
+.device-node__param--row > .device-node__mod-chip {
+  position: relative;
+}
+
+.device-node__depth-knob {
+  position: relative;
+  z-index: 1;
+  display: flex;
+}
+
+/* The chip stretched rightward; the ring stays on top. */
+.device-node__mod-chip {
+  --depth-text-start: calc(16px + var(--loom-space-2xs));
+}
+
 .device-node__depth-readout {
   position: absolute;
-  bottom: calc(100% + 20px);
-  left: 50%;
-  z-index: 3;
+  top: 0;
+  left: 0;
   display: none;
-  transform: translateX(-50%);
-  border: 1px solid oklch(var(--loom-border));
-  border-radius: var(--loom-radius);
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in oklch, var(--depth-color) 50%, transparent);
+  border-radius: var(--loom-radius-full);
   background-color: oklch(var(--loom-surface-sunken));
-  padding-inline: var(--loom-space-xs);
+  box-shadow: var(--loom-shadow-overlay);
+  padding: 0 var(--loom-space-xs) 0 var(--depth-text-start);
   white-space: nowrap;
   font-family: var(--loom-font-mono);
   font-size: var(--loom-font-size-xs);
-  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
   color: var(--depth-color);
   pointer-events: none;
 }
 
-.device-node__param:has(> .device-node__mod-chip:hover) .device-node__depth-readout,
-.device-node__param:has(> .device-node__mod-chip .knob--dragging) .device-node__depth-readout {
+.device-node__mod-chip--open > .device-node__depth-readout {
   display: block;
 }
 
 input.device-node__depth-readout {
   display: block;
-  width: 3.5rem;
+  width: calc(var(--depth-text-start) + 3rem);
+  padding-left: var(--depth-text-start);
   pointer-events: auto;
+}
+
+/* Painted by the overlay, so sized while empty. */
+.device-node__param-value--live {
+  width: 4rem;
+  height: 1lh;
+  color: oklch(var(--loom-color-purple-400));
 }
 
 .device-node__depth-popover {

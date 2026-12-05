@@ -519,11 +519,18 @@ function useDepthAmount(
     setDragging(false);
   };
   const valueEdit = useNumericValueEdit(-1, 1, handleChange, handleCommit, paramEditScale("percent"));
-  return { localAmount, handleChange, handleCommit, valueEdit };
+  return { localAmount, dragging, handleChange, handleCommit, valueEdit };
 }
 
 function depthLabel(amount: number): string {
   return formatPercent(amount, true);
+}
+
+// Bipolar swings both ways: ± or, inverted, ∓.
+function depthChipLabel(amount: number, unipolar: boolean): string {
+  if (unipolar) return depthLabel(amount);
+  const magnitude = formatPercent(Math.abs(amount));
+  return `${amount < 0 ? "∓" : "±"}${magnitude}`;
 }
 
 // Full depth row, used by popover and MidiPanel.
@@ -609,20 +616,39 @@ function LfoGlyph({ size, x, y }: { size: number; x?: number; y?: number }) {
 }
 
 // One source: the chip is its depth knob.
-// The readout sits in the cell, floating above it.
-function DepthChip({ source, disabled }: { source: DepthSource; disabled?: boolean }) {
-  const { localAmount, handleChange, handleCommit, valueEdit } = useDepthAmount(
+// Hover or drag stretches it into a depth pill.
+function DepthChip({
+  source,
+  disabled,
+  onActiveChange,
+}: {
+  source: DepthSource;
+  disabled?: boolean;
+  onActiveChange: (active: boolean) => void;
+}) {
+  const { localAmount, dragging, handleChange, handleCommit, valueEdit } = useDepthAmount(
     source.amount,
     source.onAmountChangeLive,
     source.onAmountCommit
   );
+  const [hovered, setHovered] = useState(false);
+  const active = hovered || dragging;
+  useEffect(() => {
+    onActiveChange(active);
+  }, [active, onActiveChange]);
+  useEffect(() => () => onActiveChange(false), [onActiveChange]);
   const glyph = 9;
   const offset = (CORNER_CHIP_SIZE - glyph) / 2;
   return (
-    <>
+    <span
+      className={`nodrag device-node__param-corner device-node__param-corner--right device-node__param-corner--on device-node__mod-chip${active ? " device-node__mod-chip--open" : ""}`}
+      style={{ "--depth-color": source.color } as React.CSSProperties}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+    >
       <RadixPopover.Trigger asChild>
         <span
-          className="nodrag device-node__param-corner device-node__param-corner--right device-node__param-corner--on device-node__corner-chip device-node__mod-chip"
+          className="device-node__corner-chip device-node__depth-knob"
           style={{ color: source.color }}
           title="Drag for depth, click for sources"
         >
@@ -646,12 +672,10 @@ function DepthChip({ source, disabled }: { source: DepthSource; disabled?: boole
           />
         </span>
       </RadixPopover.Trigger>
-      <span className="device-node__depth" style={{ "--depth-color": source.color } as React.CSSProperties}>
-        <KnobValueText edit={valueEdit} className="device-node__depth-readout">
-          {depthLabel(localAmount)} {source.unipolar ? "uni" : "bi"}
-        </KnobValueText>
-      </span>
-    </>
+      <KnobValueText edit={valueEdit} className="device-node__depth-readout">
+        {depthChipLabel(localAmount, source.unipolar)}
+      </KnobValueText>
+    </span>
   );
 }
 
@@ -663,12 +687,14 @@ function ModChip({
   canToggleInput,
   disabled,
   onToggleInput,
+  onDepthActiveChange,
 }: {
   sources: DepthSource[];
   modInputOn: boolean;
   canToggleInput: boolean;
   disabled?: boolean;
   onToggleInput: () => void;
+  onDepthActiveChange: (active: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const cornerClass = "device-node__param-corner device-node__param-corner--right device-node__corner-chip";
@@ -694,7 +720,7 @@ function ModChip({
   return (
     <RadixPopover.Root open={open} onOpenChange={setOpen}>
       {sources.length === 1 ? (
-        <DepthChip source={sources[0]} disabled={disabled} />
+        <DepthChip source={sources[0]} disabled={disabled} onActiveChange={onDepthActiveChange} />
       ) : (
         <RadixPopover.Trigger asChild>
           <button
@@ -911,10 +937,12 @@ function ModulatedValueText({
   modulatedKey,
   format,
   rangeStart,
+  className = "device-node__param-live-pill",
 }: {
   modulatedKey: string;
   format: ParamFormat;
   rangeStart: number;
+  className?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const textOf = (v: number | undefined) => (v === undefined ? "" : formatParamValue(format, v, rangeStart));
@@ -930,7 +958,7 @@ function ModulatedValueText({
   useLiveEffect("modulatedValues", slot.active ? undefined : modulatedKey, (v) => {
     if (ref.current) ref.current.textContent = textOf(v);
   });
-  return <span ref={ref} className="device-node__param-live-pill" />;
+  return <span ref={ref} className={className} />;
 }
 
 export function ParamKnob({
@@ -992,6 +1020,8 @@ export function ParamKnob({
   const [localValue, setLocalValue] = useState(value);
   const [dragging, setDragging] = useState(false);
   const [hovered, setHovered] = useState(false);
+  // Mod chip hovered or dragged: live value replaces the set value.
+  const [depthActive, setDepthActive] = useState(false);
   // Not subscribed: ~470 knobs made selectors run thousands.
   const graph = useGraphStore.getState;
   const setParamValue = (n: number, p: number, v: number) => graph().setParamValue(n, p, v);
@@ -1150,7 +1180,15 @@ export function ParamKnob({
       {cellLabel(name)}
     </span>
   );
-  const valueEl = (
+  const showLiveInPlace = showModulatedValue && modulatedKey !== undefined && depthActive && !valueEdit.editing;
+  const valueEl = showLiveInPlace ? (
+    <ModulatedValueText
+      modulatedKey={modulatedKey}
+      format={valueFormat}
+      rangeStart={rangeStart}
+      className="device-node__param-value device-node__param-value--live"
+    />
+  ) : (
     <KnobValueText edit={valueEdit} className="device-node__param-value">
       {formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
     </KnobValueText>
@@ -1164,7 +1202,7 @@ export function ParamKnob({
       onPointerEnter={showModulatedValue ? () => setHovered(true) : undefined}
       onPointerLeave={hovered ? () => setHovered(false) : undefined}
     >
-      {showModulatedValue && modulatedKey !== undefined && (hovered || dragging) && (
+      {showModulatedValue && modulatedKey !== undefined && (hovered || dragging) && !showLiveInPlace && (
         <ModulatedValueText modulatedKey={modulatedKey} format={valueFormat} rangeStart={rangeStart} />
       )}
       {!isRow && nameEl}
@@ -1205,6 +1243,7 @@ export function ParamKnob({
         canToggleInput={!isOverview && !fixedModInput}
         disabled={disabled}
         onToggleInput={() => void graph().setControlTarget(nodeId, paramId, !modInputOn)}
+        onDepthActiveChange={setDepthActive}
       />
       {groupCorner}
     </div>
