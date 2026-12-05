@@ -105,7 +105,9 @@ function NoteNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div aria-hidden className="note-node__accent" />
         {isEditing ? (
           <>
-            <div className="nodrag note-node__toolbar popup-surface">
+            {/* Keeps textarea focus; blur would unmount this.
+                Also catches the portaled font menu. */}
+            <div className="nodrag note-node__toolbar popup-surface" onMouseDown={(e) => e.preventDefault()}>
               <Select
                 className="select--compact note-node__font-select"
                 value={fontSize}
