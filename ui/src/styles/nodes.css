@@ -3624,7 +3624,7 @@ input.device-node__depth-readout {
   left: calc(100% - 3px);
   width: 6px;
   border-radius: var(--loom-radius);
-  background-color: oklch(var(--loom-seq-gate) / .45);
+  background-color: oklch(var(--loom-seq-gate) / .5);
   cursor: pointer;
 }
 
@@ -3850,6 +3850,40 @@ button.sequencer-editor__label--target:hover {
 
 .sequencer-editor__cell--bar {
   box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-500) / .85);
+}
+
+/* Row knobs, pinned right while the grid scrolls. */
+.sequencer-editor__tail {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  overflow: hidden;
+  border-left: 1px solid oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-xs);
+}
+
+/* Dial left, name wrapping over two lines, never cut. */
+.sequencer-editor__tail .device-node__param--row {
+  flex-wrap: nowrap;
+  gap: var(--loom-space-xs);
+}
+
+.sequencer-editor__tail .device-node__param-text {
+  flex: 1 1 auto;
+}
+
+.sequencer-editor__tail .device-node__param-name {
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.1;
+}
+
+.sequencer-editor__idle {
+  opacity: 0.55;
 }
 
 .sequencer-editor__readout {

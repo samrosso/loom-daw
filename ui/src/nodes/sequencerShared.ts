@@ -31,6 +31,7 @@ export const SCALE_PARAM_ID = 12;
 // SequencerProcessor::Direction order.
 export const DIRECTION_LABELS = ["Forward", "Reverse", "Ping-Pong", "Random"];
 export const DIRECTION_FORWARD = 0;
+export const DIRECTION_RANDOM = 3;
 
 // Off, then ScaleFit scales except Custom.
 export const SCALE_CHOICES: (number | null)[] = [null, ...SCALE_INTERVALS.map((_, i) => i).filter((i) => i !== CUSTOM_SCALE_INDEX)];

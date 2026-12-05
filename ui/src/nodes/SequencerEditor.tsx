@@ -52,6 +52,13 @@ import {
   OCTAVE_PARAM_ID,
   SCALE_PARAM_ID,
   PITCH_MOD_PARAM_ID,
+  SWING_PARAM_ID,
+  VELOCITY_MOD_PARAM_ID,
+  DECAY_MOD_PARAM_ID,
+  CHANCE_MOD_PARAM_ID,
+  SEED_PARAM_ID,
+  DIRECTION_RANDOM,
+  chanceOf,
   playedStepOffset,
   scaleIntervalsForChoice,
   KEY_NAMES,
@@ -96,6 +103,7 @@ import { SequencerStepCell } from "@/nodes/SequencerStepCell";
 import { SequencerStepMenu } from "@/nodes/SequencerStepMenu";
 import { seamNear, useStepGestures, type StepGeometry } from "@/nodes/useStepGestures";
 import { KnobValueText } from "@/lib/knob/Knob";
+import { ParamKnob } from "@/nodes/DeviceNode";
 import type { MidiNoteDescriptor } from "@/types";
 
 // Cell width bounds; Fit picks within them.
@@ -103,11 +111,21 @@ const MIN_CELL_W = 14;
 const MAX_CELL_W = 96;
 const DEFAULT_CELL_W = 26;
 // Right of the grid, for the row knobs.
-const TAIL_W = 0;
+const TAIL_W = 92;
+// Each row ends in the knob that offsets it.
+const TAIL_PARAM_IDS: Partial<Record<SequencerRow, number>> = {
+  gate: SWING_PARAM_ID,
+  velocity: VELOCITY_MOD_PARAM_ID,
+  decay: DECAY_MOD_PARAM_ID,
+  pitch: PITCH_MOD_PARAM_ID,
+  chance: CHANCE_MOD_PARAM_ID,
+};
+const SEED_MIN = 0;
+const SEED_MAX = 9999;
 // Matches Piano Roll's keyboard column.
 const LABEL_W = 52;
 const RULER_H = 20;
-const GATE_ROW_H = 26;
+const GATE_ROW_H = 32;
 // Value rows share height; below minimum, frame scrolls.
 const VALUE_ROW_MIN_H = 32;
 const VALUE_ROW_MAX_H = 120;
@@ -241,6 +259,10 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const scaleChoice = Math.round(paramValue(SCALE_PARAM_ID, 0));
   const scaleIntervals = scaleIntervalsForChoice(scaleChoice);
   const pitchMod = paramValue(PITCH_MOD_PARAM_ID, 0);
+  const seed = Math.round(paramValue(SEED_PARAM_ID, 0));
+  const seedUsed =
+    direction === DIRECTION_RANDOM || paramValue(CHANCE_MOD_PARAM_ID, 0) < 0 || notes.some((n) => chanceOf(n) < 1);
+  const tailParam = (row: SequencerRow) => data.params.find((p) => p.id === TAIL_PARAM_IDS[row]);
   // Non-Forward playhead follows the reported step.
   const forward = direction === DIRECTION_FORWARD;
   const stepLengthBeats = stepLengthBeatsForRateIndex(rateIndex);
@@ -505,6 +527,30 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
     ));
   }
 
+  function renderTail(row: SequencerRow | null) {
+    const p = row ? tailParam(row) : undefined;
+    return (
+      <div className="sequencer-editor__tail" style={{ width: TAIL_W }}>
+        {p && (
+          <ParamKnob
+            nodeId={nodeId}
+            paramId={p.id}
+            name={p.name}
+            value={p.value}
+            rangeStart={p.rangeStart}
+            rangeEnd={p.rangeEnd}
+            resetValue={p.resetValue}
+            stepped={p.stepped}
+            logarithmic={p.logarithmic}
+            mappedControlPort={p.mappedControlPort}
+            kind="sequencer"
+            layout="row"
+          />
+        )}
+      </div>
+    );
+  }
+
   const hover = gestures.hover;
   let readout = "";
   if (gestures.hoverSeam !== null) readout = `Tie into step ${gestures.hoverSeam + 2}`;
@@ -569,6 +615,17 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
                   value={isOneShot ? 1 : 0}
                   onChange={(v) => commitParam(nodeId, ONE_SHOT_PARAM_ID, v)}
                 />
+              </DockPopSection>
+              <DockPopSection title="Seed">
+                <div className={seedUsed ? undefined : "sequencer-editor__idle"}>
+                  <DockField
+                    value={String(seed)}
+                    width="3.5rem"
+                    hint="Seed of the Chance and Random rolls. Same seed, same rolls"
+                    onCommit={intCommit(SEED_MIN, SEED_MAX, (v) => commitParam(nodeId, SEED_PARAM_ID, v))}
+                  />
+                  <div className="dock-pop-note">Used by Chance below 100% and by Random direction.</div>
+                </div>
               </DockPopSection>
             </DockMenu>
             <DockMenu label="Key" value={keyValue} compact={compact} hint="Root, octave and scale the steps play in. The node's own settings">
@@ -731,7 +788,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
 
       <div ref={frameRef} onWheel={scrollSideways} className="nowheel node-editor-chrome__scroll-frame sequencer-editor__scroll">
         <SequencerStepMenu gestures={gestures} note={menuNote}>
-        <div ref={setGridRef} className="sequencer-editor__grid" style={{ width: LABEL_W + numSteps * cellW, height: gridHeight }}>
+        <div ref={setGridRef} className="sequencer-editor__grid" style={{ width: LABEL_W + numSteps * cellW + TAIL_W, height: gridHeight }}>
           <div className="sequencer-editor__row sequencer-editor__row--ruler" style={{ height: RULER_H }}>
             <div className="sequencer-editor__label sequencer-editor__label--ruler" style={{ width: LABEL_W }} />
             <div className="sequencer-editor__strip sequencer-editor__ruler" onPointerDown={beginSelect} onContextMenu={(e) => e.preventDefault()} data-hint="[Drag]: select steps   [←/→]: move selection   [Shift+←/→]: resize   [Alt+←/→]: shift steps   [↑/↓]: target row   [Esc]: all steps again">
@@ -745,6 +802,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
                 </div>
               ))}
             </div>
+            {renderTail(null)}
           </div>
 
           {ALL_ROWS.map((row) => (
@@ -775,6 +833,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
                 )}
                 {row !== "gate" && renderGuides(row)}
               </div>
+              {renderTail(row)}
             </div>
           ))}
 
