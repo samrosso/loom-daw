@@ -4,18 +4,13 @@ namespace loom::render
 {
 
 /**
-    Opt-in for processors that share state with another processor in the
-    same graph without a graph connection between them.
+    For processors sharing state without a graph connection.
 
-    Every processor returning the same non-null token from
-    getRenderOrderingGroup() is rendered in the serial (JUCE) order relative
-    to the others, on every thread count. RenderPlanBuilder turns each group
-    into extra plan-only dependencies between consecutive members. Without
-    it, the parallel renderer could run the pair in either order, and the
-    output would depend on scheduling.
+    Same token members render in serial order, always.
+    Otherwise output would depend on thread scheduling.
 
-    The token is any stable address the members share, usually their shared
-    state object. Read on the message thread at plan build only.
+    The token is any stable shared address.
+    Read on the message thread at plan build.
 */
 struct RenderOrderingGroup
 {

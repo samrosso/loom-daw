@@ -35,8 +35,7 @@ void AutoGainCompensation::addBiquad (double b0, double b1, double b2, double a1
     if (repeat <= 0)
         return;
 
-    // |sum b_k e^(-jkw)|^2 expanded: the cross terms of k and k+1 meet at
-    // cos w, the k and k+2 term at cos 2w. Same for the denominator.
+    // |sum b_k e^(-jkw)|^2 expanded in cos w and cos 2w.
     const double numC = b0 * b0 + b1 * b1 + b2 * b2;
     const double numC1 = 2.0 * (b0 * b1 + b1 * b2);
     const double numC2 = 2.0 * b0 * b2;

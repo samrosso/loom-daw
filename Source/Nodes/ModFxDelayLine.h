@@ -9,24 +9,13 @@ namespace loom
 {
 
 /**
-    The stereo modulated delay line shared by FlangerProcessor and
-    ChorusProcessor: one power-of-two ring per channel and one write index,
-    read with 4-point Hermite interpolation.
+    Modulated stereo delay line for Flanger and Chorus.
 
-    DESIGN NOTE, Hermite: it keeps the top end steady while the delay moves.
-    Linear interpolation dulls highs by an amount that varies with the
-    fractional delay, which itself sounds like a second, unwanted
-    modulation. An integer delay returns the stored sample exactly.
+    DESIGN NOTE: Hermite, since linear dulls highs unevenly.
 
-    Per sample, a caller reads each channel before writing it, then calls
-    advance() once for all channels. The read is taken before this sample's
-    write, so a read at d samples returns the value written d samples ago
-    and the loop delay of any feedback through the line is d itself. Keep
-    d >= minDelaySamples, so the Hermite window never touches the slot
-    being written.
-
-    prepare() allocates (message thread, prepareToPlay). Everything else is
-    audio thread only, no allocation.
+    Read each channel before writing, then advance().
+    Keep delay >= minDelaySamples.
+    Only prepare() allocates.
 */
 class ModFxDelayLine
 {
@@ -35,7 +24,7 @@ public:
 
     void prepare (int longestDelaySamples)
     {
-        // The longest read plus the Hermite window's two samples either side.
+        // Plus the Hermite window.
         const auto size = juce::nextPowerOfTwo (juce::jmax (8, longestDelaySamples + 4));
         for (auto& line : lines)
             line.assign ((size_t) size, 0.0f);
@@ -45,7 +34,7 @@ public:
 
     bool isPrepared() const noexcept { return mask != 0; }
 
-    // The longest delay read() can serve without wrapping onto new samples.
+    // Longest delay without wrapping onto new samples.
     float maxDelaySamples() const noexcept { return (float) (mask - 3); }
 
     float read (int channel, float delaySamples) const noexcept
@@ -54,7 +43,7 @@ public:
         const int whole = (int) delaySamples;
         const float frac = delaySamples - (float) whole;
 
-        // Points one sample newer to two samples older than `whole` samples ago.
+        // One sample newer to two older.
         const auto at = [&] (int samplesAgo) { return line[(size_t) ((writeIndex - samplesAgo) & mask)]; };
         const float xm1 = at (whole - 1);
         const float x0 = at (whole);

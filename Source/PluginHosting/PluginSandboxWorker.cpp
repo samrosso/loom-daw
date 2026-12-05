@@ -9,23 +9,13 @@
 namespace loom
 {
 
-// M9, §5.3: the audio-thread-equivalent inside the worker process - watches
-// the shared region for a block the coordinator has filled, runs it through
-// the real plugin, and hands the result back. This thread has no real-time
-// contract of its own (§2.3's rule targets the *coordinator* process's
-// SandboxedPluginNode::processBlock, which never blocks on anything this
-// thread touches - see PluginSandboxWorker.h's class comment), but the
-// coordinator's audio thread spins for as long as this thread takes to
-// notice a filled slot, so how it idles is the whole cost of a sandboxed
-// plugin.
+// Runs filled slots through the plugin.
+// The host audio thread spins until this thread notices.
+// So how it idles is the whole sandbox cost.
 //
-// DESIGN NOTE: this used to be a `wait (1)` sleep poll. That put about a
-// millisecond or more of audio-thread spin on every sandboxed plugin, every
-// device callback (PerformanceTests' "sandboxed" baseline measured ~1.6 ms
-// per plugin). It now spins briefly right after a block, which catches
-// back-to-back frames (offline export) at no wake cost, then blocks on the
-// coordinator's cross-process WakeEvent, so an idle plugin still pins no
-// core. See SandboxWakeEvent.h and RegionHeader::workerWaiting.
+// DESIGN NOTE: no sleep polling, which cost about 1 ms.
+// Spin briefly after a block, for back-to-back offline frames.
+// Then block on the WakeEvent, so idle pins no core.
 class PluginSandboxWorker::PumpThread final : public juce::Thread
 {
 public:
@@ -38,7 +28,7 @@ public:
     {
         using namespace sandbox;
 
-        // This thread sits on the plugin audio path; ask Windows to schedule it as real-time.
+        // Plugin audio path, so ask for real-time scheduling.
         prepareRealtimeThreadSupport();
         promoteCurrentThreadToRealtime();
 
@@ -50,8 +40,7 @@ public:
             return static_cast<SlotState> (header.state.load (order)) == SlotState::filled;
         };
 
-        // True right after a processed block: only then is another frame
-        // likely to follow within the spin window.
+        // Only just after a block is another frame likely.
         bool hot = false;
 
         while (! threadShouldExit())
@@ -80,9 +69,7 @@ public:
                 }
                 else
                 {
-                    // Announce the wait, then recheck: the coordinator
-                    // stores `filled` first and reads this flag second, so
-                    // one of us always sees the other.
+                    // Announce, then recheck. The host mirrors this order.
                     header.workerWaiting.store (1, std::memory_order_seq_cst);
                     if (! isFilled (std::memory_order_seq_cst))
                         owner.wakeEvent.wait (idleWaitTimeoutMs);
@@ -97,16 +84,10 @@ public:
 
             if (owner.plugin != nullptr)
             {
-                // DESIGN NOTE: FTZ/DAZ is per-thread state, so this pump thread
-                // needs its own guard rather than relying on LoomAudioEngine's.
+                // DESIGN NOTE: FTZ/DAZ is per thread, so guard here.
                 const juce::ScopedNoDenormals noDenormals;
 
-                // Host -> plugin: only push a parameter whose shared value
-                // actually moved since the last block - same "poll, diff,
-                // push only what changed" contract ClapPluginInstance::
-                // processBlock already established for M7's audio-thread
-                // param push (see its comment), applied here one process
-                // boundary further out.
+                // Push only parameters whose shared value moved.
                 const auto& liveParams = owner.plugin->getParameters();
                 for (int i = 0; i < numParams && i < liveParams.size(); ++i)
                 {
@@ -120,9 +101,7 @@ public:
 
                 const int numChannels = juce::jlimit (0, owner.region->getNumChannels(),
                                                       header.numChannels.load (std::memory_order_relaxed));
-                // Clamped like numChannels: the region holds at most
-                // maxBlockSize samples per channel, and a bad count would
-                // have the plugin read and write past it.
+                // Clamped, or a bad count overruns the region.
                 const int numSamples = juce::jlimit (0, owner.region->getMaxBlockSize(),
                                                      header.numSamples.load (std::memory_order_relaxed));
 
@@ -132,8 +111,7 @@ public:
 
                 juce::AudioBuffer<float> buffer (channelPtrs, numChannels, numSamples);
 
-                // MIDI in, then the plugin's MIDI out written back through
-                // the same buffer, before `processed` hands the slot back.
+                // MIDI out returns through the same buffer before `processed`.
                 auto& midi = owner.pumpMidi;
                 midi.clear();
                 readMidiArea (owner.region->midiIn(), header.midiInBytes.load (std::memory_order_relaxed), midi);
@@ -156,7 +134,7 @@ private:
     // Matches AudioWorkerPool's own default spin window.
     static constexpr double spinWindowSeconds = 200.0e-6;
 
-    // Only bounds how long threadShouldExit() goes unchecked while idle.
+    // Only bounds how long threadShouldExit() goes unchecked.
     static constexpr int idleWaitTimeoutMs = 50;
 
     PluginSandboxWorker& owner;
@@ -178,21 +156,13 @@ bool PluginSandboxWorker::connect (const juce::String& commandLine)
 
 void PluginSandboxWorker::handleConnectionLost()
 {
-    // juce::ChildProcessWorker::handleConnectionLost's own doc comment:
-    // "if your process only exists to act as a worker, you should probably
-    // exit when this happens" - this process hosts exactly one plugin for
-    // exactly one coordinator; once that coordinator is gone (a normal
-    // shutdown, or SandboxedPluginNode::simulateCrash() having just killed
-    // this very process a moment ago), there's nothing left for it to do.
-    // May be called from a background thread (same doc comment) - quit() is
-    // documented safe to call from any thread.
+    // One coordinator, one plugin: nothing left to do.
+    // May run on a background thread. quit() allows that.
     juce::JUCEApplicationBase::quit();
 
-    // DESIGN NOTE: quit() only posts a message. A worker whose message
-    // thread is stuck in a hung plugin never runs it, and the coordinator
-    // never terminates the child itself, so it outlived Loom. This runs on
-    // the connection thread, not the message thread: give a clean quit a
-    // few seconds, then end the process regardless.
+    // DESIGN NOTE: quit() only posts a message.
+    // A hung plugin blocks it, orphaning this process.
+    // So force exit after a few seconds.
     std::thread ([]
     {
         std::this_thread::sleep_for (std::chrono::seconds (3));
@@ -231,19 +201,13 @@ void PluginSandboxWorker::handleMessageFromCoordinator (const juce::MemoryBlock&
             break;
         }
 
-        // §8 M9's acceptance criterion needs an unambiguous, immediate
-        // crash - deliberately not dispatched via callAsync (no reason to
-        // wait for the message thread to be free), matching
-        // LoomCrashTestPluginProcessor's std::abort() precedent from M6 (see
-        // its class comment: "guaranteed, portable, unambiguous abnormal
-        // termination, not undefined behaviour a future compiler could
-        // optimise away").
+        // Deliberately not callAsync: crash immediately.
         case MessageType::simulateCrash:
             std::abort();
             break;
 
         default:
-            jassertfalse;   // a message type this project's own protocol never sends - programmer error
+            jassertfalse;   // Never sent by this protocol. Programmer error.
             break;
     }
 }
@@ -276,9 +240,7 @@ void PluginSandboxWorker::handleLoadPlugin (const sandbox::LoadPluginRequest& re
         for (int i = 0; i < liveParams.size(); ++i)
             lastAppliedParamValue[(size_t) i] = liveParams.getUnchecked (i)->getValue();
 
-        // Totals, not just bus 0: PluginHost leaves secondary buses at the
-        // plugin's own default, and the sandbox has no bus toggles (status.md
-        // known gap), so whatever is enabled now is the layout.
+        // Totals across all buses. The sandbox has no bus toggles.
         shape.numInputChannels = juce::jmin (plugin->getTotalNumInputChannels(), sandbox::maxChannels);
         shape.numOutputChannels = juce::jmin (plugin->getTotalNumOutputChannels(), sandbox::maxChannels);
         shape.acceptsMidi = plugin->acceptsMidi();
@@ -302,9 +264,7 @@ void PluginSandboxWorker::handleAttachSharedMemory (const sandbox::AttachSharedM
         return;
     }
 
-    // prepareToPlay() can legitimately be called more than once on the
-    // coordinator side (a device buffer-size change) - stop the previous
-    // pump before swapping mapping/region out from under it.
+    // May repeat. Stop the old pump before swapping regions.
     if (pumpThread != nullptr)
     {
         pumpThread->stopThread (2000);
@@ -328,8 +288,7 @@ void PluginSandboxWorker::handleAttachSharedMemory (const sandbox::AttachSharedM
     playHead.region = region.get();
     pumpMidi.ensureSize (sandbox::midiAreaBytes * 2);
 
-    // The coordinator created this before sending the attach request; the
-    // region file, and so the name, is the same across re-attaches.
+    // Created by the host. Same name across re-attaches.
     if (! wakeEvent.open (sandbox::wakeEventNameFor (file)))
         juce::Logger::writeToLog ("PluginSandboxWorker: no wake event, falling back to a 1 ms poll");
 
@@ -340,10 +299,7 @@ void PluginSandboxWorker::handleAttachSharedMemory (const sandbox::AttachSharedM
         {
             plugin->setPlayHead (&playHead);
             plugin->prepareToPlay (sampleRate, req.maxBlockSize);
-            // latency-compensation pass: read right after prepareToPlay(),
-            // the earliest point this is meaningful for either hosted format
-            // - see encodeAttachAck's own comment for why this message, not
-            // loadResult, is what carries it.
+            // Latency is only meaningful after prepareToPlay().
             latencySamples = plugin->getLatencySamples();
         }
     }
@@ -388,13 +344,8 @@ void PluginSandboxWorker::handleSetState (const juce::MemoryBlock& state)
                 const float v = liveParams.getUnchecked (i)->getValue();
                 currentValues.push_back (v);
 
-                // Record the resynced value as "already applied" so
-                // PumpThread doesn't mistake our own resync for a fresh
-                // host-initiated change on the next block. The region gets
-                // the value too, under the same lock the pump takes: the
-                // pump diffs region against applied, so a region still
-                // holding the old value read as a host edit and pushed it
-                // back over the state just loaded.
+                // Mark as applied and update the region, same lock.
+                // Else the pump replays the old value over the state.
                 if ((size_t) i < lastAppliedParamValue.size())
                     lastAppliedParamValue[(size_t) i] = v;
                 if (region != nullptr && i < region->getNumParams())

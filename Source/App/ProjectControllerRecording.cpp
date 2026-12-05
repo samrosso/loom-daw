@@ -19,11 +19,7 @@ juce::File ProjectController::recordingsFolderForCurrentProject() const
     if (currentProjectFile != juce::File{} && currentProjectFile.existsAsFile())
         return currentProjectFile.getSiblingFile ("Recorded Takes");
 
-    // Same per-machine data root AppSettings::defaultSettingsFile() already
-    // establishes (userApplicationDataDirectory/Loom/...) — reused here
-    // rather than invented afresh, for an unsaved project with nowhere
-    // sensible on disk yet to sit next to. See this method's own doc
-    // comment in the header for the full rationale.
+    // Per-user data root, for unsaved projects.
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
         .getChildFile ("Loom").getChildFile ("Recorded Takes");
 }
@@ -57,9 +53,7 @@ void ProjectController::finalizeRecorderTakes (std::optional<NodeId> onlyNode)
 
 namespace
 {
-    // "<prefix> - Take N.wav", N one past the highest already in `folder`
-    // for this exact prefix - same scan-fresh numbering as Recorder's
-    // "Take N.wav", kept per channel so each input has its own sequence.
+    // `<prefix> - Take N.wav`, numbered per prefix.
     juce::File nextMixerTakeFile (const juce::File& folder, const juce::String& prefix)
     {
         const auto stem = prefix + " - Take ";
@@ -82,8 +76,7 @@ bool ProjectController::armRecordAtNextBar (NodeId id, uint32_t paramId)
     if (desc == nullptr)
         return false;
 
-    // The bar wait is raised before the arm, so the audio thread never sees
-    // the channel armed without it and starts early.
+    // Raise the bar wait before arming.
     if (desc->kind == NodeKind::Recorder && paramId == RecorderProcessor::armParamId)
     {
         auto* recorder = dynamic_cast<RecorderProcessor*> (graphModel.getLiveProcessor (id));
@@ -119,8 +112,7 @@ bool ProjectController::setMuteAtNextBar (NodeId id, uint32_t paramId, bool mute
     if (mixer == nullptr)
         return false;
 
-    // The flag rides the very write setParam makes. Cleared after, in case
-    // setParam returned early (a frozen node) and never consumed it.
+    // Cleared afterwards in case setParam returned early.
     const auto pairIndex = (int) (paramId - MixerProcessor::muteParamBase - 1);
     mixer->quantizeNextMute (pairIndex);
     setParam (id, paramId, muted ? 1.0f : 0.0f);
@@ -143,8 +135,7 @@ void ProjectController::prepareArmedMixerTakes()
 
         const auto mixerName = desc.name.isNotEmpty() ? desc.name : juce::String ("Mixer");
 
-        // Input pair N is the Nth audio input port in array order - the
-        // same positional scheme MixerProcessor's class comment describes.
+        // Pair N is the Nth audio input port.
         int pairIndex = 0;
         for (const auto& port : desc.ports)
         {
@@ -203,10 +194,7 @@ bool ProjectController::finalizeMidiRecorderTakes (std::vector<NodeId>* committe
         if (midiRecorder == nullptr)
             continue;
 
-        // Auto-commits a freshly finalized take as this node's own
-        // live/persisted pattern - see setMidiRecorderNotes()'s own comment
-        // and NodeKind::MidiRecorder's "freeze, don't loop" scope decision:
-        // the captured pattern is data on the node, never played back by it.
+        // Commit the take as pattern; never played back.
         const auto result = midiRecorder->finalizeActiveTake();
         if (result.committed)
         {
@@ -322,9 +310,7 @@ NodeId ProjectController::createPianoRollFromMidiRecorderTake (NodeId id, int ta
 
     const auto& take = history[(size_t) takeIndex];
 
-    // Lands just right of the recorder, inside the same group, so the new
-    // roll is visible without hunting for it. Same atomic one-undo-step
-    // shape createPianoRollFromMidi uses for a dropped MIDI file.
+    // Right of the recorder, same group, one undo step.
     const NodeId newId = nextNodeId++;
     auto descriptor = buildDescriptor (NodeKind::PianoRoll, newId,
                                        desc->canvasPosition + juce::Point<float> (280.0f, 0.0f));
@@ -365,8 +351,7 @@ bool ProjectController::exportMidiRecorderTake (NodeId id, int takeIndex, const 
 
     const auto& take = history[(size_t) takeIndex];
 
-    // Reuses MidiFileIO's existing generic codec, already exercised by
-    // PianoRoll's own import/export — no new MIDI-file-format code needed.
+    // Reuses the PianoRoll's MIDI codec.
     if (! writePatternToMidiFile (destination, take.notes, take.lengthBeats, getTempo(), arrangement.beatsPerBar, arrangement.beatUnit))
     {
         lastMidiRecorderExportError = "failed to write MIDI file: " + destination.getFullPathName();

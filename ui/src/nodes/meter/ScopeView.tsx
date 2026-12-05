@@ -1,35 +1,9 @@
 /**
- * The Oscilloscope view (the removed spec 2026-08-30-meter-node-views-design (git history)'s Phase 4, "Remaining views") — one filled waveform trace built
- * from ScopeCapture's own min/max pairs (Source/Nodes/Analysis/
- * ScopeCapture.h), pushed at ~30Hz as meter-node-update's optional
- * `scopeMin`/`scopeMax` fields, present only while this view is active.
- *
- * Rendered as a single closed SVG `<path>` tracing max forward then min in
- * reverse (the conventional "envelope" waveform fill), rather than the
- * design spec's literal "one SVG polyline" — a filled envelope reads far
- * more like a real oscilloscope trace than a single centerline would, and
- * still costs exactly one path element, same "SVG is the default, cheap
- * enough at this element count" reasoning every other view in this
- * directory except SpectrogramView.tsx already follows. `scopeMin`/
- * `scopeMax` are variable-length (ScopeQuality's own 128/512 point count,
- * see below) rather than the fixed 128 they used to be — the path builder
- * already reads `count` off the arrays themselves, so no change was needed
- * there.
- *
- * Meter node polish round 2 (user-reported) replaces the old plain
- * millisecond Window input with real tempo sync: ScopeSync/ScopeDivision/
- * ScopeMod (kMeterScopeSyncParamId/kMeterScopeDivisionParamId/
- * kMeterScopeModParamId) are real backend params — MeterProcessor itself
- * resolves them against the live playhead BPM each block (see that class's
- * own comment), so this component only ever mirrors the choice, it never
- * computes a millisecond value itself. While Sync is On, the division/mod
- * pair is edited via the same NoteLengthMenu (lib/length/) every other
- * tempo-synced Rate/Division param in this app already uses (DelayNode's
- * own Sync/Division/Mod control being the closest sibling); while Off, the
- * original free-running ScopeWindow ms input (kMeterScopeWindowParamId)
- * reappears. ScopeQuality (kMeterScopeQualityParamId) is a second real
- * backend param — forwarded to ScopeCapture::setResolution, Low/High
- * choosing 128 or 512 published points per capture.
+ * Oscilloscope view: filled min/max envelope from ScopeCapture.
+ * Arrays arrive only while active, 128 or 512 points.
+ * MeterProcessor resolves tempo sync against BPM.
+ * The UI only mirrors Sync, Division and Mod.
+ * With Sync off, a free-running ms window shows.
  */
 import { useLayoutEffect, useRef } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -53,8 +27,7 @@ function scopeLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
 const WINDOW_MS_MIN = 5;
 const WINDOW_MS_MAX = 2000;
 
-// Drag or click to type. Commits once per drag or typed Enter/blur:
-// committing per step or keystroke made an undo step each.
+// Commits once per drag or entry, avoiding undo spam.
 function WindowMsInput({ windowMs, onCommit }: { windowMs: number; onCommit: (ms: number) => void }) {
   return (
     <DragNumberInput
@@ -95,8 +68,7 @@ export function ScopeView({
   onQualityChange: (quality: MeterQuality) => void;
   onWindowMsChange: (ms: number) => void;
 }) {
-  // Only whether a capture exists is React state; the trace itself is painted
-  // on the live overlay over the static canvas (its grid and zero line).
+  // Only capture presence is React state. Trace paints on overlay.
   const hasTrace = useLiveSelector("meterNodeState", nodeId, (m) =>
     Math.min(m?.scopeMin?.length ?? 0, m?.scopeMax?.length ?? 0) > 0
   );
@@ -123,7 +95,7 @@ export function ScopeView({
       const mid = box.y + box.h / 2;
       const amp = box.h / 2 - 1;
       const toY = (v: number) => mid - Math.max(-1, Math.min(1, v)) * amp;
-      // The min/max envelope as one solid shape, outlined in the edge color.
+      // Min/max envelope as one filled, outlined shape.
       const path = new Path2D();
       for (let i = 0; i < count; i++) (i === 0 ? path.moveTo(box.x, toY(max[i])) : path.lineTo(box.x + i * stepX, toY(max[i])));
       for (let i = count - 1; i >= 0; i--) path.lineTo(box.x + i * stepX, toY(min[i]));

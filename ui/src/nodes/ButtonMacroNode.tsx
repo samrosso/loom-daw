@@ -1,32 +1,8 @@
 /**
- * NodeKind::ButtonMacro — a bank of 1..16 user-named momentary buttons, each
- * with its own Control Out (a 0/1 gate) AND its own Midi Out (a fixed Note
- * On/Off on press/release) port — see Source/Nodes/ButtonMacroButtonProcessor.h.
- * Structurally MacroNode.tsx's own sibling: no inputs of any kind, buttons
- * added/removed/renamed at runtime (an explicit "+ Add Button" footer button
- * and a per-button remove control, capped at MAX_BUTTONS), and both the
- * node's own title and every button's label user-editable inline.
- *
- * Two differences from a Macro knob row: a press-and-hold pad instead of a
- * draggable ParamKnob (`onPointerDown` → pressButtonMacroButton(nodeId,
- * buttonId, true), `onPointerUp`/`onPointerLeave`/`onPointerCancel` →
- * ...(nodeId, buttonId, false) — the exact same live state a mapped MIDI
- * pad drives, see the button-macro design spec), and two Handles per button
- * instead of one. Since React Flow positions a Handle absolutely against
- * its own nearest `position: relative` ancestor (the same trick every other
- * per-row Handle in this codebase already relies on — see MacroNode.tsx's
- * KnobRow), the two ports each get their own thin `relative` sub-row below
- * the press pad rather than sharing one, so they land at genuinely
- * different heights instead of stacking on top of each other.
- *
- * Right-click a button for MIDI Learn — same per-row context-menu shape
- * MidiSwitchNode.tsx's own input rows already establish
- * (startMidiLearnForButtonMacro is beginLearnForSwitchInput's exact
- * analogue), plus a "Remove Mapping" entry once a mapping already targets
- * this button.
- *
- * Auto-sizes to its own content with no <NodeResizer>, same precedent
- * MacroNode.tsx/MixerNode/SequencerNode/LfoNode already set.
+ * ButtonMacro: 1 to 16 momentary buttons.
+ * Each has its own Control Out and Midi Out.
+ * A pad press drives the same state as MIDI.
+ * Port sub-rows are `relative` so Handles don't stack.
  */
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
@@ -38,19 +14,10 @@ import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
 import { useIsOverview } from "@/OverviewContext";
 import type { ButtonMacroButton, PortDescriptor } from "@/types";
 
-// Mirrors ButtonMacroButtonProcessor::maxButtons — the frontend only uses
-// this to disable the "+ Add Button" button once the cap is reached; the
-// backend enforces it for real (addButtonMacroButton returns false past it).
+// Mirrors ButtonMacroButtonProcessor::maxButtons. Backend enforces it.
 const MAX_BUTTONS = 16;
 
-/**
- * One button's whole block: an inline-renameable press-and-hold pad, a
- * remove button, and its own Control Out + Midi Out sub-rows. `controlPort`/
- * `midiPort` are looked up by id from the node's own ports —
- * ButtonMacroButtonProcessor::controlOutPortId/midiOutPortId derive both
- * from the button's own id, so this component just finds each by id rather
- * than computing one from the other itself.
- */
+/** One button: pad, remove button and two ports. */
 function ButtonRow({
   nodeId,
   button,
@@ -92,12 +59,8 @@ function ButtonRow({
     }
   }
 
-  // Mouse down/up drives the exact same live state a mapped MIDI pad does
-  // (GraphModel::pressButtonMacroButton) — see this file's own top comment.
-  // Guarded on isDown so a pointerup/pointerleave/pointercancel firing more
-  // than once (or a leave-then-up pair) never sends a redundant release.
-  // A ref, not a setState updater: an updater may run twice and must not
-  // call the bridge.
+  // isDown guard blocks redundant releases.
+  // A ref, since updaters may run twice.
   const downRef = useRef(false);
   function press(down: boolean) {
     if (downRef.current === down) return;
@@ -106,7 +69,7 @@ function ButtonRow({
     void pressButtonMacroButton(nodeId, button.id, down);
   }
 
-  // Unmounting mid-press (node deleted, group entered) still releases.
+  // Unmounting mid-press still releases.
   const releaseRef = useRef(() => {});
   releaseRef.current = () => {
     if (downRef.current) void pressButtonMacroButton(nodeId, button.id, false);
@@ -191,10 +154,7 @@ function ButtonRow({
               )}
             </div>
 
-            {/* Overview panel: removes an actual button (and its Control
-                Out + Midi Out ports) — structural, hidden here for the
-                same "add/remove" reason every self-growing-port node in
-                this app suppresses it. */}
+            {/* Structural, so hidden in the overview panel. */}
             {!isOverview && (
               <button
                 type="button"
@@ -208,11 +168,7 @@ function ButtonRow({
             )}
           </div>
 
-          {/* Overview panel: this block is nothing but two port labels and
-              their connector dots, and no wires exist there — so the whole
-              row goes rather than leaving "Control"/"MIDI" captions
-              pointing at nothing. Same treatment DeviceNode's shared
-              PortRow gets. */}
+          {/* Overview has no wires, so no port row. */}
           {!isOverview && (
             <div className="button-macro-node__ports">
               {controlPort && (
@@ -274,8 +230,7 @@ function ButtonMacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
   const buttons = data.buttonMacroButtons ?? [];
   const portById = new Map(data.ports.map((p) => [p.id, p]));
-  // Control Out port id = 2*id-1, Midi Out port id = 2*id — see
-  // ButtonMacroButtonProcessor::controlOutPortId/midiOutPortId.
+  // Control Out is 2*id-1, Midi Out 2*id.
   const controlPortIdFor = (buttonId: number) => 2 * buttonId - 1;
   const midiPortIdFor = (buttonId: number) => 2 * buttonId;
 
@@ -298,9 +253,7 @@ function ButtonMacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         ))}
       </div>
 
-      {/* Overview panel: mints an actual new button (and its Control Out +
-          Midi Out ports) — hidden for the same "structural" reason the
-          per-button remove button above is. */}
+      {/* Structural, so hidden in the overview panel. */}
       {!isOverview && (
         <div className="button-macro-node__footer node-box__params">
           <button

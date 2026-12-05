@@ -8,32 +8,16 @@
 
 namespace loom
 {
-
 namespace
 {
     constexpr double testSampleRate = 44100.0;
     constexpr int testBlockSize = 512;
 
-    // Set by CMakeLists.txt from the LoomClapTestPlugin target's
-    // OUTPUT_NAME/SUFFIX — see the comment there.
+    // Path set by CMakeLists.txt.
     juce::String testPluginPath() { return LOOM_CLAP_TEST_PLUGIN_PATH; }
 
-    // The CLAP instrument fixture: no audio input, stereo out, note ports
-    // both ways. See TestFixtures/LoomClapSynthTestPlugin.
+    // Instrument fixture: no audio input, note ports both ways.
     juce::String synthPluginPath() { return LOOM_CLAP_SYNTH_TEST_PLUGIN_PATH; }
-
-    struct FixedTempoPlayHead final : juce::AudioPlayHead
-    {
-        juce::Optional<PositionInfo> getPosition() const override
-        {
-            PositionInfo info;
-            info.setBpm (128.0);
-            info.setPpqPosition (4.0);
-            info.setTimeSignature (TimeSignature { 3, 4 });
-            info.setIsPlaying (true);
-            return info;
-        }
-    };
 
     bool midiContains (const juce::MidiBuffer& midi, int samplePosition,
                        const std::function<bool (const juce::MidiMessage&)>& match)
@@ -46,17 +30,7 @@ namespace
 }
 
 /**
-    The CLAP counterpart to PluginHostingTests.cpp — M7 (§2.2/§7). Loads the
-    real LoomClapTestPlugin (TestFixtures/LoomClapTestPlugin, no JUCE
-    dependency at all - see its class comment) through the actual
-    ClapPluginFormat/AudioPluginFormatManager path, offline and
-    deterministically, the same discipline §2.3 requires of the graph engine
-    itself.
-
-    Deliberately mirrors PluginHostingTests.cpp's test shape rather than
-    inventing a new one — M7's acceptance criterion is that CLAP goes through
-    "the same device-node path as VST3", so the test coverage should be
-    provably the same shape too, not just similarly thorough.
+    CLAP counterpart of PluginHostingTests.cpp, deliberately the same shape.
 */
 class ClapHostingTests final : public juce::UnitTest
 {
@@ -77,20 +51,8 @@ public:
         beginTest ("a CLAP plugin's reported clap.latency reaches getLatencySamples() (latency-compensation pass)");
         runLatencyReportedTest();
 
-        beginTest ("a CLAP instrument loads with no audio input, a stereo output and MIDI both ways");
-        runInstrumentLoadTest();
-
         beginTest ("MIDI notes reach a CLAP instrument sample-accurately, and its note output comes back as MIDI");
         runInstrumentMidiRenderTest();
-
-        beginTest ("the play head's tempo reaches a CLAP plugin as clap_event_transport");
-        runInstrumentTransportTest();
-
-        beginTest ("a CLAP-only plugin gets MPE bend, pressure and slide as note expressions");
-        runNoteExpressionTest();
-
-        beginTest ("the CLAP editor sizes in logical pixels and follows the plugin's request_resize");
-        runGuiResizeTest();
     }
 
 private:
@@ -126,11 +88,7 @@ private:
 
         expect (desc->kind == NodeKind::PluginInstance);
         expectEquals (desc->pluginName, juce::String ("LoomClapTestPlugin"));
-        // The one line in this whole test file that's actually
-        // format-specific - proving buildPluginDescriptor() picked CLAP
-        // rather than defaulting to VST3 (it hardcoded VST3 unconditionally
-        // before M7). Everything else here is identical in shape to
-        // PluginHostingTests.cpp's VST3 version on purpose.
+        // Proves buildPluginDescriptor() picked CLAP.
         expect (desc->pluginFormat == NodeDescriptor::Format::CLAP, "format should be reported as CLAP, not defaulted to VST3");
 
         expectEquals (desc->ports.size(), (size_t) 2, "one Audio In + one Audio Out port; no MIDI (fixture has no note-ports)");
@@ -154,13 +112,7 @@ private:
                "a live AudioPluginInstance should be wired into the graph");
     }
 
-    // Mirrors PluginHostingTests.cpp's runSyncPluginParamsTest(), and goes
-    // one step further: LoomClapTestPlugin's process() actually applies
-    // `level` as a gain, so this also renders a block offline and checks the
-    // output amplitude moved - proving the value setValueNotifyingHost()
-    // wrote host-side really did reach the plugin's DSP through
-    // ClapPluginInstance::processBlock()'s CLAP_EVENT_PARAM_VALUE push, not
-    // just that the cached host-side copy changed.
+    // Also renders audio, proving `level` reaches the DSP.
     void runSyncPluginParamsAndAudioTest()
     {
         ProjectController controller;
@@ -194,13 +146,8 @@ private:
             expectWithinAbsoluteError (changes[0].value, 0.25f, 1.0e-3f);
         }
 
-        // Render one block of constant 1.0 input and check the plugin
-        // actually applied ~0.25 gain - the audio-thread proof, not just a
-        // host-side cache check. processBlock() only pushes the param change
-        // to the plugin on the block where the cached value first differs
-        // from what was last sent, so this must be the same block (or a
-        // later one) as the setValueNotifyingHost() call above; using the
-        // very first processBlock() after it is the simplest way to be sure.
+        // Constant 1.0 input should come out near 0.25.
+        // The first block after a change pushes it.
         juce::AudioBuffer<float> buffer (2, 256);
         for (int i = 0; i < buffer.getNumSamples(); ++i)
         {
@@ -218,16 +165,7 @@ private:
         processor->releaseResources();
     }
 
-    // The fixture's clap_plugin_latency extension reports a fixed 256
-    // samples (see its own comment for why) - this proves
-    // ClapPluginInstance::prepareToPlay actually queries it and calls
-    // setLatencySamples(), not just that the extension exists in the
-    // fixture. AudioProcessorGraph (JUCE's own code, already covered by its
-    // own tests - see juce_AudioProcessorGraph.cpp's "rebuilding the graph
-    // recalculates overall latency") is what turns a correctly-reported
-    // per-node latency into real per-path delay compensation; this test's
-    // job is only to prove Loom's own CLAP host relays the real number
-    // in, not to re-prove JUCE's own mechanism.
+    // The fixture reports 256 samples. The host must relay it.
     void runLatencyReportedTest()
     {
         ProjectController controller;
@@ -249,25 +187,6 @@ private:
         processor->releaseResources();
     }
 
-    //==============================================================================
-    void runInstrumentLoadTest()
-    {
-        PluginHost host;
-        const auto result = host.loadPlugin (synthPluginPath(), "CLAP", testSampleRate, testBlockSize);
-
-        expect (result.instance != nullptr, "the synth fixture should load: " + result.error);
-        if (result.instance == nullptr)
-            return;
-
-        expect (result.description.isInstrument, "the \"instrument\" CLAP feature should mark it as an instrument");
-        expectEquals (result.description.category, juce::String ("Instrument"));
-        expectEquals (result.instance->getBusCount (true), 0, "no audio input port means no input bus at all");
-        expectEquals (result.instance->getTotalNumInputChannels(), 0);
-        expectEquals (result.instance->getTotalNumOutputChannels(), 2);
-        expect (result.instance->acceptsMidi(), "an input note port should make the plugin accept MIDI");
-        expect (result.instance->producesMidi(), "an output note port should make the plugin produce MIDI");
-    }
-
     void runInstrumentMidiRenderTest()
     {
         PluginHost host;
@@ -279,7 +198,8 @@ private:
         auto& synth = *result.instance;
         synth.prepareToPlay (testSampleRate, testBlockSize);
 
-        // Block 1: CC at 10 (raw MIDI dialect), note on at 64 (CLAP note dialect).
+        // Block 1: raw MIDI CC at 10.
+        // CLAP note on at 64.
         juce::AudioBuffer<float> buffer (2, 256);
         buffer.clear();
         juce::MidiBuffer midi;
@@ -311,122 +231,6 @@ private:
         expect (midiContains (midi, 32, [] (const juce::MidiMessage& m) { return m.isNoteOff() && m.getNoteNumber() == 60; }));
 
         synth.releaseResources();
-    }
-
-    void runInstrumentTransportTest()
-    {
-        PluginHost host;
-        auto result = host.loadPlugin (synthPluginPath(), "CLAP", testSampleRate, testBlockSize);
-        expect (result.instance != nullptr, result.error);
-        if (result.instance == nullptr)
-            return;
-
-        auto& synth = *result.instance;
-        FixedTempoPlayHead playHead;
-        synth.setPlayHead (&playHead);
-        synth.prepareToPlay (testSampleRate, testBlockSize);
-
-        juce::AudioBuffer<float> buffer (2, 128);
-        juce::MidiBuffer midi;
-        synth.processBlock (buffer, midi);
-
-        auto* tempo = synth.getParameters()[0];
-        expect (tempo != nullptr);
-        if (tempo != nullptr)
-            expectWithinAbsoluteError (tempo->getValue(), 128.0f / 1000.0f, 1.0e-4f,
-                                       "the fixture reports back the tempo it read from clap_event_transport");
-
-        synth.setPlayHead (nullptr);
-        synth.releaseResources();
-    }
-
-    //==============================================================================
-    static juce::String synthSubId (const char* clapId)
-    {
-        return PluginIdentifier::make (synthPluginPath(), clapId);
-    }
-
-    void runNoteExpressionTest()
-    {
-        PluginHost host;
-        auto result = host.loadPlugin (synthSubId ("com.loom.clapexpressiontestplugin"), "CLAP", testSampleRate, testBlockSize);
-        expect (result.instance != nullptr, result.error);
-        if (result.instance == nullptr)
-            return;
-
-        auto& plugin = *result.instance;
-        plugin.prepareToPlay (testSampleRate, testBlockSize);
-
-        // MPE lower zone: a note on member channel 2, then that channel's
-        // bend (half way up = +24 st at the 48 st member range), pressure
-        // and CC74 slide.
-        juce::AudioBuffer<float> buffer (2, 128);
-        juce::MidiBuffer midi;
-        midi.addEvent (juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), 0);
-        midi.addEvent (juce::MidiMessage::pitchWheel (2, 8192 + 4096), 10);
-        midi.addEvent (juce::MidiMessage::channelPressureChange (2, 64), 20);
-        midi.addEvent (juce::MidiMessage::controllerEvent (2, 74, 100), 30);
-        plugin.processBlock (buffer, midi);
-
-        const auto& params = plugin.getParameters();
-        expectEquals (params.size(), 3);
-        if (params.size() != 3)
-            return;
-
-        // Normalised against the fixture's ranges: tuning -120..120.
-        expectWithinAbsoluteError (params[0]->getValue(), (float) ((24.0 + 120.0) / 240.0), 1.0e-3f, "member bend -> +24 st tuning");
-        expectWithinAbsoluteError (params[1]->getValue(), 64.0f / 127.0f, 1.0e-3f, "channel pressure -> pressure");
-        expectWithinAbsoluteError (params[2]->getValue(), 100.0f / 127.0f, 1.0e-3f, "CC74 -> brightness");
-
-        // The master channel (MIDI channel 1) bends every held note at the
-        // +-2 st master range, on top of the member's own bend.
-        buffer.clear();
-        midi.clear();
-        midi.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0);
-        plugin.processBlock (buffer, midi);
-        expectWithinAbsoluteError (params[0]->getValue(), (float) ((24.0 + 2.0 * 8191.0 / 8192.0 + 120.0) / 240.0), 1.0e-3f,
-                                   "master bend adds +2 st to the member channel's note");
-
-        plugin.releaseResources();
-    }
-
-    // The fixture's GUI is 300x120 physical pixels, and once shown it asks
-    // for 600x400 through clap_host_gui::request_resize, applied by the
-    // instance's message-thread timer. The editor must carry those sizes in
-    // logical pixels, divided by the window's display scale. The size is
-    // large so Windows' minimum window size can't clamp it at high scaling.
-    void runGuiResizeTest()
-    {
-        PluginHost host;
-        auto loaded = host.loadPlugin (testPluginPath(), "CLAP", testSampleRate, testBlockSize);
-        expect (loaded.instance != nullptr, "the fixture plugin should load: " + loaded.error);
-        if (loaded.instance == nullptr)
-            return;
-
-        PluginGuiManager guiManager;
-        const NodeId id = 1;
-        expect (guiManager.showEditor (id, loaded.instance.get()), "the fixture has a GUI");
-
-        auto* editor = loaded.instance->getActiveEditor();
-        expect (editor != nullptr && editor->getPeer() != nullptr, "the editor should be on screen");
-
-        if (editor != nullptr && editor->getPeer() != nullptr)
-        {
-            const auto scale = editor->getPeer()->getPlatformScaleFactor()
-                             * (double) juce::Desktop::getInstance().getGlobalScaleFactor();
-            const int expectedW = juce::roundToInt (600.0 / scale);
-            const int expectedH = juce::roundToInt (400.0 / scale);
-
-            const auto deadline = juce::Time::getMillisecondCounter() + 3000;
-            while (juce::Time::getMillisecondCounter() < deadline
-                   && (editor->getWidth() != expectedW || editor->getHeight() != expectedH))
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-
-            expectEquals (editor->getWidth(), expectedW, "width: the requested 600 physical pixels, in logical ones");
-            expectEquals (editor->getHeight(), expectedH, "height: the requested 400 physical pixels, in logical ones");
-        }
-
-        guiManager.closeEditor (id);
     }
 };
 

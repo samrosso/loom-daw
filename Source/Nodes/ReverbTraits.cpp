@@ -8,13 +8,8 @@ namespace loom
 
 namespace
 {
-// Algorithmic reverb, see ReverbProcessor.h. Params come from
-// ReverbProcessor::makeParams, in id order. Ports: Audio In and Audio Out
-// keep ids 1 and 2 from v1; Sidechain (bus 1 in) and Wet Out (bus 1 out)
-// come after them. GraphModel assigns channel ranges by walking each
-// direction's ports in this order, so inputs and outputs each stay in bus
-// order. ProjectState::migrateLegacyParams appends the two v2 ports to an
-// older save.
+// Port order is bus order. Audio In and Out keep ids.
+// migrateLegacyParams adds v2 ports to old saves.
 void buildReverb (NodeDescriptor& d)
 {
     using R = ReverbProcessor;
@@ -26,11 +21,8 @@ void buildReverb (NodeDescriptor& d)
         d.params.push_back (p);
 }
 
-// The name heuristic already catches Low Cut Freq and High Cut Freq. Decay
-// spans two decades of seconds, so it sweeps logarithmically too, and so
-// does Crossover. They are flagged here rather than through a "decay"
-// keyword, which would also catch the ADSR Decay knobs whose ranges start
-// at 0 ms.
+// Decay and Crossover are log. No "decay" keyword.
+// That would catch ADSR Decay from 0 ms.
 void deriveReverbFlags (NodeDescriptor& d)
 {
     for (auto& p : d.params)
@@ -38,8 +30,7 @@ void deriveReverbFlags (NodeDescriptor& d)
             p.logarithmic = true;
 }
 
-// The duck reduction rides the same live channel as the dynamics nodes'
-// gain reduction.
+// Shares the dynamics gain reduction channel.
 void pollReverb (const NodePollContext& ctx)
 {
     if (auto* reverb = dynamic_cast<ReverbProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

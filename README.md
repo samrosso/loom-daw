@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.png" alt="Loom logo" width="128">
+  <img src="logo.svg" alt="Loom logo" width="128">
 </p>
 
 # Loom
@@ -8,15 +8,15 @@ Loom is a node-based desktop DAW for Windows.
 Every instrument, effect, modulator, send and recorder is a node, 
 and you build the signal flow by wiring them.
 
-![A Loom patch: Sequencers and a Piano Roll driving Samplers and VST3 synths through Delay, Filter and sidechain Duck into a Mixer and the Output](docs/screenshot.png)
+![A full Loom patch: Piano Rolls, Sequencers and Drum Patterns driving Drum Kits, a Sampler and VST3 synths, with modulation and effects feeding a Mixer and Output](docs/screenshot.png)
 
 ## Download
 
 Get the installer or the portable zip from the
 [latest release](https://github.com/samrosso/loom-daw/releases/latest).
 It needs Windows 10 or 11 x64 and the WebView2 Runtime, which Loom
-offers to install if it is missing. 
-Start with **File > Examples > FirstPatch**.
+offers to install if it is missing. Start with **File > Examples > First
+Patch**.
 
 Releases are not code-signed yet, so SmartScreen may warn on first run.
 Choose "More info", then "Run anyway". Each release lists SHA-256
@@ -48,6 +48,7 @@ checksums and carries a GitHub build attestation.
 
 ```powershell
 git clone --recurse-submodules https://github.com/samrosso/loom-daw.git
+cd loom-daw
 .\scripts\build.ps1        # Release, writes build\Loom_artefacts\Release\Loom.exe
 .\scripts\test.ps1
 ```
@@ -67,8 +68,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io),
 certificate by [SignPath Foundation](https://signpath.org).
 
 Release binaries are built from this repository by GitHub Actions
-([release.yml](.github/workflows/release.yml)) and signed only after
-manual approval of each signing request.
+([release.yml](.github/workflows/release.yml)). Signing is not active
+yet. Once it is, each signing request needs manual approval.
 
 | Role | Members |
 |---|---|

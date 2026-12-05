@@ -1,18 +1,7 @@
 /**
- * The LFO node — modulation system, bespoke component (not DeviceNode's
- * generic path) for two reasons Source/Nodes/LfoProcessor.h's own comment
- * explains on the backend side: a live waveform visualizer needs somewhere
- * to draw, and Rate needs to swap shape (a continuous Hz knob vs. a
- * continuous Bars.Beat.16th LengthField) depending on Sync — DeviceNode.tsx
- * has no notion of one param's visibility depending on another's live
- * value. Still reuses ParamKnob/PortRow directly for every knob control,
- * same as PluginDeviceNode.tsx's macro strip / SamplerNode.tsx already do —
- * the synced Rate is the one exception, rendered via DeviceNode.tsx's
- * shared SyncLengthRow (a LengthField, bypassing ParamKnob), the same row
- * CurveLfoNode.tsx and NoiseNode.tsx use.
- *
- * Param ids below are Source/Nodes/LfoProcessor.h's own constexpr ids,
- * hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts gotcha).
+ * LFO node: live waveform visualizer.
+ * Rate swaps between Hz knob and LengthField on Sync.
+ * Param ids are hand-synced with LfoProcessor.h.
  */
 import { memo, useMemo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -28,12 +17,10 @@ const WAVEFORM_PARAM_ID = 2;
 const SYNC_ENABLED_PARAM_ID = 3;
 const SYNC_DIVISION_PARAM_ID = 4;
 const PHASE_OFFSET_PARAM_ID = 5;
-// Output-stage attenuverter + DC bias — see Source/Nodes/LfoProcessor.h's
-// "output amount/offset" DESIGN NOTE.
+// See "output amount/offset" DESIGN NOTE in LfoProcessor.h.
 const AMOUNT_PARAM_ID = 6;
 const OFFSET_PARAM_ID = 7;
-// Source/Graph/GraphTypes.h kControlSourceQualityParamId — the Low/High
-// per-sample-delivery select shared by every Control-rate modulation source.
+// GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
@@ -42,11 +29,9 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
 
 const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3;   // keeps a full-amplitude square/triangle off the stroke edge
+const VIS_MARGIN = 3;   // keeps full-amplitude waves off the stroke
 
-// Exact per-sample value at a given (already-wrapped-into-[0,1)) phase —
-// mirrors LfoProcessor.cpp's own per-sample waveform switch formula exactly
-// for Sine/Triangle/Square/Saw.
+// Mirrors LfoProcessor.cpp's waveform switch, phase in [0,1).
 function valueAtPhase(waveform: number, phase: number): number {
   switch (waveform) {
     case 1: // Triangle
@@ -62,23 +47,9 @@ function valueAtPhase(waveform: number, phase: number): number {
 
 const WAVEFORM_SAMPLES = 128;
 
-// Builds the drawn curve so it's the wave that translates when Phase is
-// non-zero, not the playhead (see Source/Nodes/LfoProcessor.h's "phase
-// offset" DESIGN NOTE): at each display position d (left to right, [0,1]
-// across the visualizer's width), the drawn value is what the real audio
-// output would be at that same running-phase moment, i.e.
-// clamp(valueAtPhase(wrap(d + phaseOffset)) * amount + offset, -1, 1) —
-// mirroring LfoProcessor.cpp's own output-stage jlimit exactly like the
-// per-sample waveform switch is mirrored in valueAtPhase. The underlying
-// phase readout driving the playhead below is untouched by any of these
-// knobs, only this curve is. Dense uniform sampling (rather than exact
-// per-waveform breakpoints, the pre-Phase-param approach) is what makes
-// this simple: each sample is independently evaluated at its own
-// already-shifted phase, so a discontinuity (Square's edge, Saw's wrap)
-// just falls wherever it lands and draws as a steep near-vertical
-// connecting segment — visually indistinguishable from a true vertical edge
-// at this sample density and node size, with no separate breakpoint-
-// shifting/path-splitting logic needed.
+// Phase shifts the drawn wave, not the playhead.
+// Applies the output stage clamp like the backend.
+// Dense sampling needs no breakpoint splitting.
 function waveformPath(waveform: number, phaseOffset: number, amount: number, offset: number): string {
   const amp = VIS_HEIGHT / 2 - VIS_MARGIN;
   const mid = VIS_HEIGHT / 2;
@@ -108,15 +79,11 @@ function LfoVisualizer({
   amount: number;
   offset: number;
 }) {
-  // The LFO's raw running phase — unaffected by phaseOffset, see
-  // waveformPath's own comment above. This is what keeps the playhead
-  // tracking the underlying cycle position while the curve beneath it
-  // translates instead.
-  // Painted on the live overlay (it wakes ~30 times a second per LFO), not
-  // moved through the DOM: the canvas below is static.
+  // Raw running phase, unaffected by phaseOffset.
+  // Painted on the overlay, ~30 times a second.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useVisualizerPlayhead(canvasRef, "lfoPhases", nodeId);
-  // The curve only changes when one of its own knobs does.
+  // Changes only with its own knobs.
   const curve = useMemo(
     () => waveformPath(waveform, phaseOffset, amount, offset),
     [waveform, phaseOffset, amount, offset]
@@ -210,13 +177,7 @@ function LfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         )}
 
-        {/* Rate: one control, two shapes — a continuous Hz knob free-running
-            (ParamKnob), a continuous Bars.Beat.16th LengthField synced
-            (bypassing ParamKnob entirely, same as MidiSwitch/AudioSwitch's
-            own Grid control). Never both at once, so they read as the same
-            control to the user even though they're different backend params
-            (rateHzParamId vs. syncDivisionParamId) — see ProjectController::
-            buildDescriptor's NodeKind::Lfo comment. */}
+        {/* Rate: Hz knob free, LengthField when synced. */}
         {!synced && rateHzParam && (
           <ParamKnob
             nodeId={nodeId}
@@ -238,12 +199,7 @@ function LfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <SyncLengthRow nodeId={nodeId} param={syncDivisionParam} canExposeToGroup={data.parentGroupId !== 0} />
         )}
 
-        {/* Constant offset added to the running phase before it's turned
-            into a waveform value - see Source/Nodes/LfoProcessor.h's "phase
-            offset" DESIGN NOTE. The playhead above keeps tracking the raw
-            running phase unaffected by this knob; dragging it instead
-            translates the drawn waveform curve itself left/right beneath
-            that playhead (see waveformPath's own comment in this file). */}
+        {/* Phase shifts the curve, not the playhead. */}
         {phaseOffsetParam && (
           <ParamKnob
             nodeId={nodeId}
@@ -262,13 +218,8 @@ function LfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         )}
 
-        {/* Output-stage attenuverter + DC bias applied to the waveform
-            before it leaves the Mod Out port — value = clamp(wave * Amount +
-            Offset, -1, 1). Amount 1 / Offset 0 is unchanged; Amount below 0
-            inverts polarity. See Source/Nodes/LfoProcessor.h's "output
-            amount/offset" DESIGN NOTE. Like Phase above, the playhead keeps
-            tracking the raw running phase; these knobs reshape the drawn
-            curve itself (see waveformPath's own comment in this file). */}
+        {/* Output stage: clamp(wave * Amount + Offset).
+            Negative Amount inverts. */}
         {amountParam && (
           <ParamKnob
             nodeId={nodeId}
@@ -305,11 +256,7 @@ function LfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         )}
 
-        {/* Quality: Low (per-block, ~10ms smoothing when this drives a
-            param) vs High (per-sample delivery straight into the target,
-            no smoothing) — see Source/Graph/GraphTypes.h's
-            kControlSourceQualityParamId. Renders as a checkbox (stepped,
-            range 0..1). */}
+        {/* Quality: Low smooths per block, High per sample. */}
         {qualityParam && (
           <ParamKnob
             nodeId={nodeId}

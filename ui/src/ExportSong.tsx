@@ -1,13 +1,7 @@
 /**
- * File > Export Song… dialog. Picks the range (song end, loop region or
- * custom bars), format (WAV 16/24/32-float, FLAC 16/24), sample rate, tail,
- * normalize and dither, then hands everything to MainComponent::
- * handleExportSong, which opens the native save dialog and renders offline
- * (SongExporter.h). The dialog stays open, and cannot be dismissed, while
- * the render runs: it shows progress and the only way out is Cancel.
- *
- * Same Radix Dialog shell as Settings.tsx/Shortcuts.tsx. Choices are green
- * "selected" chips (purple stays reserved for control and modulation).
+ * File > Export Song dialog.
+ * It cannot be dismissed while rendering, only cancelled.
+ * Choices are green chips. Purple is reserved.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -40,7 +34,7 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-// A 1-based bar number, fractional allowed, to beats through the meter map.
+// Fractional 1-based bar to beats via the meter map.
 function beatsOfBarNumber(a: MeterSource, barNumber: number): number {
   const b = Math.max(0, barNumber - 1);
   const whole = Math.floor(b);
@@ -107,9 +101,8 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState<"render" | "encode">("render");
   const [result, setResult] = useState<SongExportResult | null>(null);
-  // Set by the first progress push: tells a dismissed save dialog apart
-  // from a render the user cancelled. A ref, since startExport's closure
-  // would only ever see the state from the click.
+  // Tells a dismissed save dialog from a cancel.
+  // A ref, since the closure sees stale state.
   const renderStarted = useRef(false);
 
   useEffect(() => {
@@ -136,7 +129,7 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
     return end > arrangement.loopStart ? { start: arrangement.loopStart, end } : null;
   }, [arrangement.loopStart, arrangement.loopEnd, songEnd]);
 
-  // Fall back to a mode that exists once the arrangement has loaded.
+  // Fall back to a valid mode once arrangement loads.
   const effectiveMode: RangeMode =
     rangeMode === "song" && songEnd <= 0 ? "custom" : rangeMode === "loop" && loopRegion === null ? "custom" : rangeMode;
 
@@ -146,7 +139,7 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
     return { start: beatsOfBarNumber(arrangement, startBar), end: beatsOfBarNumber(arrangement, endBar) };
   }, [effectiveMode, songEnd, loopRegion, startBar, endBar, arrangement]);
 
-  // The tempo map the render plays, the same one the transport does.
+  // Same tempo map the transport plays.
   const tempoMap = useMemo(
     () => buildTempoMap(tempo, tempoPointsInEffect(arrangement, liveMode)),
     [tempo, arrangement, liveMode]
@@ -173,7 +166,7 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
         normalize,
         dither: dither && effectiveBitDepth === 16,
       });
-      // A dismissed save dialog is not worth a message: no render ever started.
+      // No message for a dismissed save dialog.
       setResult(r.cancelled && !renderStarted.current ? null : r);
     } catch (err) {
       setResult({ ok: false, cancelled: false, error: String(err), path: "", peakDb: -100, seconds: 0 });

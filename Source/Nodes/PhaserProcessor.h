@@ -12,34 +12,13 @@
 namespace loom
 {
 
-/** Stereo in -> stereo out phaser backing NodeKind::Phaser.
+/** Stereo phaser, NodeKind::Phaser. Allpass chain with feedback.
 
-    A chain of first-order allpass stages per channel, each with the same
-    swept break frequency, mixed back with the dry signal: every pair of
-    stages makes one notch. Feedback takes the chain's previous output
-    sample back into its input, which sharpens the notches into peaks.
+    DESIGN NOTE: custom, since JUCE's has fixed stages and one LFO.
+    DESIGN NOTE: log sweep of two octaves at Depth 1.
+    DESIGN NOTE: stable for |Feedback| < 1, capped at 0.9.
 
-    DESIGN NOTE, custom instead of juce::dsp::Phaser: the JUCE class has a
-    fixed 6 stages and one LFO for both channels. Stages here are
-    selectable (2 to 12, even only, so every stage pair is a full notch)
-    and the right channel's LFO runs Stereo turns ahead of the left's.
-    User choice over wrapping JUCE.
-
-    DESIGN NOTE, sweep: the break frequency is Freq * 2^(Depth * 2 * lfo)
-    with a sine lfo in [-1, 1], so Depth 1 sweeps two octaves either side
-    of Freq, log-spaced like the ear hears it. Clamped to [20 Hz, 0.45 fs].
-    The allpass coefficient is recomputed every sample (one tan per stage
-    set, not per stage): cheap, and exact at any sweep speed.
-
-    DESIGN NOTE, feedback: the loop is the allpass chain plus one sample of
-    delay, so its gain magnitude is |Feedback| at every frequency and the
-    loop is stable for any |Feedback| < 1. Capped at +-0.9 like Chorus, so
-    resonant peaks stay under +20 dB.
-
-    Depth, Freq, Feedback, Stereo and Mix are ModulatableParams (smoothed,
-    per-sample under High-quality modulation). Rate only sets the phase
-    increment, so a plain atomic cannot click. Sync and the synced Rate are
-    handled by ModFxLfo. */
+    Rate is an atomic; others are ModulatableParams. */
 class PhaserProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -54,7 +33,7 @@ public:
     static constexpr uint32_t mixParamId = 9;
 
     static constexpr int maxStages = 12;
-    // Stages is a stepped index: index i runs 2 * (i + 1) stages.
+    // Index i runs `2 * (i + 1)` stages.
     static constexpr int maxStagesIndex = maxStages / 2 - 1;
     static constexpr int stagesForIndex (int index) noexcept { return 2 * (index + 1); }
 
@@ -89,7 +68,7 @@ public:
     void getStateInformation (juce::MemoryBlock&) override {}
     void setStateInformation (const void*, int) override {}
 
-    // Allpass coefficient for a break frequency, public for tests.
+    // Public for tests.
     static float allpassCoefficient (float hz, double sampleRate) noexcept;
 
 private:
@@ -111,7 +90,7 @@ private:
     double currentSampleRate = 44100.0;
     std::array<std::array<float, maxStages>, 2> allpassState {};
     std::array<float, 2> feedbackState {};
-    // The stage count the last block ran with; -1 right after prepare.
+    // -1 right after prepare.
     int activeStages = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PhaserProcessor)

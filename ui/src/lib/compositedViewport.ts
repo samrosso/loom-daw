@@ -1,28 +1,15 @@
 /**
  * Pan and zoom on the compositor thread.
+ * Main-thread transform changes re-layerize the whole page.
+ * That costs 15 to 20 ms on 90 nodes.
+ * Web Animation transforms run on the compositor instead.
  *
- * React Flow moves the graph by rewriting `.react-flow__viewport`'s inline
- * transform. Any main-thread transform change, even a pure translate on a
- * will-change layer, makes Chromium re-layerize the whole page: about 15 to
- * 20 ms a frame on a 90-node project, so pans and zooms ran at 30 to 40 fps.
- * A Web Animation's transform is applied on the compositor, and replacing its
- * keyframes costs no layerization at all.
- *
- * So while a gesture runs, a fill-forwards animation holds the viewport's
- * transform, and every inline write React Flow makes is mirrored into its
- * keyframes (an animation overrides inline style, so the two always agree).
- * will-change: transform rides along: without it the compositor re-rasters
- * every tile of the animated layer on each sub-pixel move (about 2400 tiles
- * a second, measured), which saturates the GPU process instead.
- * About 150 ms after the gesture ends both are dropped, and the inline
- * transform takes over at the same value, so the graph re-rasterizes crisply
- * at the final zoom.
- *
- * The minimap would undo all of this: it re-renders on every camera move, and
- * its changing SVG geometry re-layerizes the page each frame (pan p95 36 ms
- * instead of 18 ms while playing). So for the gesture it is swapped for a
- * static copy of itself and catches up on release. Not when the gesture is
- * driven from the minimap itself (pointer over it), where it must follow.
+ * During gestures, a fill-forwards animation holds the transform.
+ * React Flow's inline writes are mirrored into its keyframes.
+ * will-change stops per-move tile rasters saturating the GPU.
+ * Both drop 150 ms after, re-rastering crisply.
+ * The minimap re-layerizes each frame: p95 36 vs 18 ms. Gestures swap in
+ * a static copy. Not when driven from it.
  */
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 
@@ -37,7 +24,7 @@ interface Active {
 const SETTLE_MS = 150;
 const MINIMAP = ".react-flow__minimap";
 
-// Hides the live minimap behind an inert copy of its current DOM.
+// Swaps the live minimap for an inert DOM copy.
 function freezeMinimap(container: HTMLElement): Active["frozen"] {
   const live = container.querySelector<HTMLElement>(MINIMAP);
   if (!live || live.matches(":hover")) return null;

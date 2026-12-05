@@ -1,9 +1,7 @@
 /**
- * The Arrangement panel's selection across every lane kind. Switch and
- * automation clips live in the Arrangement; Audio Loop clips live on their
- * nodes and have no id, so they are picked by audioLoopClipId. Group edits
- * here return both sides, and the timeline commits them as one undo step
- * (ProjectController::setArrangementAndAudioLoops). Pure, no store access.
+ * Pure selection across lane kinds.
+ * Audio Loop clips have no id: see audioLoopClipId.
+ * Group edits return both sides for one undo step.
  */
 import type { Arrangement, AudioLoopClipDescriptor, AudioLoopTrackDescriptor } from "@/types";
 import { AUDIO_LOOP_SONG_MAX_BEATS, audioLoopClipId } from "@/nodes/audioLoopShared";
@@ -21,7 +19,7 @@ import {
   type ClipRef,
 } from "@/arrangement/arrangementMath";
 
-/** Selected Audio Loop clips, by node. A node with nothing selected has no entry. */
+/** Nodes with nothing selected have no entry. */
 export type AudioSelection = ReadonlyMap<number, Set<string>>;
 
 export const NO_AUDIO_SELECTION: AudioSelection = new Map();
@@ -33,19 +31,19 @@ export interface Selection {
 
 export type TracksOf = (nodeId: number) => AudioLoopTrackDescriptor[];
 
-/** The Arrangement after an edit, every Audio Loop it changed, and the selection to show. */
+/** Edit result, changed Audio Loops and new selection. */
 export interface GroupEdit {
   arrangement: Arrangement;
   tracks: Map<number, AudioLoopTrackDescriptor[]>;
   selection: Selection;
 }
 
-/** Ctrl+C's clips: every offset, audio included, counts from the earliest clip of the whole set. */
+/** Offsets count from the whole set's earliest clip. */
 export interface GroupClipboard extends ClipClipboard {
   audio: { nodeId: number; trackIndex: number; offset: number; clip: AudioLoopClipDescriptor }[];
 }
 
-/** One hit of the marquee or of a Ctrl+click. */
+/** One marquee or Ctrl+click hit. */
 export type ClipHit = { kind: "lane"; ref: ClipRef } | { kind: "audio"; nodeId: number; id: string };
 
 function selectedAudioClips(tracks: AudioLoopTrackDescriptor[], ids: Set<string>) {
@@ -54,23 +52,23 @@ function selectedAudioClips(tracks: AudioLoopTrackDescriptor[], ids: Set<string>
   );
 }
 
-/** How many places hold part of the selection: the lanes count as one, each Audio Loop as one. */
+/** All lanes count once, each Audio Loop once. */
 export function selectionPlaces(selection: Selection): number {
   return (selection.clips.length > 0 ? 1 : 0) + selection.audio.size;
 }
 
-/** `audio` without ids that no longer match a clip, after an undo or a track edit. */
+/** Drops ids gone after undo or track edits. */
 export function liveAudioSelection(audio: AudioSelection, tracksOf: TracksOf): AudioSelection {
   const live = new Map<number, Set<string>>();
   for (const [nodeId, ids] of audio) {
     const kept = selectedAudioClips(tracksOf(nodeId), ids).map(({ trackIndex, clip }) => audioLoopClipId(trackIndex, clip));
-    // Identical clips stacked at one spot share an id, so compare ids, not counts.
+    // Stacked identical clips share ids: compare ids, not counts.
     if (kept.length > 0) live.set(nodeId, new Set(kept));
   }
   return live;
 }
 
-/** `base` plus `hits`: the marquee adds to what is selected, like Ctrl+click. */
+/** The marquee adds, like Ctrl+click. */
 export function addToSelection(base: Selection, hits: ClipHit[]): Selection {
   const clips = [...base.clips];
   const audio = new Map([...base.audio].map(([nodeId, ids]) => [nodeId, new Set(ids)]));
@@ -87,7 +85,7 @@ export function addToSelection(base: Selection, hits: ClipHit[]): Selection {
   return { clips, audio };
 }
 
-/** Ctrl+click: one clip in or out of the selection. */
+/** Ctrl+click toggle. */
 export function toggleInSelection(base: Selection, hit: ClipHit): Selection {
   if (hit.kind === "lane") {
     const key = clipRefKey(hit.ref);
@@ -104,7 +102,7 @@ export function toggleInSelection(base: Selection, hit: ClipHit): Selection {
   return { ...base, audio };
 }
 
-/** The selection's span in beats, or null when it holds no clip. */
+/** In beats, null when empty. */
 function selectionBounds(a: Arrangement, selection: Selection, tracksOf: TracksOf): { start: number; end: number } | null {
   let start = Infinity;
   let end = -Infinity;
@@ -121,18 +119,14 @@ function selectionBounds(a: Arrangement, selection: Selection, tracksOf: TracksO
   return start === Infinity ? null : { start, end };
 }
 
-/** `delta` kept so the whole block stays between beat 0 and the song limit. */
+/** Keeps the block between 0 and the limit. */
 export function clampGroupDelta(a: Arrangement, selection: Selection, tracksOf: TracksOf, delta: number): number {
   const bounds = selectionBounds(a, selection, tracksOf);
   if (!bounds) return 0;
   return Math.max(-bounds.start, Math.min(AUDIO_LOOP_SONG_MAX_BEATS - bounds.end, delta));
 }
 
-/**
- * Drop the selected clips `delta` beats away. Every clip overwrites what
- * lies under it, same as a single drag, audio clips included (landAudioClips).
- * Null when a lane's or a track's clip limit cancels the drop.
- */
+/** Overwrites what lies under. Null past a clip limit. */
 export function moveGroup(
   a: Arrangement,
   selection: Selection,
@@ -202,10 +196,8 @@ export function copyGroup(a: Arrangement, selection: Selection, tracksOf: Tracks
 }
 
 /**
- * Paste `board` with its earliest clip at `at`. Every clip overwrites what
- * lies under it: lane clips through pasteClips, audio clips back on their
- * own track of their own node through landAudioClips, skipped when that
- * track is gone or full. Null when nothing landed.
+ * Overwrites on paste. Audio returns to its own track.
+ * Gone or full tracks are skipped. Null if nothing landed.
  */
 export function pasteGroup(
   a: Arrangement,

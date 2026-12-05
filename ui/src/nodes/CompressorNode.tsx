@@ -1,23 +1,7 @@
 /**
- * The Compressor node — bespoke component (not DeviceNode's generic path),
- * for the same reason FilterNode.tsx is: a visualizer needs somewhere to
- * draw. Unlike Filter's static-per-settings response curve, gain reduction
- * is genuinely time-varying (it depends on the live input signal, not just
- * the current knob values), so — like LfoNode's phase — it's a live push-
- * event-driven readout: CompressorProcessor::getCurrentGainReductionDb(),
- * polled at ~30Hz via ProjectController::pollAllNodeState()'s Compressor scan and
- * LiveStateBridge::pushCompressorGainReductionEvent, landing in the store's
- * compressorGainReduction slice via bridge.onCompressorGainReductionUpdate.
- *
- * Also renders the node's two audio inputs (Audio In, Sidechain — see
- * CompressorProcessor.h's "sidechain bus" DESIGN NOTE) through the ordinary
- * shared PortRow, same as any other node's ports; the Sidechain port needs
- * no special-case rendering, it's an always-present port like any other,
- * just optionally wired.
- *
- * Param ids below are Source/Nodes/CompressorProcessor.h's own constexpr
- * ids, hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts
- * gotcha).
+ * Compressor node with a live gain reduction meter.
+ * Reduction arrives at ~30Hz on compressorGainReduction.
+ * Param ids are hand-synced with CompressorProcessor.h.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -39,13 +23,8 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// A gain-reduction meter reads downward from 0dB (no reduction) rather than
-// a level meter's upward-from-floor scale (nodes/meterShared.tsx), so it's
-// its own small gauge rather than a reuse of AdvancedDbMeter/ChannelDbMeter
-// — those are keyed to a -60..0dBFS *level* span, not a 0..-24dB *reduction*
-// span, and coloring "more reduction" red would send the wrong signal (a
-// compressor working hard isn't a fault the way a hot level is).
-const GR_RANGE_DB = 24;   // 0 (no reduction) .. -24dB drawn range
+// Own gauge: reduction scale, not a level meter.
+const GR_RANGE_DB = 24;   // 0 down to -24dB drawn.
 const GR_HEIGHT_PX = 64;
 const GR_WIDTH_PX = 10;
 
@@ -53,12 +32,9 @@ function grToPct(gainReductionDb: number, rangeDb: number): number {
   return Math.min(1, Math.max(0, gainReductionDb / rangeDb));
 }
 
-// A Compressor's gain reduction changes on most ~30Hz ticks, so the fill and
-// the readout digits are painted on the live overlay: the DOM keeps the track
-// box and the readout's box and never changes during playback.
-// Shared with LimiterNode.tsx and GateNode.tsx: all three publish on the same
-// compressorGainReduction channel, keyed by node id. `rangeDb` is the drawn
-// span (a gate's reduction runs far past a compressor's).
+// Fill and digits paint on the live overlay.
+// Shared with LimiterNode.tsx and GateNode.tsx, same channel.
+// A gate's reduction needs a wider `rangeDb`.
 export function GainReductionMeter({
   nodeId,
   rangeDb = GR_RANGE_DB,
@@ -95,16 +71,12 @@ export function GainReductionMeter({
         ref={trackRef}
         className="compressor-node__gr-track"
         style={{ height: GR_HEIGHT_PX, width: GR_WIDTH_PX }}
-        // The live figure goes into the tooltip once, when the pointer arrives,
-        // rather than on every tick.
+        // Tooltip updates on hover only, not per tick.
         onPointerEnter={(e) => {
           e.currentTarget.title = `${(liveStore.get("compressorGainReduction", nodeId) ?? 0).toFixed(1)} dB gain reduction`;
         }}
       />
-      {/* The fill (see GainReductionMeter's comment) grows DOWN from the top:
-          0dB (no reduction) sits at the top of the gauge, matching how a GR
-          meter reads on real hardware/plugins (idle = empty, working =
-          filling downward). */}
+      {/* The fill grows down from 0dB. */}
       <div className="compressor-node__gr-readout">
         <span ref={valueRef} className="compressor-node__gr-value" />
         <span className="compressor-node__gr-label">GR</span>

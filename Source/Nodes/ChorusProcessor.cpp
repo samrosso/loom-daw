@@ -83,7 +83,7 @@ void ChorusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             const float dry = samples[i];
             const float wet = line.read (ch, d);
 
-            // JUCE's sign, see the DESIGN NOTE on compatibility.
+            // JUCE's sign, kept for compatibility.
             line.write (ch, dry - fbNow * wet);
             samples[i] = dry + mixNow * (wet - dry);
         }

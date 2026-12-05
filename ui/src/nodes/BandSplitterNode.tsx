@@ -1,22 +1,7 @@
 /**
- * The 3-Band Splitter node — bespoke component (not DeviceNode's generic
- * path), for the same reason MixerNode.tsx is: three independent output
- * bands (Low/Mid/High — Source/Nodes/BandSplitterProcessor.h) each need
- * their own port row, live dB meter, and per-band gain knob laid out as a
- * strip, instead of every port living in one column and every knob living
- * in a totally separate flat list (DeviceNode.tsx's generic layout).
- *
- * Each band's meter is a plain `ChannelDbMeter` (nodes/meterShared.tsx) —
- * the exact same component, math, and 30Hz refresh MixerNode.tsx's own
- * per-channel meters use, reading straight off the edge tap feeding that
- * band's OWN output port (GraphModel::getEdgeLevel/getEdgeRmsLevel via
- * LevelTapProcessor) rather than any bespoke metering path — same
- * edge-tap-lookup precedent MeterNode.tsx/MixerNode.tsx already establish,
- * just keyed off an output port (source/sourceHandle) instead of an input.
- *
- * Param ids below are Source/Nodes/BandSplitterProcessor.h's own constexpr
- * ids, hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts
- * gotcha).
+ * 3-Band Splitter node: one strip per band.
+ * Meters read the edge tap on each output port.
+ * Param ids are hand-synced with BandSplitterProcessor.h.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -36,11 +21,8 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Isolated component (same trick MeterNode.tsx/LevelEdge.tsx already use for
-// their own edge id) whose meter draws straight from the live store, so the
-// ~30Hz meter-update tick renders nothing. Reads the edge feeding OUT of this
-// band's own output port — the mirror image of MeterNode.tsx's own input-
-// side lookup, since a band's signal leaves this node rather than arriving.
+// Isolated so meter ticks render nothing.
+// Reads the edge leaving this band's output port.
 function BandOutputMeter({ nodeId, portId }: { nodeId: number; portId: number }) {
   const edges = useGraphStore((s) => s.edges);
   const edge = edges.find((e) => e.source === String(nodeId) && e.sourceHandle === String(portId));
@@ -114,8 +96,7 @@ function BandSplitterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             port && (
               <div key={port.id}>
                 <PortRow port={port} id={String(port.id)} />
-                {/* One line per band, same as a Mixer channel: the gain knob
-                    in row form, the band's output meter beside it. */}
+                {/* One line per band: gain knob and meter. */}
                 <div className="node-list__inset">
                   {gainParam ? (
                     <ParamKnob

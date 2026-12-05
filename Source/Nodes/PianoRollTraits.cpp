@@ -9,17 +9,11 @@ namespace loom
 
 namespace
 {
-// M10: a looping MIDI pattern source, see PianoRollProcessor.h. One
-// "MIDI Out" port, wired the same way a plugin's "MIDI In" is
-// (GraphModel::wireLiveConnection's real MIDI-edge branch). Starts
-// with an empty pattern at the default length; the user fills it in
-// via setPianoRollNotes (the frontend's step-grid editor,
-// PianoRollNode.tsx).
+// Starts with an empty pattern.
 void buildPianoRoll (NodeDescriptor& d)
 {
     d.ports.push_back ({ PianoRollProcessor::midiOutPortId, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
-    // Piano Roll v2 (D4 A): MIDI In passes through and records when armed.
-    // ProjectState::addMissingPianoRollParts adds both to older projects.
+    // addMissingPianoRollParts backfills older projects.
     d.ports.push_back (PianoRollProcessor::makeMidiInPort());
     d.params.push_back (PianoRollProcessor::makeArmParam());
     d.patternLengthBeats = 8.0;   // 2 bars at 4/4
@@ -31,7 +25,7 @@ void restorePianoRoll (juce::AudioProcessor& processor, const NodeDescriptor& d,
     {
         pianoRoll->setPattern (d.midiNotes, d.patternLengthBeats);
         pianoRoll->setLanes (d.pianoRollLanes);
-        // One router-owned cell per mod lane, keyed by its Control Out port.
+        // One cell per mod lane's Control Out.
         for (const auto& lane : d.pianoRollLanes)
             if (lane.kind == PianoRollLaneKind::Mod && findNodePort (d, portIdForPianoRollLane (lane.id), PortDirection::Out) != nullptr)
                 pianoRoll->setLaneOutputCell (lane.id, router.getOrCreateSourceValueCell (d.id, portIdForPianoRollLane (lane.id)));
@@ -52,7 +46,7 @@ void savePianoRoll (const NodeDescriptor& d, juce::ValueTree& vt)
 void loadPianoRoll (NodeDescriptor& d, const juce::ValueTree& vt)
 {
     loadPatternState (d, vt, 1.0);
-    assignMissingNoteIds (d.midiNotes);   // older files carry no ids
+    assignMissingNoteIds (d.midiNotes);   // older files lack ids
     d.pianoRollLanes = loadPianoRollLanes (vt);
 
     if (vt.hasProperty (VT::pianoRollWidth))

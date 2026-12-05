@@ -1,31 +1,20 @@
-// Selection and clipboard: select/deselect all, copy, paste, duplicate
-// and dissolving a node out of its chain.
+// Selection, clipboard, duplicate and dissolve.
 
 import * as bridge from "@/bridge";
 import { applySelection, findDissolvePair, applyGraphDelta } from "./flow";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
 export interface SelectionSlice {
-  // Classic node-editor UX: duplicate/copy/paste/select-all/dissolve — see
-  // docs/agents/architecture.md §4's duplicateNode entry and this file's own
-  // header comment for why these all funnel through one bridge call.
-  clipboard: number[]; // copied node ids — re-read fresh at paste time, not a frozen snapshot
-  pasteCount: number; // increments per paste since the last copy, for a Figma-style paste staircase
-  // Calls the batched bridge.duplicateNodes (one undo step for the whole
-  // selection, edges between duplicated nodes preserved — see its own
-  // comment) and refreshes once at the end. Selects exactly the new node
-  // ids afterward (refresh()'s own selection-carry-forward has no `prev`
-  // entry for a brand-new id to inherit from).
+  // See docs/agents/architecture.md §4, duplicateNode.
+  clipboard: number[]; // node ids, re-read at paste.
+  pasteCount: number; // staircases pastes.
+  // One undo step, keeping internal edges. Selects the copies.
   duplicateNodes: (ids: number[], offset: { x: number; y: number }) => Promise<void>;
   copySelection: () => void;
   pasteClipboard: (at?: { x: number; y: number }) => Promise<void>;
   selectAll: () => void;
   deselectAll: () => void;
-  // Delete a node but reconnect one of its input wires to one of its output
-  // wires — Blender's "dissolve" (Ctrl+X). Defined whenever at least one
-  // wired input and one wired output share a port kind (see
-  // findDissolvePair); any other wires on the node are dropped along with
-  // it. One bridge.dissolveNode call, one undo step.
+  // Ctrl+X: deletes a node, bridging one input to one output.
   dissolveNode: (nodeId: number) => Promise<void>;
   canDissolve: (nodeId: number) => boolean;
 }
@@ -39,11 +28,7 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet): SelectionSli
       set({ lastError: "Failed to duplicate — the source node may have been removed." });
       return;
     }
-    // Patches the delta in rather than a full refresh() — see GraphDelta's
-    // own comment in types.ts for why this graph fragment (the new nodes'
-    // own descriptors, plus any edge reconnected between them) is all a
-    // getGraphState() walk would have told us here that we don't already
-    // have locally otherwise.
+    // Patch via delta, not refresh().
     const { nodes, edges } = get();
     const patched = applyGraphDelta(result, nodes, edges);
     const newIdStrings = new Set(result.newNodeIds.map(String));
@@ -108,9 +93,7 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet): SelectionSli
     }
     const { inEdge, outEdge } = pair;
 
-    // One native call, one undo step (ProjectController::dissolveNode). The
-    // delta covers the removed node, every wire it took with it, and the
-    // bridging wire in addedEdges.
+    // One call, one undo step.
     const delta = await bridge.dissolveNode(
       nodeId,
       Number(inEdge.source),

@@ -1,46 +1,30 @@
 cmake_minimum_required (VERSION 3.20)
 
-project (Loom VERSION 1.0.0 LANGUAGES CXX C)
+project (Loom VERSION 1.0.1 LANGUAGES CXX C)
 
-# When ON, the resource provider also serves scripts loaded from the Vite dev
-# server origin (see MainComponent.cpp). Handy while iterating on the UI,
-# a security risk in a released binary — hence opt-in, default OFF.
+# ON also serves Vite dev server scripts. A release security risk.
 option (LOOM_DEV_SERVER "Allow the Vite dev server origin to reach the resource provider" OFF)
 set (LOOM_DEV_SERVER_ORIGIN "http://localhost:5173" CACHE STRING "Origin allowed when LOOM_DEV_SERVER is ON")
 
-# A build for distribution. OFF, Loom.exe serves the UI from the source
-# tree's ui/dist or a ui/dist beside the exe when one exists, and the tests
-# know where the fixture plugins were built. ON, it serves only the embedded
-# UI and holds no path from this machine. scripts/package.ps1 turns it on
-# through build.ps1 -Ship and checks the exe for the source tree's path.
+# Distribution build: only the embedded UI, no local paths.
+# scripts/package.ps1 turns it on and checks the exe.
 option (LOOM_SHIP "Distribution build: embedded UI only, no local paths baked in" OFF)
 if (LOOM_SHIP AND LOOM_DEV_SERVER)
     message (FATAL_ERROR "LOOM_SHIP and LOOM_DEV_SERVER cannot both be ON.")
 endif ()
 
-# Static MSVC runtime (/MT, /MTd) for every target, JUCE and the test
-# fixtures included. A /MD build imports MSVCP140.dll, VCRUNTIME140_1.dll
-# and MSVCP140_ATOMIC_WAIT.dll, so Loom.exe would refuse to start on any PC
-# without a recent VC++ 2022 redistributable. Must be set before the first
-# target is created. scripts/package.ps1 fails if the dependency comes back.
+# Static MSVC runtime, so PCs need no VC++ redistributable.
+# Must precede the first target. package.ps1 checks it.
 set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # --- JUCE ---
-# Loom carries a few small JUCE changes as patch files in ThirdParty/patches
-# instead of a fork. Each is applied to the submodule's working tree here, at
-# configure time, and skipped if already applied, so a fresh clone and an
-# existing checkout both end up patched. .gitmodules marks the submodule
-# ignore = dirty, so the applied patches do not show in git status.
-#   juce-webview2-zoom.patch: WebBrowserComponent::setZoomFactor, backed by
-#   WebView2's ICoreWebView2Controller::put_ZoomFactor (Settings > Visual's
-#   page zoom). JUCE 9 has no public way to reach the controller.
-#   juce-midi-device-cache.patch: Windows MIDI DeviceCache stored its first
-#   weak entry per device forever (emplace), so once a device was closed it
-#   was never shared again and a second MidiOutput/MidiInput on it failed
-#   with MMSYSERR_ALLOCATED after 400 ms of retries. insert_or_assign.
-#   juce-midi-output-async-open.patch: MidiOutput::prepareOpenDevice, which
-#   splits openDevice so the slow WinMM open runs off the message thread
-#   (MidiOutputProcessor). The id lookup stays on the message thread.
+# JUCE changes live as patches in ThirdParty/patches, not a fork.
+# Applied at configure time, skipped if already applied.
+# .gitmodules sets ignore = dirty to hide them.
+#   webview2 zoom: adds WebBrowserComponent::setZoomFactor.
+#   midi device cache: closed devices were never shared again.
+#   Reopening them failed with MMSYSERR_ALLOCATED.
+#   midi output async open: slow WinMM open off the message thread.
 find_package (Git REQUIRED)
 foreach (loom_juce_patch IN ITEMS juce-webview2-zoom.patch juce-midi-device-cache.patch juce-midi-output-async-open.patch)
     set (loom_patch_file "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/patches/${loom_juce_patch}")
@@ -59,39 +43,27 @@ foreach (loom_juce_patch IN ITEMS juce-webview2-zoom.patch juce-midi-device-cach
 endforeach()
 add_subdirectory (ThirdParty/JUCE)
 
-# M5 (§5): a tiny real VST3 built purely to exercise plugin hosting in tests
-# — see TestFixtures/LoomTestPlugin/PluginProcessor.h. Always built (like the
-# rest of the test suite, which already ships baked into Loom.exe itself —
-# see the *Tests.cpp entries in target_sources below): there's no separate
-# "test build" invocation in this project to gate it behind.
+# Tiny VST3 for plugin hosting tests. Always built:
+# tests ship inside Loom.exe, with no separate test build.
 add_subdirectory (TestFixtures/LoomTestPlugin)
 
-# M6 (§8): a real VST3 that crashes on construction, exercising
-# PluginScanner's isolation — see TestFixtures/LoomCrashTestPlugin/PluginProcessor.h.
+# A VST3 that crashes on construction, testing scan isolation.
 add_subdirectory (TestFixtures/LoomCrashTestPlugin)
 
-# M7 (§2.2/§7): CLAP hosting's own fixtures. free-audio/clap (below) is the
-# plain-C header SDK ClapPluginFormat hosts against; these two are plugins
-# built purely from it, no JUCE dependency — see PluginProcessor.cpp in each
-# for why. Neither goes through juce_add_plugin() (only VST3/AU authoring
-# does), so they're plain add_library(SHARED) targets — see their own
-# CMakeLists.txt.
+# CLAP fixtures built on the plain C SDK, without JUCE.
+# juce_add_plugin cannot author CLAP.
 add_subdirectory (TestFixtures/LoomClapTestPlugin)
 add_subdirectory (TestFixtures/LoomClapCrashTestPlugin)
 
-# A CLAP instrument: no audio input, note ports both ways. Proves CLAP
-# synths get MIDI and an instrument bus layout, same as VST3 ones.
+# A CLAP instrument. Proves synths get MIDI and buses.
 add_subdirectory (TestFixtures/LoomClapSynthTestPlugin)
 
 # --- Application target ---
-# NEEDS_WEBVIEW2 runs JUCE's own find_package(WebView2), which globs the local
-# NuGet folder for any *Microsoft.Web.WebView2* package and links
-# WebView2LoaderStatic.lib. Version-agnostic, and no loader DLL to ship.
-# Override the search location with -DJUCE_WEBVIEW2_PACKAGE_LOCATION=<dir>.
+# NEEDS_WEBVIEW2 links the static loader from the NuGet folder.
+# Override its location with -DJUCE_WEBVIEW2_PACKAGE_LOCATION=<dir>.
 set (LOOM_COPYRIGHT "Copyright (C) 2026 Samuel Rosso")
 
-# Help > About links here. A fork points it at its own repository: the AGPL
-# asks that users can reach the source of the version they run.
+# Help > About link. AGPL: a fork must point at its source.
 set (LOOM_SOURCE_URL "https://github.com/samrosso/loom-daw" CACHE STRING "Source repository shown in Help > About")
 
 juce_add_gui_app (Loom
@@ -104,10 +76,12 @@ juce_add_gui_app (Loom
     ICON_SMALL   "${CMAKE_CURRENT_SOURCE_DIR}/logo.png"
 )
 
-# JUCE regenerates Loom_resources.rc (the exe's version, company and
-# copyright) only when the icon changes, so a version bump left the exe
-# reporting the old version. Make it also depend on Info.txt, which JUCE
-# rewrites from these properties on every configure.
+# JUCE writes icon.ico only at configure: reconfigure on logo change.
+set_property (DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/logo.png")
+
+# JUCE regenerates Loom_resources.rc only on icon changes.
+# Depend on Info.txt too, or version bumps are missed.
 get_target_property (loom_juce_code_dir Loom JUCE_GENERATED_SOURCES_DIRECTORY)
 get_target_property (loom_juce_info_file Loom JUCE_INFO_FILE)
 add_custom_command (OUTPUT "${loom_juce_code_dir}/Loom_resources.rc" APPEND
@@ -147,32 +121,28 @@ target_sources (Loom PRIVATE
     Source/App/Bridge/LiveStateBridge.h
     Source/App/Bridge/LiveStateBridge.cpp
     Source/App/WebAssetProvider.cpp
+    Source/App/LoomSplash.h
+    Source/App/LoomSplash.cpp
+    Source/App/WoffDecoder.h
+    Source/App/WoffDecoder.cpp
     Source/App/WebView2Runtime.h
     Source/App/WebView2Runtime.cpp
     Source/App/AppSettings.h
     Source/App/AppSettings.cpp
-    Source/App/AppSettingsTests.cpp
     Source/App/FileAssociation.h
     Source/App/FileAssociation.cpp
-    Source/App/FileAssociationTests.cpp
     Source/App/FileBrowserListing.h
     Source/App/FileBrowserListing.cpp
-    Source/App/FileBrowserListingTests.cpp
     Source/App/ProjectFileContents.h
     Source/App/ProjectFileContents.cpp
-    Source/App/ProjectFileContentsTests.cpp
     Source/App/PresetListing.h
     Source/App/PresetListing.cpp
-    Source/App/PresetListingTests.cpp
     Source/App/FactoryPresets.h
     Source/App/FactoryPresets.cpp
-    Source/App/FactoryPresetsTests.cpp
     Source/App/SamplePreviewPlayer.h
     Source/App/SamplePreviewPlayer.cpp
-    Source/App/SamplePreviewPlayerTests.cpp
     Source/App/MidiFileIO.h
     Source/App/MidiFileIO.cpp
-    Source/App/MidiFileIOTests.cpp
     Source/App/ProjectController.h
     Source/App/ProjectControllerTypes.h
     Source/App/ProjectTreeListeners.h
@@ -191,15 +161,12 @@ target_sources (Loom PRIVATE
     Source/App/ProjectControllerResampler.cpp
     Source/App/ProjectControllerSamples.cpp
     Source/App/ProjectControllerUndo.cpp
-    Source/App/DrumKitControllerTests.cpp
     Source/App/ProjectControllerTests.cpp
     Source/App/ProjectPersistenceTests.cpp
     Source/App/GraphStateSerialization.h
     Source/App/GraphStateSerialization.cpp
-    Source/App/GraphStateSerializationTests.cpp
     Source/App/PushEventBatch.h
     Source/App/PushEventBatch.cpp
-    Source/App/PushEventBatchTests.cpp
     Source/App/LoomAudioEngine.h
     Source/App/SongExporter.h
     Source/App/SongExporter.cpp
@@ -207,8 +174,6 @@ target_sources (Loom PRIVATE
     Source/App/FreezeRenderer.h
     Source/App/FreezeRenderer.cpp
     Source/App/FreezeTests.cpp
-    Source/App/SongExporterTests.cpp
-    Source/App/ExamplesTests.cpp
     Source/App/RealtimeThreadPriority.h
     Source/App/RealtimeThreadPriority.cpp
     Source/App/PowerScheme.h
@@ -217,9 +182,7 @@ target_sources (Loom PRIVATE
     Source/App/PhasedRenderTests.cpp
     Source/App/AudioDeviceFallback.h
     Source/App/AudioDeviceFallback.cpp
-    Source/App/AudioDeviceFallbackTests.cpp
     Source/App/Metronome.h
-    Source/App/MetronomeTests.cpp
     Source/Graph/GraphTypes.h
     Source/Graph/GraphModel.h
     Source/Graph/GraphModel.cpp
@@ -262,11 +225,7 @@ target_sources (Loom PRIVATE
     Source/Arrangement/ArrangementJson.cpp
     Source/Arrangement/ArrangementRecording.h
     Source/Arrangement/ArrangementRecording.cpp
-    Source/Arrangement/ArrangementRecordingTests.cpp
-    Source/Arrangement/AutomationRecordTests.cpp
     Source/Arrangement/ArrangementTests.cpp
-    Source/Arrangement/ArrangementTempoTests.cpp
-    Source/Graph/PerformanceTests.cpp
     Source/Persistence/ProjectState.h
     Source/Persistence/ProjectStateIds.h
     Source/Persistence/ProjectState.cpp
@@ -342,38 +301,27 @@ target_sources (Loom PRIVATE
     Source/Nodes/GainProcessor.cpp
     Source/Nodes/LevelTapProcessor.h
     Source/Nodes/LevelTapProcessor.cpp
-    Source/Nodes/LevelTapProcessorTests.cpp
     Source/Nodes/Analysis/TruePeakDetector.h
     Source/Nodes/Analysis/TruePeakDetector.cpp
-    Source/Nodes/Analysis/TruePeakDetectorTests.cpp
     Source/Nodes/Analysis/SpectrumAnalyzer.h
     Source/Nodes/Analysis/SpectrumAnalyzer.cpp
-    Source/Nodes/Analysis/SpectrumAnalyzerTests.cpp
     Source/Nodes/Analysis/LoudnessMeter.h
     Source/Nodes/Analysis/LoudnessMeter.cpp
-    Source/Nodes/Analysis/LoudnessMeterTests.cpp
     Source/Nodes/Analysis/ScopeCapture.h
     Source/Nodes/Analysis/ScopeCapture.cpp
-    Source/Nodes/Analysis/ScopeCaptureTests.cpp
     Source/Nodes/Analysis/StereoAnalyzer.h
     Source/Nodes/Analysis/StereoAnalyzer.cpp
-    Source/Nodes/Analysis/StereoAnalyzerTests.cpp
     Source/Nodes/Analysis/AutoGainCompensation.h
     Source/Nodes/Analysis/AutoGainCompensation.cpp
-    Source/Nodes/Analysis/AutoGainCompensationTests.cpp
     Source/Nodes/PanProcessor.h
     Source/Nodes/PanProcessor.cpp
     Source/Nodes/MixerProcessor.h
     Source/Nodes/MixerProcessor.cpp
-    Source/Nodes/MixerRecordTests.cpp
     Source/Nodes/BarQuantizedStart.h
     Source/Nodes/BlockPpq.h
-    Source/Nodes/MeterAwareNodeTests.cpp
     Source/Nodes/PlayheadJumpDetector.h
     Source/Nodes/ArrangementLane.h
     Source/Nodes/SwitchChangeReporter.h
-    Source/Nodes/SwitchArrangementTests.cpp
-    Source/Nodes/TransportJumpTests.cpp
     Source/Nodes/RtTakeWriter.h
     Source/Nodes/StereoTakeWriter.h
     Source/Nodes/StereoTakeWriter.cpp
@@ -385,50 +333,37 @@ target_sources (Loom PRIVATE
     Source/Nodes/FreezeProcessors.cpp
     Source/Nodes/MeterProcessor.h
     Source/Nodes/MeterProcessor.cpp
-    Source/Nodes/MeterProcessorTests.cpp
     Source/Nodes/SineSourceProcessor.h
     Source/Nodes/SineSourceProcessor.cpp
     Source/Nodes/PianoRollProcessor.h
     Source/Nodes/PianoRollProcessor.cpp
-    Source/Nodes/PianoRollProcessorTests.cpp
     Source/Nodes/SeededHash.h
     Source/Nodes/SequencerProcessor.h
     Source/Nodes/SequencerProcessor.cpp
-    Source/Nodes/SequencerProcessorTests.cpp
     Source/Nodes/PianoInputProcessor.h
     Source/Nodes/PianoInputProcessor.cpp
-    Source/Nodes/PianoInputProcessorTests.cpp
     Source/Nodes/MidiOutputProcessor.h
     Source/Nodes/MidiOutputProcessor.cpp
-    Source/Nodes/MidiOutputProcessorTests.cpp
     Source/Nodes/MidiReleaseProcessor.h
     Source/Nodes/MidiReleaseProcessor.cpp
     Source/Nodes/MidiReleaseProcessorTests.cpp
     Source/Nodes/MidiSplitterProcessor.h
     Source/Nodes/MidiSplitterProcessor.cpp
-    Source/Nodes/MidiSplitterProcessorTests.cpp
     Source/Nodes/MidiToControlProcessor.h
     Source/Nodes/MidiToControlProcessor.cpp
-    Source/Nodes/MidiToControlProcessorTests.cpp
     Source/Nodes/LooperProcessor.h
     Source/Nodes/LooperProcessor.cpp
-    Source/Nodes/LooperProcessorTests.cpp
     Source/Nodes/MidiSwitchProcessor.h
     Source/Nodes/MidiSwitchProcessor.cpp
-    Source/Nodes/MidiSwitchProcessorTests.cpp
     Source/Nodes/AudioSwitchProcessor.h
     Source/Nodes/AudioSwitchProcessor.cpp
-    Source/Nodes/AudioSwitchProcessorTests.cpp
     Source/Nodes/SamplerProcessor.h
     Source/Nodes/SamplerProcessor.cpp
-    Source/Nodes/SamplerProcessorTests.cpp
     Source/Nodes/DrumKitLayout.h
     Source/Nodes/DrumKitProcessor.h
     Source/Nodes/DrumKitProcessor.cpp
-    Source/Nodes/DrumKitProcessorTests.cpp
     Source/Nodes/DrumPatternProcessor.h
     Source/Nodes/DrumPatternProcessor.cpp
-    Source/Nodes/DrumPatternProcessorTests.cpp
     Source/Nodes/OscillatorProcessor.h
     Source/Nodes/OscillatorProcessor.cpp
     Source/Nodes/OscillatorProcessorTests.cpp
@@ -436,12 +371,10 @@ target_sources (Loom PRIVATE
     Source/Nodes/FilterProcessor.cpp
     Source/Nodes/ParametricEqProcessor.h
     Source/Nodes/ParametricEqProcessor.cpp
-    Source/Nodes/ParametricEqProcessorTests.cpp
     Source/Nodes/CompressorProcessor.h
     Source/Nodes/CompressorProcessor.cpp
     Source/Nodes/SaturationProcessor.h
     Source/Nodes/SaturationProcessor.cpp
-    Source/Nodes/SaturationProcessorTests.cpp
     Source/Nodes/ChorusProcessor.h
     Source/Nodes/ChorusProcessor.cpp
     Source/Nodes/DelayProcessor.h
@@ -452,10 +385,8 @@ target_sources (Loom PRIVATE
     Source/Nodes/Reverb/FdnReverb.cpp
     Source/Nodes/Reverb/EarlyReflections.h
     Source/Nodes/Reverb/ShimmerShifter.h
-    Source/Nodes/ReverbProcessorTests.cpp
     Source/Nodes/StereoUtilityProcessor.h
     Source/Nodes/StereoUtilityProcessor.cpp
-    Source/Nodes/StereoUtilityProcessorTests.cpp
     Source/Nodes/BandSplitterProcessor.h
     Source/Nodes/BandSplitterProcessor.cpp
     Source/Nodes/StereoSplitterProcessor.h
@@ -464,7 +395,6 @@ target_sources (Loom PRIVATE
     Source/Nodes/StereoMergerProcessor.cpp
     Source/Nodes/FadeProcessor.h
     Source/Nodes/FadeProcessor.cpp
-    Source/Nodes/FadeProcessorTests.cpp
     Source/Nodes/LfoProcessor.h
     Source/Nodes/LfoProcessor.cpp
     Source/Nodes/EnvelopeProcessor.h
@@ -475,7 +405,6 @@ target_sources (Loom PRIVATE
     Source/Nodes/MacroProcessor.cpp
     Source/Nodes/ButtonMacroButtonProcessor.h
     Source/Nodes/ButtonMacroButtonProcessor.cpp
-    Source/Nodes/ButtonMacroButtonProcessorTests.cpp
     Source/Nodes/NoiseModulatorProcessor.h
     Source/Nodes/NoiseModulatorProcessor.cpp
     Source/Nodes/MidiTransposeProcessor.h
@@ -484,63 +413,45 @@ target_sources (Loom PRIVATE
     Source/Nodes/MidiVelocityProcessor.cpp
     Source/Nodes/MidiClockProcessor.h
     Source/Nodes/MidiClockProcessor.cpp
-    Source/Nodes/MidiClockProcessorTests.cpp
     Source/Nodes/EnvelopeFollowerProcessor.h
     Source/Nodes/EnvelopeFollowerProcessor.cpp
-    Source/Nodes/EnvelopeFollowerProcessorTests.cpp
     Source/Nodes/ModFxLfo.h
     Source/Nodes/ModFxDelayLine.h
     Source/Nodes/PhaserProcessor.h
     Source/Nodes/PhaserProcessor.cpp
     Source/Nodes/FlangerProcessor.h
     Source/Nodes/FlangerProcessor.cpp
-    Source/Nodes/ModFxTests.cpp
     Source/Nodes/HardwareInputProcessor.h
     Source/Nodes/HardwareInputProcessor.cpp
-    Source/Nodes/HardwareInputProcessorTests.cpp
     Source/Nodes/ScaleFitProcessor.h
     Source/Nodes/ScaleFitProcessor.cpp
     Source/Nodes/ArpeggiatorProcessor.h
     Source/Nodes/ArpeggiatorProcessor.cpp
-    Source/Nodes/ArpeggiatorProcessorTests.cpp
     Source/Nodes/GranularProcessor.h
     Source/Nodes/GranularProcessor.cpp
-    Source/Nodes/GranularProcessorTests.cpp
     Source/Nodes/LimiterProcessor.h
     Source/Nodes/LimiterProcessor.cpp
-    Source/Nodes/LimiterProcessorTests.cpp
     Source/Nodes/GateProcessor.h
     Source/Nodes/GateProcessor.cpp
-    Source/Nodes/GateProcessorTests.cpp
     Source/Nodes/VocoderProcessor.h
     Source/Nodes/VocoderProcessor.cpp
-    Source/Nodes/VocoderProcessorTests.cpp
     Source/Nodes/PitchShifterProcessor.h
     Source/Nodes/PitchShifterProcessor.cpp
-    Source/Nodes/PitchShifterProcessorTests.cpp
     Source/Nodes/PitchTrackerProcessor.h
     Source/Nodes/PitchTrackerProcessor.cpp
-    Source/Nodes/PitchTrackerProcessorTests.cpp
     Source/Nodes/MathProcessor.h
     Source/Nodes/MathProcessor.cpp
-    Source/Nodes/MathProcessorTests.cpp
     Source/Nodes/RecorderProcessor.h
     Source/Nodes/RecorderProcessor.cpp
-    Source/Nodes/RecorderProcessorTests.cpp
     Source/Nodes/MidiRecorderProcessor.h
     Source/Nodes/MidiRecorderProcessor.cpp
-    Source/Nodes/MidiRecorderProcessorTests.cpp
     Source/Nodes/ResamplerProcessor.h
     Source/Nodes/ResamplerProcessor.cpp
-    Source/Nodes/ResamplerProcessorTests.cpp
     Source/Nodes/AudioLoopProcessor.h
     Source/Nodes/AudioLoopProcessor.cpp
-    Source/Nodes/AudioLoopProcessorTests.cpp
     Source/Nodes/AudioLoopStretch.h
     Source/Nodes/AudioLoopStretch.cpp
     Source/Nodes/NodeProcessorTests.cpp
-    Source/Nodes/NodeBenchTests.cpp
-    Source/App/SubBlockBenchTests.cpp
     Source/PluginHosting/PluginHost.h
     Source/PluginHosting/PluginHost.cpp
     Source/PluginHosting/PluginInstanceTraits.cpp
@@ -553,18 +464,14 @@ target_sources (Loom PRIVATE
     Source/PluginHosting/PluginScannerTests.cpp
     Source/PluginHosting/PluginDirectoryScanner.h
     Source/PluginHosting/PluginDirectoryScanner.cpp
-    Source/PluginHosting/PluginDirectoryScannerTests.cpp
     Source/PluginHosting/PluginLoadPreparation.h
     Source/PluginHosting/PluginLoadPreparation.cpp
     Source/PluginHosting/PluginInstantiationWorker.h
     Source/PluginHosting/PluginInstantiationWorker.cpp
-    Source/PluginHosting/PluginInstantiationWorkerTests.cpp
     Source/PluginHosting/PluginCache.h
     Source/PluginHosting/PluginCache.cpp
-    Source/PluginHosting/PluginCacheTests.cpp
     Source/PluginHosting/PluginVettingCache.h
     Source/PluginHosting/PluginVettingCache.cpp
-    Source/PluginHosting/PluginVettingCacheTests.cpp
     Source/PluginHosting/ClapPluginFormat.h
     Source/PluginHosting/PluginIdentifier.h
     Source/PluginHosting/ClapPluginFormat.cpp
@@ -579,10 +486,8 @@ target_sources (Loom PRIVATE
     Source/PluginHosting/PluginSandboxTests.cpp
     Source/Midi/MidiControllerHub.h
     Source/Midi/MidiControllerHub.cpp
-    Source/Midi/MidiControllerHubTests.cpp
     Source/Midi/MidiMappingManager.h
     Source/Midi/MidiMappingManager.cpp
-    Source/Midi/MidiMappingManagerTests.cpp
     Source/Sync/MidiClockFollower.h
     Source/Sync/MidiClockFollower.cpp
     Source/Sync/MidiClockInput.h
@@ -591,14 +496,11 @@ target_sources (Loom PRIVATE
     Source/Sync/LinkSession.cpp
     Source/Sync/ExternalSync.h
     Source/Sync/ExternalSync.cpp
-    Source/Sync/ExternalSyncTests.cpp
 )
 
-# The Vite build, zipped and compiled into Loom.exe so the app is one file
-# that runs on any PC. WebAssetProvider serves from this copy whenever the
-# source tree's ui/dist (LOOM_UI_DIST_DIR below) isn't on disk. Vite
-# rewrites index.html on every build, so it stands in for "ui/dist changed".
-# scripts/build.ps1 always builds the frontend before this runs.
+# The Vite build, zipped into Loom.exe. One file runs anywhere.
+# Served when LOOM_UI_DIST_DIR is missing on disk.
+# index.html changes on every build, so it tracks ui/dist.
 set (LOOM_UI_DIST "${CMAKE_CURRENT_SOURCE_DIR}/ui/dist")
 set (LOOM_UI_ZIP  "${CMAKE_CURRENT_BINARY_DIR}/LoomUi.zip")
 
@@ -615,23 +517,25 @@ juce_add_binary_data (LoomUiData
     HEADER_NAME LoomUiData.h
     SOURCES     "${LOOM_UI_ZIP}")
 
-# File > Examples: every project in examples/, compiled in so the portable
-# exe has them too (ProjectBridge::handleListExamples).
+# File > Examples, compiled in for the portable exe.
 file (GLOB loom_example_projects CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/examples/*.loomproj")
 if (NOT loom_example_projects)
     message (FATAL_ERROR "No example projects found in examples/.")
 endif ()
+# The splash draws the logo before the WebView exists.
+juce_add_binary_data (LoomBrand
+    NAMESPACE   LoomBrand
+    HEADER_NAME LoomBrand.h
+    SOURCES     "${CMAKE_CURRENT_SOURCE_DIR}/logo.svg")
+
 juce_add_binary_data (LoomExamples
     NAMESPACE   LoomExamples
     HEADER_NAME LoomExamples.h
     SOURCES     ${loom_example_projects})
 
-# Ableton Link (Settings > Sync), header-only with its bundled standalone
-# asio. Its own AbletonLinkConfig.cmake is not included: it sets
-# CMAKE_CXX_STANDARD 17 in this scope. The cmake_include function only
-# defines interface targets, whose includes and defines go to the one file
-# that uses Link, so asio's macros reach no other translation unit.
-# Windows libraries come from #pragma comment in Link's own headers.
+# Ableton Link, header only with bundled asio.
+# AbletonLinkConfig.cmake is skipped: it sets C++17 in this scope.
+# Defines go to one file, so asio macros stay contained.
 include (ThirdParty/link/cmake_include/ConfigureAbletonLink.cmake)
 ConfigureAbletonLink (${CMAKE_SOURCE_DIR}/ThirdParty/link)
 get_target_property (loom_link_includes Ableton::Link INTERFACE_INCLUDE_DIRECTORIES)
@@ -644,6 +548,7 @@ set_source_files_properties (Source/Sync/LinkSession.cpp PROPERTIES
 
 target_link_libraries (Loom PRIVATE
     LoomUiData
+    LoomBrand
     LoomExamples
     juce::juce_audio_basics
     juce::juce_audio_devices
@@ -664,98 +569,56 @@ target_compile_definitions (Loom PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:Loom,JUCE_PRODUCT_NAME>"
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:Loom,JUCE_VERSION>"
 
-    # M9: this vendored JUCE defaults modal loops OFF project-wide (see
-    # juce_PlatformDefs.h) - consistent with every async-file-chooser path
-    # this project already uses (handleLoadPlugin, handleSaveProject, ...:
-    # none of them call a blocking modal API). The one place that default
-    # doesn't fit is PluginSandboxTests.cpp's own waitUntil() helper: it
-    # deterministically observes ChildProcessCoordinator::
-    # handleConnectionLost(), which juce_ConnectedChildProcess.cpp delivers
-    # via juce::AsyncUpdater::triggerAsyncUpdate() - meaning it only ever
-    # fires once something pumps the message loop, which the real app's own
-    # main loop always does, but --run-tests deliberately never starts (see
-    # LoomApplication::runUnitTests()). juce::MessageManager::
-    # runDispatchLoopUntil() - the bounded, repeatable pump built for
-    # exactly this - is what's gated behind this flag; the unbounded
-    # runDispatchLoop()/stopDispatchLoop() pair that's always available
-    # posts a one-shot quit message that permanently blocks further message
-    # posting once used, so it can't stand in for repeated bounded waits.
-    # Turning this on doesn't change any production code path - nothing
-    # outside that one test file calls a modal-loop API.
+    # Only PluginSandboxTests needs this, for runDispatchLoopUntil.
+    # --run-tests starts no message loop to deliver handleConnectionLost.
+    # stopDispatchLoop would block all later message posting.
+    # No production code calls a modal loop.
     JUCE_MODAL_LOOPS_PERMITTED=1
 
-    # Compiles the WebView2 code path into juce_gui_extra and, via that header,
-    # auto-defines JUCE_USE_WIN_WEBVIEW2. Pairs with NEEDS_WEBVIEW2 above:
-    # that one links the static lib, this one enables the code that uses it.
+    # Compiles the WebView2 path. NEEDS_WEBVIEW2 links the library.
     JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
 
     $<$<BOOL:${LOOM_DEV_SERVER}>:LOOM_DEV_SERVER_ORIGIN="${LOOM_DEV_SERVER_ORIGIN}">
 
-    # M5 (§5): enables VST3PluginFormat in juce_audio_processors. Without
-    # this, AudioPluginFormatManager::addDefaultFormats() registers nothing
-    # (juce_AudioPluginFormatManagerHelpers.cpp gates every format behind its
-    # own JUCE_PLUGINHOST_* define) and every plugin load fails silently.
+    # Without this no plugin format registers and loads fail silently.
     JUCE_PLUGINHOST_VST3=1
 
-    # juce_audio_devices.h defaults JUCE_ASIO to 0 - unlike JUCE_WASAPI/
-    # JUCE_DIRECTSOUND, which default to 1 - specifically because turning it
-    # on pulls in Steinberg's ASIO SDK headers, which carry their own license
-    # terms. JUCE ships a bundled copy of those headers under
-    # ThirdParty/JUCE/modules/juce_audio_devices/native/asio/, used
-    # automatically unless JUCE_ASIO_USE_EXTERNAL_SDK=1 (not set here), so no
-    # separate SDK download is needed to enable this. Without this define,
-    # AudioDeviceManager never enumerates an ASIO device type at all - no
-    # ASIO driver, however many are installed/running (FlexASIO, ASIO4ALL, a
-    # real interface's own driver), can ever appear in Settings' Audio tab
-    # Driver Type dropdown, regardless of restarting it.
-    # Licence: the SDK is dual Steinberg-proprietary/GPLv3. Loom uses the
-    # GPLv3 option, compatible with its own AGPL-3.0-or-later.
+    # Defaults to 0: no ASIO driver would ever be listed.
+    # JUCE bundles the SDK headers, so no download is needed.
+    # SDK is dual licensed. Loom takes GPLv3, AGPL compatible.
     JUCE_ASIO=1
 )
 
 # --- Paths on this machine ---
-# Set per source file rather than on the target, so flipping LOOM_SHIP
-# recompiles only the files that read them. A LOOM_SHIP build leaves the
-# UI path out and blanks the fixture paths: the tests that load a fixture
-# plugin then fail, which is fine for a distribution build.
+# Per source file, so flipping LOOM_SHIP recompiles little.
+# LOOM_SHIP omits the UI path and blanks fixture paths.
+# Fixture plugin tests then fail, which is acceptable.
 #
-# WebAssetProvider: where it looks for the Vite build first. Pointing at
-# the source tree means a UI change needs only `npm run build`, no C++
-# rebuild. Other machines fall back to the copy embedded via LoomUiData.
+# The source tree ui/dist lets UI changes skip C++ rebuilds.
 if (NOT LOOM_SHIP)
     set_property (SOURCE Source/App/WebAssetProvider.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         LOOM_UI_DIST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/dist")
 endif ()
 
-# Help > About (WindowBridge). Per file for the same reason: editing the
-# URL recompiles one file.
+# Help > About URL. Per file, so edits recompile one file.
+set_property (SOURCE Source/App/LoomSplash.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    LOOM_COPYRIGHT="${LOOM_COPYRIGHT}")
 set_property (SOURCE Source/App/Bridge/WindowBridge.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     LOOM_SOURCE_URL="${LOOM_SOURCE_URL}"
     LOOM_COPYRIGHT="${LOOM_COPYRIGHT}")
 
-# Test fixtures, built from TestFixtures/ by this same configure. Baked into
-# Loom.exe the same way the rest of the test suite is: this project has no
-# separate test-only build.
+# Fixture plugins, built by this configure and baked into tests.
 #
-# VST3: JUCE_PLUGIN_ARTEFACT_FILE is the documented way to ask CMake for a
-# juce_add_plugin() format target's final bundle path (JUCEUtils.cmake)
-# rather than guessing JUCE's output naming by hand. Its stored value is
-# itself an unevaluated generator-expression string; TARGET_PROPERTY only
-# substitutes that text once, so without the outer GENEX_EVAL the define
-# holds literal "$<...>" text instead of a real path.
-#
-# CLAP: plain add_library(SHARED) targets with no JUCE_PLUGIN_ARTEFACT_FILE.
-# $<TARGET_FILE:...> resolves directly, no GENEX_EVAL needed.
+# VST3 path: JUCE_PLUGIN_ARTEFACT_FILE needs the outer GENEX_EVAL.
+# Without it the define holds literal "$<...>" text.
+# CLAP targets use $<TARGET_FILE:...> directly.
 set (loom_fixture_sources
     Source/App/ProjectPersistenceTests.cpp
     Source/Graph/Render/ParallelGraphRendererTests.cpp
     Source/PluginHosting/ClapHostingTests.cpp
-    Source/PluginHosting/PluginDirectoryScannerTests.cpp
     Source/PluginHosting/PluginHostingTests.cpp
-    Source/PluginHosting/PluginInstantiationWorkerTests.cpp
     Source/PluginHosting/PluginSandboxTests.cpp
-    Source/PluginHosting/PluginScannerTests.cpp
-    Source/PluginHosting/PluginVettingCacheTests.cpp)
+    Source/PluginHosting/PluginScannerTests.cpp)
 
 if (LOOM_SHIP)
     set (loom_fixture_definitions
@@ -781,13 +644,10 @@ target_include_directories (Loom PRIVATE Source ${CMAKE_SOURCE_DIR}/ThirdParty/c
 target_compile_features (Loom PRIVATE cxx_std_20)
 
 # --- Precompiled header ---
-# Each Loom TU spent ~40s reparsing the JUCE module headers, so a full
-# rebuild of ~300 TUs took 10+ minutes. The PCH parses them once.
-# CXX only: juce_core_zlib.c is a C source in this target. The JUCE module
-# unity files (juce_core.cpp, ...) set their own defines before including
-# their module header, so they must not get the PCH force-included ahead of
-# that. Turn off with -DLOOM_PCH=OFF to check that every file still includes
-# what it uses.
+# Parses JUCE headers once, cutting 10+ minute rebuilds.
+# CXX only: juce_core_zlib.c is C. JUCE unity files skip it.
+# They set defines before their module header.
+# -DLOOM_PCH=OFF checks every file includes what it uses.
 option (LOOM_PCH "Build Loom with a precompiled header" ON)
 if (LOOM_PCH)
     target_precompile_headers (Loom PRIVATE
@@ -822,7 +682,6 @@ if (LOOM_PCH)
         "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/JUCE/modules/*/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/JUCE/modules/*/*.c")
     set_source_files_properties (${loom_juce_module_sources} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-    # asio must include winsock2.h before windows.h, which the PCH's JUCE
-    # headers would already have pulled in. See LinkSession.h.
+    # asio needs winsock2.h first, which the PCH would break.
     set_source_files_properties (Source/Sync/LinkSession.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()

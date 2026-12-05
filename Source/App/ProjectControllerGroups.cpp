@@ -18,11 +18,8 @@ std::vector<NodeId> ProjectController::collectGroupDescendants (NodeId groupId) 
     if (desc == nullptr || desc->kind != NodeKind::Group)
         return {};
 
-    // Breadth-first over parentGroupId. `found` doubles as the queue: every
-    // id appended is itself scanned for members further down, so a nested
-    // group's own contents come along too. Group ids can never form a cycle
-    // (a member's parentGroupId always names an already-existing group), so
-    // this always terminates.
+    // Breadth-first; `found` doubles as the queue.
+    // Group ids can't cycle, so it terminates.
     std::vector<NodeId> found { groupId };
     for (size_t scanned = 0; scanned < found.size(); ++scanned)
     {
@@ -32,14 +29,12 @@ std::vector<NodeId> ProjectController::collectGroupDescendants (NodeId groupId) 
                 found.push_back (memberId);
     }
 
-    return { found.begin() + 1, found.end() };   // everything but `groupId` itself
+    return { found.begin() + 1, found.end() };   // everything but `groupId` itself.
 }
 
 NodeId ProjectController::createEmptyGroup (juce::Point<float> canvasPosition, NodeId parentGroupId, juce::String name)
 {
-    // createGroup()'s own node-creation portion, verbatim, minus the
-    // member-reparenting and crossing-edge-rewire steps below it (there are
-    // no members yet to reparent, and no pre-existing edges to rewire).
+    // createGroup() without members to reparent.
     NodeDescriptor group;
     group.id = nextNodeId++;
     group.kind = NodeKind::Group;
@@ -63,7 +58,7 @@ NodeId ProjectController::createEmptyGroup (juce::Point<float> canvasPosition, N
     graphModel.addNode (input);
     graphModel.addNode (output);
 
-    projectState.addNode (group);   // opens the ONE transaction for this whole operation
+    projectState.addNode (group);   // opens the ONE transaction for this operation.
     projectState.appendNode (input);
     projectState.appendNode (output);
 
@@ -103,9 +98,7 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
     group.canvasPosition = topLeft;
     group.name = name.isEmpty() ? "Group" : name;
 
-    // Auto-created alongside the group, empty of ports until the user adds
-    // some via addGroupPort — see NodeKind::Group's own comment for why
-    // exactly one of each, not palette-spawnable on their own.
+    // Exactly one of each, portless until added.
     NodeDescriptor input;
     input.id = nextNodeId++;
     input.kind = NodeKind::GroupInput;
@@ -116,34 +109,26 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
     output.id = nextNodeId++;
     output.kind = NodeKind::GroupOutput;
     output.parentGroupId = group.id;
-    // Anchored to the RIGHTMOST member's x, not topLeft.x - a group whose
-    // members are spread out horizontally would otherwise place the output
-    // in the middle of the member span instead of past its right edge.
+    // Past the RIGHTMOST member, not topLeft.
     output.canvasPosition = { maxMemberX + 320.0f, topLeft.y };
 
     graphModel.addNode (group);
     graphModel.addNode (input);
     graphModel.addNode (output);
 
-    // A member that's already a Group is allowed through unchanged — this
-    // is how nesting one group inside another happens.
+    // Member Groups pass through; that's nesting.
     for (const auto memberId : memberIds)
         graphModel.setNodeParentGroup (memberId, group.id);
 
-    projectState.addNode (group);   // opens the ONE transaction for this whole operation
+    projectState.addNode (group);   // opens the ONE transaction for this operation.
     projectState.appendNode (input);
     projectState.appendNode (output);
 
     for (const auto memberId : memberIds)
         projectState.setNodeParentGroup (memberId, group.id);
 
-    // Any edge that already connected a member to something OUTSIDE the
-    // new group must be rewritten to pass through Group Input/Output —
-    // see this method's own doc comment in ProjectController.h for why a
-    // direct edge left in place would be live but permanently invisible.
-    // Collected into a local vector first: the loop below calls
-    // graphModel.disconnect()/connect(), which mutate the very map
-    // getAllEdges() returns a reference into.
+    // Rewrite crossing edges, else live but invisible.
+    // Collected first: connect() mutates getAllEdges().
     const std::unordered_set<NodeId> memberSet (memberIds.begin(), memberIds.end());
 
     std::vector<Edge> crossingEdges;
@@ -176,10 +161,7 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
             }
         }
 
-        // Only Audio/Midi cross the boundary automatically — Control edges
-        // are left exactly as they were (see this method's own doc comment
-        // in ProjectController.h for why that's a deliberate, documented
-        // scope limit rather than an oversight).
+        // Only Audio/Midi cross; Control is deliberately left.
         if (memberPortDesc == nullptr || memberPortDesc->kind == PortKind::Control)
             continue;
 
@@ -193,7 +175,7 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
 
         if (toIsMember)
         {
-            // external -> Group (outer scope, boundary) ; GroupInput -> member (inner scope)
+            // external -> Group, then GroupInput -> member.
             const auto boundaryEdgeId = graphModel.connect (edge.fromNode, edge.fromPort, group.id, newPortId);
             if (boundaryEdgeId != invalidEdgeId)
                 projectState.connectNoTransaction (boundaryEdgeId, edge.fromNode, edge.fromPort, group.id, newPortId);
@@ -204,7 +186,7 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
         }
         else
         {
-            // member -> GroupOutput (inner scope) ; Group -> external (outer scope, boundary)
+            // member -> GroupOutput, then Group -> external.
             const auto innerEdgeId = graphModel.connect (memberNode, memberPort, output.id, newPortId);
             if (innerEdgeId != invalidEdgeId)
                 projectState.connectNoTransaction (innerEdgeId, memberNode, memberPort, output.id, newPortId);
@@ -224,16 +206,8 @@ bool ProjectController::ungroupNode (NodeId groupId)
     if (desc == nullptr || desc->kind != NodeKind::Group || freezeLocksNodeOrContents (groupId))
         return false;
 
-    // Node grouping: ungrouping must not orphan the members — each one is
-    // reparented to the group's own parentGroupId, so ungrouping a nested
-    // group promotes its members one level up, not all the way to root.
-    // The group's own Group Input/Output children are removed outright:
-    // they're meaningless outside their own group. All one undo step. This
-    // is the ONLY path that promotes members — removeNode() deletes them,
-    // see its own comment. Collected into local vectors up front, before
-    // any mutation: graphModel.removeNode()/setNodeParentGroup() below
-    // mutate the very map getAllNodes() returns a live reference into, so
-    // iterating it directly while mutating would be undefined behaviour.
+    // The only path that promotes members, one level up.
+    // Collected up front: mutation invalidates getAllNodes().
     const NodeId promotionTarget = desc->parentGroupId;
     std::vector<NodeId> toRemove;
     std::vector<NodeId> toPromote;
@@ -249,17 +223,8 @@ bool ProjectController::ungroupNode (NodeId groupId)
             toPromote.push_back (memberId);
     }
 
-    // Node grouping: every promoted member's own exposed-param mirror
-    // lives on THIS group, which is about to disappear — clear each
-    // one now, while `groupId` still resolves (setGroupParamExposed needs
-    // to find it), so no promoted member is left with a dangling
-    // exposedToGroup flag pointing at nothing. The persistence half is
-    // deferred (see the loop after projectState.removeNode() below) so
-    // it folds into the same one undo transaction as the rest of this
-    // operation rather than opening its own.
-    // Cascades outward too (unexposeGroupParamChain): a mirror on this group
-    // re-exposed onto the next Group out would otherwise point at a node
-    // that no longer exists.
+    // Clear members' mirrors while `groupId` still resolves,
+    // cascading outward. Persisted later, in one transaction.
     std::vector<GroupUnexpose> exposedMirrorsToRemove;
     for (const auto memberId : toPromote)
     {
@@ -279,14 +244,9 @@ bool ProjectController::ungroupNode (NodeId groupId)
 
     pluginGuiManager.closeEditor (groupId);
     graphModel.removeNode (groupId);
-    projectState.removeNode (groupId);   // opens the ONE transaction for this whole operation
+    projectState.removeNode (groupId);   // opens the ONE transaction for this operation.
 
-    // Group Input/Output are never plugin nodes, so closeEditor() here
-    // is a harmless no-op — kept for the same defensive reason removeNode()
-    // always calls it regardless of kind.
-    // projectState.removeNodeNoTransaction(), not removeNode(): both
-    // must fold into the transaction opened just above, not each open
-    // their own.
+    // NoTransaction variants fold into the step above.
     for (const auto memberId : toRemove)
     {
         pluginGuiManager.closeEditor (memberId);
@@ -329,9 +289,7 @@ PortId ProjectController::addGroupPortToTree (NodeId ioNodeId, PortKind kind, ju
     for (const auto& p : ioDesc->ports)
         nextPortId = juce::jmax (nextPortId, p.id + 1);
 
-    // The I/O node's own declared direction faces its members (see
-    // NodeKind::Group's comment: GroupInput hands things TO members, so
-    // its ports are Out; GroupOutput collects FROM members, so In).
+    // I/O port directions face members: GroupInput is Out.
     PortDescriptor ioPort { nextPortId, name, kind, isInput ? PortDirection::Out : PortDirection::In,
                             kind == PortKind::Audio ? 2 : 0 };
 
@@ -340,13 +298,11 @@ PortId ProjectController::addGroupPortToTree (NodeId ioNodeId, PortKind kind, ju
     graphModel.setNodePorts (ioNodeId, ioPorts, {});
 
     if (openTransaction)
-        projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this whole operation
+        projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this operation.
     else
         projectState.setNodePortsNoTransaction (ioNodeId, ioPorts, {});
 
-    // Mirrored onto the parent Group's own port list with the SAME id but
-    // the OPPOSITE direction — see GraphModel::wireLiveConnection's
-    // resolveLiveEndpoint for exactly why.
+    // Mirrored on the Group, same id, opposite direction.
     const auto* groupDesc = graphModel.getNodeDescriptor (ioDesc->parentGroupId);
     if (groupDesc != nullptr && groupDesc->kind == NodeKind::Group)
     {
@@ -391,7 +347,7 @@ bool ProjectController::removeGroupPort (NodeId ioNodeId, PortId portId)
             ioPorts.push_back (p);
 
     graphModel.setNodePorts (ioNodeId, ioPorts, {});
-    projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this whole operation
+    projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this operation.
 
     const auto* groupDesc = graphModel.getNodeDescriptor (ioDesc->parentGroupId);
     if (groupDesc != nullptr && groupDesc->kind == NodeKind::Group)
@@ -431,7 +387,7 @@ bool ProjectController::renameGroupPort (NodeId ioNodeId, PortId portId, juce::S
         return false;
 
     graphModel.setNodePorts (ioNodeId, ioPorts, {});
-    projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this whole operation
+    projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this operation.
 
     const auto* groupDesc = graphModel.getNodeDescriptor (ioDesc->parentGroupId);
     if (groupDesc != nullptr && groupDesc->kind == NodeKind::Group)

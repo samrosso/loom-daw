@@ -6,7 +6,7 @@ namespace loom
 {
 
 MidiTransposeProcessor::MidiTransposeProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - pure MIDI effect
+    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
 {
     for (int c = 0; c < numChannels; ++c)
         resetChannel (c);
@@ -46,7 +46,7 @@ void MidiTransposeProcessor::releaseOutput (int channelIndex, int outputPitch, f
 
 void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // defensive, even with no audio buses - same precedent ScaleFitProcessor::processBlock sets
+    buffer.clear();   // defensive, even with no audio buses
 
     const int shift = semitones.load (std::memory_order_relaxed);
 
@@ -63,9 +63,7 @@ void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             const int outgoingPitch = juce::jlimit (0, 127, incomingPitch + shift);
             auto& slot = activeOutputPitch[(size_t) channelIndex][(size_t) incomingPitch];
 
-            // A repeated Note On with no Off in between: release the
-            // previous mapping first, or a Semitones change since then
-            // would leave its output pitch held forever.
+            // Release the old mapping, or it sticks.
             if (slot != -1)
             {
                 const int previous = slot;
@@ -73,10 +71,7 @@ void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 releaseOutput (channelIndex, previous, 0.0f, metadata.samplePosition);
             }
 
-            // See this class's own DESIGN NOTE: record what THIS incoming
-            // pitch's Note On actually produced, so a later Note Off at the
-            // same incoming pitch reuses it rather than re-shifting fresh
-            // against whatever Semitones value happens to be live by then.
+            // Note Off reuses this mapping.
             slot = outgoingPitch;
             acquireOutput (channelIndex, outgoingPitch, msg.getFloatVelocity(), metadata.samplePosition);
             noteActivity.record (incomingPitch, msg.getVelocity(), outgoingPitch, msg.getVelocity());
@@ -86,9 +81,7 @@ void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             const int channelIndex = msg.getChannel() - 1;
             auto& slot = activeOutputPitch[(size_t) channelIndex][(size_t) msg.getNoteNumber()];
 
-            // Only forward a Note Off for a pitch this processor actually
-            // turned on - guards against a stray/duplicate Off with no
-            // matching On.
+            // Only release pitches this node turned on.
             if (slot != -1)
             {
                 const int owned = slot;
@@ -98,10 +91,7 @@ void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         }
         else if (msg.isAftertouch())
         {
-            // Polyphonic aftertouch names a note: send it to the pitch that
-            // note's Note On produced, not the untouched incoming pitch,
-            // which nothing downstream holds. Dropped for a note this node
-            // never turned on (filtered out, or held from before).
+            // Poly aftertouch follows the mapped pitch.
             const int channelIndex = msg.getChannel() - 1;
             const int owned = activeOutputPitch[(size_t) channelIndex][(size_t) msg.getNoteNumber()];
             if (owned != -1)
@@ -110,10 +100,7 @@ void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         }
         else
         {
-            // Every other message (CC, pitch bend, All Notes Off, ...)
-            // passes through unmodified - only note pitch is this node's
-            // concern. All Notes Off / All Sound Off are channel messages,
-            // so only that channel's bookkeeping is cleared.
+            // All Notes Off clears only its channel.
             if (msg.isAllNotesOff() || msg.isAllSoundOff())
                 resetChannel (msg.getChannel() - 1);
 
@@ -121,14 +108,7 @@ void MidiTransposeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         }
     }
 
-    // Copy rather than swapWith(): swapping would hand this member the
-    // CALLER's buffer storage in exchange for our own, so after the first
-    // block scratchOutput would no longer hold the 4096 bytes prepareToPlay
-    // reserved for it - the "never allocates" guarantee would then depend
-    // on whatever capacity the caller's buffer happened to have, not on
-    // anything this class controls. addEvents() is a small bounded copy
-    // (this block's event count only) into midi, leaving scratchOutput's
-    // own reserved storage untouched and reused as-is next block.
+    // Copy, never swapWith(): that loses reserved storage.
     midi.clear();
     midi.addEvents (scratchOutput, 0, -1, 0);
 }

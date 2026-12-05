@@ -7,10 +7,7 @@ namespace loom
 
 namespace
 {
-    // Mirrors LevelTapProcessor.cpp's own decayExponentFor exactly (same
-    // 0.3s release, same "std::exp of this underflows to 0 -> instant
-    // decay" sampleRate<=0 guard) - see that file's own comment for the
-    // wall-clock-not-block-count reasoning.
+    // Mirrors LevelTapProcessor.cpp's decayExponentFor.
     constexpr float truePeakReleaseSeconds = 0.3f;
 
     float decayExponentFor (double sampleRate, float seconds)
@@ -33,10 +30,7 @@ void TruePeakDetector::prepare (double sampleRate, int maxBlockSize)
     preparedBlockSize = juce::jmax (1, maxBlockSize);
     peakDecayExponent = decayExponentFor (sampleRate, truePeakReleaseSeconds);
 
-    // 2 == factor exponent -> 2^2 == 4x oversampling. FIR (not the
-    // polyphase IIR SaturationProcessor defaults to for its oversampling)
-    // since a true-peak reading wants linear phase, not minimum latency -
-    // see this class's own header comment.
+    // 2^2 = 4x. FIR: true peak wants linear phase.
     oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
         (size_t) preparedChannels, (size_t) 2,
         juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple);
@@ -59,12 +53,9 @@ void TruePeakDetector::process (const juce::AudioBuffer<float>& buffer)
 
     const float decayCoeff = std::exp (peakDecayExponent * static_cast<float> (numSamples));
 
-    // A block of exact zeros (stopped transport, a muted or idle source)
-    // skips the 4x oversampling, which is nearly all of this class's cost,
-    // and only decays. Resetting the filter once on entry leaves it where
-    // processing zeros would, except that the few-sample ring-out of the
-    // last loud sample goes unmeasured: a possible inter-sample overshoot
-    // right at a hard cut to silence. Acceptable for a display readout.
+    // Exact silence skips the costly oversampling and just decays.
+    // The filter ring-out of the last sample goes unmeasured.
+    // Acceptable for a display readout.
     bool silent = true;
     for (int ch = 0; ch < preparedChannels && silent; ++ch)
     {
@@ -101,9 +92,7 @@ void TruePeakDetector::process (const juce::AudioBuffer<float>& buffer)
     const float rightPeak = preparedChannels > 1 ? channelPeak (1) : leftPeak;
     lastBlockPeak = juce::jmax (leftPeak, rightPeak);
 
-    // Same ">=, not >" hold-then-decay shape LevelTapProcessor::level uses -
-    // see that file's own comment for why a sustained constant peak must
-    // hold rather than flicker.
+    // ">=" so a sustained peak holds without flicker.
     const auto currentLeft = truePeakLeft.load (std::memory_order_relaxed);
     truePeakLeft.store (leftPeak >= currentLeft ? leftPeak : currentLeft * decayCoeff,
                          std::memory_order_relaxed);

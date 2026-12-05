@@ -1,7 +1,4 @@
-# A tiny, real CLAP instrument built purely to exercise CLAP note ports and
-# instrument bus layouts in tests - see PluginProcessor.cpp. Not a product;
-# never packaged. Same plain add_library(SHARED) shape as
-# TestFixtures/LoomClapTestPlugin.
+# CLAP instrument fixture for note ports. Never packaged.
 
 add_library (LoomClapSynthTestPlugin SHARED PluginProcessor.cpp)
 

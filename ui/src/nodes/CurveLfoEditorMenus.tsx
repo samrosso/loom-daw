@@ -1,8 +1,6 @@
 /**
- * The Custom Curve editor's menus: the right-click point menu, the
- * right-click canvas menu and the header's Curves dropdown (the user's
- * curve library, useCurvePresets.ts). Pure presentation: every action is a
- * callback, CurveLfoEditor.tsx owns the points, selection and commits.
+ * Custom Curve editor menus. Presentation only.
+ * CurveLfoEditor.tsx owns points, selection and commits.
  */
 import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -10,6 +8,9 @@ import {
   Content as CtxContent,
   Item as CtxItem,
   Separator as CtxSeparator,
+  SubChevron,
+  SUB_ALIGN_OFFSET,
+  SUB_SIDE_OFFSET,
   Sub as CtxSub,
   SubTrigger as CtxSubTrigger,
   SubContent as CtxSubContent,
@@ -28,14 +29,12 @@ import { chipButtonClass } from "@/lib/buttonStyles";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
 import type { CurveLfoPoint } from "@/types";
 
-// Keeps a menu's own keyboard handling (typeahead, Escape, arrows) from
-// seeing keystrokes meant for a text field inside it.
+// Stops menu typeahead and Escape stealing text field keys.
 function stopMenuKeys(e: React.KeyboardEvent) {
   e.stopPropagation();
 }
 
-// A "Set Values" row. Module-scope so its identity is stable across the
-// panel's re-renders; nesting it would reset `text` on every keystroke.
+// Module scope, or `text` resets on every keystroke.
 function ExactValueInput({
   label,
   value,
@@ -99,7 +98,7 @@ export function PointMenu({
   const p = points[index];
   if (!p) return null;
   const isFirst = index === 0;
-  // A right-click on a point inside a multi-selection acts on all of it.
+  // Inside a multi-selection, act on all of it.
   const effective = selectedIndices.has(index) && selectedIndices.size > 1 ? selectedIndices : new Set([index]);
   const deletable = [...effective].filter((i) => i !== 0);
   const canDelete = deletable.length > 0 && points.length - deletable.length >= MIN_POINTS;
@@ -233,10 +232,8 @@ export function CanvasMenu({
 
 const DROPDOWN_ITEM_CLASS = "context-menu__item popup-surface__item";
 
-// The header's Curves dropdown: save the current curve under a name, load
-// a saved or factory curve, delete a saved one. Saving an existing name
-// overwrites it (PresetListing.h's saveCurvePreset contract), so the field
-// says so before the click.
+// Curves dropdown. Saving an existing name overwrites,
+// so the field warns first.
 export function CurvePresetsDropdown({
   presets,
   defaultName,
@@ -254,16 +251,14 @@ export function CurvePresetsDropdown({
   const [name, setName] = useState(defaultName);
   const nameRef = useRef<HTMLInputElement>(null);
   const [failed, setFailed] = useState(false);
-  // A fresh suggestion each time the menu opens, not a stale one.
+  // Fresh suggestion on each open.
   useEffect(() => {
     if (open) {
       setName(defaultName);
       setFailed(false);
     }
   }, [open, defaultName]);
-  // The name field, not the first item, takes focus: saving is the one
-  // action here that needs typing. A frame later, after Radix has focused
-  // the menu itself.
+  // Focus the name field a frame later, after Radix.
   useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => nameRef.current?.select());
@@ -348,14 +343,16 @@ export function CurvePresetsDropdown({
             <>
               <DropdownMenu.Separator className="context-menu__separator" />
               <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger className="context-menu__sub-trigger popup-surface__item">
-                  Delete Saved
-                  <span className="context-menu__shortcut">▸</span>
+                <DropdownMenu.SubTrigger className="context-menu__item context-menu__sub-trigger popup-surface__item">
+                  <span className="context-menu__text">Delete Saved</span>
+                  <SubChevron />
                 </DropdownMenu.SubTrigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.SubContent
                     sticky="always"
                     collisionPadding={8}
+                    sideOffset={SUB_SIDE_OFFSET}
+                    alignOffset={SUB_ALIGN_OFFSET}
                     className="context-menu__content context-menu__content--sub curve-lfo-editor__presets-menu popup-surface popup-menu"
                   >
                     {presets.map((preset) => (

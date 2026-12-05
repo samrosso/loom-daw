@@ -1,11 +1,7 @@
-// Visual parity screenshots of the playing heavy graph, over CDP.
+// Parity screenshots of the playing heavy graph.
+// Needs port 9222. run-perf.ps1 -Shots sets it up.
 // Usage: node shots.mjs <outDir> <prefix>
-// Launch Loom with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222
-// first (run-perf.ps1 -Shots does that). Builds the same light 98-node graph
-// profile.mjs does, plus an overlapping Compressor-over-Meter pair, plays it,
-// and writes <prefix>-fit.png, <prefix>-meter.png, <prefix>-compressor.png,
-// <prefix>-lfo-filter.png and <prefix>-overlap.png. The signal field's shader
-// draw is made a no-op so the background is plain and images stay comparable.
+// Field draw is no-op. Images stay comparable.
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -64,14 +60,14 @@ async function shot(name, clip) {
   console.log("wrote", `${PREFIX}-${name}.png`);
 }
 
-// Rect (CSS px) of the first node whose DOM contains `selector`; `nth` picks which.
+// CSS px rect of the `nth` node containing `selector`.
 const rectOf = (selector, nth = 0) => evaluate(`(() => {
   const nodes = [...document.querySelectorAll('.react-flow__node')].filter((n) => n.querySelector(${JSON.stringify(selector)}));
   const n = nodes[${nth}]; if (!n) return null;
   const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, id: n.dataset.id };
 })()`);
 
-// Zooms with the wheel around a point until `selector`'s node is `targetW` CSS px wide.
+// Wheel-zooms until the node is `targetW` CSS px wide.
 async function zoomTo(selector, nth, targetW) {
   let prev = 0;
   for (let i = 0; i < 80; i++) {
@@ -107,9 +103,9 @@ async function crop(name, selector, nth, targetW, also) {
 
 await crop("meter", ".advanced-db-meter__target-layer", 3, 420);
 await crop("compressor", ".compressor-node__gr-meter", 3, 420);
-// An LFO plus the Filter it modulates, both in one crop.
+// LFO and its modulated Filter in one crop.
 await crop("lfo-filter", ".lfo-node__visualizer", 0, 300, { selector: ".filter-node", nth: 0 });
-// The overlap pair: chain 0's Meter node with the extra Compressor on top of it.
+// Overlap pair: Meter with the extra Compressor on top.
 const pair = await evaluate(`(() => {
   const nodes = [...document.querySelectorAll('.react-flow__node')];
   const meters = nodes.filter((n) => n.querySelector('.advanced-db-meter__target-layer'));

@@ -9,11 +9,7 @@ namespace loom
 
 namespace
 {
-// MIDI-in, MIDI-out capture tap — see MidiRecorderProcessor.h and
-// NodeKind::MidiRecorder's own comment for the "freeze, don't loop"
-// scope decision. Arm is the node's only param, same shape as
-// Recorder's own Arm above; patternLengthBeats starts at a plain
-// default (overwritten the moment a take is actually committed).
+// Capture tap. Arm is the only param.
 void buildMidiRecorder (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });

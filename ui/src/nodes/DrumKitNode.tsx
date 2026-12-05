@@ -1,22 +1,9 @@
 /**
- * The Drum Kit node (Source/Nodes/DrumKitProcessor.h): 16 sample pads on
- * MIDI notes 36..51, mixed to one stereo Audio Out, any pad switchable to
- * its own port. Bespoke rather than DeviceNode: all 208 pad params are
- * unexposed on purpose, and this component shows one pad at a time.
- *
- * Top to bottom: header, ports, the 4 by 4 pad grid (pad 1 bottom left, the
- * layout of a pad controller), then the selected pad's editor: its waveform
- * with draggable Start and End markers, its knobs, and its Mode, Reverse,
- * Choke and Output chips.
- *
- * A pad press selects it and auditions it through the real node at velocity
- * 100 (Enter and Space too), so the user hears the pad's whole chain. A
- * Samples-browser file dropped on a pad loads there. Right-click: Load
- * (the Sampler's SamplePicker, anchored on the pad), Rename, Clear. The
- * selected pad is view state only, never persisted.
- *
- * Hit flashes and the waveform playhead read the drumKitPads live channel
- * and are painted on the live overlay, so a hit never re-renders React.
+ * Drum Kit node: 16 pads on MIDI notes 36..51.
+ * Bespoke: pad params are unexposed on purpose.
+ * Shows one selected pad's editor at a time.
+ * Pad selection is view state, never persisted.
+ * Hit flashes and playhead paint on the live overlay.
  */
 import {
   memo,
@@ -49,7 +36,7 @@ import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS } from "@/lib/viz/vizStyle";
 import type { ParamFormat } from "@/lib/paramFormat";
 import type { DrumPadInfo, ParamDescriptor, PortDescriptor, SampleWaveformWindow } from "@/types";
 
-// Source/Nodes/DrumKitProcessor.h's own ids, hand-synced (AGENTS.md gotcha 8).
+// Hand-synced with DrumKitProcessor.h, AGENTS.md gotcha 8.
 const NUM_PADS = 16;
 const FIRST_NOTE = 36;
 const PAD_LOCAL = {
@@ -110,8 +97,7 @@ function emptyPad(index: number): DrumPadInfo {
   return { index, name: `Pad ${index + 1}`, customName: "", path: "", fileName: "", missing: false };
 }
 
-// A wrap point after each _ - . so "Kick_Deep_808" breaks between words.
-// The CSS still breaks anywhere when one part alone is too wide.
+// Wrap points after underscores, hyphens and dots.
 function breakableName(name: string): ReactNode[] {
   return name.split(/(?<=[_\-.])/).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
 }
@@ -120,7 +106,7 @@ function hasSampleDrag(e: DragEvent): boolean {
   return Array.from(e.dataTransfer.types).includes(DRAG_SAMPLE_PATH_MIME_TYPE);
 }
 
-// --- Pad grid ----------------------------------------------------------------
+// --- Pad grid ---
 
 interface PadButtonProps {
   nodeId: number;
@@ -141,6 +127,22 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
   const pressed = useRef(false);
   const empty = pad.path === "";
 
+  const mapping = useGraphStore((s) =>
+    s.midiMappings.find((m) => m.targetKind === "drumPad" && m.targetNodeId === nodeId && m.targetPortId === pad.index)
+  );
+  const learning = useGraphStore(
+    (s) =>
+      s.midiLearnState.active &&
+      s.midiLearnState.targetKind === "drumPad" &&
+      s.midiLearnState.targetNodeId === nodeId &&
+      s.midiLearnState.targetPortId === pad.index
+  );
+  const toggleMidiLearn = () => {
+    const graph = useGraphStore.getState();
+    if (learning) void graph.cancelMidiLearn();
+    else void graph.startMidiLearnForDrumPad(nodeId, pad.index);
+  };
+
   const press = () => {
     onSelect(pad.index);
     pressed.current = true;
@@ -158,8 +160,7 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
   };
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== "Enter" && e.key !== " ") return;
-    // Space on a focused pad auditions it; Canvas.tsx's window-level Space
-    // would also toggle the transport.
+    // Or Canvas.tsx's window Space toggles transport.
     e.preventDefault();
     e.stopPropagation();
     if (!e.repeat) press();
@@ -172,8 +173,7 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
     if (!hasSampleDrag(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    // Must sit inside the source's effectAllowed (FileBrowser.tsx: "move"),
-    // or the browser refuses the drop and onDrop never fires.
+    // Must match source effectAllowed "move", else drop fails.
     e.dataTransfer.dropEffect = "move";
     setDragOver(true);
   };
@@ -181,7 +181,7 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
     setDragOver(false);
     const path = e.dataTransfer.getData(DRAG_SAMPLE_PATH_MIME_TYPE);
     if (!path) return;
-    // Stops the canvas from also creating a Sampler node at the drop point.
+    // Stops the canvas creating a Sampler node.
     e.preventDefault();
     e.stopPropagation();
     onSelect(pad.index);
@@ -231,6 +231,8 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
               <span className="drum-kit-node__pad-meta">
                 <span>{pitchName(FIRST_NOTE + pad.index)}</span>
                 {chokeGroup > 0 && <span className="drum-kit-node__pad-choke">G{chokeGroup}</span>}
+                {learning && <span className="midi-learn-dot" title="Listening for MIDI…" />}
+                {!learning && mapping && <span className="drum-kit-node__pad-midi" title="Mapped to a MIDI controller" />}
                 {onPort && <span className="drum-kit-node__pad-port" title="On its own output port" />}
               </span>
             </button>
@@ -238,7 +240,7 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
         </Menu.Trigger>
         <Menu.Content
           onCloseAutoFocus={(e) => {
-            // Focus going back to the pad would dismiss the picker it opens.
+            // Refocusing the pad would dismiss the picker.
             if (!pickerRequested.current) return;
             pickerRequested.current = false;
             e.preventDefault();
@@ -255,6 +257,13 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
           </Menu.Item>
           <Menu.Item onSelect={() => onRename(pad.index)}>Rename</Menu.Item>
           <Menu.Separator />
+          <Menu.Item onSelect={toggleMidiLearn}>{learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+          {mapping && (
+            <Menu.Item onSelect={() => void useGraphStore.getState().removeMidiMapping(mapping.id)}>
+              Remove Mapping
+            </Menu.Item>
+          )}
+          <Menu.Separator />
           <Menu.Item
             danger
             disabled={empty && pad.customName === ""}
@@ -266,6 +275,7 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
       </Menu.Root>
       <SamplePickerContent
         samplePath={pad.path || undefined}
+        onClose={() => setPickerOpen(false)}
         onPick={(path) => {
           setPickerOpen(false);
           void useGraphStore.getState().loadDrumPadSample(nodeId, pad.index, path);
@@ -312,8 +322,7 @@ function PadRenameField({ nodeId, pad, onDone }: { nodeId: number; pad: DrumPadI
   );
 }
 
-// One overlay slot for all 16 pads: a hit flashes its pad in the audio cyan,
-// brighter for a harder hit, fading over FLASH_MS.
+// One overlay slot flashes all pads on hits.
 function usePadFlashes(nodeId: number, pads: MutableRefObject<(HTMLButtonElement | null)[]>) {
   const state = useRef({ counts: null as number[] | null, start: new Array<number>(NUM_PADS).fill(-1e9), vel: new Array<number>(NUM_PADS).fill(0) });
   const raf = useRef<number | null>(null);
@@ -370,7 +379,7 @@ function usePadFlashes(nodeId: number, pads: MutableRefObject<(HTMLButtonElement
   );
 }
 
-// --- Selected pad editor -----------------------------------------------------
+// --- Selected pad editor ---
 
 function PadWaveform({
   nodeId,
@@ -403,7 +412,7 @@ function PadWaveform({
     };
   }, [path, getSampleWaveformWindow]);
 
-  // The waveform playhead: the selected pad's newest voice, -1 when silent.
+  // Newest voice playhead, -1 when silent.
   useLiveSlot({
     kind: "drumKit.playhead",
     sources: [{ channel: "drumKitPads", key: nodeId }],
@@ -424,8 +433,7 @@ function PadWaveform({
     );
   }
 
-  // Start and End are measured on the buffer that plays, so a reversed pad
-  // shows its waveform reversed.
+  // Start/End refer to the played buffer, so reverse.
   const minPeaks = reversed ? [...waveform.minPeaks].reverse() : waveform.minPeaks;
   const maxPeaks = reversed ? [...waveform.maxPeaks].reverse() : waveform.maxPeaks;
   const startValue = dragValue?.which === "start" ? dragValue.value : (start?.value ?? 0);
@@ -472,7 +480,7 @@ function PadWaveform({
         const ex = box.x + endValue * box.w;
         vizZeroLine(ctx, box, box.y + box.h / 2);
         vizWaveform(ctx, box, minPeaks, maxPeaks);
-        // The part of the sample outside Start..End.
+        // Outside Start..End.
         vizShade(ctx, box, box.x, sx);
         vizShade(ctx, box, ex, box.x + box.w);
         vizMarker(ctx, box, sx, { soft: dragValue?.which !== "start" });
@@ -596,7 +604,7 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
   );
 }
 
-// --- Node --------------------------------------------------------------------
+// --- Node ---
 
 function DrumKitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);

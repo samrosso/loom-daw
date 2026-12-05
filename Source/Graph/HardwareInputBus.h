@@ -6,34 +6,20 @@ namespace loom
 {
 
 /**
-    The audio device's input channels, as seen from inside a graph pass.
+    Device input channels, visible inside a graph pass.
+    LoomAudioEngine publishes them each device callback.
 
-    LoomAudioEngine copies each device callback's input into its own scratch
-    buffer and publishes it here with beginCallback(); renderGraphPasses moves
-    setPassOffset() along as it walks the callback in sub-blocks; endCallback()
-    withdraws it. NodeKind::HardwareInput's processor (HardwareInputProcessor)
-    reads its chosen channels back with getChannel().
+    DESIGN NOTE: process-wide, since one device exists.
+    Processors only get their descriptor.
 
-    DESIGN NOTE - one process-wide instance, not a per-graph member: a node
-    processor is built by NodeKindTraits::createProcessor with only its
-    descriptor, and Loom opens exactly one audio device per process (one
-    juce::AudioDeviceManager, one LoomAudioEngine attached at a time). Passing
-    a bus through every factory and restore hook would touch every node kind
-    for one consumer.
-
-    DESIGN NOTE - plain fields, no atomics: the device thread writes every
-    field before it calls graph.processBlock, and render workers only read
-    them inside that pass. AudioWorkerPool's pass hand-off already orders the
-    two (release on dispatch, acquire on pickup), the same guarantee every
-    node's own buffers rely on. Outside a device callback (song export, tests
-    that drive the graph directly) the bus is inactive and every read returns
-    nullptr, so an export never captures a live input.
+    DESIGN NOTE: no atomics. Written before processBlock.
+    AudioWorkerPool's hand-off orders the worker reads.
+    Outside callbacks, e.g. export, reads return nullptr.
 */
 class HardwareInputBus
 {
 public:
-    // Device channels a node can address. Covers any interface JUCE hands
-    // Loom in practice; channels past this are ignored.
+    // Channels past this are ignored.
     static constexpr int maxChannels = 64;
 
     [[nodiscard]] static HardwareInputBus& get() noexcept
@@ -63,9 +49,8 @@ public:
         passOffset = 0;
     }
 
-    // Render threads, inside a pass. The current pass's slice of device
-    // channel `channel` (0-based), or nullptr when no callback is running,
-    // the channel does not exist, or the slice would run past the callback.
+    // Render threads: this pass's channel slice, 0-based.
+    // nullptr if inactive, missing or out of range.
     [[nodiscard]] const float* getChannel (int channel, int numSamples) const noexcept
     {
         if (channel < 0 || channel >= numChannels || passOffset + numSamples > callbackSamples)

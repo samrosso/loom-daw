@@ -13,10 +13,7 @@ namespace
     constexpr const char* nameAttribute = "name";
     constexpr const char* vendorAttribute = "vendor";
     constexpr const char* formatAttribute = "format";
-    // Stored as strings, not XmlElement::setAttribute's int overload: a
-    // modification time in milliseconds-since-epoch is already well past
-    // int32 range, so this always goes through juce::String round-tripped
-    // via getLargeIntValue() rather than risking silent truncation.
+    // Strings: ms since epoch overflows int32.
     constexpr const char* sizeAttribute = "size";
     constexpr const char* modTimeAttribute = "modTime";
 }
@@ -45,8 +42,7 @@ std::vector<AvailablePluginInfo> PluginCache::load() const
 
     for (auto* child : xml->getChildWithTagNameIterator (pluginTag))
     {
-        // A cache written before duplicates were filtered may repeat a
-        // plugin. Drop repeats so the picker never seeds with them.
+        // Old caches may repeat plugins. Drop repeats.
         const auto identifier = child->getStringAttribute (identifierAttribute);
         if (std::any_of (plugins.begin(), plugins.end(), [&] (const AvailablePluginInfo& p)
                          { return PluginIdentifier::same (p.identifier, identifier); }))

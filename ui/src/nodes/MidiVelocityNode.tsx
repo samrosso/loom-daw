@@ -1,19 +1,8 @@
 /**
- * MIDI Velocity - MIDI in, MIDI out, every Note On's velocity reshaped. See
- * Source/Nodes/MidiVelocityProcessor.h.
- *
- * Bespoke rather than DeviceNode for the transfer curve: input velocity
- * 1..127 across, output velocity 1..127 up, computed here from the four
- * params with the processor's own arithmetic (mapVelocity below), so Scale
- * tilts it, Offset lifts it and Min/Max flatten its ends as the knobs move.
- * The diagonal is "unchanged". Recent Note Ons show as neutral dots at
- * (in, out) on the curve, fading out (midiNoteActivity.ts).
- *
- * The knobs sit in two groups following the processor's order: Shape
- * (Scale, then Offset) and Range (Min/Max, applied last).
- *
- * Param ids are MidiVelocityProcessor.h's constexpr ids, hand-synced (no
- * shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * MIDI Velocity: draws the velocity transfer curve.
+ * mapVelocity mirrors the processor's arithmetic.
+ * Recent Note Ons show as fading dots.
+ * Param ids are hand-synced with MidiVelocityProcessor.h.
  */
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -51,9 +40,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const roundHalfAway = (v: number) => Math.sign(v) * Math.round(Math.abs(v));
 
 /**
- * MidiVelocityProcessor::mapVelocity, mirrored: round(in * Scale) + Offset,
- * clamped to Min..Max (swapped when crossed), then to 1..127. The product
- * is taken in float32 like the C++, so a rounding boundary lands the same.
+ * Mirrors MidiVelocityProcessor::mapVelocity.
+ * Float32 product, so rounding boundaries match C++.
  */
 export function mapVelocity(incoming: number, p: VelocityParams): number {
   const s = clamp(p.scale, 0, MAX_SCALE);
@@ -74,8 +62,7 @@ function axes(box: VizBox) {
 
 function drawStatic(ctx: CanvasRenderingContext2D, box: VizBox, p: VelocityParams): void {
   const { xOf, yOf } = axes(box);
-  // Major lines only: the middle of each axis, then the unity diagonal one
-  // step brighter, as the zero line is elsewhere.
+  // Major lines only; unity diagonal one step brighter.
   vizVLine(ctx, box, xOf(64));
   vizHLine(ctx, box, yOf(64));
   ctx.save();
@@ -96,8 +83,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, box: VizBox, p: VelocityParam
   const { yOf } = axes(box);
   vizLabel(ctx, "Out 127", box.x + 3, box.y + 2, "left", "top");
   vizLabel(ctx, "In 127", box.x + box.w - 3, box.y + box.h - 2, "right", "bottom");
-  // The two ends of the curve, where Min/Max and Offset show most, kept
-  // clear of the axis labels in the corners they could reach.
+  // Curve end labels, clear of axis labels.
   const lo = mapVelocity(VEL_MIN, p);
   const hi = mapVelocity(VEL_MAX, p);
   const chipH = 12;
@@ -118,7 +104,7 @@ function drawMarkers(ctx: CanvasRenderingContext2D, box: VizBox, markers: readon
 function VelocityCurve({ nodeId, params }: { nodeId: number; params: VelocityParams }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hovered = useRef(false);
-  // Read by the live draw, which outlives this render.
+  // Read by the live draw after this render.
   const current = useRef(params);
   current.current = params;
 

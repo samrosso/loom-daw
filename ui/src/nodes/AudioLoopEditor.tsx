@@ -1,28 +1,12 @@
 /**
- * AudioLoopEditor: an Audio Loop's tracks, edited the way the Arrangement
- * panel edits its lanes. Docked (the node's "Edit" button, EditorPanel.tsx)
- * it is a small Arrangement of its own: the same header bar, ruler (bars
- * and minutes:seconds, click to move the playhead, an End flag for the
- * loop length or the song end), time grid, Snap, lane labels and clips.
- * Embedded (AudioLoopLane.tsx) only the track rows render, on the
- * Arrangement's own geometry, and the Arrangement owns the selection.
+ * Audio Loop tracks, edited like Arrangement lanes.
+ * Docked, it has its own header, ruler and playhead.
+ * Embedded in the Arrangement, only track rows render.
  *
- * Gestures match the Arrangement, and the app-wide modifier convention
- * (Ctrl adds, Shift removes, Alt frees): drag a clip to move it (onto
- * another track too), drag an edge to trim it, Shift+click deletes,
- * Alt+click cuts, Ctrl+click toggles, Ctrl+drag selects a zone. A track
- * has no clip to draw, so a plain drag on its empty space also selects a
- * zone. Clips overwrite what they land on (landAudioClips), like switch
- * clips. Keys: Delete, Ctrl+C/X/V (paste at the playhead), Ctrl+D, Ctrl+A,
- * F2 or Ctrl+R, Escape, arrows nudge by the snap (Shift finer), S splits the
- * selection at the playhead. Alt while dragging or dropping ignores the grid.
- *
- * A clip has no id: its identity is (trackIndex, startBeat, samplePath),
- * ClipKey, re-keyed after every commit that moves it. Trimming the front
- * edge pulls sourceOffsetSeconds forward at the clip's own stretch rate,
- * the inverse of AudioLoopProcessor::renderWindow's beats-to-seconds math.
- * Every edit goes through setAudioLoopTracks, one commit and one undo step;
- * a drag previews locally in `liveDrag` and commits on release.
+ * Gestures and keys match the Arrangement.
+ * A clip has no id: ClipKey is its identity.
+ * Re-key the selection after any commit that moves clips.
+ * Every edit is one setAudioLoopTracks undo step.
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore } from "@/store";
@@ -64,7 +48,7 @@ import { solveTensionForValue } from "@/nodes/curveLfoShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
 import { AUDIO_LOOP_STRETCH_MODES, type AudioLoopClipDescriptor, type AudioLoopTrackDescriptor } from "@/types";
-// The Arrangement panel's own pieces, so both views look and behave alike.
+// Arrangement pieces, so both views match.
 import { ArrangementMenu, type ArrangementMenuItem } from "@/arrangement/ArrangementMenu";
 import { RenameInput } from "@/arrangement/RenameInput";
 import { RulerTicks, TimeGrid } from "@/arrangement/ArrangementRuler";
@@ -84,36 +68,25 @@ import {
 } from "@/arrangement/arrangementMath";
 
 const BASE_PX_PER_BEAT = 28;
-const LABEL_WIDTH = 150;   // .arrangement-timeline__label
-const RULER_ROW_PX = 30;   // .arrangement-timeline__row--ruler
-const TAIL_BEATS = 16;     // empty room after the content, so the End flag stays grabbable
-const EDGE_GRAB_PX = 5;    // .arrangement-clip__edge
-const CLIP_LABEL_MIN_PX = 24;   // narrower, a clip drops its label, as in the Arrangement
-const DEFAULT_NEW_CLIP_LENGTH_BEATS = 4.0; // matches AudioLoopClipDescriptor::lengthBeats's own C++ default
-const CLIP_WAVEFORM_VIEWBOX = 100; // arbitrary — preserveAspectRatio="none" stretches it to the clip's real size
-// Vertical pixels for a fade's full 0..1 gain sweep while dragging its
-// curve, the same as a knob's full sweep (lib/knob/Knob.tsx).
+const LABEL_WIDTH = 150;   // .arrangement-timeline__label.
+const RULER_ROW_PX = 30;   // .arrangement-timeline__row--ruler.
+const TAIL_BEATS = 16;     // keeps the End flag grabbable.
+const EDGE_GRAB_PX = 5;    // .arrangement-clip__edge.
+const CLIP_LABEL_MIN_PX = 24;   // narrower clips drop their label.
+const DEFAULT_NEW_CLIP_LENGTH_BEATS = 4.0; // matches AudioLoopClipDescriptor::lengthBeats in C++.
+const CLIP_WAVEFORM_VIEWBOX = 100; // arbitrary, preserveAspectRatio="none" stretches it.
+// Drag pixels for a full fade curve sweep, as Knob.tsx.
 const FADE_CURVE_DRAG_RANGE_PX = 150;
 
 const ZOOM_MIN = 0.25;
-const ZOOM_MAX = 32; // 3200%, about the Arrangement's own deepest zoom
+const ZOOM_MAX = 32; // like the Arrangement's deepest zoom
 const ZOOM_STEP = 1.25;
 
-// "fade-in"/"fade-out" are the corner-handle horizontal drag (sets
-// fadeInBeats/fadeOutBeats); "fade-in-curve"/"fade-out-curve" are the fade
-// wedge's own vertical drag (bends fadeInCurve/fadeOutCurve) — see
-// beginFadeDrag's own comment. All four reuse the exact same `liveDrag`
-// preview state move/resize already use (AudioLoop editor Tier 1 §4.4/§6
-// step 4), so ClipBody's mode-agnostic renderedClip()/sameClipKey() lookup
-// needs no changes to pick them up.
+// "fade-*" drags set lengths, "fade-*-curve" bend curves.
 type DragMode = "move" | "resize-start" | "resize-end" | "fade-in" | "fade-out" | "fade-in-curve" | "fade-out-curve";
 type FadeDragMode = Extract<DragMode, "fade-in" | "fade-out" | "fade-in-curve" | "fade-out-curve">;
 
-// A clip's identity for the duration of one drag/lookup/selection entry —
-// captured once at drag start (never updated as the live preview moves),
-// same "identity by original content, not by array index" convention
-// PianoRollEditor.tsx's own NoteKey establishes, since AudioLoopClipDescriptor
-// has no id field of its own either.
+// Identity captured at drag start, never updated mid-drag.
 type ClipKey = { trackIndex: number; startBeat: number; samplePath: string };
 
 function sameClipKey(clip: AudioLoopClipDescriptor, trackIndex: number, key: ClipKey): boolean {
@@ -128,27 +101,13 @@ function clipKeyId(key: ClipKey): string {
   return audioLoopClipId(key.trackIndex, key);
 }
 
-// AudioLoop editor Tier 1 §4.8/§4.9/§6 step 6 — one live-drag preview entry.
-// `key` is the ORIGIN identity (captured once at drag start, matching
-// ClipKey's own "never updated mid-drag" contract) — `liveDrag` is keyed by
-// `clipKeyId(key)`, so every reader looks a clip up by where it STARTED, not
-// where its preview currently is. `trackIndex` is this preview's own
-// candidate/destination track (only ever different from `key.trackIndex`
-// for a "move" preview that has crossed lanes). `duplicate` is true only for
-// an Alt-drag "move" preview (§4.9): when true, `renderedClip()` below must
-// NOT substitute this preview in place of the real clip at its origin — the
-// real clip stays fully visible and unchanged there, and the ghost-overlay
-// block is what actually draws the moving copy instead. False for every
-// other drag mode (plain move, resize, fade), which DO substitute in place,
-// exactly as every one of them already did before this step.
+// Live preview of one dragged clip.
+// Keyed by origin identity, so lookups use the start.
+// trackIndex differs from key's only for cross-lane moves.
+// duplicate: the original stays drawn, a ghost moves.
 type ClipDragPreview = { key: ClipKey; clip: AudioLoopClipDescriptor; mode: DragMode; trackIndex: number; duplicate: boolean };
 
-// Pulls a resolved file's whole-file duration out of the panel's
-// `waveforms` map (useWholeFileWaveforms), or null while it's still
-// loading/unresolved/errored — the one thing ClipBody's own per-clip fetch
-// (useClipWaveform) needs from that coarser map, to mirror a reversed
-// clip's sourceOffsetSeconds into a forward-time window (see that hook's
-// own comment).
+// Whole-file duration, or null while unresolved.
 function resolvedDuration(wf: WaveformState | undefined): number | null {
   return wf && wf !== "loading" && wf !== "error" ? wf.durationSeconds : null;
 }
@@ -157,39 +116,17 @@ function isTypingInField(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 }
 
-// Mirrors Source/Nodes/AudioLoopProcessor.cpp's fadeShape() (AudioLoop
-// editor Tier 1 §2.2) exactly — the SAME fixed-midpoint quadratic Bezier
-// curveLfoShared.ts's own evaluateCurve already uses for CurveLfoPoint's
-// `curve` field, just parameterized by a literal y0/y1 pair instead of a
-// whole CurveLfoPoint array (there's no shared C++/TS schema either way —
-// AGENTS.md gotcha #8 — so this is its own small mirror, not a call into
-// curveLfoShared). Deliberately UNCLAMPED, like evaluateCurve itself: only
-// the real audio-thread fadeShape() clamps its output to [0,1] for the
-// actual render (Source/Nodes/AudioLoopProcessor.cpp's own comment explains
-// why — a large |curve| can push the raw Bezier outside [0,1]). This copy
-// is only ever used to read "what value does the curve currently pass
-// through at this t," to seed a drag — the same role evaluateCurve plays in
-// CurveLfoEditor.tsx's own beginSegmentDrag.
+// Mirrors fadeShape() in AudioLoopProcessor.cpp.
+// Unclamped, unlike the render. Used to seed drags.
 function fadeGainAt(t: number, y0: number, y1: number, curve: number): number {
   const control = (y0 + y1) / 2 + curve;
   const oneMinusT = 1 - t;
   return oneMinusT * oneMinusT * y0 + 2 * t * oneMinusT * control + t * t * y1;
 }
 
-// Builds the filled fade-wedge SVG path for one edge of a clip, in the SAME
-// 0..CLIP_WAVEFORM_VIEWBOX square ClipBody's waveform <svg> already uses
-// (preserveAspectRatio="none" stretches both to the clip's real on-screen
-// box identically, so they always line up with no separate real-pixel
-// measurement needed). `y` here is DISPLAY space, not gain: 0 = top = full
-// gain, CLIP_WAVEFORM_VIEWBOX = bottom = silence — the inverse of gain
-// itself, so the shaded wedge reads as "how much level this region is
-// losing," the same convention every DAW's own fade-triangle overlay uses.
-// A real `Q` command traces the exact fixed-midpoint Bezier fadeGainAt
-// (and the backend's own fadeShape) evaluates — same "an SVG Q command
-// traces it exactly" precedent curveLfoShared.ts's own curvePathD sets, not
-// a dense-sampled polyline. `edge === "in"`/`"out"` are mirror images of
-// each other (the fade's own control-point midpoint is fixed to the fade's
-// OWN x-span, never the whole clip's), not two independently-tuned shapes.
+// SVG path of a fade wedge, in viewbox units.
+// y is display space: 0 is top, full gain.
+// Q traces the same Bezier as fadeGainAt exactly.
 function fadeWedgePath(edge: "in" | "out", lengthBeats: number, fadeBeats: number, curve: number): string | null {
   if (fadeBeats <= 0 || lengthBeats <= 0) return null;
   const frac = clamp(fadeBeats / lengthBeats, 0, 1);
@@ -201,27 +138,19 @@ function fadeWedgePath(edge: "in" | "out", lengthBeats: number, fadeBeats: numbe
 
   if (edge === "in") {
     const controlX = fadeX / 2;
-    // Bottom-left (t=0, gain=0, display bottom) curving up to the top edge
-    // at fadeX (t=1, gain=1, display top), closed back down along the fade's
-    // own right edge — the classic fade-in wedge: shaded below the curve,
-    // clear above it.
+    // Fade-in wedge: shaded below the curve.
     return `M0,${CLIP_WAVEFORM_VIEWBOX} Q${controlX.toFixed(2)},${controlY.toFixed(2)} ${fadeX.toFixed(2)},0 L${fadeX.toFixed(2)},${CLIP_WAVEFORM_VIEWBOX} Z`;
   }
   const startX = CLIP_WAVEFORM_VIEWBOX - fadeX;
   const controlX = startX + fadeX / 2;
-  // Mirror of the fade-in case: top-left of the fade-out zone (t=0, gain=1)
-  // curving down to the bottom-right corner (t=1, gain=0, the clip's own
-  // end), closed back along the bottom.
+  // Mirror of the fade-in wedge.
   return `M${startX.toFixed(2)},0 Q${controlX.toFixed(2)},${controlY.toFixed(2)} ${CLIP_WAVEFORM_VIEWBOX},${CLIP_WAVEFORM_VIEWBOX} L${startX.toFixed(2)},${CLIP_WAVEFORM_VIEWBOX} Z`;
 }
 
-// Splits one clip at beat `x` (AudioLoop editor Tier 1 §4.2): A keeps the
-// fade-in and loses the fade-out, B the reverse; everything else carries
-// over. B is a front-trimmed copy, so its sourceOffsetSeconds pulls forward
-// at the clip's own stretch rate, as a front-edge trim does. Reversed clips
-// need no special case: the offset is measured against the buffer the
-// audio thread plays. Null when a half would be shorter than
-// MIN_CLIP_LENGTH_BEATS, a silent refusal.
+// Splits a clip at beat x. Fades stay outer.
+// B's source offset advances at the clip's stretch rate.
+// Reversed clips need no special case.
+// Null when a half would be too short.
 function splitClipAt(
   c: AudioLoopClipDescriptor,
   x: number,
@@ -241,13 +170,7 @@ function splitClipAt(
   return [a, b];
 }
 
-// Resolves a selection-id set back into concrete {trackIndex, clip} pairs —
-// shared by every clip-menu action (§4.10) AND the multi-clip drag set
-// (§4.8), both of which need the SAME "which clips does this id set
-// actually refer to, right now" lookup. A plain module-level function
-// (tracks/ids passed explicitly, no component closure) rather than another
-// inline `tracks.forEach(...)` per call site — copySelected below used to
-// hand-roll exactly this loop for itself alone; it now just calls this.
+// Resolves selection ids into current clips.
 function clipsForIds(tracks: AudioLoopTrackDescriptor[], ids: Set<string>): { trackIndex: number; clip: AudioLoopClipDescriptor }[] {
   const result: { trackIndex: number; clip: AudioLoopClipDescriptor }[] = [];
   tracks.forEach((t, trackIndex) => {
@@ -258,16 +181,9 @@ function clipsForIds(tracks: AudioLoopTrackDescriptor[], ids: Set<string>): { tr
   return result;
 }
 
-// AudioLoop editor Tier 1 §4.10's own "standard node-editor convention" —
-// same one Canvas.tsx's NodeMenuContent already established for a
-// right-clicked NODE (see that component's own selectedIds prop comment):
-// if the clip a context menu was opened on is part of the CURRENT selection,
-// every menu action acts on the whole selection; otherwise it acts on just
-// that one clip, leaving the actual selection state untouched either way
-// (computed fresh here, at render time, never by calling setSelectedIds as
-// a side effect of the right-click itself — see this file's own header
-// comment for why that matters). Looks the clip up fresh in `tracks` rather
-// than trusting a captured descriptor.
+// A menu on a selected clip acts on the selection.
+// Otherwise on that clip, leaving the selection alone.
+// Computed at render time, never via setSelectedIds.
 function effectiveClipTargets(
   tracks: AudioLoopTrackDescriptor[],
   selectedIds: Set<string>,
@@ -279,12 +195,8 @@ function effectiveClipTargets(
   return clip ? [{ trackIndex: target.trackIndex, clip }] : [];
 }
 
-// One clip, drawn as an Arrangement clip (.arrangement-clip): tinted body
-// and border in its colour (audioLoopClipColour: its own, else its
-// track's), the name over the content as on an automation clip, a muted
-// clip hatched like an Off switch clip. The waveform and the fade wedges
-// fill the body. `rendered` is the clip as drawn (a drag's preview, an
-// inspector preview), `original` its identity.
+// One clip, drawn like an Arrangement clip.
+// `rendered` is drawn, `original` is its identity.
 const ClipBody = memo(function ClipBody({
   original,
   rendered,
@@ -307,17 +219,16 @@ const ClipBody = memo(function ClipBody({
   trackIndex: number;
   color: string;
   isSelected: boolean;
-  // Being dragged: floats over the others, as .arrangement-clip--lifted.
+  // Floats above others while dragged.
   lifted: boolean;
-  // Inline rename open on this clip; onRename(null) cancels it.
+  // onRename(null) cancels.
   renaming: boolean;
   pxPerBeat: number;
   secondsPerBeat: number;
   fileDurationSeconds: number | null;
   onDragStart: (e: React.PointerEvent, trackIndex: number, original: AudioLoopClipDescriptor, mode: DragMode) => void;
-  // A fade handle or wedge. `svgRect` is the wedge <svg>'s rect, which the
-  // curve drags need to find where along the fade they grabbed; null for
-  // the length handles.
+  // `svgRect` is the wedge rect for curve drags.
+  // Null for length handles.
   onFadeDragStart: (
     e: React.PointerEvent,
     trackIndex: number,
@@ -332,19 +243,19 @@ const ClipBody = memo(function ClipBody({
   const label = audioLoopClipName(rendered);
   const widthPx = Math.max(2, rendered.lengthBeats * pxPerBeat);
   const narrow = widthPx < CLIP_LABEL_MIN_PX;
-  // Kept inside the box even while a drag holds an out-of-range value.
+  // Clamped: a drag may hold out-of-range values.
   const fadeInHandlePx = clamp(rendered.fadeInBeats * pxPerBeat, 0, widthPx);
   const fadeOutHandlePx = clamp(rendered.fadeOutBeats * pxPerBeat, 0, widthPx);
   const fadeInPath = fadeWedgePath("in", rendered.lengthBeats, rendered.fadeInBeats, rendered.fadeInCurve);
   const fadeOutPath = fadeWedgePath("out", rendered.lengthBeats, rendered.fadeOutBeats, rendered.fadeOutCurve);
-  // Fetched for `rendered`, so a live front trim redraws the right window.
-  // A long clip at deep zoom fetches only the part near the viewport.
+  // Fetched for `rendered`, so front trims redraw live.
+  // Deep zoom fetches only near the viewport.
   const clipRef = useRef<HTMLDivElement>(null);
   const span = useVisibleClipSpan(clipRef, widthPx, rendered.startBeat * pxPerBeat);
   const waveform = useClipWaveform(rendered, secondsPerBeat, pxPerBeat, fileDurationSeconds, span);
   const slice = waveform && waveform !== "loading" && waveform !== "error" ? waveform : null;
   const partial = slice !== null && (slice.fromFrac > 0 || slice.toFrac < 1);
-  // The envelope follows the clip's gain.
+  // The envelope follows clip gain.
   const gain = Math.pow(10, rendered.gainDb / 20);
   const stretch = rendered.stretchMode !== 0 ? AUDIO_LOOP_STRETCH_MODES[rendered.stretchMode]?.label : undefined;
   const flags = [rendered.muted && "Muted", rendered.reversed && "Reversed", stretch].filter(Boolean).join(", ");
@@ -355,7 +266,7 @@ const ClipBody = memo(function ClipBody({
       onPointerDown={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const offsetX = e.clientX - rect.left;
-        // Scaled like .arrangement-clip__edge: a narrow clip keeps a middle to move.
+        // Narrow clips keep a middle to move.
         const grabPx = Math.min(EDGE_GRAB_PX, rect.width / 4);
         const mode: DragMode = offsetX <= grabPx ? "resize-start" : offsetX >= rect.width - grabPx ? "resize-end" : "move";
         onDragStart(e, trackIndex, original, mode);
@@ -384,7 +295,7 @@ const ClipBody = memo(function ClipBody({
           preserveAspectRatio="none"
           style={partial ? { left: `${slice.fromFrac * 100}%`, width: `${(slice.toFrac - slice.fromFrac) * 100}%` } : undefined}
         >
-          {/* Centre line and stroke weight match the node waveforms. */}
+          {/* Matches the node waveforms. */}
           <line
             x1={0}
             y1={CLIP_WAVEFORM_VIEWBOX / 2}
@@ -411,8 +322,7 @@ const ClipBody = memo(function ClipBody({
           />
         </svg>
       )}
-      {/* Fade wedges over the waveform. The <svg> ignores the pointer, only
-          a drawn wedge takes it: grabbing a wedge bends its curve. */}
+      {/* Only drawn wedges take the pointer, bending curves. */}
       {(fadeInPath || fadeOutPath) && (
         <svg
           className="audio-loop-editor__clip-waveform-svg"
@@ -455,9 +365,7 @@ const ClipBody = memo(function ClipBody({
       )}
       <div className="arrangement-clip__edge arrangement-clip__edge--start" />
       <div className="arrangement-clip__edge arrangement-clip__edge--end" />
-      {/* Fade length handles: corner nubs, above the edges where they meet
-          (z-index in nodes.css). beginFadeDrag stops the press so it never
-          starts a move. */}
+      {/* Fade length handles. beginFadeDrag stops move drags. */}
       <div
         className="audio-loop-editor__fade-handle"
         style={{ left: fadeInHandlePx }}
@@ -474,10 +382,8 @@ const ClipBody = memo(function ClipBody({
   );
 });
 
-// The playhead, two lines moved once per frame through refs, never through
-// React state: one over the ruler, one over the tracks, the Arrangement's
-// own pair, plus the header's bar.beat and m:ss readout (`format`). Also
-// keeps the playhead in view while playing.
+// Playhead lines and readout, written through refs.
+// Never React state. Follows the playhead while playing.
 function useEditorPlayhead({
   nodeId,
   loopLengthBeats,
@@ -520,7 +426,7 @@ function useEditorPlayhead({
       if (left < el.scrollLeft || left > el.scrollLeft + visible - 24) el.scrollLeft = Math.max(0, left - 24);
     }
   );
-  // Zoom or loop length move the line without a position tick.
+  // Zoom or loop length move it without ticks.
   useLayoutEffect(() => {
     redraw();
   }, [redraw, loopLengthBeats, pxPerBeat, isPlaying, songMode, format]);
@@ -528,10 +434,8 @@ function useEditorPlayhead({
   return { headerRef, laneRef, positionRef };
 }
 
-// Where the playhead stands, in this editor's beats. Song mode follows the
-// transport; a looping node its own loop position, or the transport
-// wrapped into the loop while stopped. Null while a looping node plays
-// without publishing a position (a MIDI trigger it is waiting for).
+// Playhead position in this editor's beats.
+// Null while a looping node publishes none.
 function playheadBeat(nodeId: number, songMode: boolean, loopLengthBeats: number, isPlaying: boolean): number | null {
   const ppq = liveStore.get("transport", "ppqPosition") ?? 0;
   if (songMode) return ppq;
@@ -543,33 +447,27 @@ function playheadBeat(nodeId: number, songMode: boolean, loopLengthBeats: number
 }
 
 /**
- * Arrangement panel (Audio Loop lanes): the editor's track rows embedded in
- * the arrangement timeline, with every clip gesture of the docked editor.
- * The arrangement owns zoom, scroll, snap, the ruler and the playhead, so
- * the embedded editor renders only its track labels and lanes, sized to
- * the arrangement's own geometry. See ArrangementTimeline.tsx.
+ * Embedded mode, for Arrangement Audio Loop lanes.
+ * The arrangement owns zoom, scroll, snap and playhead.
  */
 export interface AudioLoopEmbed {
   pxPerBeat: number;
-  gridBeats: number;      // the arrangement's snap step
-  viewBeats: number;      // the arrangement's content width, in beats
-  trackHeight: number;    // one track row, px
-  labelWidth: number;     // the arrangement's label column, px
+  gridBeats: number;      // snap step.
+  viewBeats: number;      // content width in beats.
+  trackHeight: number;    // px.
+  labelWidth: number;     // px.
   // A press inside the embed.
   onActivate: () => void;
-  // The arrangement owns the selection, so it can span this embed, other
-  // embeds and the switch and automation lanes (arrangement/groupSelection.ts).
+  // Selection can span embeds and other lanes.
   selectedIds: Set<string>;
   onSelect: (update: (prev: Set<string>) => Set<string>) => void;
-  // A group drag in progress: the selected clips draw this far away.
+  // Group drag offset for selected clips.
   dragDeltaBeats: number;
-  // A knob drag on the Arrangement header's clip inspector: the selected
-  // clips draw with this edit applied until it commits.
+  // Header inspector preview, drawn until commit.
   previewEdit: ClipEdit | null;
-  // A plain press on clip `clipId`. True when the selection spans several
-  // places: the arrangement then runs the drag, and this editor stays out.
+  // True: the selection spans places, arrangement drags.
   beginGroupDrag: (e: React.PointerEvent, clipId: string, startBeat: number) => boolean;
-  // Same for an action on `ids`. True when the arrangement took it.
+  // True when the arrangement took the action.
   groupAction: (action: "copy" | "delete" | "duplicate", ids: Set<string>) => boolean;
   onOwnCopy: () => void;
 }
@@ -577,35 +475,27 @@ export interface AudioLoopEmbed {
 export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?: AudioLoopEmbed }) {
   const node = useGraphStore((s) => s.nodes.find((n) => Number(n.id) === nodeId));
   const tempo = useGraphStore((s) => s.tempo);
-  // Beats-to-seconds for the current tempo — same fallback beginClipDrag's
-  // own local copy uses (0.5 == 120bpm) for the brief window before a real
-  // tempo has loaded. Kept at panel scope (rather than only inside
-  // beginClipDrag) since ClipBody's waveform slice needs it too, for every
-  // clip, not just the one being dragged.
+  // 0.5 is 120bpm, until a real tempo loads.
   const secondsPerBeat = tempo > 0 ? 60 / tempo : 0.5;
   const setAudioLoopTracks = useGraphStore((s) => s.setAudioLoopTracks);
   const addAudioLoopTrack = useGraphStore((s) => s.addAudioLoopTrack);
   const removeAudioLoopTrack = useGraphStore((s) => s.removeAudioLoopTrack);
 
   const tracks = node?.data.audioLoopTracks ?? [];
-  // The node's own loop length: what every commit sends back, and the
-  // timeline while the node loops.
+  // Node's loop length, sent back with every commit.
   const loopLengthBeats = node?.data.audioLoopLengthBeats ?? 16;
-  // Arrangement mode: the node has an Audio Loop lane, so its clips sit on
-  // the song timeline. Edits are then bounded by the song limit, not the
-  // loop length, and the view spans the song.
+  // With a lane, edits are bounded by song limit.
   const inArrangement = useAudioLoopInArrangement(nodeId);
   const songMode = inArrangement || embed !== undefined;
   const boundBeats = songMode ? AUDIO_LOOP_SONG_MAX_BEATS : loopLengthBeats;
-  // The Arrangement's meter, tempo map and Snap: the docked editor reads
-  // time exactly as the panel does.
+  // Meter, tempo map and Snap match the Arrangement.
   const arrangement = useGraphStore((s) => s.arrangement);
   const commitArrangement = useGraphStore((s) => s.commitArrangement);
   const seekTransport = useGraphStore((s) => s.seekTransport);
   const liveMode = useGraphStore((s) => s.arrangementLiveMode);
   const tempoMap = useMemo(() => buildTempoMap(tempo, tempoPointsInEffect(arrangement, liveMode)), [tempo, arrangement, liveMode]);
   const grid = useMemo(() => snapGrid(arrangement), [arrangement]);
-  // The End flag while it is dragged: the song end, or the loop length.
+  // End flag position while dragged.
   const [draftEnd, setDraftEnd] = useState<number | null>(null);
   const endBeats = draftEnd ?? (songMode ? arrangement.songEnd : loopLengthBeats);
   const viewBeats = embed
@@ -613,38 +503,21 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     : barCeil(arrangement, Math.max(endBeats, songMode ? audioLoopContentEndBeats(tracks) : 0, 1)) + TAIL_BEATS;
   const rowHeight = embed ? embed.trackHeight : AUDIO_LOOP_TRACK_HEIGHT;
   const labelWidth = embed ? embed.labelWidth : LABEL_WIDTH;
-  // Array order == track identity (see AudioLoopTrackDescriptor's own
-  // comment) — the same order this filtered list already reflects, so
-  // trackPorts[i].id is exactly track i's own live port id, with no need to
-  // re-derive the "100 + index" id scheme client-side.
+  // Filtered array order is track index order.
   const trackPorts = (node?.data.ports ?? []).filter((p) => p.kind === "audio" && p.direction === "out" && p.id >= 100);
-  // Coarse, whole-file only — the per-clip drawn waveform now comes from
-  // ClipBody's own useClipWaveform instead (see that hook's own comment).
-  // This map still backs everything that only needs a file's total
-  // duration: a freshly dropped clip's default length (handleDrop below),
-  // a resize handle's source-length bound, and changeReversed's mirrored
-  // offset — none of which need per-clip resolution.
+  // Whole-file only, for durations, not drawing.
   const waveforms = useWholeFileWaveforms(tracks);
-  // Direct fetch for handleDrop below — a just-dropped path isn't in
-  // `waveforms` yet (that map only starts fetching once a clip already
-  // references the path), so capping the new clip's length needs its own
-  // round trip rather than reading the not-yet-resolved cache.
+  // A just-dropped path isn't in `waveforms` yet.
   const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
 
   const gridBeats = embed ? embed.gridBeats : grid.step;
   const [zoom, setZoom] = useState(1);
   const pxPerBeat = embed ? embed.pxPerBeat : BASE_PX_PER_BEAT * zoom;
-  // A Map, not a single entry, since AudioLoop editor Tier 1 §4.8 made a
-  // "move" drag able to preview more than one clip at once — see
-  // ClipDragPreview's own comment for what each entry means and why it's
-  // keyed by ORIGIN identity. Every reader below (renderedClip, the
-  // per-track clip-hide check, the ghost overlay) looks a clip up by its own
-  // key rather than comparing against one shared drag state.
+  // Keyed by origin identity. See ClipDragPreview.
   const [liveDrag, setLiveDrag] = useState<Map<string, ClipDragPreview> | null>(null);
   const [ownSelectedIds, setOwnSelectedIds] = useState<Set<string>>(new Set());
   const selectedIds = embed ? embed.selectedIds : ownSelectedIds;
-  // A ref so the drag callbacks below, memoized on their own deps, always
-  // reach the current embed props.
+  // Memoized drag callbacks read current embed props here.
   const embedRef = useRef(embed);
   embedRef.current = embed;
   const setSelectedIds = useCallback((update: Set<string> | ((prev: Set<string>) => Set<string>)) => {
@@ -653,17 +526,8 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     else setOwnSelectedIds(update);
   }, []);
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  // Transient in-panel refusal/status messages (AudioLoop editor Tier 1
-  // §4.2's capacity-guard "report") — this panel had no existing
-  // panel-local status surface to reuse, and the app-wide lastError/
-  // app-toolbar__error mechanism (see store.ts's own "Could not add
-  // another track (32 is the maximum)" precedent for addAudioLoopTrack's
-  // own capacity guard) renders in the OUTER app toolbar, not inside this
-  // docked panel, so it doesn't satisfy "report" the way a refusal
-  // surfaced right where the user is already looking does. A local
-  // string, auto-clearing on a short timer, is the smallest thing that
-  // fits — same transient-message shape, scoped to this panel instead of
-  // the whole app.
+  // Panel-local, auto-clearing refusal messages.
+  // The toolbar error would be far from the action.
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const statusTimeoutRef = useRef<number | null>(null);
   const reportStatus = useCallback((message: string) => {
@@ -677,36 +541,26 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     },
     []
   );
-  // Ctrl+C's clips for Ctrl+V. A ref: copying draws nothing.
+  // A ref: copying draws nothing.
   const clipboardRef = useRef<{ trackIndex: number; clip: AudioLoopClipDescriptor }[]>([]);
 
-  // The open right-click menu (AudioLoop editor Tier 1 §4.10), drawn with
-  // the Arrangement panel's own ArrangementMenu so both views share one
-  // look. Its items are built at the click from the live tracks.
+  // Menu items are built at click time.
   const [menu, setMenu] = useState<{ x: number; y: number; items: ArrangementMenuItem[] } | null>(null);
-  // The inline rename field: on one clip, or on one track's label.
+  // Inline rename, on a clip or track label.
   const [renaming, setRenaming] = useState<{ type: "clip"; key: ClipKey } | { type: "track"; trackIndex: number } | null>(null);
-  // The docked inspector's knob drag preview. Embedded, the arrangement's.
+  // Docked inspector preview. Embedded uses the arrangement's.
   const [ownPreviewEdit, setOwnPreviewEdit] = useState<ClipEdit | null>(null);
   const previewEdit = embed ? embed.previewEdit : ownPreviewEdit;
 
   const panelRef = useRef<HTMLDivElement>(null);
   const laneRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  // Lets an unmount mid-drag (panel closed, or switched to a different node
-  // — EditorPanel.tsx keys this component by node id) tear down the
-  // still-live window listeners instead of leaking them — same precedent
-  // PianoRollEditor.tsx's own dragCleanupRef establishes. Shared by the clip
-  // and fade drags, only one of which runs at a time.
+  // Removes window listeners if unmounted mid-drag.
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  // A track add/remove can renumber every surviving track's own index (see
-  // store.ts's removeAudioLoopTrack comment) — selection ids embed
-  // trackIndex, so they'd silently point at the wrong track otherwise. Clip
-  // edits (move/delete/duplicate/nudge) never change track *count*, only a
-  // track's own clips, so this never fires mid-edit and clobber the
-  // selection those operations already set themselves.
+  // Track add/remove renumbers indices, so ids go stale.
+  // Clip edits never change the count.
   const trackCountRef = useRef(tracks.length);
   useEffect(() => {
     if (trackCountRef.current === tracks.length) return;
@@ -717,14 +571,11 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   function renderedClip(clip: AudioLoopClipDescriptor, trackIndex: number): AudioLoopClipDescriptor {
     const id = clipKeyId(clipKey(trackIndex, clip));
     const preview = liveDrag?.get(id);
-    // A duplicate-mode preview (§4.9) never substitutes in place — see
-    // ClipDragPreview's own `duplicate` field comment. The original renders
-    // unchanged here; the moving copy is drawn separately below instead.
+    // Duplicate previews leave the original in place.
     const dragged = preview && !preview.duplicate ? preview.clip : clip;
     const delta = embed?.dragDeltaBeats ?? 0;
     const result = delta !== 0 && selectedIds.has(id) ? { ...dragged, startBeat: dragged.startBeat + delta } : dragged;
-    // An inspector knob drag (gain, fade curves) only commits on release:
-    // applying its edit here is what makes the clip redraw live meanwhile.
+    // Applied so inspector drags redraw live.
     return previewEdit && selectedIds.has(id) ? previewEdit(result, editContext) : result;
   }
 
@@ -732,9 +583,8 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     void setAudioLoopTracks(nodeId, nextTracks, loopLengthBeats);
   }
 
-  // Drops `landing` onto `rest` (the tracks without them) and commits:
-  // each clip overwrites what lies under it, as on a switch lane. False,
-  // with a message, when a track would pass its clip limit.
+  // Lands clips onto `rest`, overwriting, then commits.
+  // False when a track would exceed its clip limit.
   function landAndCommit(rest: AudioLoopTrackDescriptor[], landing: { trackIndex: number; clip: AudioLoopClipDescriptor }[]): boolean {
     const next = landAudioClips(rest, landing, secondsPerBeat);
     if (!next) {
@@ -755,44 +605,33 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     void setAudioLoopTracks(nodeId, tracks, beats);
   }
 
-  // The selected clips, for the inspector and the menus.
+  // For the inspector and menus.
   const selectedClips = tracks.flatMap((t, trackIndex) =>
     t.clips.filter((c) => selectedIds.has(clipKeyId(clipKey(trackIndex, c))))
   );
 
-  // What a clip edit needs beyond the clip (audioLoopClipEdits.ts): the
-  // tempo, how far a clip may reach, and each file's duration.
+  // See audioLoopClipEdits.ts.
   const editContext: ClipEditContext = {
     secondsPerBeat,
     boundBeats,
     fileDuration: (path) => resolvedDuration(waveforms.get(path)),
   };
 
-  // Every per-clip edit (gain, fades, curves, stretch, reverse, mute, name,
-  // colour) goes through here: the inspector, the clip menu and the
-  // keyboard share audioLoopClipEdits.ts with the Arrangement header's
-  // inspector. One commit, one undo step. `ids` defaults to the selection;
-  // the clip menu passes the right-clicked clip alone when it is outside it.
+  // Every per-clip edit goes through here.
+  // `ids` may be one unselected, right-clicked clip.
   function applyClipEdit(edit: ClipEdit, ids: Set<string> = selectedIds) {
     if (ids.size === 0) return;
     commitTracks(editClips(tracks, ids, edit, editContext));
   }
 
-  // Track header M/S toggles (AudioLoop editor Tier 1 §4.7) — a single
-  // track's own muted/soloed flag, committed through the exact same
-  // setAudioLoopTracks path every other edit in this panel already uses, so
-  // both are undo-tracked with no new bridge call. No local/optimistic
-  // knob-style state needed (unlike the gain knob above): a click is one
-  // discrete toggle, not a drag gesture, same "no local state" precedent
-  // MixerNode.tsx's own MixerMuteButton already sets for a plain click-
-  // toggle chip button.
+  // Track M/S toggles. One click, one undo step.
   function changeTrackMuted(trackIndex: number, muted: boolean) {
     commitTracks(tracks.map((t, i) => (i === trackIndex ? { ...t, muted } : t)));
   }
   function changeTrackSoloed(trackIndex: number, soloed: boolean) {
     commitTracks(tracks.map((t, i) => (i === trackIndex ? { ...t, soloed } : t)));
   }
-  // Names and colours are display only; empty restores the default.
+  // Display only; empty restores the default.
   function renameTrack(trackIndex: number, name: string) {
     commitTracks(tracks.map((t, i) => (i === trackIndex ? { ...t, name: name.trim() } : t)));
   }
@@ -800,16 +639,13 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     commitTracks(tracks.map((t, i) => (i === trackIndex ? { ...t, colour } : t)));
   }
 
-  // The rename field closed on a clip: a value commits, null cancels.
+  // A value commits, null cancels.
   function finishClipRename(trackIndex: number, clip: AudioLoopClipDescriptor, name: string | null) {
     setRenaming(null);
     if (name !== null && name.trim() !== (clip.name ?? "")) applyClipEdit(clipEdits.name(name), new Set([clipKeyId(clipKey(trackIndex, clip))]));
   }
 
-  // Track-header context menu's own "Clear Track" (AudioLoop editor Tier 1
-  // §4.10) — removes every clip on one track, keeping the track itself (and
-  // its mute/solo state) intact. Distinct from "Remove Track" (the existing
-  // ✕ button/removeAudioLoopTrack), which deletes the track's own port too.
+  // Removes clips but keeps the track and port.
   function clearTrack(trackIndex: number) {
     const t = tracks[trackIndex];
     if (!t || t.clips.length === 0) return;
@@ -823,21 +659,19 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     });
   }
 
-  // Ctrl+A (§4.11) and the empty-lane menu's "Select All" (§4.10) both land
-  // here — every clip on every track, regardless of which track's lane was
-  // actually right-clicked/focused.
+  // Every clip on every track.
   function selectAllClips() {
     const all = new Set<string>();
     tracks.forEach((t, trackIndex) => t.clips.forEach((c) => all.add(clipKeyId(clipKey(trackIndex, c)))));
     setSelectedIds(all);
   }
 
-  // Where S and Split cut: the playhead, as drawn.
+  // Cuts happen at the drawn playhead.
   function splitBeat(): number | null {
     return playheadBeat(nodeId, songMode, loopLengthBeats, useGraphStore.getState().isPlaying);
   }
 
-  // S: every clip of `ids` the playhead falls strictly inside is cut there.
+  // Cuts clips the playhead is strictly inside.
   function performSplit(ids: Set<string> = selectedIds) {
     const cutAt = splitBeat();
     if (cutAt === null) return;
@@ -859,7 +693,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     commitTracks(nextTracks);
   }
 
-  // One clip cut at `beat`: the arrangement's Shift+click.
+  // The Arrangement's Shift+click.
   function splitClipOnClick(trackIndex: number, key: ClipKey, beat: number) {
     const secondsPerBeat = tempo > 0 ? 60 / tempo : 0.5;
     let split = false;
@@ -884,22 +718,12 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   }
 
   function grabPanelFocus() {
-    // Any pointerdown inside the panel focuses its own container (capture
-    // phase, so it runs before a click on an actual <input>/<select> lets
-    // the browser's own default focus behavior take over) — that's what
-    // lets handleKeyDown below actually receive Delete/arrow/Ctrl+D/C/V,
-    // since none of the clip/lane elements are natively focusable.
-    // Embedded, the arrangement scrolls: a press must not jump it.
+    // Focus the panel so handleKeyDown receives keys.
+    // Embedded must not scroll-jump on focus.
     panelRef.current?.focus({ preventScroll: embed !== undefined });
   }
 
-  // `ids` defaults to `selectedIds` (AudioLoop editor Tier 1 §6 step 6),
-  // same convention as every other function in this section. Unlike the old
-  // unconditional `setSelectedIds(new Set())`, this only strips whatever
-  // subset of the CURRENT selection was actually part of `ids` — a
-  // menu-triggered delete of a single non-selected clip (§4.10's "acts on
-  // that clip alone" case) must leave an unrelated existing selection
-  // completely untouched, not wipe it wholesale.
+  // Strips only deleted ids from the selection.
   function deleteSelected(ids: Set<string> = selectedIds) {
     if (ids.size === 0 || embed?.groupAction("delete", ids)) return;
     commitTracks(tracks.map((t, i) => ({ ...t, clips: t.clips.filter((c) => !ids.has(clipKeyId(clipKey(i, c)))) })));
@@ -912,9 +736,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   }
 
   function nudgeSelected(direction: number, fine: boolean) {
-    // Fine nudge reuses the clip-length floor as its step — the smallest
-    // legal increment already defined for this data, rather than inventing
-    // a second precision constant.
+    // Fine nudge steps by the minimum clip length.
     const amount = (fine ? MIN_CLIP_LENGTH_BEATS : gridBeats) * direction;
     const nextIds = new Set<string>();
     const landing = clipsForIds(tracks, selectedIds).map(({ trackIndex, clip: c }) => {
@@ -928,7 +750,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
 
   function duplicateSelected(ids: Set<string> = selectedIds) {
     if (ids.size === 0 || embed?.groupAction("duplicate", ids)) return;
-    // Right after the block's own end, spacing kept, as in the Arrangement.
+    // Right after the block's end, spacing kept.
     const items = clipsForIds(tracks, ids);
     if (items.length === 0) return;
     const minStart = Math.min(...items.map(({ clip }) => clip.startBeat));
@@ -958,8 +780,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     deleteSelected(ids);
   }
 
-  // Ctrl+V: the earliest copied clip lands at the playhead, as in the
-  // Arrangement, each clip back on its own track.
+  // Earliest clip lands at the playhead, same tracks.
   function pasteClipboard() {
     const items = clipboardRef.current;
     const at = splitBeat();
@@ -978,7 +799,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (isTypingInField(e.target)) return; // let a rename field or the inspector's inputs behave normally
+    if (isTypingInField(e.target)) return; // fields keep normal keys
 
     if (e.key === "Delete" || e.key === "Backspace") {
       if (selectedIds.size === 0) return;
@@ -1011,7 +832,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       e.stopPropagation();
       setSelectedIds(new Set());
     } else if (e.key === "F2" || ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "r")) {
-      // Renames the one selected clip, as a double-click does.
+      // Like double-click rename.
       const only = selectedIds.size === 1 ? clipsForIds(tracks, selectedIds)[0] : undefined;
       if (!only) return;
       e.preventDefault();
@@ -1023,13 +844,12 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       e.stopPropagation();
       pasteClipboard();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
-      // Always taken, clips or not: Canvas.tsx's window-level Ctrl+A would
-      // otherwise select every node behind this panel.
+      // Always taken, or Canvas.tsx selects every node.
       e.preventDefault();
       e.stopPropagation();
       selectAllClips();
     } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // Split the selection at the playhead.
+      // Split at the playhead.
       if (selectedIds.size === 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -1042,25 +862,15 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     const path = e.dataTransfer.getData(DRAG_SAMPLE_PATH_MIME_TYPE);
     if (!path) return;
 
-    // Everything read off `e` has to happen before any `await` — a
-    // DataTransfer is only valid synchronously during the native drop
-    // event, so `path`/`rect`/`clientX`/`altKey` are all captured here,
-    // before the waveform fetch below.
+    // DataTransfer is only valid before any `await`.
     const rect = e.currentTarget.getBoundingClientRect();
     const rawBeat = (e.clientX - rect.left) / pxPerBeat;
     const snapped = e.altKey ? rawBeat : Math.round(rawBeat / gridBeats) * gridBeats;
     const maxStart = Math.max(0, boundBeats - MIN_CLIP_LENGTH_BEATS);
     const startBeat = clamp(snapped, 0, maxStart);
 
-    // A dropped clip defaults to the sample's own full length, not an
-    // arbitrary fixed size — only the loop's own remaining space can crop
-    // it shorter. The `waveforms` map only starts fetching a path once a
-    // clip referencing it already exists in `tracks` (useWholeFileWaveforms's
-    // own effect), so for a path dropped here for the first time it's never
-    // resolved yet at this point — fall through to an explicit whole-file
-    // window fetch rather than guessing. DEFAULT_NEW_CLIP_LENGTH_BEATS only
-    // still applies when the duration truly can't be known (an unreadable/
-    // undecodable file).
+    // Dropped clips default to full sample length.
+    // New paths aren't in `waveforms`, so fetch.
     const cachedWf = waveforms.get(path);
     let durationSeconds: number | null = null;
     if (cachedWf && cachedWf !== "loading" && cachedWf !== "error") {
@@ -1094,13 +904,11 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
 
   const beginClipDrag = useCallback(
     (e: React.PointerEvent, trackIndex: number, clip: AudioLoopClipDescriptor, mode: DragMode) => {
-      // A right-click's pointerdown does nothing here: no selection change,
-      // no drag. The contextmenu event that follows opens the clip menu.
+      // Right-click only opens the menu.
       if (e.button !== 0) return;
       e.stopPropagation();
       e.preventDefault();
-      // Ctrl: a drag selects a zone, a click toggles this clip. Embedded,
-      // the arrangement takes Ctrl before it gets here.
+      // Embedded, the arrangement takes Ctrl first.
       if (isToggleClick(e)) {
         const id = clipKeyId(clipKey(trackIndex, clip));
         beginMarqueeSelect(e, () =>
@@ -1114,39 +922,18 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
         return;
       }
       const startClientX = e.clientX;
-      // Only the move branch reads this: a drag that crosses into another
-      // lane WITHOUT moving horizontally is a real gesture, but an X-only
-      // "did this actually move?" test would score it as a plain click and
-      // drop the whole thing on release. Resize stays X-only below — a vertical wobble
-      // there genuinely is nothing.
+      // Move needs Y too: lane changes without X motion.
       const startClientY = e.clientY;
       const original: AudioLoopClipDescriptor = { ...clip };
       const secondsPerBeat = tempo > 0 ? 60 / tempo : 0.5;
-      // This clip's own source-consumption rate — a stretched clip's cut
-      // eats source audio faster/slower than the project's plain
-      // secondsPerBeat would suggest, so both resize bounds below (how much
-      // source is left to extend into / how far the front trim can reach
-      // back) must bound against THIS rate, not the raw project one, or a
-      // stretched clip's resize handles either refuse to extend as far as
-      // the source can really supply or let the drag go further than it can
-      // (see effectiveStretchSecondsPerBeat's own comment). Only the
-      // resize branch below actually reads it, but it's cheap and keeping
-      // it here (rather than duplicated in that branch) matches how the
-      // rest of this shared setup is laid out.
+      // Resize bounds must use the clip's stretch rate.
       const stretchSpb = effectiveStretchSecondsPerBeat(original, secondsPerBeat);
       let moved = false;
-      // Captured once, like beginMarqueeSelect's own containerRect — cheap,
-      // and this panel doesn't resize/scroll itself mid-drag.
+      // Captured once; the panel won't move mid-drag.
       const laneRect = laneRef.current?.getBoundingClientRect() ?? null;
       const key: ClipKey = clipKey(trackIndex, original);
 
-      // Forces the cursor for the whole gesture, not just while hovering
-      // the clip itself — without this, dragging a resize handle (or
-      // dragging down into another lane during a move) moves the pointer
-      // off the element that owns the ew-resize/grab cursor class, and the
-      // browser falls back to whatever's underneath (often the plain
-      // arrow), undercutting the whole point of a cursor that's supposed to
-      // say "this is what's happening."
+      // Body cursor keeps its shape off the element.
       document.body.style.cursor = mode === "move" ? "grabbing" : "ew-resize";
 
       function trackIndexFromClientY(clientY: number): number {
@@ -1155,7 +942,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
         return clamp(row, 0, Math.max(0, tracks.length - 1));
       }
 
-      // Alt while dragging ignores the grid.
+      // Alt ignores the grid.
       function snapBeats(beats: number, altKey: boolean): number {
         return altKey ? beats : Math.round(beats / gridBeats) * gridBeats;
       }
@@ -1166,13 +953,9 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       }
 
       if (mode === "move") {
-        // ---- Multi-clip move (§4.8) ----
-        // §4.9's Alt-drag duplicate is gone: Alt is the app-wide "ignore the
-        // grid" modifier now, and Ctrl+D / the menu's Duplicate remain.
+        // Multi-clip move. Alt means free, not duplicate.
 
-        // Shift+click deletes, at the press, like a Shift+click on a wire
-        // or an automation point: the whole selection when this clip is in
-        // it, else this clip alone. No drag follows.
+        // Shift+click deletes at press, whole selection if in.
         if (e.shiftKey) {
           const pressedId = clipKeyId(key);
           deleteSelected(selectedIds.has(pressedId) ? selectedIds : new Set([pressedId]));
@@ -1180,18 +963,8 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
           return;
         }
 
-        // Deciding the drag SET requires deciding selection FIRST, since
-        // "every selected clip" (§4.8) means "whatever the selection is
-        // AFTER this pointerdown's own click/toggle logic" — resolved
-        // synchronously here (a plain local Set) rather than only through
-        // setSelectedIds's async functional updater, specifically so the
-        // very same drag-start can also read the result back immediately.
-        // This loosens the OLD "any plain grab replaces the whole
-        // selection" rule for exactly one case: grabbing a clip that's
-        // ALREADY part of a multi-selection now keeps that selection intact
-        // (so the whole set drags together) instead of always collapsing to
-        // just the one clip under the pointer — that collapse is precisely
-        // what made a multi-clip drag always "move one" before this step.
+        // Resolve selection synchronously: the drag set needs it.
+        // Grabbing a selected clip keeps the multi-selection.
         const id = clipKeyId(key);
         if (!e.altKey && embedRef.current?.beginGroupDrag(e, id, original.startBeat)) {
           cleanupCommon();
@@ -1199,7 +972,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
         }
         let dragSelectedIds: Set<string>;
         if (selectedIds.has(id)) {
-          dragSelectedIds = selectedIds; // §4.8 — drag the whole existing selection
+          dragSelectedIds = selectedIds; // drag the whole selection
         } else {
           dragSelectedIds = new Set([id]);
           setSelectedIds(dragSelectedIds);
@@ -1211,24 +984,15 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
           key: clipKey(mTrack, mClip),
         }));
 
-        // The clamp is computed ONCE, here, from the whole set's own
-        // bounding span/track range — NOT per member below. Clamping each
-        // member independently would silently collapse relative offsets the
-        // instant the set's combined span touched either loop edge, which
-        // is data loss, not a cosmetic bug (§4.8's own explicit warning).
-        // `Math.max(minDelta, ...)` guards the degenerate case of a set that
-        // doesn't even fit inside the loop — shouldn't normally arise, since
-        // every member clip already had to fit to exist, but keeps the
-        // clamp range from inverting into something undefined instead.
+        // Clamp once for the whole set.
+        // Per-member clamping would collapse relative offsets.
+        // Math.max guards an inverted range.
         const boundStart = Math.min(...dragMembers.map((m) => m.original.startBeat));
         const boundEnd = Math.max(...dragMembers.map((m) => m.original.startBeat + m.original.lengthBeats));
         const minTrackBound = Math.min(...dragMembers.map((m) => m.trackIndex));
         const maxTrackBound = Math.max(...dragMembers.map((m) => m.trackIndex));
 
-        // Zero-delta initial preview — every member unchanged, matching the
-        // pre-drag state exactly (the same "preview starts equal to
-        // original" the old single-clip code implicitly had before any
-        // pointermove).
+        // Initial preview equals the originals.
         let previews = new Map<string, ClipDragPreview>(
           dragMembers.map((m) => [
             clipKeyId(m.key),
@@ -1240,13 +1004,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
           const dxBeats = (clientX - startClientX) / pxPerBeat;
           const candidateTrackIndex = trackIndexFromClientY(clientY);
 
-          // Snap anchored to the GRABBED clip's own position — it's the
-          // piece actually under the cursor, so it's the one that should
-          // visibly land on a grid line; every other member shifts by the
-          // exact same delta and keeps whatever grid relationship it
-          // already had (possibly off-grid), which is what "preserve
-          // relative offsets" means in practice — no separate per-member
-          // offset value is needed, one shared delta already implies it.
+          // Snap the grabbed clip; others shift equally.
           const rawDeltaBeats = snapBeats(original.startBeat + dxBeats, altKey) - original.startBeat;
           const minDelta = -boundStart;
           const maxDelta = Math.max(minDelta, boundBeats - boundEnd);
@@ -1287,9 +1045,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
           cleanup();
           setLiveDrag(null);
           if (!moved) {
-            // Just a click/toggle: selection above already applied.
-            // Alt+click cuts the clip at the snapped pointer, as on every
-            // Arrangement lane.
+            // Click only. Alt+click cuts at the pointer.
             if (e.altKey && laneRect) {
               const raw = (startClientX - laneRect.left) / pxPerBeat;
               splitClipOnClick(trackIndex, key, Math.round(raw / gridBeats) * gridBeats);
@@ -1298,21 +1054,18 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
           }
 
           const finalMembers = dragMembers.map((m) => {
-            const p = previews.get(clipKeyId(m.key))!; // every member gets a preview on every recompute
+            const p = previews.get(clipKeyId(m.key))!; // every member has a preview
             return { originTrackIndex: m.trackIndex, originKey: m.key, destTrackIndex: p.trackIndex, clip: p.clip };
           });
 
-          // Every dropped clip overwrites what lies under it; the move
-          // lifts the originals first.
+          // Drops overwrite; originals are lifted first.
           const landing = finalMembers.map((m) => ({ trackIndex: m.destTrackIndex, clip: m.clip }));
           const rest = tracks.map((t, i) => ({
             ...t,
             clips: t.clips.filter((c) => !finalMembers.some((m) => m.originTrackIndex === i && sameClipKey(c, i, m.originKey))),
           }));
           if (!landAndCommit(rest, landing)) return;
-          // Re-key every dragged member the selection still points at —
-          // the same re-keying the old single-clip path did, just applied
-          // across however many members actually moved this time.
+          // Re-key selected members that moved.
           setSelectedIds((prev) => {
             let next = prev;
             for (const m of finalMembers) {
@@ -1334,14 +1087,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
         return;
       }
 
-      // ---- resize-start / resize-end: unchanged single-clip contract ----
-      // §4.8 is explicitly about the MOVE gesture only ("dragging with
-      // three clips selected moves one") — a multi-clip trim has no
-      // described clamp/offset semantic in this pass (each clip's own
-      // source-availability bound differs from every other's), so trimming
-      // stays scoped to the one edge actually grabbed, exactly as before
-      // this step; the old "any plain grab replaces the selection" rule is
-      // also left alone here, unlike the move branch above.
+      // Resize trims only the grabbed clip.
       let preview: AudioLoopClipDescriptor = original;
       setSelectedIds(new Set([clipKeyId(key)]));
 
@@ -1349,12 +1095,8 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
         const dxBeats = (clientX - startClientX) / pxPerBeat;
         if (mode === "resize-end") {
           const maxLengthTimeline = Math.max(MIN_CLIP_LENGTH_BEATS, boundBeats - original.startBeat);
-          // Also cap at how much source audio is actually left past this
-          // clip's own trim point — sourceOffsetSeconds doesn't move in
-          // this branch, only lengthBeats does, so the file itself is the
-          // other bound (whichever's tighter). Without a resolved duration
-          // yet, fall back to the timeline-only bound rather than blocking
-          // the drag.
+          // Also cap by the source audio remaining.
+          // Without a duration, bound by timeline only.
           const wf = waveforms.get(original.samplePath);
           const resolvedWf = wf && wf !== "loading" && wf !== "error" ? wf : null;
           const maxLengthSource = resolvedWf
@@ -1365,24 +1107,12 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
           preview = { ...original, lengthBeats: newLength };
         } else {
           const end = original.startBeat + original.lengthBeats;
-          // Can't trim the front edge further back than this clip's own
-          // sourceOffsetSeconds allows — past that point there's no more
-          // source audio before the trim to reveal, only silence the
-          // waveform can't actually show (this is the front-edge twin of
-          // resize-end's maxLengthSource above; it needs no waveform fetch
-          // since sourceOffsetSeconds already IS "how much source precedes
-          // this point").
+          // Front trim cannot pass the source start.
           const minStartFromSource = original.startBeat - original.sourceOffsetSeconds / stretchSpb;
           const minStart = Math.max(0, minStartFromSource);
           const newStart = clamp(snapBeats(original.startBeat + dxBeats, altKey), minStart, end - MIN_CLIP_LENGTH_BEATS);
           const deltaBeats = newStart - original.startBeat;
-          // Same stretchSpb, not secondsPerBeat, converting the drag's beat
-          // delta back into source-seconds trimmed — minStartFromSource
-          // above and this conversion are inverses of each other (one maps
-          // existing sourceOffsetSeconds to a beat bound, the other maps a
-          // beat delta back to sourceOffsetSeconds), so they must agree on
-          // the same rate or dragging to the computed minStart would not
-          // actually land on sourceOffsetSeconds == 0.
+          // Must use minStartFromSource's rate to reach 0.
           const newSourceOffset = Math.max(0, original.sourceOffsetSeconds + deltaBeats * stretchSpb);
           preview = { ...original, startBeat: newStart, lengthBeats: end - newStart, sourceOffsetSeconds: newSourceOffset };
         }
@@ -1405,12 +1135,10 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       function onUp() {
         cleanup();
         setLiveDrag(null);
-        if (!moved) return; // just a click: the selection above already applied
-        // The trimmed clip overwrites what it now covers.
+        if (!moved) return; // just a click
+        // Overwrites what it now covers.
         if (!landAndCommit(tracksWithout(new Set([clipKeyId(key)])), [{ trackIndex, clip: preview }])) return;
-        // A resize just changed this clip's own identity (startBeat, for a
-        // front trim) — re-key the selection entry so it still points at
-        // the clip that was actually selected, not a now-stale position.
+        // A front trim changes identity, so re-key.
         const newId = clipKeyId(clipKey(trackIndex, preview));
         const oldId = clipKeyId(key);
         if (newId !== oldId) {
@@ -1428,32 +1156,15 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       window.addEventListener("pointerup", onUp);
       dragCleanupRef.current = cleanup;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- commitTracks closes over `tracks`/nodeId already covered by nodeId/tracks deps; selectedIds is a genuine new read (§4.8's drag-set decision), not an oversight
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tracks, loopLengthBeats, boundBeats, rowHeight, gridBeats, tempo, nodeId, pxPerBeat, waveforms, selectedIds, secondsPerBeat]
   );
 
-  // Fade handle / fade-line dragging (AudioLoop editor Tier 1 §4.4) — the
-  // two corner length handles and the fade wedge's own curve drag all share
-  // this one function and, per this pass's own design constraint, the SAME
-  // `liveDrag` preview state beginClipDrag's own move/resize drags above
-  // already use, rather than inventing a second preview mechanism. Still
-  // always a ONE-entry `Map` (this file's own header comment — "a fade drag
-  // stays single-clip" even after §4.8 made `liveDrag` a map to support a
-  // multi-clip move), so ClipBody's renderedClip()/sameClipKey() lookups
-  // stay mode-agnostic and the cross-track ghost-overlay logic (gated on
-  // `mode === "move"` alone) never fires for a fade drag at all — none of it
-  // needed to change to pick up these four DragMode values. Unlike
-  // beginClipDrag, there's no move/resize-mode branching to detect here —
-  // the caller (ClipBody) already knows which of the four fade modes a
-  // given handle/wedge means, since each is its own element with its own
-  // onPointerDown.
+  // Fade handles and wedge drags, one clip only.
+  // Reuses `liveDrag`, so readers stay mode-agnostic.
   const beginFadeDrag = useCallback(
     (e: React.PointerEvent, trackIndex: number, clip: AudioLoopClipDescriptor, mode: FadeDragMode, svgRect: DOMRect | null) => {
-      // Same right-click guard as beginClipDrag above (AudioLoop editor
-      // Tier 1 §6 step 6) — a fade handle/wedge has no context menu of its
-      // own, but the CLIP underneath it does, and this pointerdown must not
-      // consume a right-click before it can bubble to that clip's own
-      // onContextMenu.
+      // Right-click must bubble to the clip's menu.
       if (e.button !== 0) return;
       e.stopPropagation();
       e.preventDefault();
@@ -1466,10 +1177,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
 
       document.body.style.cursor = mode === "fade-in" || mode === "fade-out" ? "ew-resize" : "ns-resize";
 
-      // Same "decide selection immediately on pointerdown" contract
-      // beginClipDrag's own comment explains above — grabbing a fade handle
-      // on an unselected clip selects it too, rather than silently editing
-      // a clip that isn't even the one the inspector currently shows.
+      // Grabbing a handle also selects the clip.
       if (isToggleClick(e)) {
         setSelectedIds((prev) => {
           const next = new Set(prev);
@@ -1482,17 +1190,8 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
         setSelectedIds(new Set([clipKeyId(key)]));
       }
 
-      // Curve-drag modes anchor `t` (the fade-local position along the
-      // curve the drag grabbed) once, at pointerdown, from the wedge
-      // <svg>'s own real on-screen rect — only VERTICAL movement bends the
-      // curve afterward, same "the curve follows the cursor, x is locked
-      // in" contract CurveLfoEditor.tsx's own beginSegmentDrag establishes
-      // for its `segment.t`. `curveBaseValue` reads the CURRENT curve's
-      // actual value at that t (fadeGainAt, unclamped — see its own
-      // comment) rather than the raw click position, so a drag that starts
-      // slightly off the drawn line doesn't jump the value the instant it
-      // begins — same reasoning CurveLfoEditor's own `baseValue =
-      // evaluateCurve(...)` follows.
+      // Curve drags fix `t` at pointerdown; Y bends.
+      // Seed from the curve value, avoiding a jump.
       let curveT = 0.5;
       if ((mode === "fade-in-curve" || mode === "fade-out-curve") && svgRect && svgRect.width > 0) {
         const wholeClipFraction = clamp((startClientX - svgRect.left) / svgRect.width, 0, 1);
@@ -1512,36 +1211,23 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       function recompute(clientX: number, clientY: number) {
         if (mode === "fade-in") {
           const dxBeats = (clientX - startClientX) / pxPerBeat;
-          // clampFadeIn is what makes AudioLoop editor Tier 1 §2.2's
-          // "fades overlap, multiply" branch UNREACHABLE from this drag —
-          // the two handles can never cross, since fadeInBeats is always
-          // clamped against THIS clip's own current fadeOutBeats.
+          // Clamping keeps the two fades from crossing.
           preview = { ...original, fadeInBeats: clampFadeIn(original, original.fadeInBeats + dxBeats) };
         } else if (mode === "fade-out") {
-          const dxBeats = (clientX - startClientX) / pxPerBeat; // dragging the RIGHT handle LEFT grows the fade
+          const dxBeats = (clientX - startClientX) / pxPerBeat; // dragging the right handle left grows it
           preview = { ...original, fadeOutBeats: clampFadeOut(original, original.fadeOutBeats - dxBeats) };
         } else {
-          const deltaY = startClientY - clientY; // positive = dragged up, same "up = increase" convention Knob.tsx's own drag uses
+          const deltaY = startClientY - clientY; // up increases, as in Knob.tsx
           const targetValue = clamp(curveBaseValue + deltaY / FADE_CURVE_DRAG_RANGE_PX, 0, 1);
           const y0 = mode === "fade-in-curve" ? 0 : 1;
           const y1 = mode === "fade-in-curve" ? 1 : 0;
-          // solveTensionForValue already clamps its own `t` away from the
-          // 0/1 edges internally (numerical-stability guard on the solve
-          // step, see its own comment) — no need to duplicate that here.
-          // The outer [-1, 1] clamp mirrors CurveLfoEditor's own bound on a
-          // dragged curve value; fadeInCurve/fadeOutCurve have no harder
-          // structural limit (the backend's own fadeShape() clamps its
-          // OUTPUT gain regardless of curve magnitude), this is purely
-          // about keeping the drag itself sane.
+          // The [-1, 1] clamp only keeps drags sane.
           const newCurve = clamp(solveTensionForValue(curveT, y0, y1, targetValue), -1, 1);
           preview = mode === "fade-in-curve" ? { ...original, fadeInCurve: newCurve } : { ...original, fadeOutCurve: newCurve };
         }
       }
 
-      // A fade drag always stays single-clip (this file's own header
-      // comment) — still wrapped in a one-entry Map, matching the shape
-      // every liveDrag reader now expects uniformly since §4.8's multi-clip
-      // move.
+      // One-entry Map, matching what readers expect.
       setLiveDrag(new Map([[clipKeyId(key), { key, clip: preview, mode, trackIndex, duplicate: false }]]));
 
       function onMove(ev: PointerEvent) {
@@ -1560,7 +1246,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       function onUp() {
         cleanup();
         setLiveDrag(null);
-        if (!moved) return; // just a click/toggle — selection above already applied, nothing to commit
+        if (!moved) return; // just a click
         commitTracks(
           tracks.map((t, i) =>
             i === trackIndex ? { ...t, clips: t.clips.map((c) => (sameClipKey(c, trackIndex, key) ? preview : c)) } : t
@@ -1572,21 +1258,17 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
       window.addEventListener("pointerup", onUp);
       dragCleanupRef.current = cleanup;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- commitTracks closes over `tracks`/nodeId/loopLengthBeats, all already covered by these deps (same set beginClipDrag's own callback above lists, minus gridBeats/tempo/waveforms, which this drag never reads)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tracks, loopLengthBeats, nodeId, pxPerBeat]
   );
 
-  // Ctrl+click toggles a clip, Shift+click deletes it and Alt+click cuts it
-  // (see beginClipDrag), the Arrangement panel's own gestures. Embedded, the arrangement takes
-  // Ctrl first, so its selection can span every lane.
+  // Embedded, the arrangement takes Ctrl first.
   function isToggleClick(e: React.PointerEvent): boolean {
     return e.ctrlKey || e.metaKey;
   }
 
-  // A zone over the tracks, the Arrangement's: every clip it touches is
-  // selected. Plain replaces the selection, Ctrl adds to it. A click
-  // without a drag runs `onClick`, else clears the selection (plain only).
-  // Embedded, the arrangement runs its own panel-wide zone instead.
+  // Zone select. Plain replaces, Ctrl adds.
+  // A click without drag runs `onClick`, else clears.
   const beginMarqueeSelect = useCallback(
     (e: React.PointerEvent, onClick?: () => void) => {
       if (e.button !== 0) return;
@@ -1645,8 +1327,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     void seekTransport(end > 0 ? Math.min(end, beat) : beat);
   }
 
-  // Song mode moves the song end, like the Arrangement's End flag; a
-  // looping node's flag is its loop length. One undo step on release.
+  // Song end in song mode, else loop length.
   function onEndPointerDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -1670,14 +1351,9 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     setZoom((z) => clamp(z * factor, ZOOM_MIN, ZOOM_MAX));
   }
 
-  // Ctrl+wheel zoom, anchored under the cursor (the beat under the pointer
-  // stays under the pointer) — same modifier convention browsers/most apps
-  // reserve for "zoom this view" vs a plain wheel's "scroll it", so it can't
-  // fight the panel's existing native scroll. The anchor math needs the
-  // NEW pxPerBeat, which only exists after `zoom` state actually re-renders
-  // — so the wheel handler only stashes what beat/cursor-offset to preserve,
-  // and this effect (firing right after that re-render) applies the
-  // resulting scrollLeft correction.
+  // Ctrl+wheel zoom anchored under the cursor.
+  // The new pxPerBeat exists only after re-render.
+  // So stash the anchor and fix scrollLeft then.
   const zoomAnchorRef = useRef<{ beat: number; cursorX: number } | null>(null);
   useEffect(() => {
     const anchor = zoomAnchorRef.current;
@@ -1687,25 +1363,19 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     el.scrollLeft = anchor.beat * pxPerBeat + LABEL_WIDTH - anchor.cursorX;
   }, [pxPerBeat]);
 
-  // Wired via a native, non-passive addEventListener below rather than JSX's
-  // onWheel — React attaches its own root "wheel" listener as PASSIVE, so
-  // e.preventDefault() inside a synthetic onWheel handler is silently a
-  // no-op (Chromium/WebView2 both honor the passive flag and just log a
-  // warning), and the browser's own Ctrl+wheel page-zoom fires anyway on top
-  // of this panel's zoom — the "zooms the whole window instead of just the
-  // timeline" bug. A real DOM listener registered with { passive: false }
-  // is the only way to actually suppress that native behavior.
+  // Native non-passive listener, not JSX onWheel.
+  // React's wheel listener is passive, ignoring preventDefault.
+  // WebView2 would then zoom the whole page.
   function handleWheelZoom(e: WheelEvent) {
     const el = scrollContainerRef.current;
     if (!el) return;
-    // Shift+wheel scrolls time, as in the Arrangement. Chromium may already
-    // have turned it into deltaX.
+    // Chromium may already turn Shift+wheel into deltaX.
     if (e.shiftKey && !e.ctrlKey) {
       e.preventDefault();
       el.scrollLeft += e.deltaX !== 0 ? e.deltaX : e.deltaY;
       return;
     }
-    if (!e.ctrlKey) return; // plain wheel: leave native scroll alone
+    if (!e.ctrlKey) return; // plain wheel scrolls natively
     e.preventDefault();
     const cursorX = e.clientX - el.getBoundingClientRect().left;
     zoomAnchorRef.current = { beat: (el.scrollLeft + cursorX - LABEL_WIDTH) / pxPerBeat, cursorX };
@@ -1722,19 +1392,15 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   const laneWidth = viewBeats * pxPerBeat;
   const laneHeight = tracks.length * rowHeight;
 
-  // --- right-click menus (AudioLoop editor Tier 1 §4.10) ---
-  // Drawn with the Arrangement panel's ArrangementMenu, items built at the
-  // click from the live tracks. A clip menu acts on the whole selection
-  // when the clip is part of it, else on that clip alone (effectiveClipTargets),
-  // without touching the selection. stopPropagation keeps the lane's own
-  // "empty space" menu from replacing a clip's or a label's.
+  // A selected clip's menu acts on the selection.
+  // stopPropagation blocks the lane's empty-space menu.
   function openMenu(e: React.MouseEvent, items: ArrangementMenuItem[]) {
     e.preventDefault();
     e.stopPropagation();
     setMenu({ x: e.clientX, y: e.clientY, items });
   }
 
-  // A Color submenu that commits on a pick, plus "Default" to clear it.
+  // Picks commit; "Default" clears.
   function colourItems(current: string | null, anySet: boolean, apply: (hex: string) => void, defaultLabel: string): ArrangementMenuItem[] {
     return [
       { label: "Color", separatorBefore: true, colorPicker: { current, onPick: apply } },
@@ -1801,7 +1467,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     ]);
   }
 
-  // Only a right-click on the lane itself, not on a clip inside it.
+  // Lane only, not a clip inside.
   function handleLaneContextMenu(e: React.MouseEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return;
     openMenu(e, [
@@ -1811,7 +1477,6 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     ]);
   }
 
-  // A clip's rename field is open while `renaming` names it.
   function isRenamingClip(trackIndex: number, clip: AudioLoopClipDescriptor): boolean {
     return renaming?.type === "clip" && sameClipKey(clip, trackIndex, renaming.key);
   }
@@ -1819,12 +1484,11 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     setRenaming({ type: "clip", key: clipKey(trackIndex, clip) });
   }, []);
 
-  // Docked: the Arrangement's pair of playhead lines. Embedded, the
-  // arrangement draws its own and these refs stay unattached.
+  // Embedded, these playhead refs stay unattached.
   const formatAt = useCallback((beat: number) => formatPosition(beat, arrangement, tempoMap), [arrangement, tempoMap]);
   const playhead = useEditorPlayhead({ nodeId, loopLengthBeats, songMode, pxPerBeat, scrollContainerRef, format: formatAt });
 
-  // Is this clip being dragged right now (moved or trimmed)?
+  // Being moved or trimmed right now?
   function isLifted(trackIndex: number, clip: AudioLoopClipDescriptor): boolean {
     const id = clipKeyId(clipKey(trackIndex, clip));
     if ((embed?.dragDeltaBeats ?? 0) !== 0 && selectedIds.has(id)) return true;
@@ -1832,9 +1496,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     return preview !== undefined && !preview.duplicate && (preview.mode === "move" || preview.mode.startsWith("resize"));
   }
 
-  // Track labels and lanes: the whole editing surface, shared by the docked
-  // editor and the arrangement embed. A label is an Arrangement lane label:
-  // the track's colour as a stripe, its name, then M and S chips.
+  // Labels and lanes, shared by dock and embed.
   const body = (
     <>
         <div className="audio-loop-editor__body-row">
@@ -1863,7 +1525,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
                     audioLoopTrackName(track, i)
                   )}
                 </span>
-                {/* The two raw flags; the backend resolves them into one audibility. */}
+                {/* Raw flags; the backend resolves audibility. */}
                 <button
                   type="button"
                   title={track.muted ? "Unmute track" : "Mute track: silences its mixdown and its own Audio Out port"}
@@ -1899,8 +1561,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
                 title="Drop a sample to place a clip. Drag to select a zone. Clips overwrite what they land on."
               >
                 {track.clips.map((clip, clipIndex) => {
-                  // A clip crossing to another track, or an Alt-drag copy,
-                  // is drawn by the ghost overlay below instead.
+                  // The ghost overlay draws cross-track and duplicate clips.
                   const originId = clipKeyId(clipKey(trackIndex, clip));
                   const preview = liveDrag?.get(originId);
                   if (preview && preview.mode === "move" && !preview.duplicate && preview.trackIndex !== preview.key.trackIndex) {
@@ -1929,7 +1590,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
                 })}
               </div>
             ))}
-            {/* Ghosts: every Alt-drag copy and every clip crossing tracks. */}
+            {/* Ghosts: duplicates and clips crossing tracks. */}
             {liveDrag &&
               Array.from(liveDrag.values())
                 .filter((p) => p.mode === "move" && (p.duplicate || p.trackIndex !== p.key.trackIndex))
@@ -1996,9 +1657,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     );
   }
 
-  // Docked: a small Arrangement panel. Readouts and tools in the dock
-  // header, then the timeline: the ruler pinned on top, the time grid
-  // behind the tracks.
+  // Docked: header tools, ruler, time grid.
   const endLabel = songMode ? "Song end" : "Loop end";
   const endBars = barNumberAt(arrangement, endBeats) - 1;
   return (
@@ -2095,7 +1754,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
                 <span className="arrangement-timeline__hint">No tracks. Add one with + Track.</span>
               </div>
             )}
-            {/* Keeps the label column opaque under the last track. */}
+            {/* Keeps the label column opaque below tracks. */}
             <div className="arrangement-timeline__row arrangement-timeline__row--fill">
               <div className="arrangement-timeline__label arrangement-timeline__label--blank arrangement-timeline__label--fill" />
             </div>

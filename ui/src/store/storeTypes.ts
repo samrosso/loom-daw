@@ -1,5 +1,4 @@
-// Store-wide types: React Flow node/edge aliases, the combined
-// GraphStore and the set/get pair every slice receives.
+// Store-wide types shared by every slice.
 
 import type { Edge, Node } from "@xyflow/react";
 import type { EdgeDescriptor, NodeDescriptor } from "@/types";
@@ -22,14 +21,10 @@ import type { FilesSlice } from "./filesSlice";
 import type { BridgeEventsSlice } from "./bridgeEventsSlice";
 
 export type LoomNode = Node<NodeDescriptor>;
-// Parameterized (not just the bare `Edge`) so a Control edge's `amount` is
-// reachable from `data` — see toFlowEdge in flow.ts and ParamKnob's modulation
-// sub-row (DeviceNode.tsx), which reads it straight from this store's
-// `edges` list keyed by target port, the same way node UI already reads
-// NodeDescriptor fields off `LoomNode.data`.
+// Carries `data`, so Control edge `amount` is reachable.
 export type LoomEdge = Edge<EdgeDescriptor>;
 
-// The whole store: every slice in ui/src/store/*Slice.ts, combined.
+// All slices combined.
 export interface GraphStore
   extends GraphSlice,
     SelectionSlice,

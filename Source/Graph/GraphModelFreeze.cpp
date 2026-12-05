@@ -1,5 +1,4 @@
-// Subgraph freeze: GraphModel's half. The freeze set, its live source,
-// suspension of frozen nodes and the freeze player/capture nodes.
+// Subgraph freeze, GraphModel's half.
 // See ProjectControllerFreeze.cpp for the controller side.
 
 #include "GraphModelInternal.h"
@@ -24,10 +23,8 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
     if (targetIt == descriptors.end())
         return {};
 
-    // A vertex is a node, except that a Group is two: its input side takes
-    // the external edges into it and feeds its GroupInput, its output side
-    // takes its GroupOutput and feeds the external edges out of it. One
-    // vertex for both would make a group's inside look upstream of itself.
+    // A Group splits into input and output vertices.
+    // One vertex would put its inside upstream of itself.
     enum Side : uint8_t { plain = 0, groupIn = 1, groupOut = 2 };
     using Vertex = std::pair<NodeId, Side>;
 
@@ -115,8 +112,7 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
         stack.pop_back();
         for (const auto& p : producers (v))
         {
-            // An already frozen node is a finished render: it stays as it
-            // is and its player feeds this one, so the walk stops there.
+            // Frozen nodes already feed via players; stop there.
             if (descriptors.at (p.first).isFrozen())
                 continue;
             if (p != root && upstream.insert (p).second)
@@ -124,8 +120,7 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
         }
     }
 
-    // Grow the set from the target until no upstream vertex has every
-    // consumer inside it.
+    // Add vertices whose every consumer is already inside.
     std::set<Vertex> frozen { root };
     for (bool grew = true; grew;)
     {
@@ -147,8 +142,7 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
         }
     }
 
-    // A Group is a member when its output side is: the whole group feeds
-    // only the set. Its input side alone only says its inside does.
+    // A Group is a member when its output side is.
     std::vector<NodeId> result { target };
     for (const auto& v : frozen)
         if (v.first != target && v.second != groupIn)
@@ -201,8 +195,7 @@ int GraphModel::getFreezeSourceLatency (NodeId target) const
     if (! source.has_value())
         return 0;
 
-    // The render plan's own sum: a node's output latency is its slowest
-    // input's plus its own. The graph is acyclic, so plain recursion ends.
+    // Slowest input plus own latency. Acyclic, so recursion ends.
     const auto connections = graph.getConnections();
     std::unordered_map<uint32_t, int> memo;
 
@@ -211,7 +204,7 @@ int GraphModel::getFreezeSourceLatency (NodeId target) const
         if (const auto found = memo.find (id.uid); found != memo.end())
             return found->second;
 
-        memo[id.uid] = 0;   // guards a cycle the graph should never hold
+        memo[id.uid] = 0;   // guards a cycle that shouldn't exist.
         int inputLatency = 0;
         for (const auto& c : connections)
             if (c.destination.nodeID == id)
@@ -302,9 +295,7 @@ std::vector<juce::AudioProcessor*> GraphModel::getHelperProcessors (NodeId id) c
     for (const auto* node : graph.getNodes())
     {
         const auto uid = node->nodeID.uid;
-        // Packed spaces, see toMidiSwitchInputGraphNodeId (bit 29, id << 4,
-        // ScaleFit shares it) and toButtonMacroButtonGraphNodeId (bit 28,
-        // id << 5).
+        // Packed ids: MidiSwitch/ScaleFit bit 29, ButtonMacro bit 28.
         const bool packedInput = (uid & 0xE0000000u) == 0x20000000u && ((uid >> 4) & 0x1FFFFFFu) == (u & 0x1FFFFFFu);
         const bool packedButton = (uid & 0xF0000000u) == 0x10000000u && ((uid >> 5) & 0x7FFFFFu) == (u & 0x7FFFFFu);
         if (uid == capture || uid == playback || packedInput || packedButton)
@@ -327,8 +318,7 @@ void GraphModel::applyFrozenSuspension (NodeId id)
     };
 
     apply (getLiveProcessor (id));
-    // A frozen member's hidden halves are silent too: the freeze player
-    // stands in for the whole set's output, so they would only burn CPU.
+    // Silence hidden helpers too; the player replaces the output.
     for (auto* helper : getHelperProcessors (id))
         apply (helper);
 }
@@ -343,9 +333,7 @@ void GraphModel::setNodeFrozenBy (NodeId id, NodeId frozenBy)
     if (frozenBy == invalidNodeId)
         setFreezeInfo (id, {}, 0.0, 0.0, 0, 0);
 
-    // Coming back from a freeze: whatever the DSP held when it was suspended
-    // (a reverb tail, a held voice) is long out of date. The renderer skips
-    // a suspended processor, so resetting it here races nothing.
+    // Reset stale tails on unfreeze. Suspended, so no race.
     if (frozenBy == invalidNodeId)
     {
         if (auto* processor = getLiveProcessor (id); processor != nullptr && processor->isSuspended())

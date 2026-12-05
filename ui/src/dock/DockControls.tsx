@@ -1,18 +1,14 @@
 /**
- * The dock editors' shared controls, one grammar for every tab:
+ * Shared controls for the dock editors:
  *
- * - Toggle: a chip, green when on, no caret (chipButtonClass "selected").
- * - Menu: DockMenu. A grey label, a white value and a caret. It opens a
- *   DockPopover under itself with the settings behind that value.
+ * - Toggle: a chip, green when on.
+ * - Menu: DockMenu, which opens a DockPopover.
  * - Action: a plain chip with a verb.
  *
- * A popover applies its settings at once, with no OK button. Escape or a
- * click outside closes it, and so does a DockMenuItem, unless it is marked
- * keepOpen (Generate's rolls). One popover is open at a time because
- * opening one is a click outside the others.
+ * Popovers apply at once. Escape or outside click closes.
+ * So does a DockMenuItem unless keepOpen.
  *
- * DockField is the one text field of the dock: it commits on Enter or blur
- * and Escape discards, so a half-typed value never reaches the pattern.
+ * DockField commits on Enter or blur. Escape discards.
  */
 import {
   createContext,
@@ -33,7 +29,7 @@ export function useDockMenuClose(): () => void {
   return useContext(CloseContext);
 }
 
-/** A menu chip: label, current value, caret. Opens its children in a popover. */
+/** A menu chip that opens its children in a popover. */
 export function DockMenu({
   label,
   value,
@@ -115,7 +111,7 @@ export function DockPopRow({ children }: { children: ReactNode }) {
   return <div className="dock-pop-row">{children}</div>;
 }
 
-/** One command in a menu popover, with its shortcut on the right. */
+/** A menu command with its shortcut. */
 export function DockMenuItem({
   label,
   shortcut,
@@ -211,7 +207,7 @@ export function DockSegmented<T extends string | number>({
   );
 }
 
-/** A scrolling single-choice list, for choices too many for chips (scales, ghosts). */
+/** Scrolling single-choice list, when chips would not fit. */
 export function DockChoiceList<T extends string | number>({
   options,
   value,
@@ -243,7 +239,7 @@ export function DockChoiceList<T extends string | number>({
   );
 }
 
-/** The twelve pitch classes as a 6x2 grid, for a scale root. */
+/** 6x2 pitch class grid for a scale root. */
 export function DockRootGrid({ names, value, onChange }: { names: string[]; value: number; onChange: (root: number) => void }) {
   return (
     <div className="dock-root-grid" role="radiogroup">
@@ -264,9 +260,8 @@ export function DockRootGrid({ names, value, onChange }: { names: string[]; valu
 }
 
 /**
- * The dock's text field. Shows `value`; typing is local until Enter or
- * blur commits it through onCommit, Escape drops it. Keys never reach the
- * editor's own shortcuts while it has focus.
+ * Typing stays local until Enter or blur commits.
+ * Keys never reach the editor's shortcuts while focused.
  */
 export function DockField({
   label,
@@ -321,8 +316,8 @@ export function DockField({
 }
 
 /**
- * The sub-bar's scope: what its actions act on. Green with a clear cross
- * when something is selected, plain when the actions take the whole pattern.
+ * What the sub-bar's actions act on.
+ * Green with a clear cross when something is selected.
  */
 export function DockScope({ text, selected, hint, onClear }: { text: string; selected: boolean; hint: string; onClear: () => void }) {
   return (

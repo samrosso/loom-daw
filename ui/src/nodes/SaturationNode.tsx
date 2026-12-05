@@ -1,20 +1,9 @@
 /**
- * The Saturation node: bespoke renderer, since the generic DeviceNode has
- * nowhere to draw a transfer curve. See Source/Nodes/SaturationProcessor.h.
- *
- * Top to bottom: Mode A, the transfer display, the main knobs, the Custom
- * curve's Edit button, then one chip strip toggling the Morph (Mode B,
- * Morph, Shape B) / Tone / Dynamics / Feedback / Crush / Stereo / Quality
- * sections. All start closed.
- *
- * The transfer curve is the backend's own (saturation-curve-update, 128
- * points): the frontend never re-implements shaper math. It changes only
- * when a shaping param moves, so it rides React state through useLiveValue.
- * The in/out meters, the peak dot and the Auto Gain readout change every
- * tick, so they are painted on the live overlay over DOM placeholders, the
- * same split CompressorNode's GainReductionMeter uses.
- *
- * Param ids are saturationShared.ts's PARAM, hand-synced with the header.
+ * Saturation node with a transfer curve display.
+ * Curve comes from saturation-curve-update; never reimplement it.
+ * It changes only with params, so React state.
+ * Meters, dot and readout paint on the overlay.
+ * Param ids are hand-synced with saturationShared.ts.
  */
 import { memo, useRef, useState, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -34,10 +23,10 @@ import type { ParamDescriptor } from "@/types";
 const VIS_WIDTH = 160;
 const VIS_HEIGHT = VIZ_HEIGHT.standard;
 const VIS_MARGIN = 6;
-// The display's vertical span: the curve can reach +-2 once Bias moves it.
+// Bias can push the curve to +-2.
 const VIS_RANGE = 1.25;
 const METER_FLOOR_DB = -60;
-// Per-tick fall of the drawn meters, in dB, so a peak reads for a moment.
+// Meter fall per tick, in dB.
 const METER_FALL_DB = 1.5;
 
 function visY(y: number): number {
@@ -52,7 +41,7 @@ function curvePath(curve: readonly number[]): string {
     .join(" ");
 }
 
-// The curve's value at input `x` in -1..+1, linear between its points.
+// Linear between curve points.
 function sampleCurve(curve: readonly number[], x: number): number {
   if (curve.length < 2) return 0;
   const pos = ((Math.max(-1, Math.min(1, x)) + 1) / 2) * (curve.length - 1);
@@ -96,7 +85,7 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
       fill(inTrack, hold.inDb, tokenColor("cyan-400", 0.85));
       fill(outTrack, hold.outDb, hold.outDb > -0.1 ? tokenColor("red-500") : tokenColor("emerald-400", 0.85));
 
-      // The input peak as a dot on the curve, positive side.
+      // Input peak dot, positive side.
       const points = liveStore.get("saturationCurves", nodeId);
       const peak = s?.inputPeak ?? 0;
       const box = insideBorder(vis);
@@ -117,8 +106,7 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
     <div className="saturation-node__transfer">
       <div ref={inRef} className="saturation-node__meter" title="Input peak, after Input Gain" />
       <div className="saturation-node__vis-column">
-        {/* Fixed height, stretched to the column width: the geometry
-            stretches, the strokes stay crisp. */}
+        {/* Stretched geometry, crisp strokes. */}
         <VizCanvas
           ref={canvasRef}
           height={VIS_HEIGHT}
@@ -128,7 +116,7 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
             const p = vizPalette();
             vizHLine(ctx, box, box.y + box.h / 2);
             vizVLine(ctx, box, box.x + box.w / 2);
-            // Identity: what the signal would do with no saturation.
+            // Identity: no saturation.
             ctx.save();
             ctx.strokeStyle = p.markerSoft;
             ctx.lineWidth = screenPx(ctx);
@@ -148,8 +136,7 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
   );
 }
 
-// A two-way stepped param (L/R vs M/S, IIR vs FIR) as a pair of chips.
-// ParamKnob would render it as a checkbox, which says on/off, not A/B.
+// Chips, since a checkbox would mean on/off.
 function ChoiceChips({ nodeId, param, labels }: { nodeId: number; param: ParamDescriptor; labels: readonly string[] }) {
   const [local, setLocal] = useState<number | null>(null);
   const value = local ?? Math.round(param.value);
@@ -268,7 +255,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {(
           [
             {
-              // Hidden by default: Morph at 0 means Mode B is inert.
+              // Morph 0 leaves Mode B inert.
               title: "Morph",
               content: (
                 <>

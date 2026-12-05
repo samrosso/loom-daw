@@ -16,37 +16,13 @@ namespace loom
 {
 
 /**
-    A 16-lane drum step pattern backing NodeKind::DrumPattern: a pure MIDI
-    generator. Lane i plays MIDI note firstNote + i (36..51), one Drum Kit
-    pad each. A hit is one MidiNoteDescriptor: pitch = lane note, startBeat
-    on the step grid, lengthBeats = one step, velocity. ProjectController::
-    setDrumPatternSteps validates that shape at the boundary.
+    16-lane step pattern, NodeKind::DrumPattern. Pure MIDI.
+    Lane i plays note 36 + i.
+    Rate is only set via setDrumPatternRate, rescaling hits.
 
-    Rate is the Sequencer's division table and, like the Sequencer's, is
-    only written through ProjectController::setDrumPatternRate, which
-    rescales the stored pattern in the same undo step. Swing uses the
-    Arpeggiator's meaning: 1 delays every odd step by half a step. The delay
-    moves the hit's start and end together, and a swung end is clamped to
-    the pattern length so it never crosses into the next pass.
-
-    DESIGN NOTE, shared playback core: the spec allows extracting one core
-    from PianoRollProcessor and SequencerProcessor. It is not clean: the
-    Sequencer's single-voice ownership, mod offsets and per-step pitch and
-    the PianoRoll's arrangement mode each thread through the same window
-    loop differently. This class copies the parts it needs instead:
-    PianoRollProcessor's multi-pitch candidate collection, chronological
-    sort and ownership walk (an off before each stealing on), and
-    SequencerProcessor's Trigger anchor, One-Shot windowing, transport-start
-    re-arm and the stale-anchor reset when One-Shot is switched off. Read
-    those two classes' DESIGN NOTEs for the reasoning; it applies here
-    unchanged. Swing is the one new piece: it is read once per block and
-    each hit's swung end is locked in at its own note-on (lockedNoteEnd),
-    the Sequencer's Decay Mod precedent, so a moving Swing can never strand
-    a note-off.
-
-    Pattern hand-off: the PianoRoll's triple buffer, with a fixed
-    maxNotes snapshot (16 lanes by 64 steps fits). The event list and the
-    output scratch are sized in the constructor and prepareToPlay.
+    DESIGN NOTE: copies parts of PianoRoll and Sequencer.
+    A shared core wasn't clean. See their DESIGN NOTEs.
+    Swung ends lock at note-on, so offs never strand.
 */
 class DrumPatternProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
@@ -80,8 +56,7 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
 
-    // SequencerProcessor::getLiveAnchorPpq's contract: the step playhead
-    // can't derive its position from ppq alone once a Trigger moved it.
+    // The step playhead needs it after a Trigger.
     double getLiveAnchorPpq() const noexcept { return liveAnchorPpq.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Drum Pattern"; }

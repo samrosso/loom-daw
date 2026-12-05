@@ -18,18 +18,14 @@ namespace
     using SetCharacteristicsFn = HANDLE (WINAPI*) (LPCWSTR, LPDWORD);
     using SetPriorityFn        = BOOL (WINAPI*) (HANDLE, int);
 
-    // Same value as AVRT_PRIORITY_HIGH in avrt.h, which may be absent.
+    // AVRT_PRIORITY_HIGH; avrt.h may be absent.
     constexpr int avrtPriorityHigh = 1;
 
     using RevertFn             = BOOL (WINAPI*) (HANDLE);
 
-    // DESIGN NOTE: resolved on first use by whichever thread asks first,
-    // not only by prepareRealtimeThreadSupport(). The render workers start
-    // before the first device callback, so a table filled in only at device
-    // start left them reading null entry points: their MMCSS registration
-    // failed silently and they ran at plain "highest" priority, below the
-    // audio thread that spins waiting on them. A function-local static is
-    // initialised once, thread safe, and costs one guard check afterwards.
+    // DESIGN NOTE: resolved on first use by any thread.
+    // Render workers start before the device callback.
+    // They once silently missed MMCSS registration.
     struct Avrt
     {
         Avrt() noexcept
@@ -70,7 +66,7 @@ namespace
 
 void prepareRealtimeThreadSupport() noexcept
 {
-    avrt();   // load here so the audio thread never pays for it
+    avrt();   // load here so the audio thread never pays.
 
     PROCESS_POWER_THROTTLING_STATE state {};
     state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
@@ -88,13 +84,12 @@ bool promoteCurrentThreadToRealtime() noexcept
         return false;
 
     DWORD taskIndex = 0;
-    // Handle is deliberately never released: the registration lives as long as the driver's thread.
+    // Deliberately never released: lives with the driver's thread.
     HANDLE handle = fn (L"Pro Audio", &taskIndex);
     if (handle == nullptr)
     {
-        // JUCE's WASAPI thread and most ASIO drivers register their own
-        // callback thread first. It is in MMCSS already, which is the goal.
-        // Its task index is not readable, so workers keep a task of their own.
+        // WASAPI and most ASIO drivers already registered. Fine.
+        // Their task index isn't readable.
         return GetLastError() == ERROR_THREAD_ALREADY_IN_TASK;
     }
 
@@ -130,12 +125,12 @@ WorkerRealtimeRegistration promoteWorkerThreadToRealtime (WorkerRealtimeRegistra
     if (fn == nullptr)
         return result;
 
-    // A non-zero index joins that existing MMCSS task (the audio thread's).
+    // Non-zero index joins the audio thread's MMCSS task.
     DWORD taskIndex = audioTaskIndex.load (std::memory_order_relaxed);
     HANDLE handle = fn (L"Pro Audio", &taskIndex);
     if (handle == nullptr && taskIndex != 0)
     {
-        taskIndex = 0;   // the audio thread's task is gone; register a task of our own
+        taskIndex = 0;   // audio task gone; register our own.
         handle = fn (L"Pro Audio", &taskIndex);
     }
     if (handle == nullptr)

@@ -10,8 +10,7 @@ using namespace bridge;
 
 namespace
 {
-    // Index of the embedded example whose file name, minus .loomproj, is
-    // `name`; -1 when there is none.
+    // Embedded example named `name`, or -1.
     int findExample (const juce::String& name)
     {
         for (int i = 0; i < LoomExamples::namedResourceListSize; ++i)
@@ -82,6 +81,59 @@ void ProjectBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("resolvePendingProjectOpen", this, &ProjectBridge::handleResolvePendingProjectOpen);
     r.add ("listExamples", this, &ProjectBridge::handleListExamples);
     r.add ("openExample", this, &ProjectBridge::handleOpenExample);
+    r.add ("listRecentProjects", this, &ProjectBridge::handleListRecentProjects);
+    r.add ("openRecentProject", this, &ProjectBridge::handleOpenRecentProject);
+    r.add ("clearRecentProjects", this, &ProjectBridge::handleClearRecentProjects);
+}
+
+juce::var ProjectBridge::handleListRecentProjects()
+{
+    juce::Array<juce::var> result;
+    for (const auto& path : appSettings.getRecentProjects())
+    {
+        // Kept in settings: the drive may come back.
+        const juce::File file (path);
+        if (! file.existsAsFile())
+            continue;
+
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("path", path);
+        obj->setProperty ("name", file.getFileNameWithoutExtension());
+        result.add (juce::var (obj));
+    }
+    return juce::var (result);
+}
+
+juce::var ProjectBridge::handleOpenRecentProject (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 1) || ctx.offlineRenderActive)
+        return juce::var (false);
+
+    // The page can only open paths Loom itself recorded.
+    const auto path = args[0].toString();
+    if (! appSettings.getRecentProjects().contains (path))
+        return juce::var (false);
+
+    const juce::File file (path);
+    if (! file.existsAsFile())
+        return juce::var (false);
+
+    openProjectFileFromShell (file, false);
+    return juce::var (true);
+}
+
+juce::var ProjectBridge::handleClearRecentProjects()
+{
+    appSettings.clearRecentProjects();
+    return juce::var (true);
+}
+
+bool ProjectBridge::saveAndRemember (const juce::File& file)
+{
+    const bool ok = controller.saveProjectToFile (file);
+    if (ok)
+        appSettings.addRecentProject (file.getFullPathName());
+    return ok;
 }
 
 juce::var ProjectBridge::handleListExamples()
@@ -117,7 +169,8 @@ juce::var ProjectBridge::handleOpenExample (const juce::Array<juce::var>& args)
 
     const auto xml = juce::String::fromUTF8 (data, size);
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-    const bool ok = controller.loadUntitledProjectFromXml (xml, sampleRate, blockSize);
+    const bool ok = loadBehindSplash (args[0].toString(),
+                                      [&] { return controller.loadUntitledProjectFromXml (xml, sampleRate, blockSize); });
     juce::Logger::writeToLog ("Example " + args[0].toString() + (ok ? " loaded" : " failed to load"));
 
     if (ok)
@@ -130,11 +183,10 @@ void ProjectBridge::handleSaveProject (const juce::Array<juce::var>& args, std::
     const bool saveAs = hasArgs (args, 1) && static_cast<bool> (args[0]);
     const auto current = controller.getCurrentProjectFile();
 
-    // Ctrl+S on a project that already has a file: no dialog, same as
-    // every other desktop app. The autosave writes to this same file.
+    // Plain save with a known file: no dialog.
     if (! saveAs && current != juce::File{} && current.getParentDirectory().isDirectory())
     {
-        complete (juce::var (controller.saveProjectToFile (current)));
+        complete (juce::var (saveAndRemember (current)));
         return;
     }
 
@@ -156,7 +208,7 @@ void ProjectBridge::handleSaveProject (const juce::Array<juce::var>& args, std::
         if (! file.hasFileExtension ("loomproj"))
             file = file.withFileExtension ("loomproj");
 
-        complete (juce::var (controller.saveProjectToFile (file)));
+        complete (juce::var (saveAndRemember (file)));
     });
 }
 
@@ -170,22 +222,29 @@ void ProjectBridge::handleLoadProject (std::function<void (juce::var)> complete)
     {
         const auto file = fc.getResult();
 
-        // A load replaces the graph an export or freeze render is playing.
+        // A load replaces the graph an export or freeze plays.
         if (! file.existsAsFile() || ctx.offlineRenderActive)
         {
             complete (juce::var (false));
             return;
         }
 
-        const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-        const bool ok = controller.loadProjectFromFile (file, sampleRate, blockSize);
-        if (ok)
-        {
-            // New ids: back to sending everything until the canvas reports.
-            ctx.projectChanged (ProjectChange::replaced);
-        }
-        complete (juce::var (ok));
+        openProjectFileFromShell (file, false);
+        complete (juce::var (true));
     });
+}
+
+bool ProjectBridge::loadBehindSplash (const juce::String& name, const std::function<bool()>& load)
+{
+    if (ctx.projectLoadStarting)
+        ctx.projectLoadStarting (name);
+
+    const bool ok = load();
+
+    if (ctx.projectLoadEnded)
+        ctx.projectLoadEnded (ok);
+
+    return ok;
 }
 
 juce::var ProjectBridge::handleNewProject()
@@ -215,11 +274,13 @@ bool ProjectBridge::loadProjectFromShellFile (const juce::File& file)
         return false;
 
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-    const bool ok = controller.loadProjectFromFile (file, sampleRate, blockSize);
-    juce::Logger::writeToLog ("Shell open: " + file.getFullPathName() + (ok ? " loaded" : " failed to load"));
+    const bool ok = loadBehindSplash (file.getFileNameWithoutExtension(),
+                                      [&] { return controller.loadProjectFromFile (file, sampleRate, blockSize); });
+    juce::Logger::writeToLog ("Open file: " + file.getFullPathName() + (ok ? " loaded" : " failed to load"));
 
     if (ok)
     {
+        appSettings.addRecentProject (file.getFullPathName());
         ctx.projectChanged (ProjectChange::replaced);
     }
 
@@ -237,9 +298,8 @@ void ProjectBridge::openProjectFileFromShell (const juce::File& file, bool coldS
 
     if (coldStart)
     {
-        // The page is still loading, so project-opened goes nowhere. Its
-        // initial fetch picks up the loaded graph. A failure needs its own
-        // channel since no frontend is listening yet.
+        // The page is loading, so project-opened goes nowhere.
+        // Failures need their own channel.
         if (! loadProjectFromShellFile (file))
             juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Loom",
                                                     "Could not open " + file.getFileName()
@@ -285,7 +345,7 @@ void ProjectBridge::handleExportSong (const juce::Array<juce::var>& args, std::f
     settings.normalize = static_cast<bool> (opts.getProperty ("normalize", false));
     settings.dither = static_cast<bool> (opts.getProperty ("dither", true));
 
-    // 0 = follow the device, which is also what the user has been hearing.
+    // 0 = follow the device, as the user has been hearing.
     if (settings.sampleRate <= 0.0)
     {
         auto* device = deviceManager.getCurrentAudioDevice();
@@ -299,7 +359,7 @@ void ProjectBridge::handleExportSong (const juce::Array<juce::var>& args, std::f
     const auto baseName = projectFile != juce::File{} ? projectFile.getFileNameWithoutExtension() : juce::String ("Song");
     settings.file = folder.getChildFile (baseName + "." + extension);
 
-    // Refuse bad options before the dialog, not after the user picked a file.
+    // Refuse bad options before the dialog, not after it.
     if (const auto error = SongExporter::validate (settings); error.isNotEmpty())
     {
         complete (songExportFailure (error));
@@ -342,18 +402,16 @@ void ProjectBridge::beginSongExport (const SongExportSettings& settings, std::fu
         return;
     }
 
-    // A full Stop first: finalizes takes and reattaches every arrangement
-    // lane, so the export plays the arrangement, not a manual pick.
+    // Full Stop, so lanes play the arrangement.
     controller.stop();
     ctx.samplePreviewPlayer.stop();
-    // Export renders the arrangement even with Live on; published before the
-    // device detaches, so its tempo map is adopted. finishSongExport hands
-    // Live back through restoreTransportSongRegion().
+    // Export plays the arrangement even with Live on.
+    // Publish before detaching, so the tempo map is adopted.
+    // finishSongExport restores Live.
     controller.beginSongExportArrangement();
     ctx.pushTransportState();
 
-    // Read before detaching: the graph keeps the device's channel count, so
-    // its Output node connections stay valid through the offline run.
+    // Read before detaching. Output connections stay valid.
     const int numOutputs = controller.getAudioProcessorGraph().getTotalNumOutputChannels();
 
     deviceManager.removeAudioCallback (&ctx.audioEngine);
@@ -382,8 +440,7 @@ void ProjectBridge::beginSongExport (const SongExportSettings& settings, std::fu
 void ProjectBridge::finishSongExport (const SongExportResult& result, std::function<void (juce::var)> complete)
 {
     controller.restoreTransportSongRegion();
-    // Reattaching runs audioDeviceAboutToStart, which re-prepares the graph
-    // at the device's own rate.
+    // Reattaching re-prepares the graph at device rate.
     deviceManager.addAudioCallback (&ctx.audioEngine);
     ctx.offlineRenderActive = false;
     songExportRunning = false;
@@ -404,8 +461,7 @@ void ProjectBridge::pushSongExportProgressEvent()
     const int permille = active ? juce::roundToInt (songExporter.getProgress() * 1000.0f) : -1;
     const bool encoding = active && songExporter.isEncoding();
 
-    // Encode flips the phase at a fixed fraction, so the permille alone
-    // already changes whenever the payload would.
+    // Phase flips at a fixed fraction, so permille suffices.
     if (permille == lastSongExportProgressPermille)
         return;
     lastSongExportProgressPermille = permille;
@@ -443,8 +499,7 @@ void ProjectBridge::handleFreezeNode (const juce::Array<juce::var>& args, std::f
         return;
     }
 
-    // Same preparation as an export: a full Stop so arrangement lanes play
-    // the arrangement, and the device's channel count read before detaching.
+    // Same preparation as an export.
     controller.stop();
     ctx.samplePreviewPlayer.stop();
     ctx.pushTransportState();
@@ -544,8 +599,8 @@ void ProjectBridge::maybeAutosave()
     if (! appSettings.isAutosaveEnabled())
         return;
 
-    // Counts 30Hz ticks rather than owning a second juce::Timer — see this
-    // method's own doc comment in ProjectBridge.h.
+    // Counts 30Hz ticks, not a second juce::Timer.
+    // See this method's doc comment in ProjectBridge.h.
     if (++autosaveTicksElapsed < appSettings.getAutosaveIntervalMinutes() * 60 * 30)
         return;
     autosaveTicksElapsed = 0;
@@ -554,12 +609,8 @@ void ProjectBridge::maybeAutosave()
     if (file == juce::File{} || ! controller.isDirty())
         return;
 
-    // Fire-and-forget: autosaveToFile() captures a consistent snapshot
-    // synchronously (cheap) and hands the actual disk write off to a
-    // background thread (potentially slow, on a large project or a slow/
-    // network drive) - see its own doc comment in ProjectController.h. A
-    // failed write logs itself and re-marks the project dirty so the next
-    // tick retries; nothing here needs to react to the outcome directly.
+    // Fire-and-forget: snapshot now, disk write in background.
+    // A failed write re-marks dirty for retry.
     controller.autosaveToFile (file);
 }
 

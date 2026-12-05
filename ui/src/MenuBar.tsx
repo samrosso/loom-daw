@@ -1,26 +1,16 @@
-/**
- * Classic File/Edit/Help menu bar for the Toolbar (App.tsx) — replaces the
- * flat Undo/Redo buttons that used to sit directly in the header and the
- * Save Project…/Open Project… buttons that used to sit in Canvas.tsx's own
- * top-right Panel, plus folds the header's old standalone ⚙ Settings/
- * ⌨ Shortcuts buttons in under File/Help respectively, so every
- * document-/app-level action lives in one place instead of scattered across
- * the header and the canvas overlay.
- *
- * First real usage of `@radix-ui/react-dropdown-menu` in the app — it's been
- * an installed-but-unused dependency since the classic node-editor UX pass
- * (see ContextMenu.tsx's own top comment), which reached for
- * `@radix-ui/react-context-menu` instead for its right-click (not
- * click-to-open) use case. A click-to-open menu bar is exactly the case
- * dropdown-menu is for; styling below mirrors ContextMenu.tsx's
- * Content/Item/Separator classes verbatim so the two menu systems look like
- * one family.
- */
+/** File, Edit and Help menu bar for the Toolbar. */
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useState, type ReactNode } from "react";
 import { useGraphStore } from "@/store";
 import { confirmDialog } from "@/ConfirmDialog";
-import { listExamples } from "@/bridge";
+import {
+  clearRecentProjects,
+  listExamples,
+  listRecentProjects,
+  openRecentProject,
+  type RecentProject,
+} from "@/bridge";
+import { SUB_ALIGN_OFFSET, SUB_SIDE_OFFSET, SubChevron } from "@/ContextMenu";
 
 function MenuButton({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -51,30 +41,32 @@ function MenuItem({
   shortcut,
   onSelect,
   disabled,
+  title,
 }: {
   children: ReactNode;
   shortcut?: string;
   onSelect: () => void;
   disabled?: boolean;
+  title?: string;
 }) {
   return (
     <DropdownMenu.Item
+      title={title}
       disabled={disabled}
       onSelect={onSelect}
-      className="menu-bar__item popup-surface__item"
+      className="context-menu__item popup-surface__item"
     >
-      <span>{children}</span>
-      {shortcut && <span className="menu-bar__shortcut">{shortcut}</span>}
+      <span className="context-menu__text">{children}</span>
+      {shortcut && <span className="context-menu__shortcut">{shortcut}</span>}
     </DropdownMenu.Item>
   );
 }
 
 function MenuSeparator() {
-  return <DropdownMenu.Separator className="menu-bar__separator" />;
+  return <DropdownMenu.Separator className="context-menu__separator" />;
 }
 
-/** File > Examples ▸: the example projects compiled into Loom.exe. The
- *  list never changes while the app runs, so it is fetched once. */
+/** Built-in example projects, fetched once. */
 function ExamplesMenu() {
   const [names, setNames] = useState<string[]>([]);
   useEffect(() => {
@@ -85,14 +77,16 @@ function ExamplesMenu() {
 
   return (
     <DropdownMenu.Sub>
-      <DropdownMenu.SubTrigger className="menu-bar__item menu-bar__sub-trigger popup-surface__item">
-        <span>Examples</span>
-        <span className="menu-bar__shortcut">▸</span>
+      <DropdownMenu.SubTrigger className="context-menu__item context-menu__sub-trigger popup-surface__item">
+        <span className="context-menu__text">Examples</span>
+        <SubChevron />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
         <DropdownMenu.SubContent
           sticky="always"
           collisionPadding={8}
+          sideOffset={SUB_SIDE_OFFSET}
+          alignOffset={SUB_ALIGN_OFFSET}
           className="menu-bar__content popup-surface popup-menu"
         >
           {names.map((name) => (
@@ -106,7 +100,52 @@ function ExamplesMenu() {
   );
 }
 
-/** An example replaces the current project, so ask first, like New Project. */
+/** Refetched each time the File menu opens. */
+function RecentProjectsMenu() {
+  const [projects, setProjects] = useState<RecentProject[]>([]);
+  useEffect(() => {
+    listRecentProjects().then(setProjects, () => setProjects([]));
+  }, []);
+
+  const open = (project: RecentProject) => {
+    void openRecentProject(project.path).then((ok) => {
+      if (!ok) useGraphStore.setState({ lastError: `Could not open ${project.name}.` });
+    });
+  };
+
+  return (
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger
+        disabled={projects.length === 0}
+        className="context-menu__item context-menu__sub-trigger popup-surface__item"
+      >
+        <span className="context-menu__text">Open Recent</span>
+        <SubChevron />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent
+          sticky="always"
+          collisionPadding={8}
+          sideOffset={SUB_SIDE_OFFSET}
+          alignOffset={SUB_ALIGN_OFFSET}
+          className="menu-bar__content menu-bar__content--recent popup-surface popup-menu"
+        >
+          {projects.map((project) => (
+            <MenuItem key={project.path} title={project.path} onSelect={() => open(project)}>
+              {project.name}
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem onSelect={() => void clearRecentProjects().then(() => setProjects([]))}>
+            Clear Recent
+          </MenuItem>
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+
+/** An example replaces the project, so ask first. */
 function confirmOpenExample(name: string) {
   void confirmDialog({
     title: `Open the example ${name}?`,
@@ -164,6 +203,7 @@ export function MenuBar({
         <MenuItem shortcut="Ctrl+O" onSelect={() => void loadProject()}>
           Open Project…
         </MenuItem>
+        <RecentProjectsMenu />
         <ExamplesMenu />
         <MenuSeparator />
         <MenuItem shortcut="Ctrl+E" onSelect={onOpenExportSong}>

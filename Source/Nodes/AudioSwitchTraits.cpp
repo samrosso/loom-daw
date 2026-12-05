@@ -12,36 +12,23 @@ namespace loom
 
 namespace
 {
-// An audio source switcher: MidiSwitch's exact shape (see its case
-// above), crossfading between audio signals instead of passing
-// through one MIDI stream. See GraphTypes.h's NodeKind::AudioSwitch
-// and AudioSwitchProcessor.h. Starts with 2 Audio-In ports plus one
-// fixed Audio Out and one fixed Trigger In (MIDI); the user grows/
-// shrinks the input count explicitly via the "+"/"✕" buttons
-// (GraphModel::addAudioSwitchInput/removeAudioSwitchInput).
-// Mode/Grid-division are ordinary stepped params, same precedent as
-// MidiSwitch's; Rotation steps/Random weights/active-queued input are
-// structured per-input data on audioSwitchRotation/audioSwitchWeights/
-// audioSwitchActiveInput/audioSwitchQueuedInput, pushed via
-// setAudioSwitchState/queueAudioSwitchInput below.
+// Crossfading switcher, see AudioSwitchProcessor.h.
+// Starts with 2 inputs. Schedule state is structured data.
 void buildAudioSwitch (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In 1", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ 2, "Audio In 2", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ AudioSwitchProcessor::audioOutPortId, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-    // Trigger mode's own external advance signal: a fixed,
-    // non-removable port, same role as MidiSwitch's Trigger In.
+    // Fixed Trigger In port.
     d.ports.push_back ({ AudioSwitchProcessor::triggerInPortId, "Trigger In", PortKind::Midi, PortDirection::In, 0 });
     d.params.push_back ({ AudioSwitchProcessor::modeParamId, "Mode", 0.0f, { 0.0f, 3.0f }, true, std::nullopt, true });
-    // Grid is a continuous beat length now; see MidiSwitch's
-    // identical Grid param above for the rationale.
+    // Continuous beat length.
     d.params.push_back ({ AudioSwitchProcessor::gridDivisionParamId, "Grid", 4.0f, { 0.25f, 64.0f }, true, std::nullopt, false });
-    // Crossfade length in ms, 0 = hard cut. See makeFadeParam().
+    // Milliseconds, 0 = hard cut.
     d.params.push_back (AudioSwitchProcessor::makeFadeParam());
 }
 
-// The generic param restore already pushed Mode/Grid. The Rotation/Weights/
-// queued-input schedule is structured state a knob can't represent.
+// Restores the schedule; Mode and Grid are already pushed.
 void restoreAudioSwitch (juce::AudioProcessor& processor, const NodeDescriptor& d, ModulationRouter&)
 {
     auto* audioSwitch = dynamic_cast<AudioSwitchProcessor*> (&processor);
@@ -91,7 +78,7 @@ void loadAudioSwitch (NodeDescriptor& d, const juce::ValueTree& vt)
                         VT::AudioSwitchRotationStepVT, d.audioSwitchRotation,
                         VT::AudioSwitchInputWeightVT, d.audioSwitchWeights);
 
-    // Same Grid migration as MidiSwitch, see reconcileBeatLengthParam.
+    // Same Grid migration as MidiSwitch.
     reconcileBeatLengthParam (d, AudioSwitchProcessor::gridDivisionParamId);
 
     // Steps saved as whole Grid units, before free lengths.
@@ -105,11 +92,8 @@ void writeAudioSwitchBridge (const NodeDescriptor& d, juce::DynamicObject& obj, 
                             d.audioSwitchRotation, d.audioSwitchWeights);
 }
 
-// Mod Clips: AudioSwitch's shape with Control I/O, on the same processor in
-// its Control signal mode (see AudioSwitchProcessor.h). Its traits live here
-// because it has no processor of its own, and every hook below except
-// build/create/restore is AudioSwitch's. Each "Mod In N" is a Control In
-// port plus a hidden param mapped to it, Math's input scheme.
+// ModSwitch: AudioSwitch in Control mode.
+// Only build, create and restore differ.
 void buildModSwitch (NodeDescriptor& d)
 {
     using A = AudioSwitchProcessor;

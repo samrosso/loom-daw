@@ -1,14 +1,7 @@
 /**
- * Arpeggiator - MIDI in, one note per step out. See Source/Nodes/
- * ArpeggiatorProcessor.h. Every setting is an ordinary param: Mode, Rate,
- * Feel, Octaves and Latch as chip rows (each a plain committed setParam,
- * right-click for MIDI Learn), Gate and Swing as the shared ParamKnob so
- * they keep modulation and automation.
- *
- * The step strip at the top is a live overlay slot: one cell per held note
- * (backend order, ascending or press order), the cell the last step played
- * lit in the MIDI port color, and one pip per octave. It reads the
- * arpeggiatorStates live channel and never touches the DOM per step.
+ * Arpeggiator: MIDI in, one note per step out.
+ * The step strip is a live overlay slot.
+ * It reads arpeggiatorStates without touching the DOM.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -49,7 +42,7 @@ function commitParam(nodeId: number, paramId: number, v: number) {
   void graph.setParamValue(nodeId, paramId, v);
 }
 
-// A stepped param as a row of chips; option i writes value `offset + i`.
+// Option i writes value `offset + i`.
 function ChipChoice({
   nodeId,
   param,
@@ -120,13 +113,13 @@ function StepStrip({ nodeId, octaves }: { nodeId: number; octaves: number }) {
         return;
       }
 
-      // Octave pips along the right edge, the playing octave lit.
+      // Octave pips on the right, playing one lit.
       const pipColumn = PIP_SIZE + 4;
       const pipX = box.x + box.w - PIP_SIZE - 2;
       const pipSpan = octaves * PIP_SIZE + (octaves - 1) * 2;
       const pipTop = box.y + (box.h - pipSpan) / 2;
       for (let o = 0; o < octaves; o++) {
-        // Highest octave on top, like a keyboard read bottom-up.
+        // Highest octave on top.
         const y = pipTop + (octaves - 1 - o) * (PIP_SIZE + 2);
         ctx.fillStyle = state && state.step !== -1 && state.octave === o ? PORT_COLORS.midi : tokenColor("neutral-700");
         ctx.fillRect(pipX, y, PIP_SIZE, PIP_SIZE);
@@ -145,7 +138,7 @@ function StepStrip({ nodeId, octaves }: { nodeId: number; octaves: number }) {
         const lit = state !== undefined && (state.step === i || state.step === DISPLAY_CHORD);
         ctx.fillStyle = lit ? PORT_COLORS.midi : idle;
         ctx.fillRect(x, y, cellW, cellH);
-        // Names only where they fit; a crowded strip still shows the step.
+        // Names only where they fit.
         if (cellW >= 20) {
           ctx.fillStyle = lit ? litLabel : label;
           ctx.fillText(pitchName(pitches[i]), x + cellW / 2, y + cellH / 2);

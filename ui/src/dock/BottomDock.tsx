@@ -1,17 +1,9 @@
 /**
- * BottomDock — the one area under the canvas that holds every bottom panel:
- * the open node editor, the Arrangement, the Overview and the MIDI
- * mappings. One tab shows at a time, at one shared height, so the canvas
- * can never be squeezed out by panels stacking up (layout.css gives
- * .app-root__main a minimum height and the dock shrinks first).
+ * The tabbed area holding all bottom panels.
+ * One tab at a time keeps the canvas visible.
  *
- * Header, one 32px row: tabs, then the showing tab's readouts and tools
- * (portaled in through dockSlots.tsx), then the dock's fixed icons. A
- * 20px hint bar at the bottom shows the gestures of whatever is under the
- * pointer (hints.ts).
- *
- * The edited node gets a halo on the main canvas in its signal color, so
- * the editor tab and its node read as one thing.
+ * Header tools are portaled in through dockSlots.tsx.
+ * The hint bar shows gestures for whatever is hovered.
  */
 import { useCallback, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useGraphStore, type DockTab, type EditorPanelKind } from "@/store";
@@ -28,7 +20,7 @@ import { tokenColor } from "@/live/overlay/slotStyle";
 
 const MAX_HEIGHT_RATIO = 0.8;
 
-// What each editor edits, shown after the node's own name on its tab.
+// Type label shown after the node's name.
 const EDITOR_TYPE_LABELS: Record<EditorPanelKind, string> = {
   pianoroll: "Piano Roll",
   sequencer: "Sequencer",
@@ -44,7 +36,7 @@ const FIXED_TABS: { tab: Exclude<DockTab, "editor">; label: string }[] = [
   { tab: "midi", label: "MIDI" },
 ];
 
-/** The color of the signal an editor's node makes: MIDI amber, audio cyan, control purple. */
+/** Signal color of a node: MIDI amber, audio cyan, control purple. */
 export function editorSignalColor(kind: EditorPanelKind): string {
   const family = KIND_FAMILY[kind];
   return family === "neutral" ? tokenColor("neutral-400") : PORT_COLORS[family];
@@ -72,9 +64,7 @@ export function BottomDock() {
   const slots = useMemo<DockSlots>(() => ({ meta: metaEl, tools: toolsEl }), [metaEl, toolsEl]);
   const [hoverHint, setHoverHint] = useState<string | null>(null);
 
-  // Same pointerdown -> window pointermove/pointerup idiom the editors use
-  // for their own drags. CSS keeps the canvas above its minimum whatever
-  // height this asks for.
+  // CSS keeps the canvas above its minimum height.
   const beginResize = useCallback(
     (e: ReactPointerEvent) => {
       e.preventDefault();
@@ -119,12 +109,12 @@ export function BottomDock() {
   return (
     <div
       className={`bottom-dock ${isFullscreen ? "bottom-dock--fullscreen" : ""}`}
-      // An inline height would beat the fullscreen rule, so it is left off there.
+      // Inline height would beat the fullscreen CSS rule.
       style={isFullscreen ? undefined : { flexBasis: height }}
       onPointerOver={onPointerOver}
       onPointerLeave={() => setHoverHint(null)}
     >
-      {/* The edited node's halo on the main canvas (Canvas.tsx's .canvas). */}
+      {/* Edited node's halo, targeting Canvas.tsx's .canvas. */}
       {openEditor && tab === "editor" && (
         <style>{`.canvas .react-flow__node[data-id="${openEditor.nodeId}"] { --loom-editing-color: ${editorColor}; outline: 1px solid var(--loom-editing-color); outline-offset: 3px; border-radius: 3px; box-shadow: 0 0 18px -6px var(--loom-editing-color); }`}</style>
       )}
@@ -147,7 +137,7 @@ export function BottomDock() {
             >
               <span className="bottom-dock__signal" style={{ background: editorColor }} />
               <span className="bottom-dock__tab-name">{editorName}</span>
-              {/* A node still under its default name says its type already. */}
+              {/* Default names already say the type. */}
               {editorName.toLowerCase() !== EDITOR_TYPE_LABELS[openEditor.kind].toLowerCase() && (
                 <span className="bottom-dock__tab-type">{EDITOR_TYPE_LABELS[openEditor.kind]}</span>
               )}

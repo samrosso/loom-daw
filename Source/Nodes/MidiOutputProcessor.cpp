@@ -19,22 +19,18 @@ constexpr juce::uint8 statusClock = 0xF8;
 constexpr juce::uint8 statusSongPosition = 0xF2;
 constexpr juce::uint8 statusSysexStart = 0xF0;
 
-// Bounds the per-block tick walk. 24 ticks a beat at 999 BPM is ~400 a
-// second, so even a 100 ms block holds about 40.
+// Bounds the per-block tick walk.
 constexpr int maxTicksPerBlock = 256;
 
-// How far behind real time the running block clock may fall before it is
-// re-anchored. Wider than ordinary device callback jitter, so jitter alone
-// never resets the spacing. See the timing DESIGN NOTE.
+// Re-anchor lag, wider than callback jitter.
 constexpr double maxLagMs = 20.0;
 
-// Highest 16th a Song Position Pointer can name (14 bits).
+// 14-bit Song Position Pointer maximum.
 constexpr int64_t maxSongPosition = 16383;
 
 constexpr double ppqEpsilon = 1.0e-9;
 
-// Message thread only: which nodes have each device open, for the sharing
-// DESIGN NOTE.
+// Message thread: nodes holding each device open.
 std::map<juce::String, std::vector<MidiOutputProcessor*>>& openers()
 {
     static std::map<juce::String, std::vector<MidiOutputProcessor*>> map;
@@ -42,18 +38,15 @@ std::map<juce::String, std::vector<MidiOutputProcessor*>>& openers()
 }
 } // namespace
 
-// The one background thread every node's device open runs on, see the
-// "opening off the message thread" DESIGN NOTE. One thread, so opens of the
-// same device never race each other. Shared by every live node through a
-// SharedResourcePointer, so it exists only while a MIDI Output node does.
+// One thread for all opens, so they never race.
+// Exists only while MIDI Output nodes do.
 struct MidiOutputProcessor::OpenPool
 {
     juce::ThreadPool pool { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Loom MIDI Open") };
 };
 
-// Drains the ring, holds each message until its time, sends it. Polls every
-// millisecond, see the "audio thread to device" DESIGN NOTE. Allocation is
-// fine here: this is an ordinary thread.
+// Sends ring messages at their times, polling each ms.
+// Allocation is fine on this thread.
 class MidiOutputProcessor::SenderThread final : public juce::Thread
 {
 public:
@@ -93,8 +86,7 @@ public:
                     take (scope.startIndex2 + i);
             }
 
-            // Head-of-line, so the order processBlock queued is the order
-            // sent even when a re-anchor stepped a time backwards.
+            // Head of line preserves queue order.
             const double now = juce::Time::getMillisecondCounterHiRes();
             while (head < pending.size() && pending[head].entry.timeMs <= now)
             {
@@ -130,9 +122,8 @@ private:
 
 std::vector<juce::MidiMessage> MidiOutputProcessor::closeMessages (const SoundingState& state, bool shared)
 {
-    // Exact releases of what this node left held. A device nobody else has
-    // open also gets the channel-wide Sustain Off and All Notes Off below,
-    // which cover the pedals, so only a shared one needs them per channel.
+    // Release held notes. Unshared devices also get
+    // channel-wide Sustain and Notes Off.
     std::vector<juce::MidiMessage> out;
     state.forEachRelease ([&] (const juce::MidiMessage& m) { out.push_back (m); },
                           { /* pedals */ shared, /* bend */ true });
@@ -224,8 +215,7 @@ void MidiOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     const bool open = outputOpen.load (std::memory_order_acquire);
 
-    // See the SysEx DESIGN NOTE. A running clock still gets its Stop, so the
-    // external gear doesn't sit waiting for ticks.
+    // A running clock still gets its Stop.
     if (isNonRealtime() || numSamples <= 0)
     {
         if (open && clockRunning)
@@ -240,9 +230,7 @@ void MidiOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     scratch.clear();
 
-    // Input first: the stop panic reads the held-note table these update.
-    // Longer messages never become a juce::MidiMessage here, since one past
-    // eight bytes allocates.
+    // Input first. Over 8 bytes would allocate.
     for (const auto metadata : midi)
         if (metadata.numBytes <= 3)
             addChannelVoice (metadata.getMessage(), juce::jlimit (0, numSamples - 1, metadata.samplePosition));
@@ -254,9 +242,7 @@ void MidiOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         const double msPerSample = 1000.0 / currentSampleRate;
 
-        // SysEx never enters the scratch (a long one would make the
-        // MidiBuffer grow on the audio thread). It is merged back in here,
-        // straight from the input, at its own sample position.
+        // SysEx bypasses the scratch to avoid growth.
         auto sysex = midi.cbegin();
         const auto sysexEnd = midi.cend();
         const auto nextSysex = [&]
@@ -289,8 +275,7 @@ void MidiOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 double MidiOutputProcessor::blockStartMs (int numSamples) noexcept
 {
-    // See the timing DESIGN NOTE. getMillisecondCounterHiRes reads the
-    // performance counter, no kernel call; AudioWorkerPool reads it too.
+    // Performance counter read, no kernel call.
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (! haveBlockClock || nextBlockMs < now - maxLagMs || nextBlockMs > now + maxLeadMs)
     {
@@ -315,7 +300,7 @@ void MidiOutputProcessor::addChannelVoice (const juce::MidiMessage& message, int
     const juce::uint8 status = bytes[0];
     if (status >= 0x80 && status < 0xF0)
     {
-        // See the Channel DESIGN NOTE.
+        // Channel override.
         const int inChannel = status & 0x0F;
         const int type = status & 0xF0;
         const int forced = channel.load (std::memory_order_relaxed);
@@ -363,7 +348,7 @@ void MidiOutputProcessor::addPanic (int sample) noexcept
         }
     }
 
-    // See the sharing DESIGN NOTE: a shared device gets nothing channel-wide.
+    // A shared device gets nothing channel-wide.
     const bool shared = deviceShared.load (std::memory_order_relaxed);
     for (int ch = 0; ch < 16; ++ch)
     {
@@ -403,7 +388,7 @@ void MidiOutputProcessor::handleTransport (const juce::Optional<juce::AudioPlayH
         addPanic (0);
     wasPlaying = playing;
 
-    // See the Clock DESIGN NOTE.
+    // Clock output.
     const bool shouldClock = playing && clockEnabled.load (std::memory_order_relaxed)
                              && outputOpen.load (std::memory_order_relaxed);
     if (! shouldClock)
@@ -426,7 +411,7 @@ void MidiOutputProcessor::handleTransport (const juce::Optional<juce::AudioPlayH
         }
         else
         {
-            // The 16th about to come, so the first tick lands on time.
+            // Next 16th, so the first tick is on time.
             const auto sixteenth = juce::jmin (maxSongPosition, (int64_t) std::ceil (ppq * 4.0 - ppqEpsilon));
             const juce::uint8 pointer[3] { statusSongPosition, (juce::uint8) (sixteenth & 0x7F),
                                            (juce::uint8) ((sixteenth >> 7) & 0x7F) };
@@ -442,8 +427,7 @@ void MidiOutputProcessor::handleTransport (const juce::Optional<juce::AudioPlayH
 
 void MidiOutputProcessor::addClockTicks (double ppq0, double beatsPerSample, int numSamples) noexcept
 {
-    // A play head that moved back or stalled without a jump would otherwise
-    // replay a burst of old ticks.
+    // A backward or stalled head would replay ticks.
     const auto firstDue = (int64_t) std::ceil (ppq0 * clocksPerBeat - ppqEpsilon);
     if (nextTick < firstDue - 1)
         nextTick = firstDue;
@@ -482,8 +466,7 @@ void MidiOutputProcessor::push (const juce::uint8* data, int size, double timeMs
 
 void MidiOutputProcessor::pushSysex (const juce::uint8* data, int size, double timeMs) noexcept
 {
-    // Both rings must have room, or neither is written: the reader takes a
-    // header's bytes from the SysEx ring as it reads the header.
+    // Need room in both rings, or write neither.
     if (size <= 0 || size > sysexFifo.getFreeSpace() || fifo.getFreeSpace() < 1)
         return;
 
@@ -556,8 +539,7 @@ int MidiOutputProcessor::countOpenersOf (const juce::String& identifier)
 
 void MidiOutputProcessor::setDevice (const juce::String& identifier, std::function<void (OpenOutcome)> onDone)
 {
-    // Recorded even when the open fails, so ProjectController::
-    // refreshMidiOutputDevices() can open it once the hardware appears.
+    // Remember failed opens for hot-plug retry.
     desiredDeviceIdentifier = identifier;
 
     if (identifier.isEmpty())
@@ -590,9 +572,7 @@ void MidiOutputProcessor::setDevice (const juce::String& identifier, std::functi
     const auto generation = ++openGeneration;
     std::weak_ptr<int> alive = lifeToken;
 
-    // callAsync needs a copyable function, hence the shared holder. A
-    // dropped result closes its device wherever the holder dies: on the
-    // message thread, or on the job thread if no message loop is left.
+    // callAsync needs copyable, hence the holder.
     struct Opened { std::unique_ptr<juce::MidiOutput> output; };
 
     openPool->pool.addJob ([this, open = std::move (open), alive, generation, identifier, onDone = std::move (onDone)]
@@ -602,8 +582,7 @@ void MidiOutputProcessor::setDevice (const juce::String& identifier, std::functi
 
         juce::MessageManager::callAsync ([this, opened, alive, generation, identifier, onDone]
         {
-            // A dead node or a newer setDevice()/close: drop the result.
-            // `this` is touched only after the liveness check.
+            // Drop stale results. Check liveness before `this`.
             if (alive.expired() || generation != openGeneration)
             {
                 if (onDone)
@@ -631,8 +610,7 @@ void MidiOutputProcessor::installOutput (std::unique_ptr<juce::MidiOutput> outpu
 {
     midiOutput = std::move (output);
 
-    // Anything queued before this device is stale. The sender is stopped,
-    // so the message thread is the rings' only reader here.
+    // Discard stale queued data; sender is stopped.
     fifo.read (fifo.getNumReady());
     sysexFifo.read (sysexFifo.getNumReady());
     sounding.reset();

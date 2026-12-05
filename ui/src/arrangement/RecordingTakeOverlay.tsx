@@ -1,13 +1,9 @@
 /**
- * Automation record (the removed spec 2026-11-07-automation-record-design (git history)): an open take drawn live over its lane in red, and the
- * provisional lane row a knob or Clips node with no lane yet shows until
- * its commit.
+ * Draws open automation takes live, in red.
+ * Includes provisional rows for knobs without a lane.
  *
- * The points live in liveStore's recordingTakes channel (store.ts
- * accumulates the arrangement-recording push there), and the overlay draws
- * them imperatively in useLiveFrame, so a run costs no React render per
- * tick, per conventions.md's ~30Hz rule. A held latch draws flat from its
- * last point to the playhead, which is what the commit writes.
+ * Points come from liveStore recordingTakes, drawn imperatively.
+ * A held latch draws flat to the playhead, as committed.
  */
 import { useEffect, useRef } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -68,7 +64,7 @@ export function RecordingTakeOverlay({
         return;
       }
 
-      // Switch take: one block per input run, a gap for Off or Stop.
+      // Switch take: Off or Stop leaves a gap.
       let d = "";
       const changes = take.changes;
       for (let i = 0; i < changes.length; i++) {
@@ -92,7 +88,7 @@ export function RecordingTakeOverlay({
   );
 }
 
-/** A lane row for a take whose knob or Clips node has no lane until its commit. */
+/** Row for a take with no lane yet. */
 export function ProvisionalLaneRow({
   laneKey,
   kind,

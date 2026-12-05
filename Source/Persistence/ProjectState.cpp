@@ -41,11 +41,7 @@ namespace loom
 
 namespace
 {
-    // Shared by nodeDescriptorToVT() below and ProjectState::
-    // appendPortAndParam() — the mixer-growth path needs to build the exact
-    // same Port/Param child shape without going through a full node
-    // rebuild. `undoManager` is nullptr here (construction off-tree is
-    // never itself undoable, per the comment below) regardless of caller.
+    // Also used by the mixer growth path. No undo off-tree.
     juce::ValueTree portDescriptorToVT (const PortDescriptor& port)
     {
         juce::ValueTree pvt { VT::Port };
@@ -57,8 +53,6 @@ namespace
         return pvt;
     }
 
-    // M11: mirrors portDescriptorToVT's precedent for PluginBusDescriptor —
-    // shared by nodeDescriptorToVT() and ProjectState::setNodePorts().
     juce::ValueTree pluginBusDescriptorToVT (const PluginBusDescriptor& bus)
     {
         juce::ValueTree bvt { VT::Bus };
@@ -95,13 +89,7 @@ namespace
         return pvt;
     }
 
-    // Button Macro node: ProjectState::setNodePortsAndParamsImpl's exact
-    // analogue for a node whose "second list" is ButtonMacroButton entries
-    // rather than ParamDescriptors — see ProjectState.h's
-    // setNodePortsAndButtonMacroButtons for why this needs to replace both
-    // the Port and ButtonMacroButton child lists atomically. Kept as a
-    // free function (not a member, unlike setNodePortsAndParamsImpl) — out
-    // of this task's scope.
+    // Replaces the Port and ButtonMacroButton lists together.
     void setNodePortsAndButtonMacroButtonsImpl (juce::ValueTree& tree, juce::UndoManager& undoManager, NodeId nodeId,
                                                 const std::vector<PortDescriptor>& ports,
                                                 const std::vector<ButtonMacroButton>& buttons)
@@ -135,11 +123,7 @@ namespace
         }
     }
 
-    // §3.1's own example writes tree mutations through the UndoManager even
-    // for children constructed off-tree (setProperty on a not-yet-appended
-    // ValueTree is a no-op for undo purposes either way) — passing nullptr
-    // here for the initial build-up keeps construction itself off the undo
-    // stack; only the appendChild() that attaches it to `tree` is undoable.
+    // Built off-tree without undo. Only appendChild() is undoable.
     juce::ValueTree nodeDescriptorToVT (const NodeDescriptor& d)
     {
         juce::ValueTree vt { VT::Node };
@@ -148,40 +132,20 @@ namespace
         vt.setProperty (VT::x, static_cast<double> (d.canvasPosition.x), nullptr);
         vt.setProperty (VT::y, static_cast<double> (d.canvasPosition.y), nullptr);
 
-        // Node grouping: meaningful for every kind, not just one, so
-        // written whenever non-root rather than gated on d.kind — mirrors
-        // Edge::fromNode/toNode's own "0 = none" sentinel-default
-        // convention rather than the doubly-guarded samplePath style below.
+        // Properties below are written only when set.
         if (d.parentGroupId != invalidNodeId)
             vt.setProperty (VT::parentGroupId, static_cast<int64_t> (d.parentGroupId), nullptr);
 
-        // Generic node rename: meaningful for every kind now, not just
-        // Group/Macro (see NodeDescriptor::name's own comment) — written
-        // whenever non-empty, mirroring pluginIdentifier/samplePath's own
-        // "only when set" convention below. An empty name round-trips to
-        // empty either way (a missing property reads back as the same
-        // default-constructed juce::String an explicit empty one would), so
-        // there's no need to write it unconditionally the way the old
-        // Group/Macro-only gate did.
         if (d.name.isNotEmpty())
             vt.setProperty (VT::groupName, d.name, nullptr);
 
-        // Node background color: any kind, same "only when non-empty"
-        // convention as the rename just above.
         if (d.nodeColor.isNotEmpty())
             vt.setProperty (VT::nodeColor, d.nodeColor, nullptr);
 
-        // Editor panel view state, any kind, opaque to the backend. Same
-        // "only when non-empty" convention.
+        // Editor view state is opaque to the backend.
         if (d.editorView.isNotEmpty())
             vt.setProperty (VT::editorView, d.editorView, nullptr);
 
-        // Overview panel: written only when true, so an existing project
-        // file that never uses the feature gains no new properties at all —
-        // same "only when set" convention pluginIdentifier/samplePath below
-        // already follow. ovx/ovy are meaningless while inOverview is false,
-        // so they ride along inside the same guard rather than each getting
-        // their own.
         if (d.inOverview)
         {
             vt.setProperty (VT::inOverview, true, nullptr);
@@ -199,10 +163,7 @@ namespace
             if (d.audioThreadOnly)
                 vt.setProperty (VT::audioThreadOnly, true, nullptr);
 
-            // M8, §7: juce::var's MemoryBlock constructor plus ValueTree's
-            // own XML writer (juce_NamedValueSet.cpp) base64-encodes this
-            // automatically, so toXmlString()/fromXml() round-trip it like
-            // any other property with no bespoke encoding needed here.
+            // ValueTree's XML writer base64-encodes this itself.
             if (d.pluginState.getSize() > 0)
                 vt.setProperty (VT::pluginState, d.pluginState, nullptr);
         }
@@ -227,14 +188,10 @@ namespace
         for (const auto& param : d.params)
             vt.appendChild (paramDescriptorToVT (param), nullptr);
 
-        // M11: only meaningful for NodeKind::PluginInstance, and only when
-        // the plugin declares more than its main input bus — see
-        // PluginBusDescriptor's own comment.
         for (const auto& bus : d.pluginInputBuses)
             vt.appendChild (pluginBusDescriptorToVT (bus), nullptr);
 
-        // Kind-specific state (patterns, curves, sections, switch schedules,
-        // sizes...): the kind's own saveState hook, see NodeKindTraits.
+        // Kind-specific state: the kind's saveState hook.
         if (const auto save = nodeKindTraits (d.kind).saveState)
             save (d, vt);
 
@@ -249,7 +206,6 @@ namespace
         d.canvasPosition.x = static_cast<float> (static_cast<double> (vt.getProperty (VT::x)));
         d.canvasPosition.y = static_cast<float> (static_cast<double> (vt.getProperty (VT::y)));
 
-        // 0 already is invalidNodeId — no hasProperty branch needed.
         d.parentGroupId = static_cast<NodeId> (static_cast<int64_t> (vt.getProperty (VT::parentGroupId, 0)));
 
         if (vt.hasProperty (VT::groupName))
@@ -261,10 +217,6 @@ namespace
         if (vt.hasProperty (VT::editorView))
             d.editorView = vt.getProperty (VT::editorView).toString();
 
-        // Overview panel: absent means "not referenced" (an older project
-        // file with no Overview properties at all loads with inOverview ==
-        // false everywhere), same default-construction-covers-it precedent
-        // parentGroupId's 0-sentinel above relies on.
         d.inOverview = static_cast<bool> (vt.getProperty (VT::inOverview, false));
         if (d.inOverview)
         {
@@ -281,10 +233,7 @@ namespace
             d.sandboxed = static_cast<bool> (vt.getProperty (VT::pluginSandboxed, false));
             d.audioThreadOnly = static_cast<bool> (vt.getProperty (VT::audioThreadOnly, false));
 
-            // Named local rather than an inline temporary: var::getBinaryData()
-            // returns a pointer into the var's own storage, only valid for
-            // that var's lifetime (see its doc comment) - stateVar has to
-            // outlive the getBinaryData() call and the copy below.
+            // Named: getBinaryData() points into this var's storage.
             const auto stateVar = vt.getProperty (VT::pluginState);
             if (auto* mb = stateVar.getBinaryData())
                 d.pluginState = *mb;
@@ -311,35 +260,11 @@ namespace
                 port.direction = static_cast<PortDirection> (static_cast<int> (child.getProperty (VT::portDirection)));
                 port.channels = static_cast<int> (child.getProperty (VT::portChannels, 2));
 
-                // Not persisted (no VT::portSumsWiderSources property) -
-                // same "derived, not a second source of truth" reasoning as
-                // controlRangeMin/Max just below: re-derived from the
-                // owning node's own kind + this port's own id rather than
-                // round-tripped, so an old save file predating this field
-                // (or any node whose descriptor is rebuilt via this
-                // generic Port loop, undo/redo included) still ends up
-                // with the SAME PortDescriptor::sumsWiderSources value a
-                // freshly-built one would get from ProjectController::
-                // buildDescriptor. Without this re-derivation, the very
-                // next undo/redo or project reload after connecting
-                // something into FM In would silently revert it back to
-                // plain channel-0 truncation - loadInto() is the general
-                // resync path both share, not just project-file load.
-                //
-                // The decision itself lives in ONE place, the kind's
-                // NodeKindTraits::sumsWiderSourcesPort, shared verbatim with
-                // buildDescriptor - this used to re-spell "Oscillator's
-                // port 3" independently here, which meant a future second
-                // opt-in port would have worked in-session and silently
-                // reverted on the next load or undo.
+                // Derived, not persisted. loadInto() also serves undo and redo.
+                // Without it a reload truncates to channel 0.
                 port.sumsWiderSources = portSumsWiderSources (d.kind, port.id);
 
-                // Not persisted (no VT::portControlRangeMin/Max property) -
-                // fully derived from the owning node's own kind (d.kind, read
-                // above), same "derived, not a second source of truth"
-                // precedent ParamDescriptor::logarithmic's own recompute
-                // (applyDerivedParamFlags, after this loop) established. See PortDescriptor::
-                // controlRangeMin/Max's own comment.
+                // Derived from the node kind, not persisted.
                 const auto controlRange = controlSourceRange (d.kind, port.id);
                 port.controlRangeMin = controlRange.getStart();
                 port.controlRangeMax = controlRange.getEnd();
@@ -353,13 +278,7 @@ namespace
                 param.name = child.getProperty (VT::paramName).toString();
 
                 param.defaultValue = static_cast<float> (static_cast<double> (child.getProperty (VT::paramDefault, 0.0)));
-                // Falls back to paramDefault (the *current* value at save
-                // time - see ParamDescriptor::defaultValue's own comment) for
-                // a project saved before paramReset existed - degraded (a
-                // double-click reset lands wherever the knob happened to be
-                // when that old project was last saved, not the param's real
-                // factory default) but harmless, and self-heals the next
-                // time that project is saved.
+                // Old saves lack paramReset: use the saved value.
                 param.resetValue = static_cast<float> (static_cast<double> (child.getProperty (VT::paramReset, child.getProperty (VT::paramDefault, 0.0))));
                 const auto rangeStart = static_cast<float> (static_cast<double> (child.getProperty (VT::paramRangeStart, 0.0)));
                 const auto rangeEnd = static_cast<float> (static_cast<double> (child.getProperty (VT::paramRangeEnd, 1.0)));
@@ -391,25 +310,16 @@ namespace
             }
         }
 
-        // Kind-specific state, then migrations that reconcile an older save
-        // to current code: the kind's own loadState hook, see NodeKindTraits.
+        // Kind-specific state and migrations: the loadState hook.
         if (const auto load = nodeKindTraits (d.kind).loadState)
             load (d, vt);
 
-        // Not persisted: ParamDescriptor::logarithmic is derived from name/
-        // range plus the kind's own rule (Macro and plugin params never take
-        // the name heuristic; Envelope's Sustain follows its toggle), the
-        // same derivation a freshly built node gets.
+        // ParamDescriptor::logarithmic is derived, not persisted.
         applyDerivedParamFlags (d);
 
         return d;
     }
 
-    // Group presets: the same off-tree-construction precedent
-    // nodeDescriptorToVT() sets (§3.1's own example — setProperty on a
-    // not-yet-appended ValueTree is a no-op for undo purposes either way),
-    // for a single Edge — shared by connectImpl() below and
-    // ProjectState::edgeToValueTree()'s public wrapper.
     juce::ValueTree edgeToVT (const Edge& e)
     {
         juce::ValueTree vt { VT::Edge };
@@ -423,8 +333,6 @@ namespace
         return vt;
     }
 
-    // Group presets: edgeToVT()'s inverse — shared with
-    // ProjectState::edgeFromValueTree()'s public wrapper.
     Edge edgeFromVT (const juce::ValueTree& vt)
     {
         Edge e;
@@ -438,11 +346,7 @@ namespace
         return e;
     }
 
-    // Node grouping: shared by ProjectState::removeGroupExposedParam()/
-    // removeGroupExposedParamNoTransaction() — removes the mirror Param
-    // child (`mirrorParamId`) from `groupNodeId` and clears
-    // paramExposedToGroup on the source param's own Param child
-    // (`sourceNodeId`/`sourceParamId`).
+    // Drops the mirror and clears the source's exposed flag.
     void removeGroupExposedParamImpl (juce::ValueTree& tree, juce::UndoManager& undoManager, NodeId groupNodeId,
                                       uint32_t mirrorParamId, NodeId sourceNodeId, uint32_t sourceParamId)
     {
@@ -488,17 +392,7 @@ namespace
         }
     }
 
-    // Shared by ProjectState::setMidiSwitchState()/setMidiSwitchStateNoTransaction()
-    // — the wholesale Rotation/Weights child replace, factored out so the
-    // two public methods differ only in whether they open their own
-    // transaction (see setMidiSwitchStateNoTransaction's own doc comment in
-    // ProjectState.h for why a no-transaction variant is needed at all).
-    // Mode/grid-division ride as ordinary Param children — GraphModel::
-    // setParam's own restore-and-persist path already covers those (see
-    // ProjectController::buildDescriptor's NodeKind::MidiSwitch case), so
-    // this only owns the structured fields a Param can't represent, both
-    // rebuilt wholesale, same "no meaningful diff, just replace" rationale
-    // setMidiNotes uses for a pattern edit.
+    // Replaces Rotation and Weights. Mode and grid are Params.
     void setMidiSwitchStateImpl (juce::ValueTree& tree, juce::UndoManager& undoManager, NodeId nodeId,
                                  const std::vector<MidiSwitchRotationStep>& rotation,
                                  const std::vector<MidiSwitchInputWeight>& weights)
@@ -537,9 +431,6 @@ namespace
         }
     }
 
-    // AudioSwitch: setMidiSwitchStateImpl's exact analogue, distinct
-    // element-type identifiers, same leaf property names, same "no
-    // meaningful diff, just replace" rationale.
     void setAudioSwitchStateImpl (juce::ValueTree& tree, juce::UndoManager& undoManager, NodeId nodeId,
                                   const std::vector<AudioSwitchRotationStep>& rotation,
                                   const std::vector<AudioSwitchInputWeight>& weights)
@@ -578,12 +469,7 @@ namespace
         }
     }
 
-    // Shared by ProjectState::setAudioLoopTracks()/
-    // setAudioLoopTracksNoTransaction() — rebuilds the node's whole
-    // AudioLoopTrack/AudioLoopClip child list from scratch, same "no
-    // meaningful diff, just replace" rationale setMidiNotes uses for a
-    // pattern edit, generalized one level deeper (tracks of clips rather
-    // than a flat note list).
+    // Rebuilds the whole track and clip list. No diffing.
     void setAudioLoopTracksImpl (juce::ValueTree& tree, juce::UndoManager& undoManager, NodeId nodeId,
                                  const std::vector<AudioLoopTrackDescriptor>& tracks, double loopLengthBeats)
     {
@@ -607,9 +493,6 @@ namespace
         }
     }
 
-    // Resampler node design: setAudioLoopTracksImpl's exact analogue, one
-    // level shallower (a flat section list, no nested children per
-    // section).
     void setResamplerSectionsImpl (juce::ValueTree& tree, juce::UndoManager& undoManager, NodeId nodeId,
                                    const std::vector<ResamplerSection>& sections, int selectedSection)
     {
@@ -701,7 +584,7 @@ void ProjectState::setParamImpl (NodeId nodeId, uint32_t paramId, float value)
         return;
 
     auto child = it->second;
-    // View state (isViewStateParam) is saved but never undo-tracked.
+    // View state is saved but never undo-tracked.
     const auto kind = static_cast<NodeKind> (static_cast<int> (child.getProperty (VT::kind)));
     auto* undo = isViewStateParam (kind, paramId) ? nullptr : &undoManager;
     for (auto paramChild : child)
@@ -742,12 +625,8 @@ void ProjectState::removeNodeImpl (NodeId id)
         nodeIndex.erase (it);
     }
 
-    // Orphaned edges left behind by the removed node would fail
-    // GraphModel::restoreEdge()'s node-existence check on the next
-    // loadInto() - drop them here so the tree never holds a dangling edge.
-    // Still a full scan: finding "every edge referencing this node" needs
-    // a reverse node->edges index, out of this task's scope (only a
-    // forward id->tree lookup was asked for).
+    // Drop edges too, or restoreEdge() fails on next load.
+    // Full scan: there is no node-to-edges index.
     for (int i = tree.getNumChildren() - 1; i >= 0; --i)
     {
         if (auto child = tree.getChild (i); child.getType() == VT::Edge)
@@ -774,10 +653,7 @@ void ProjectState::setNodePortsImpl (NodeId nodeId, const std::vector<PortDescri
 
     auto child = it->second;
 
-    // Drop every existing Port/Bus child, then re-add - this replaces the
-    // list wholesale rather than diffing it, matching GraphModel::
-    // setNodePorts's own "the caller already re-derived the whole thing"
-    // contract.
+    // Replaces the Port and Bus lists wholesale.
     for (int c = child.getNumChildren(); --c >= 0;)
     {
         const auto childType = child.getChild (c).getType();
@@ -841,8 +717,7 @@ int ProjectState::dropDuplicateNodeChildren()
     std::unordered_set<NodeId> seen;
     int dropped = 0;
 
-    // Back to front, so the LAST child of a repeated id is the one `seen`
-    // records first and therefore the one that survives.
+    // Back to front, so the last duplicate survives.
     for (int i = tree.getNumChildren() - 1; i >= 0; --i)
     {
         const auto child = tree.getChild (i);
@@ -852,9 +727,7 @@ int ProjectState::dropDuplicateNodeChildren()
         const auto id = static_cast<NodeId> (static_cast<int64_t> (child.getProperty (VT::id)));
         if (! seen.insert (id).second)
         {
-            // nullptr, not &undoManager: this is a repair of what was just
-            // read off disk, not a user edit, and must never be undoable
-            // back into the corrupt state that crashes on the next open.
+            // No undo: it would restore a state that crashes.
             tree.removeChild (i, nullptr);
             ++dropped;
         }
@@ -881,12 +754,8 @@ void ProjectState::beginUndoStepOrJoinNodeAdd (NodeId id)
 void ProjectState::addNode (const NodeDescriptor& d)
 {
     undoManager.beginNewTransaction (addNodeStepName (d.id));
-    // A node's id may already be in the tree here even though the caller
-    // means "create it": ProjectController's duplicate/preset paths run
-    // loadSample() on the fresh id first, and loadSample()'s own
-    // replaceNode() appends a mid-flight child for it. Detaching first is
-    // what makes the mirror pass that follows land as ONE child rather than
-    // a second one - see detachNodeChildren()'s own comment.
+    // The id may already exist: loadSample() can add it first.
+    // Detach so only one child remains.
     detachNodeChildren (d.id);
     auto vt = nodeDescriptorToVT (d);
     nodeIndex[d.id] = vt;
@@ -895,8 +764,6 @@ void ProjectState::addNode (const NodeDescriptor& d)
 
 void ProjectState::appendNode (const NodeDescriptor& d)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     detachNodeChildren (d.id);
     auto vt = nodeDescriptorToVT (d);
     nodeIndex[d.id] = vt;
@@ -925,8 +792,6 @@ void ProjectState::removeNode (NodeId id)
 
 void ProjectState::removeNodeNoTransaction (NodeId id)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     removeNodeImpl (id);
 }
 
@@ -940,8 +805,6 @@ void ProjectState::connect (EdgeId edgeId, NodeId from, PortId fromPort, NodeId 
 void ProjectState::connectNoTransaction (EdgeId edgeId, NodeId from, PortId fromPort, NodeId to, PortId toPort,
                                           float amount, bool unipolar)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     connectImpl (edgeId, from, fromPort, to, toPort, amount, unipolar);
 }
 
@@ -953,15 +816,12 @@ void ProjectState::disconnect (EdgeId edgeId)
 
 void ProjectState::disconnectNoTransaction (EdgeId edgeId)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     disconnectImpl (edgeId);
 }
 
 void ProjectState::setParam (NodeId nodeId, uint32_t paramId, float value)
 {
-    // A view-state write opens no transaction: it would only cut the
-    // current one short and add nothing to it.
+    // A transaction here would only cut the current one short.
     if (! isViewStateParamOf (nodeId, paramId))
         undoManager.beginNewTransaction();
     setParamImpl (nodeId, paramId, value);
@@ -969,8 +829,6 @@ void ProjectState::setParam (NodeId nodeId, uint32_t paramId, float value)
 
 void ProjectState::setParamNoTransaction (NodeId nodeId, uint32_t paramId, float value)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     setParamImpl (nodeId, paramId, value);
 }
 
@@ -1124,8 +982,6 @@ void ProjectState::removeGroupExposedParam (NodeId groupNodeId, uint32_t mirrorP
 void ProjectState::removeGroupExposedParamNoTransaction (NodeId groupNodeId, uint32_t mirrorParamId,
                                                           NodeId sourceNodeId, uint32_t sourceParamId)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     removeGroupExposedParamImpl (tree, undoManager, groupNodeId, mirrorParamId, sourceNodeId, sourceParamId);
 }
 
@@ -1194,8 +1050,6 @@ void ProjectState::setNodePortsAndButtonMacroButtons (NodeId nodeId, const std::
 void ProjectState::setNodePortsNoTransaction (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                               const std::vector<PluginBusDescriptor>& buses)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     setNodePortsImpl (nodeId, ports, buses);
 }
 
@@ -1221,8 +1075,6 @@ void ProjectState::setMidiNotes (NodeId nodeId, const std::vector<MidiNoteDescri
 
 void ProjectState::setMidiNotesNoTransaction (NodeId nodeId, const std::vector<MidiNoteDescriptor>& notes, double patternLengthBeats)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     setMidiNotesImpl (nodeId, notes, patternLengthBeats);
 }
 
@@ -1249,10 +1101,6 @@ void ProjectState::setMidiNotesImpl (NodeId nodeId, const std::vector<MidiNoteDe
             || static_cast<NodeId> (static_cast<int64_t> (child.getProperty (VT::id))) != nodeId)
             continue;
 
-        // Rebuilt from scratch rather than diffed in place — same rationale
-        // as saveFrom()'s own node/edge rebuild: a pattern edit replaces the
-        // whole note list, there's no meaningful "which note changed" to
-        // diff against.
         for (int c = child.getNumChildren() - 1; c >= 0; --c)
             if (child.getChild (c).getType() == VT::MidiNote)
                 child.removeChild (c, &undoManager);
@@ -1294,8 +1142,6 @@ void ProjectState::setCurveLfoPoints (NodeId nodeId, const std::vector<CurveLfoP
             || static_cast<NodeId> (static_cast<int64_t> (child.getProperty (VT::id))) != nodeId)
             continue;
 
-        // Rebuilt from scratch rather than diffed in place - same
-        // rationale as setMidiNotes just above.
         for (int c = child.getNumChildren() - 1; c >= 0; --c)
             if (child.getChild (c).getType() == VT::CurvePoint)
                 child.removeChild (c, &undoManager);
@@ -1324,8 +1170,6 @@ void ProjectState::setOscillatorWaveform (NodeId nodeId, const std::vector<Curve
             || static_cast<NodeId> (static_cast<int64_t> (child.getProperty (VT::id))) != nodeId)
             continue;
 
-        // Wipe-and-rebuild the OscWavePoint children, same rationale as
-        // setCurveLfoPoints / setMidiNotes just above.
         for (int c = child.getNumChildren() - 1; c >= 0; --c)
             if (child.getChild (c).getType() == VT::OscWavePoint)
                 child.removeChild (c, &undoManager);
@@ -1355,8 +1199,6 @@ void ProjectState::setMidiSwitchStateNoTransaction (NodeId nodeId, MidiSwitchMod
                                                     const std::vector<MidiSwitchRotationStep>& rotation,
                                                     const std::vector<MidiSwitchInputWeight>& weights)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     setMidiSwitchStateImpl (tree, undoManager, nodeId, rotation, weights);
 }
 
@@ -1372,8 +1214,6 @@ void ProjectState::setAudioSwitchStateNoTransaction (NodeId nodeId, AudioSwitchM
                                                      const std::vector<AudioSwitchRotationStep>& rotation,
                                                      const std::vector<AudioSwitchInputWeight>& weights)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     setAudioSwitchStateImpl (tree, undoManager, nodeId, rotation, weights);
 }
 
@@ -1385,8 +1225,6 @@ void ProjectState::setAudioLoopTracks (NodeId nodeId, const std::vector<AudioLoo
 
 void ProjectState::setAudioLoopTracksNoTransaction (NodeId nodeId, const std::vector<AudioLoopTrackDescriptor>& tracks, double loopLengthBeats)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     setAudioLoopTracksImpl (tree, undoManager, nodeId, tracks, loopLengthBeats);
 }
 
@@ -1478,8 +1316,7 @@ void ProjectState::setArrangementNoTransaction (const PersistedArrangement& a)
     if (isDefault)
         return;
 
-    // Built detached with a null UndoManager, then appended once: the whole
-    // replace is one child removal plus one child add in the transaction.
+    // Built detached, so undo sees one remove and one add.
     juce::ValueTree vt { VT::Arrangement };
     vt.setProperty (VT::arrLoopEnabled, a.loopEnabled, nullptr);
     vt.setProperty (VT::arrLoopStart, a.loopStart, nullptr);
@@ -1645,7 +1482,7 @@ ProjectState::PersistedArrangement ProjectState::getArrangement() const
                                               static_cast<double> (pointVt.getProperty (VT::arrTension, 0.0)) });
                 lane.clips.push_back (std::move (c));
             }
-            // A lane saved before lanes had their own color takes its first clip's.
+            // An old lane takes its first clip's color.
             const juce::String fallbackColour = lane.clips.empty() ? ArrangementLane{}.colour : lane.clips.front().colour;
             lane.colour = arrangementColourFromVar (child.getProperty (VT::arrLaneColour), fallbackColour);
             a.lanes.push_back (std::move (lane));
@@ -1663,8 +1500,6 @@ void ProjectState::setNodePosition (NodeId nodeId, juce::Point<float> position)
 
 void ProjectState::setNodePositionNoTransaction (NodeId nodeId, juce::Point<float> position)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
         return;
@@ -1726,10 +1561,7 @@ void ProjectState::setNodeInOverview (NodeId nodeId, bool inOverview)
     if (it == nodeIndex.end())
         return;
 
-    // Removing all three properties rather than writing inOverview = false
-    // keeps the "absent means default" convention setNodeParentGroup already
-    // follows for VT::parentGroupId — an inOverview-false node should read
-    // back identically to one that was never referenced at all.
+    // Absent means default, so remove instead of writing false.
     if (! inOverview)
     {
         it->second.removeProperty (VT::inOverview, &undoManager);
@@ -1750,8 +1582,6 @@ void ProjectState::setOverviewNodePosition (NodeId nodeId, juce::Point<float> po
 
 void ProjectState::setOverviewNodePositionNoTransaction (NodeId nodeId, juce::Point<float> position)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
         return;
@@ -1763,8 +1593,6 @@ void ProjectState::setOverviewNodePositionNoTransaction (NodeId nodeId, juce::Po
 
 void ProjectState::setNodeParentGroup (NodeId nodeId, NodeId parentGroupId)
 {
-    // No beginNewTransaction() here — see this method's doc comment in
-    // ProjectState.h.
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
         return;
@@ -1807,8 +1635,7 @@ void ProjectState::setPianoInputDevice (NodeId nodeId, juce::String identifier, 
 
     if (identifier.isEmpty())
     {
-        // The explicit "None" choice — keep the tree clean, mirroring
-        // nodeDescriptorToVT's own doubly-guarded "only write when set".
+        // The explicit "None" choice.
         it->second.removeProperty (VT::midiInputDeviceId, &undoManager);
         it->second.removeProperty (VT::midiInputDeviceName, &undoManager);
         return;
@@ -1958,11 +1785,7 @@ void ProjectState::saveFrom (const GraphModel& model)
     for (const auto& [id, edge] : model.getAllEdges())
         connect (edge.id, edge.fromNode, edge.fromPort, edge.toNode, edge.toPort, edge.amount, edge.unipolar);
 
-    // addNode()/connect() each open their own undo transaction (so live user
-    // actions are single-step-undoable) — but saveFrom() itself is documented
-    // as a non-undoable snapshot operation, so wipe whatever history that
-    // loop just created rather than leaving a project load undoable one
-    // node at a time.
+    // A snapshot is not undoable: drop the history just built.
     undoManager.clearUndoHistory();
 }
 
@@ -1980,7 +1803,7 @@ static bool restoreEdgeFromVT (GraphModel& model, const juce::ValueTree& child, 
 
 void ProjectState::loadInto (GraphModel& model, const std::unordered_set<NodeId>& keepLiveNodeIds) const
 {
-    // One render plan for the whole load, not one per node and edge.
+    // One render plan for the whole load.
     const auto renderBatch = model.batchLiveGraphChanges();
 
     model.clear (keepLiveNodeIds);
@@ -1989,17 +1812,13 @@ void ProjectState::loadInto (GraphModel& model, const std::unordered_set<NodeId>
         if (child.getType() == VT::Node)
             model.addNode (nodeDescriptorFromVT (child));
 
-    // Two passes: an edge's endpoints must already exist in `model` for
-    // restoreEdge()'s validation to succeed, and Node/Edge children can
-    // appear in either order in the tree.
+    // Two passes: restoreEdge() needs both endpoints first.
     for (const auto& child : tree)
     {
         if (child.getType() != VT::Edge)
             continue;
 
-        // Cycle-checked once, in a single batch pass below, after every
-        // edge is in - not once per restored edge (was a full Tarjan
-        // rebuild per edge, O(E x (V+E)) for E restored edges).
+        // One batch cycle check below, not one per edge.
         if (! restoreEdgeFromVT (model, child, /*skipCycleCheck=*/true))
             juce::Logger::writeToLog ("ProjectState::loadInto: failed to restore edge "
                                       + juce::String (static_cast<int64_t> (child.getProperty (VT::edgeId)))
@@ -2063,23 +1882,19 @@ bool ProjectState::fromXmlString (const juce::String& xml)
 
     tree = parsed;
 
-    // The history's actions point at the replaced tree's objects. Kept,
-    // an undo after opening a project edits that detached tree: nothing
-    // visible changes, yet the step is used up and the project goes dirty.
+    // Old history points at the replaced tree. Undo would
+    // silently edit it. The project would turn dirty.
     undoManager.clearUndoHistory();
 
-    // A file written before ProjectState stopped allowing two <Node>
-    // children under one id can still be sitting on disk - and opening one
-    // used to take the whole app down (see detachNodeChildren()'s comment).
-    // Repair it here, before rebuildIndices()/loadInto() ever see it, so
-    // the project opens and the next save writes a clean file.
+    // Repairs old files with duplicate node ids. Those crashed.
+    // Must run before rebuildIndices() and loadInto().
     if (const auto dropped = dropDuplicateNodeChildren(); dropped > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: dropped " + juce::String (dropped)
                                   + " stale duplicate <Node> child(ren) - keeping the last of each id");
 
-    if (const auto added = addMissingMixerRecordParams(); added > 0)
+    if (const auto added = addMissingMixerParams(); added > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
-                                  + " Mixer record-arm param(s) missing from an older project");
+                                  + " Mixer param(s) missing from an older project");
 
     if (const auto converted = migrateLegacyParams (tree); converted > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: rewrote " + juce::String (converted)
@@ -2131,11 +1946,9 @@ bool ProjectState::fromXmlString (const juce::String& xml)
 
 namespace
 {
-    // The removed tanh Saturation's saved shape: ports 1 Audio In and
-    // 2 Audio Out, control ports from 3 up, and these four params.
-    // Output Gain was linear {0, 2} before the dB pass, which
-    // migrateLegacyParams converts before migrateRetiredSaturationNodes
-    // reads it.
+    // Saved shape of the removed tanh Saturation.
+    // Ports: 1 Audio In, 2 Audio Out, control from 3.
+    // Run migrateLegacyParams first: Output Gain was linear.
     namespace retiredSaturation
     {
         constexpr uint32_t driveParamId = 1;        // linear, 1..20
@@ -2147,9 +1960,8 @@ namespace
         constexpr PortId audioOutPortId = 2;
     }
 
-    // One param that changed from linear amplitude to dB. oldMax is the
-    // upper end of its old {0, oldMax} linear range, which is how an old
-    // save is told apart from a new one.
+    // A param that moved from linear {0, oldMax} to dB.
+    // The old range identifies an old save.
     struct LinearGainMigration
     {
         NodeKind kind;
@@ -2176,8 +1988,7 @@ namespace
         return nullptr;
     }
 
-    // Linear 0 (or anything at/below the range's floor) lands on minDb,
-    // which is true silence wherever the range has silentAtMin.
+    // Linear 0 lands on minDb.
     float linearGainToDb (float linear, DecibelRange range)
     {
         if (linear <= 0.0f)
@@ -2185,9 +1996,7 @@ namespace
         return juce::jlimit (range.minDb, range.maxDb, juce::Decibels::gainToDecibels (linear, -200.0f));
     }
 
-    // CurveLfo/Noise synced Rate: old stepped index -> beat length. Same
-    // table every division-based processor uses (1/32 .. 16/1), clamped to
-    // the new {0.25, 64} range, so an old 1/32 lands on 1/16.
+    // Old synced Rate index to beats, clamped to {0.25, 64}.
     float syncDivisionIndexToBeats (float index)
     {
         static constexpr float beatsPerDivision[10] = { 0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f };
@@ -2208,11 +2017,8 @@ namespace
         return { static_cast<int64_t> (node.getProperty (VT::id)), static_cast<int> (param.getProperty (VT::paramId)) };
     }
 
-    // A Group knob is a persisted copy of its member's param (name, range,
-    // value, reset, stepped), so it would keep the old numbers. Resync each
-    // mirror from its now-converted source in `migrated`. Repeated until
-    // nothing changes, since a nested Group mirrors another Group's mirror.
-    // Returns how many mirrors it rewrote.
+    // Group knobs copy member params, so resync them.
+    // Repeats for nested Groups. Returns how many changed.
     int resyncGroupMirrors (juce::ValueTree& root, std::set<ParamKey>& migrated)
     {
         int converted = 0;
@@ -2266,8 +2072,7 @@ namespace
 int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 {
     int converted = 0;
-    // Converted params, keyed by (node id, param id), plus the Group
-    // mirrors resynced from them below.
+    // Converted node and param pairs, plus resynced mirrors.
     std::set<ParamKey> migrated;
 
     for (auto node : root)
@@ -2284,8 +2089,7 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 
             const auto paramId = static_cast<int> (param.getProperty (VT::paramId));
 
-            // nullptr, not &undoManager, for every rule below: a load-time
-            // repair, same as addMissingMixerRecordParams().
+            // Load-time repairs pass nullptr: never undoable.
             if (isLegacySyncDivision (kind, paramId) && static_cast<bool> (param.getProperty (VT::paramStepped, false)))
             {
                 const auto index = static_cast<float> (static_cast<double> (param.getProperty (VT::paramDefault, 3.0)));
@@ -2331,14 +2135,9 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
         }
     }
 
-    // Reverb engine pass: Room Size used to set Freeverb's decay as well as
-    // its size. A Reverb saved before Decay existed gets every param it
-    // lacks appended, with Decay derived from its Room Size so the tail
-    // length stays close. A Reverb saved before v2 gets the v2 params at
-    // their legacy values (ReverbProcessor::legacyParamValue: Early off,
-    // the rest exact identities) and the Sidechain and Wet Out ports, so it
-    // renders as before. Nothing existing is rewritten, so no Group mirror
-    // needs a resync.
+    // Old Reverbs get missing params and ports appended.
+    // Decay derives from Room Size, keeping the tail length.
+    // v2 params take legacy values, so the sound is unchanged.
     for (auto node : root)
     {
         if (node.getType() != VT::Node
@@ -2372,13 +2171,11 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
                 p.defaultValue = ReverbProcessor::legacyRoomSizeToDecaySeconds (roomSize);
             else
                 p.defaultValue = ReverbProcessor::legacyParamValue (p.id, p.defaultValue);
-            // nullptr, not &undoManager: a load-time repair, as above.
             node.appendChild (paramDescriptorToVT (p), nullptr);
             ++converted;
         }
 
-        // The v2 ports. A project only ever saved Audio In and Audio Out
-        // before them; appended after those, each direction keeps bus order.
+        // Appended after the old ports, keeping bus order.
         NodeDescriptor fresh;
         fresh.kind = NodeKind::Reverb;
         if (const auto build = nodeKindTraits (NodeKind::Reverb).buildDescriptor)
@@ -2392,11 +2189,7 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
         }
     }
 
-    // Chorus engine pass: a Chorus saved by the juce::dsp::Chorus version
-    // has params 1..4 only. It gets Sync, the synced Rate, Delay and
-    // Stereo appended at ChorusProcessor::legacyParamValue (Delay 7 ms,
-    // Stereo 0), which is how it always sounded. Nothing existing is
-    // rewritten, so no Group mirror needs a resync.
+    // Old Choruses get new params at legacy values.
     for (auto node : root)
     {
         if (node.getType() != VT::Node
@@ -2414,15 +2207,12 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
                 continue;
             p.resetValue = p.defaultValue;
             p.defaultValue = ChorusProcessor::legacyParamValue (p.id, p.defaultValue);
-            // nullptr, not &undoManager: a load-time repair, as above.
             node.appendChild (paramDescriptorToVT (p), nullptr);
             ++converted;
         }
     }
 
-    // Auto Gain pass: a Filter or Parametric EQ saved before Auto Gain
-    // existed gets the param appended, off, which is how it always
-    // rendered. Nothing existing is rewritten, so no Group resync either.
+    // Old Filters and EQs get Auto Gain, off.
     for (auto node : root)
     {
         if (node.getType() != VT::Node)
@@ -2443,7 +2233,6 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
         if (has)
             continue;
 
-        // nullptr, not &undoManager: a load-time repair, as above.
         node.appendChild (paramDescriptorToVT (autoGain), nullptr);
         ++converted;
     }
@@ -2473,8 +2262,7 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
 
         const auto oldDesc = nodeDescriptorFromVT (old);
 
-        // A fresh Saturation, built the way ProjectController::
-        // buildDescriptor builds one, carrying the old node's identity.
+        // A fresh Saturation carrying the old node's identity.
         NodeDescriptor d;
         d.kind = NodeKind::Saturation;
         nodeKindTraits (d.kind).buildDescriptor (d);
@@ -2509,10 +2297,8 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
             else if (p.id == R::oversampleParamId)  oversample = p.defaultValue >= 0.5f;
         }
 
-        // Soft mode at this Shape is close to tanh. The old shaper divided
-        // by tanh(drive) so a full-scale input still peaked at 1; Output
-        // Gain takes that make-up, and Auto Gain stays off so the old fixed
-        // gain staging holds.
+        // Soft at this Shape is close to tanh.
+        // Output Gain takes over the old tanh(drive) normalization.
         constexpr float tanhLikeShape = 0.21f;
         const float driveDb = juce::jlimit (0.0f, 48.0f, juce::Decibels::gainToDecibels (juce::jmax (1.0f, drive)));
         const float shapedPeak = S::shape (S::Mode::Soft, juce::Decibels::decibelsToGain (driveDb), tanhLikeShape, nullptr);
@@ -2540,9 +2326,7 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
         setValue (S::autoGainParamId, 0.0f);
         setValue (S::oversamplingParamId, oversample ? 2.0f : 0.0f);   // 4x, IIR
 
-        // Per-param flags carry over. A modulated param gets a fresh
-        // control port past the new fixed ports, same naming as
-        // GraphModel::setControlTarget.
+        // A modulated param gets a port past fixed ones.
         PortId nextPortId = 0;
         for (const auto& port : d.ports)
             nextPortId = juce::jmax (nextPortId, port.id);
@@ -2566,7 +2350,6 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
             }
         }
 
-        // nullptr, not &undoManager: a load-time repair, like every pass above.
         root.removeChild (i, nullptr);
         root.addChild (nodeDescriptorToVT (d), i, nullptr);
     }
@@ -2591,8 +2374,7 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
         const auto param = it->second.params.find (static_cast<uint32_t> (static_cast<int64_t> (vt.getProperty (paramProp))));
         if (param == it->second.params.end())
             return false;
-        // Same var type the property was written with (int for Group
-        // mirrors and MIDI mappings, int64 for arrangement lanes).
+        // Keep the var type: int or int64 by owner.
         if (vt.getProperty (paramProp).isInt64())
             vt.setProperty (paramProp, static_cast<int64_t> (param->second), nullptr);
         else
@@ -2600,8 +2382,7 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
         return true;
     };
 
-    // Everything else that names one of these nodes' ports or params:
-    // edges, MIDI mappings, arrangement lanes and clips, Group knobs.
+    // Renumber every other reference to these ports and params.
     std::set<ParamKey> migrated;
     for (const auto& [nodeId, remap] : remaps)
         for (const auto& [oldId, newId] : remap.params)
@@ -2654,7 +2435,7 @@ int ProjectState::migrateRetiredSaturationNodes (juce::ValueTree& root)
     return static_cast<int> (remaps.size());
 }
 
-int ProjectState::addMissingMixerRecordParams()
+int ProjectState::addMissingMixerParams()
 {
     int added = 0;
 
@@ -2669,7 +2450,7 @@ int ProjectState::addMissingMixerRecordParams()
             if (child.getType() == VT::Param)
                 ids.insert (static_cast<uint32_t> (static_cast<int> (child.getProperty (VT::paramId))));
 
-        // Level N (id N) marks input N as present.
+        // Level N marks input N as present.
         for (uint32_t n = 1; n <= (uint32_t) MixerProcessor::maxInputs; ++n)
         {
             if (ids.count (n) == 0 || ids.count (MixerProcessor::recordArmParamBase + n) != 0)
@@ -2677,9 +2458,13 @@ int ProjectState::addMissingMixerRecordParams()
 
             ParamDescriptor rec { MixerProcessor::recordArmParamBase + n, "Rec " + juce::String (n), 0.0f,
                                   { 0.0f, 1.0f }, false, std::nullopt, true };
-            // nullptr, not &undoManager: a load-time repair, same as
-            // dropDuplicateNodeChildren().
             node.appendChild (paramDescriptorToVT (rec), nullptr);
+            ++added;
+        }
+
+        if (ids.count (MixerProcessor::outputLevelParamId) == 0)
+        {
+            node.appendChild (paramDescriptorToVT (MixerProcessor::makeOutputLevelParam()), nullptr);
             ++added;
         }
     }
@@ -2707,8 +2492,6 @@ int ProjectState::addMissingCurveLfoParams (juce::ValueTree& root)
         {
             if (ids.count (p.id) != 0)
                 continue;
-            // nullptr, not &undoManager: a load-time repair, same as
-            // addMissingMixerRecordParams().
             node.appendChild (paramDescriptorToVT (p), nullptr);
             ++added;
         }
@@ -2737,8 +2520,6 @@ int ProjectState::addMissingAudioSwitchParams (juce::ValueTree& root)
         if (hasFade)
             continue;
 
-        // nullptr, not &undoManager: a load-time repair, same as
-        // addMissingCurveLfoParams().
         node.appendChild (paramDescriptorToVT (fade), nullptr);
         ++added;
     }
@@ -2770,9 +2551,8 @@ int ProjectState::migrateMeterParams (juce::ValueTree& root)
             if (child.getType() == VT::Param && paramIdOf (child) == kMeterViewParamId)
                 viewParam = child;
 
-        // The seven-view layout: Level, Spectrum, Spectrogram, Loudness,
-        // Scope, Correlation, Gonio. Spectrogram became Spectrum's Sono
-        // shape (index 2), Correlation and Gonio the Stereo view.
+        // Old views: Level, Spectrum, Spectrogram, Loudness, Scope,
+        // Correlation, Gonio. Spectrogram is now Sono, index 2.
         bool sonoFromOldView = false;
         if (viewParam.isValid() && valueOf (viewParam, VT::paramRangeEnd) >= 6.0f)
         {
@@ -2794,7 +2574,6 @@ int ProjectState::migrateMeterParams (juce::ValueTree& root)
 
             if (! saved.isValid())
             {
-                // nullptr, not &undoManager: a load-time repair.
                 node.appendChild (paramDescriptorToVT (p), nullptr);
                 touched = true;
                 continue;
@@ -2846,8 +2625,6 @@ int ProjectState::addMissingSamplerParams (juce::ValueTree& root)
         {
             if (ids.count (p.id) != 0)
                 continue;
-            // nullptr, not &undoManager: a load-time repair, same as
-            // addMissingCurveLfoParams().
             node.appendChild (paramDescriptorToVT (p), nullptr);
             ++added;
         }
@@ -2876,8 +2653,6 @@ int ProjectState::addMissingMidiOutputParams (juce::ValueTree& root)
         if (hasOffset)
             continue;
 
-        // nullptr, not &undoManager: a load-time repair, same as
-        // addMissingAudioSwitchParams().
         node.appendChild (paramDescriptorToVT (offset), nullptr);
         ++added;
     }
@@ -2905,8 +2680,6 @@ int ProjectState::addMissingPianoInputParams (juce::ValueTree& root)
         if (hasTiming)
             continue;
 
-        // nullptr, not &undoManager: a load-time repair, same as
-        // addMissingMidiOutputParams().
         node.appendChild (paramDescriptorToVT (timing), nullptr);
         ++added;
     }
@@ -2927,8 +2700,7 @@ int ProjectState::dropDeadGroupMirrors (juce::ValueTree& root)
             if (child.getType() == VT::Node)
                 nodes[static_cast<NodeId> (static_cast<int64_t> (child.getProperty (VT::id)))] = child;
 
-        // Only a missing source counts as dead: a mirror whose flags merely
-        // disagree still redirects somewhere real, and is left alone.
+        // Only a missing source counts as dead.
         const auto sourceResolves = [&nodes] (NodeId sourceId, uint32_t sourceParamId)
         {
             const auto it = nodes.find (sourceId);
@@ -2955,8 +2727,6 @@ int ProjectState::dropDeadGroupMirrors (juce::ValueTree& root)
                 if (sourceResolves (sourceId, sourceParamId))
                     continue;
 
-                // nullptr, not &undoManager: a load-time repair, same as
-                // addMissingAudioSwitchParams().
                 if (param.hasProperty (VT::paramMappedControlPort))
                 {
                     const auto port = static_cast<PortId> (static_cast<int> (param.getProperty (VT::paramMappedControlPort)));
@@ -3004,8 +2774,6 @@ int ProjectState::addMissingScaleFitParts (juce::ValueTree& root)
                 portIds.insert (static_cast<uint32_t> (static_cast<int> (child.getProperty (VT::portId))));
         }
 
-        // nullptr, not &undoManager: a load-time repair, same as
-        // addMissingCurveLfoParams().
         for (const auto& p : params)
         {
             if (paramIds.count (p.id) != 0)
@@ -3047,7 +2815,6 @@ int ProjectState::addMissingPianoRollParts (juce::ValueTree& root)
                 hasIn = true;
         }
 
-        // nullptr, not &undoManager: a load-time repair.
         if (! hasArm)
         {
             node.appendChild (paramDescriptorToVT (arm), nullptr);

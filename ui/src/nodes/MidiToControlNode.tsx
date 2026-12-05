@@ -1,12 +1,7 @@
 /**
- * MIDI to Control: MIDI In, five Control outs (Pitch, Velocity, CC,
- * Aftertouch, Bend). See Source/Nodes/MidiToControlProcessor.h. Bespoke
- * rather than DeviceNode for one thing: a live value bar beside each output.
- *
- * The bars are one live overlay slot reading the midiToControlValues channel,
- * so a tick never re-renders React or touches the DOM. Bend is bipolar and
- * fills from the centre; the rest fill from the left. Param ids are
- * MidiToControlProcessor.h's own, hand-synced (AGENTS.md's types.ts gotcha).
+ * MIDI to Control: five Control outs with live bars.
+ * Bars are one overlay slot, so no DOM updates.
+ * Param ids are hand-synced with MidiToControlProcessor.h.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -100,8 +95,7 @@ function MidiToControlNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{inputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
         <div className={isOverview ? undefined : "midi-to-control-node__outs"}>
           {outputs.map((p) => {
-            // The Overview drops port rows (PortRow returns null there), so
-            // a bar with no port beside it would be an orphan track.
+            // Overview drops port rows, so no orphan bar.
             if (isOverview) return <PortRow key={p.id} port={p} id={String(p.id)} />;
             const index = p.id - FIRST_OUT_PORT_ID;
             return (
@@ -120,8 +114,7 @@ function MidiToControlNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
       <ValueBars nodeId={nodeId} bars={barRefs} />
 
-      {/* Pitch's range on one row with Smooth; the CC select takes two
-          columns (its labels are long), Quality last as on every modulator. */}
+      {/* CC select spans two columns for long labels. */}
       <div className="device-node__params node-box__params">
         {knob(byId(LOW_NOTE_PARAM_ID))}
         {knob(byId(HIGH_NOTE_PARAM_ID))}

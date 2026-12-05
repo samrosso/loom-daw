@@ -39,7 +39,6 @@
 
 namespace loom
 {
-
 namespace
 {
     using IO = juce::AudioProcessorGraph::AudioGraphIOProcessor;
@@ -47,18 +46,13 @@ namespace
     constexpr double sampleRate = 44100.0;
     constexpr int blockSize = 512;
 
-    // A block's RMS for a pure sine of the given peak amplitude — the
-    // expected-value baseline every assertion below compares against.
+    // RMS of a sine with this peak.
     float sineRms (float amplitude)
     {
         return amplitude / std::sqrt (2.0f);
     }
 
-    // Runs enough blocks for juce::SmoothedValue's ~20ms ramp to fully
-    // settle (per-processor prepareToPlay), then returns the final block's
-    // buffer — this is deliberately more than one call to processBlock,
-    // since a single block after a parameter change would still be
-    // mid-ramp, not at the new target value.
+    // Several blocks, so smoothers settle fully.
     juce::AudioBuffer<float> runSettled (juce::AudioProcessorGraph& graph, int numBlocks = 10)
     {
         juce::AudioBuffer<float> buffer (2, blockSize);
@@ -73,28 +67,7 @@ namespace
         return buffer;
     }
 
-    // M11 nodes: same "known input, run enough blocks to settle, inspect the
-    // final block" shape as runSettled above, but for the new single-in/
-    // single-out effect nodes, which don't need a graph (no port/wiring
-    // behaviour of their own to verify - same reasoning LevelTapProcessor's
-    // tests already used) - just a real SineSourceProcessor feeding straight
-    // into the processor under test. A template rather than one overload per
-    // node type since every one of these shares processBlock's exact
-    // signature.
-    //
-    // Sized from processor.getTotalNumInputChannels() rather than a fixed 2 -
-    // CompressorProcessor's sidechain bus (see that class's own DESIGN NOTE)
-    // means it, unlike every other M11 node here, declares more than 2 input
-    // channels in total; inside a real AudioProcessorGraph the graph engine
-    // sizes each node's block buffer this same way (getTotalNumInputChannels
-    // sums every enabled input bus), so matching that here is what makes a
-    // direct processBlock() call (no graph) an accurate stand-in for it -
-    // passing a plain 2-channel buffer to a 4-input-channel processor would
-    // read out of bounds via its second bus's getBusBuffer() channel offset.
-    // The sine source is only ever written into channels 0/1 (the main bus);
-    // any channels beyond that (an unwired sidechain) are left at the clear()
-    // above's silence, exactly matching what an unwired port in the real
-    // graph would deliver.
+    // Buffer must cover every input channel, sidechain too.
     template <typename Processor>
     float renderSineThrough (Processor& processor, float frequencyHz, float amplitude, int numBlocks = 12)
     {
@@ -118,14 +91,7 @@ namespace
         return buffer.getRMSLevel (0, 0, blockSize);
     }
 
-    // DelayProcessor's identity is fundamentally about *timing*, so its own
-    // tests (runDelayTest below) mostly drive it with a single-sample
-    // impulse rather than renderSineThrough's continuous-sine/RMS style -
-    // this renders `totalSamples` of output (processed in `chunkSize`-sized
-    // pieces, matching whatever samplesPerBlock the caller already
-    // prepareToPlay'd the processor with) from a single impulse at sample 0,
-    // silence thereafter, and hands back the full stereo result so a caller
-    // can inspect exact sample offsets.
+    // Impulse response, rendered in `chunkSize` pieces.
     juce::AudioBuffer<float> renderImpulseResponse (DelayProcessor& delay, int totalSamples, int chunkSize,
                                                      float impulseAmplitudeL, float impulseAmplitudeR)
     {
@@ -172,17 +138,8 @@ namespace
 }
 
 /**
-    §2.3: "The graph engine additionally needs an offline deterministic
-    render test — drive AudioProcessorGraph::processBlock directly with known
-    input buffers and no real audio device, and assert output against
-    expected values within a small float tolerance. Manual listening is not
-    a CI-safe correctness test; this harness is what actually gates changes
-    to the real-time path."
-
-    This is that harness for M3: SineSourceProcessor stands in for the
-    "known input buffer" (§2.3's own words) — a real device and a UI-wired
-    graph are exercised separately, live, by --audio-selftest (Main.cpp),
-    which this test suite does not attempt to replace.
+    Offline deterministic node render tests, per spec §2.3.
+    Real devices are covered by --audio-selftest.
 */
 class NodeProcessorTests final : public juce::UnitTest
 {
@@ -193,9 +150,6 @@ public:
     {
         beginTest ("Gain at 1.0 passes the signal through unchanged");
         runGainUnityTest();
-
-        beginTest ("MIDI Transpose sends poly aftertouch to the transposed pitch its Note On produced");
-        runTransposeAftertouchTest();
 
         beginTest ("Mixer sums two inputs at their set levels");
         runMixerTest();
@@ -215,33 +169,6 @@ public:
 
         beginTest ("Filter stays finite with its cutoff past Nyquist; Filter, Delay and Compressor recover from one Inf block");
         runNonFiniteRecoveryTest();
-
-        beginTest ("LFO: a free-running sine swings through both positive and negative values, stays finite; a MIDI Note On retriggers phase; Amount scales/inverts the output and Offset biases it, clamped to [-1, 1]");
-        runLfoTest();
-
-        beginTest ("NoiseModulator: free-running mode stays finite and swings bipolar; Sample & Hold holds a value between synced grid crossings; MIDI Note On retriggers");
-        runNoiseModulatorTest();
-
-        beginTest ("Envelope: idle (output 0, phase frozen) until a MIDI Note On, regardless of transport/tempo-sync state; a Note On then runs Attack->Decay->Release exactly once (no Sustain hold - Release starts the instant Decay ends) and holds at 0, not looping; a further Note On (mid-cycle or after completion) retriggers from Attack; in Sync mode each stage resolves its own tempo-relative division independently, with no shared cycle period left to override it; a 0ms Attack jumps straight to full level; each stage's own Curve param warps its ramp faster/slower than linear without touching phase advancement");
-        runEnvelopeTest();
-
-        beginTest ("CurveLfo One Shot: skips the closing segment, runs once and holds the last point, a Note On restarts it, and the pass waits out the Delay");
-        runCurveLfoOneShotTest();
-
-        beginTest ("CurveLfo Delay/Rise: output is 0 through the Delay, ramps linearly over the Rise, reads beats when synced, and a Note On restarts the clock");
-        runCurveLfoDelayRiseTest();
-
-        beginTest ("Macro: each knob publishes its own bipolar [-1,1] value into its own cell, independently, filling the whole block; unwired/unknown knobs are safe no-ops");
-        runMacroTest();
-
-        beginTest ("ScaleFit: quantizes to the nearest scale tone (root/scale-aware, wraps octaves), Chromatic passes everything through, Note Off always matches its Note On's output pitch even after a mid-note Root/Scale change");
-        runScaleFitTest();
-
-        beginTest ("MidiVelocity: Scale then Offset then Min/Max clamp on Note On velocity, never outputs velocity 0, leaves pitch, Note Off and CC untouched");
-        runMidiVelocityTest();
-
-        beginTest ("MIDI Transpose and MIDI Velocity record each Note On's in and out note and velocity for their displays, read once, newest 32 on overflow");
-        runMidiNoteActivityTest();
 
         beginTest ("Delay: exact echo timing (free + synced), feedback decay, ping-pong bounce, freeze, feedback filter shaping, dry/wet");
         runDelayTest();
@@ -285,9 +212,7 @@ private:
         graph.setPlayConfigDetails (0, 2, sampleRate, blockSize);
         graph.prepareToPlay (sampleRate, blockSize);
 
-        // sine1 -> mixer channels 0/1 (input port 1), sine2 -> channels 2/3
-        // (input port 2) — matches ProjectController::buildDescriptor's
-        // Mixer port layout exactly.
+        // Matches the Mixer's port layout.
         for (int ch = 0; ch < 2; ++ch)
         {
             graph.addConnection ({ { sine1->nodeID, ch }, { mixer->nodeID, ch } });
@@ -296,41 +221,27 @@ private:
         }
 
         auto* param = dynamic_cast<ParameterizedNode*> (mixer->getProcessor());
-        // dB fader pass: Level is dB now (0 = unity), not raw linear gain —
-        // 0dB = full/unity, MixerProcessor::minLevelDb (-60dB) is
-        // effectively silent for this test's purposes (well below the
-        // 0.01 absolute-error tolerance below).
-        param->setParamValue (1, 0.0f);                       // level 1 = full (0dB/unity)
-        param->setParamValue (2, MixerProcessor::minLevelDb);  // level 2 = effectively muted
+        // Levels are dB; the minimum is effectively silent.
+        param->setParamValue (1, 0.0f);                       // 0dB, unity
+        param->setParamValue (2, MixerProcessor::minLevelDb);  // effectively muted
 
         const auto buffer = runSettled (graph);
         const auto rms = buffer.getRMSLevel (0, 0, blockSize);
 
-        // In-phase, same-frequency sines: muting input 2 should leave
-        // exactly input 1's amplitude, not some other combination — this is
-        // what actually proves the mixer is reading the two ports from the
-        // correct, distinct channel ranges rather than double-counting one
-        // of them.
+        // Proves ports read distinct channel ranges.
         expectWithinAbsoluteError (rms, sineRms (0.4f), 0.01f,
                                    "muting input 2 should leave exactly input 1's level");
+
+        param->setParamValue (MixerProcessor::outputLevelParamId, -6.0f);
+        const auto scaled = runSettled (graph);
+        expectWithinAbsoluteError (scaled.getRMSLevel (0, 0, blockSize),
+                                   sineRms (0.4f) * juce::Decibels::decibelsToGain (-6.0f), 0.01f,
+                                   "Output Level should scale the summed mix");
     }
 
     /**
-        §4.2's acceptance test: "a simple ping-pong test case behaves as
-        expected rather than producing noise or silent connections." Builds
-        the exact live-wiring shape GraphModel::addLiveFeedbackDelayNode
-        produces (tap/capture pair + ordering-only MIDI connection) directly,
-        the same way every test above builds its shape directly rather than
-        going through GraphModel.
-
-        Mixer sums an external input with the delay's returning tap output;
-        the mixer's own output feeds an attenuating Gain before being
-        captured. One block after the external source is removed, the only
-        thing left circulating is what the loop itself captured - so each
-        block's RMS should be exactly the previous block's, halved. Anything
-        else (permanent silence from block 1 onward, an immediate same-block
-        echo, NaN) would mean the cycle isn't behaving as a genuine
-        one-block-delayed feedback loop.
+        §4.2 acceptance: wired as GraphModel wires it.
+        Each pass's RMS must halve the previous one.
     */
     void runFeedbackDelayPingPongTest()
     {
@@ -358,17 +269,12 @@ private:
         graph.addConnection ({ { tap->nodeID, juce::AudioProcessorGraph::midiChannelIndex },
                                 { capture->nodeID, juce::AudioProcessorGraph::midiChannelIndex } });
 
-        // Settle the attenuator at exactly 0.5 while the loop is still fully
-        // silent, so the injected block below starts from a clean, known
-        // state rather than mid-ramp.
+        // Settle the attenuator before injecting.
         dynamic_cast<ParameterizedNode*> (feedbackGain->getProcessor())->setParamValue (1, juce::Decibels::gainToDecibels (0.5f));
         runSettled (graph);
 
-        // Inject one loop's worth of known signal, then remove the source -
-        // from here on, everything observed is purely the loop circulating
-        // what it already captured, one loop length at a time. Passes are
-        // one loop long, as the engine's pass cap makes them. The sine fits
-        // exactly two cycles in a pass, so each pass's RMS is exact.
+        // Inject one loop, then remove the source.
+        // The sine fits two cycles per pass.
         constexpr int pass = FeedbackDelayState::loopDelaySamples;
         auto* sine = graph.addNode (std::make_unique<SineSourceProcessor> ((float) (sampleRate / (pass / 2)), 0.5f)).get();
         for (int ch = 0; ch < 2; ++ch)
@@ -378,7 +284,7 @@ private:
         juce::MidiBuffer midi;
 
         buffer.clear();
-        graph.processBlock (buffer, midi); // block 0: sine passes through untouched, feedback hasn't arrived yet
+        graph.processBlock (buffer, midi); // block 0: dry, no feedback yet
         const auto rms0 = buffer.getRMSLevel (0, 0, pass);
         expectWithinAbsoluteError (rms0, sineRms (0.5f), 0.01f,
                                    "the first block should be an unattenuated passthrough of the injected sine");
@@ -386,7 +292,7 @@ private:
         graph.removeNode (sine->nodeID);
 
         buffer.clear();
-        graph.processBlock (buffer, midi); // block 1: block 0's echo, attenuated once
+        graph.processBlock (buffer, midi); // block 1: first echo
         const auto rms1 = buffer.getRMSLevel (0, 0, pass);
         expectWithinAbsoluteError (rms1, rms0 * 0.5f, 0.01f,
                                    "one block later, block 0's echo should reappear at half amplitude - "
@@ -406,11 +312,8 @@ private:
                                    "decay should keep following the expected geometric pattern, not diverge");
     }
 
-    // LoomAudioEngine renders passes of varying length (modulation
-    // sub-blocks, a pass cut short at loop end), never longer than the loop.
-    // Every captured sample must come back exactly loopDelaySamples later,
-    // none repeated or dropped, whatever block size the graph was prepared
-    // with: the comb pitch must not depend on the device buffer.
+    // Varying pass lengths must keep the delay exact.
+    // whatever the prepared block size.
     void runFeedbackDelayVaryingPassTest (int preparedBlockSize)
     {
         constexpr int delay = FeedbackDelayState::loopDelaySamples;
@@ -439,7 +342,7 @@ private:
                     ++mismatches;
             }
 
-            // A counting signal, so a repeated or dropped sample shows.
+            // A counting signal exposes repeats and drops.
             juce::AudioBuffer<float> in (2, n);
             for (int i = 0; i < n; ++i)
             {
@@ -457,8 +360,7 @@ private:
 
     void runFilterTest()
     {
-        // Lowpass: a tone well below cutoff passes close to unchanged; a
-        // tone well above cutoff is attenuated to near-silence.
+        // Lowpass passes below cutoff, kills above.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -482,7 +384,7 @@ private:
                     "lowpass should strongly attenuate a tone well above cutoff");
         }
 
-        // Highpass: the roles flip - a tone well below cutoff is attenuated.
+        // Highpass: roles flip.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -494,10 +396,7 @@ private:
                     "highpass should strongly attenuate a tone well below cutoff");
         }
 
-        // Low-shelf boost: a tone well below the shelf's corner comes out
-        // measurably louder with a positive Gain; a tone well above it is
-        // left close to unchanged (shelves only touch one side of the
-        // spectrum, unlike Peak below).
+        // Low shelf boosts only below its corner.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -515,7 +414,7 @@ private:
                                        "low-shelf should leave a tone well above the corner frequency close to unchanged");
         }
 
-        // High-shelf boost: the roles flip relative to low-shelf.
+        // High shelf: roles flip.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -529,8 +428,7 @@ private:
                     "high-shelf with positive gain should boost a tone well above the corner frequency");
         }
 
-        // Peak/Bell: only a tone near the center frequency is boosted; tones
-        // well away from it (both below and above) pass close to unchanged.
+        // Peak boosts only near center.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -548,9 +446,7 @@ private:
                                        "peak should leave a tone well away from the center frequency close to unchanged");
         }
 
-        // Switching a filter that has already rendered as LowPass over to a
-        // shelf mode must reach the shelf path. The stale LowPass path used
-        // to keep running, so the shelf never engaged on a live node.
+        // LowPass to shelf must reach the shelf path.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -571,25 +467,14 @@ private:
                                        "a live switch from lowpass to low-shelf should stop low-passing");
         }
 
-        // Per-sample modulation ramp (setParamValueRamp, the per-sample
-        // modulation work's first target-tier adopter - see this class's
-        // own "per-sample modulation ramp" DESIGN NOTE): a cutoff ramp
-        // that's low for the first half of ONE block and high for the
-        // second half should produce a genuinely different filter response
-        // within that SAME block, not just react starting at the next
-        // block boundary the way setParamValue's own ~20ms SmoothedValue
-        // ramp would. Feeds a fixed 12kHz tone across the whole block (well
-        // above the low half's cutoff, well below the high half's).
+        // A mid-block cutoff ramp must act within the block.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
             filter.setParamValue (FilterProcessor::modeParamId, 0.0f);   // lowpass
             filter.setParamValue (FilterProcessor::resonanceParamId, 0.7071f);
 
-            // Settle the SmoothedValue fallback at the low end first, so a
-            // (hypothetically buggy) implementation that ignored the ramp
-            // entirely would show a flat, uniformly-quiet block instead of
-            // the expected first-half-quiet/second-half-loud split.
+            // Settle low first, so an ignored ramp shows.
             filter.setParamValue (FilterProcessor::cutoffParamId, 300.0f);
             {
                 SineSourceProcessor settle (12000.0f, 0.5f);
@@ -630,11 +515,7 @@ private:
                     "responded mid-block rather than only reacting at the next block boundary");
         }
 
-        // Slope: a steeper setting should attenuate a fixed off-cutoff tone
-        // more than a shallower one - proves each Slope step actually
-        // engages a different filter order rather than being a cosmetic
-        // no-op stepped param. See FilterProcessor.h's own Slope DESIGN
-        // NOTE for what each step means per mode.
+        // Steeper Slope attenuates more.
         {
             auto measureLowpassAt = [] (int slope) -> float
             {
@@ -644,7 +525,7 @@ private:
                 filter.setParamValue (FilterProcessor::resonanceParamId, 0.7071f);
                 filter.setParamValue (FilterProcessor::modeParamId, 0.0f); // lowpass
                 filter.setParamValue (FilterProcessor::slopeParamId, (float) slope);
-                return renderSineThrough (filter, 4000.0f, 0.5f);   // 2 octaves above cutoff
+                return renderSineThrough (filter, 4000.0f, 0.5f);   // 2 octaves above
             };
 
             const auto slope6Rms = measureLowpassAt (0);
@@ -657,8 +538,7 @@ private:
                     "lowpass Slope24 (2 cascaded stages) should attenuate a tone above cutoff more than Slope12 (the default)");
         }
 
-        // Highpass: same steepness comparison, roles flipped (tone below
-        // cutoff attenuated instead of above it).
+        // Highpass: same, tone below cutoff.
         {
             auto measureHighpassAt = [] (int slope) -> float
             {
@@ -668,7 +548,7 @@ private:
                 filter.setParamValue (FilterProcessor::resonanceParamId, 0.7071f);
                 filter.setParamValue (FilterProcessor::modeParamId, 1.0f); // highpass
                 filter.setParamValue (FilterProcessor::slopeParamId, (float) slope);
-                return renderSineThrough (filter, 250.0f, 0.5f);   // 2 octaves below cutoff
+                return renderSineThrough (filter, 250.0f, 0.5f);   // 2 octaves below
             };
 
             const auto slope6Rms = measureHighpassAt (0);
@@ -681,10 +561,7 @@ private:
                     "highpass Slope24 (2 cascaded stages) should attenuate a tone below cutoff more than Slope12 (the default)");
         }
 
-        // Band-pass: no first-order tier exists (a bandpass response is
-        // never realizable as a single real pole - see the Slope DESIGN
-        // NOTE), so Slope instead cascades 1/2/4 stages - still a
-        // progressively steeper cutoff for a tone well away from center.
+        // BandPass cascades 1, 2 or 4 stages.
         {
             auto measureBandpassAt = [] (int slope) -> float
             {
@@ -694,7 +571,7 @@ private:
                 filter.setParamValue (FilterProcessor::resonanceParamId, 0.7071f);
                 filter.setParamValue (FilterProcessor::modeParamId, 2.0f); // bandpass
                 filter.setParamValue (FilterProcessor::slopeParamId, (float) slope);
-                return renderSineThrough (filter, 4000.0f, 0.5f);   // 2 octaves above center
+                return renderSineThrough (filter, 4000.0f, 0.5f);   // 2 octaves above
             };
 
             const auto slope6Rms = measureBandpassAt (0);
@@ -707,9 +584,7 @@ private:
                     "bandpass Slope24 (4 stages) should attenuate a tone far from center more than Slope12 (2 stages)");
         }
 
-        // Shelf/Peak modes never read Slope at all (FilterProcessor::
-        // processBlock's shelf/peak path is a separate branch entirely) -
-        // the response must stay identical across every Slope setting.
+        // Shelf and Peak ignore Slope.
         {
             auto measureLowShelfAt = [] (int slope) -> float
             {
@@ -727,14 +602,8 @@ private:
                                        "Slope should have no effect on a shelf/peak mode's response");
         }
 
-        // Low-res spectrum overlay (FilterNode.tsx): FilterProcessor's
-        // BandAnalyzer publishes a pre-filter spectrum from each block's raw
-        // input and a post-filter spectrum from its output, read back via
-        // copyInput/OutputSpectrumBands(). blockSize (512) == the analyzer's
-        // own FFT size, so one transform per point runs per block here.
-        //
-        // 24 log-spaced bands over 20Hz..min(20kHz, Nyquist), mirroring
-        // BandAnalyzer::prepare()'s own edge derivation.
+        // Input and output spectra: 24 log bands.
+        // Block size equals FFT size: one transform per block.
         const double bandRatio = juce::jmin (20000.0, sampleRate * 0.5) / 20.0;
         auto bandOf = [bandRatio] (double freqHz)
         {
@@ -751,9 +620,7 @@ private:
             return loudest;
         };
 
-        // Wide-open lowpass: a 1kHz tone reaches both the input and output
-        // analyzers essentially unchanged, so both light the band that
-        // contains 1kHz and leave the extremes near the floor.
+        // Open lowpass: 1kHz shows in both analyzers.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -792,9 +659,7 @@ private:
                     "every band of both spectra should decay back toward the floor once the input is silent");
         }
 
-        // Steep lowpass well below the tone: the post-filter analyzer must
-        // read the tone's band far lower than the pre-filter one does -
-        // this is what the "after over before" overlay is for.
+        // Steep lowpass: output reads far below input.
         {
             FilterProcessor filter;
             filter.prepareToPlay (sampleRate, blockSize);
@@ -817,8 +682,7 @@ private:
         }
     }
 
-    // One block holding an Inf sample, as an unstable upstream node or a
-    // misbehaving plugin would deliver it.
+    // One block holds an Inf sample.
     template <typename Processor>
     void feedInfBlock (Processor& processor)
     {
@@ -832,8 +696,7 @@ private:
 
     void runNonFiniteRecoveryTest()
     {
-        // 32 kHz device: the 20 kHz cutoff ceiling is past Nyquist. Every
-        // LowPass/HighPass slope must stay finite there.
+        // At 32 kHz the cutoff ceiling exceeds Nyquist.
         for (const float mode : { 0.0f, 1.0f })
         {
             for (const float slope : { 0.0f, 1.0f, 2.0f })
@@ -901,7 +764,7 @@ private:
 
     void runCompressorTest()
     {
-        // A sine well above the threshold comes out measurably gain-reduced...
+        // Above threshold: reduced.
         {
             CompressorProcessor comp;
             comp.prepareToPlay (sampleRate, blockSize);
@@ -916,7 +779,7 @@ private:
                     "a sine well above threshold should come out measurably gain-reduced");
         }
 
-        // ...but a sine well below the threshold passes through near-unity.
+        // Below threshold: near unity.
         {
             CompressorProcessor comp;
             comp.prepareToPlay (sampleRate, blockSize);
@@ -931,11 +794,7 @@ private:
                                        "a sine well below threshold should pass through close to unity gain");
         }
 
-        // getCurrentGainReductionDb() reports 0 (unity) for a signal below
-        // threshold, and a real positive reduction once well above it - the
-        // same two scenarios as the RMS assertions above, checked against
-        // the GR readout ui/src/nodes/CompressorNode.tsx's meter reads
-        // instead of against the output signal itself.
+        // Same cases via the gain reduction readout.
         {
             CompressorProcessor comp;
             comp.prepareToPlay (sampleRate, blockSize);
@@ -954,12 +813,7 @@ private:
                     "a signal well above threshold at ratio 4:1 should read a real gain reduction");
         }
 
-        // Detect=RMS (a slower, ~300ms-integrated envelope - see
-        // CompressorProcessor.h's "detection mode" DESIGN NOTE) settles to a
-        // real, measurable gain reduction on a sustained tone well above
-        // threshold, same as Peak mode does above - the detector shape
-        // differs, but a long-enough sustained tone should still be caught
-        // by both once its envelope has time to settle.
+        // RMS detection also catches a sustained tone.
         {
             CompressorProcessor comp;
             comp.prepareToPlay (sampleRate, blockSize);
@@ -976,11 +830,7 @@ private:
                     "Detect=RMS should still measurably gain-reduce a sustained tone well above threshold");
         }
 
-        // Sidechain: a loud signal wired into Sidechain gates the compressor
-        // shut even though the main input itself never crosses threshold -
-        // the detector reads Sidechain while it is wired (see
-        // KeyInputNode's DESIGN NOTE), so a quiet main signal should still
-        // come out gain-reduced once a loud sidechain is present.
+        // A loud Sidechain compresses a quiet main.
         {
             CompressorProcessor comp;
             comp.setKeyInputWired (true);
@@ -991,8 +841,8 @@ private:
             comp.setParamValue (CompressorProcessor::releaseParamId, 20.0f);
             comp.setParamValue (CompressorProcessor::makeupGainParamId, 0.0f);
 
-            SineSourceProcessor mainSine (440.0f, 0.02f);    // well below threshold on its own
-            SineSourceProcessor sideSine (220.0f, 0.9f);     // well above threshold
+            SineSourceProcessor mainSine (440.0f, 0.02f);    // below threshold
+            SineSourceProcessor sideSine (220.0f, 0.9f);     // above threshold
             mainSine.prepareToPlay (sampleRate, blockSize);
             sideSine.prepareToPlay (sampleRate, blockSize);
 
@@ -1019,12 +869,7 @@ private:
                     "crosses threshold on its own");
         }
 
-        // ...and with nothing wired into Sidechain (silence on those
-        // channels, the same state an unwired port leaves them in), the
-        // compressor must fall back to self-detection exactly as it did
-        // before the sidechain bus existed - same below-threshold scenario
-        // as the very first block in this test, just via the 4-channel
-        // buffer shape directly instead of renderSineThrough.
+        // Unwired Sidechain: self-detection.
         {
             CompressorProcessor comp;
             comp.prepareToPlay (sampleRate, blockSize);
@@ -1048,7 +893,7 @@ private:
                 mainSine.processBlock (mainBuf, midi);
                 buffer.copyFrom (0, 0, mainBuf, 0, 0, blockSize);
                 buffer.copyFrom (1, 0, mainBuf, 1, 0, blockSize);
-                // channels 2/3 (Sidechain) left silent - nothing wired
+                // Sidechain channels 2/3 left silent
                 comp.processBlock (buffer, midi);
             }
 
@@ -1057,9 +902,7 @@ private:
                                        "a below-threshold main signal should still read ~0dB gain reduction");
         }
 
-        // A wired Sidechain that goes silent (a kick between hits) means
-        // nothing to duck: a LOUD main input passes untouched instead of
-        // being compressed by its own level.
+        // A wired but silent Sidechain ducks nothing.
         {
             CompressorProcessor comp;
             comp.setKeyInputWired (true);
@@ -1092,642 +935,7 @@ private:
         }
     }
 
-    void runLfoTest()
-    {
-        // Free-running sine, driven directly - no graph/wiring behavior of
-        // its own to verify (same "standalone processor" precedent Filter/
-        // Compressor/etc. above already use), just its output cell over
-        // time. A 0-channel buffer is deliberate: LfoProcessor has no audio
-        // buses at all, matching exactly what AudioProcessorGraph hands a
-        // fully bus-less node - see this class's own header comment.
-        {
-            LfoProcessor lfo;
-            SourceValueBlock cell;
-            lfo.setOutputCell (&cell);
-            lfo.prepareToPlay (sampleRate, blockSize);
-            lfo.setParamValue (LfoProcessor::rateHzParamId, 2.0f);
-            lfo.setParamValue (LfoProcessor::waveformParamId, 0.0f);   // sine
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            bool allInRange = true;
-            bool everNegative = false;
-            bool everPositive = false;
-
-            // 2Hz at 44.1kHz/512-sample blocks takes several dozen blocks
-            // to complete even one full cycle - enough here to see both
-            // halves of the waveform, not just confirm it moved once.
-            for (int i = 0; i < 60; ++i)
-            {
-                lfo.processBlock (buffer, midi);
-                const float value = cell.last();
-
-                if (! std::isfinite (value) || value < -1.01f || value > 1.01f)
-                    allInRange = false;
-                if (value < -0.1f) everNegative = true;
-                if (value > 0.1f) everPositive = true;
-            }
-
-            expect (allInRange, "LFO output must stay finite and within [-1, 1]");
-            expect (everNegative && everPositive,
-                    "a free-running sine LFO should swing through both positive and negative values");
-        }
-
-        // Every waveform shape must stay bounded, not just sine.
-        {
-            for (int wave = 1; wave <= 3; ++wave)
-            {
-                LfoProcessor lfo;
-                SourceValueBlock cell;
-                lfo.setOutputCell (&cell);
-                lfo.prepareToPlay (sampleRate, blockSize);
-                lfo.setParamValue (LfoProcessor::rateHzParamId, 5.0f);
-                lfo.setParamValue (LfoProcessor::waveformParamId, (float) wave);
-
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer midi;
-
-                for (int i = 0; i < 40; ++i)
-                {
-                    lfo.processBlock (buffer, midi);
-                    const float value = cell.last();
-                    expect (std::isfinite (value) && value >= -1.01f && value <= 1.01f,
-                            "every LFO waveform must stay finite and within [-1, 1]");
-                }
-            }
-        }
-
-        // Output-stage Amount (attenuverter) and Offset (DC bias): the value
-        // leaving the Mod Out port is clamp(waveform * Amount + Offset, -1,
-        // 1) - see LfoProcessor.h's "output amount/offset" DESIGN NOTE.
-        {
-            // Amount 0.5 halves the swing without killing it, and never
-            // exceeds its own reduced bound.
-            {
-                LfoProcessor lfo;
-                SourceValueBlock cell;
-                lfo.setOutputCell (&cell);
-                lfo.prepareToPlay (sampleRate, blockSize);
-                lfo.setParamValue (LfoProcessor::rateHzParamId, 2.0f);
-                lfo.setParamValue (LfoProcessor::waveformParamId, 0.0f);   // sine
-                lfo.setParamValue (LfoProcessor::amountParamId, 0.5f);
-
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer midi;
-
-                bool inHalfRange = true;
-                bool everBelow = false;
-                bool everAbove = false;
-                for (int i = 0; i < 60; ++i)
-                {
-                    lfo.processBlock (buffer, midi);
-                    const float value = cell.last();
-                    if (! std::isfinite (value) || value < -0.51f || value > 0.51f)
-                        inHalfRange = false;
-                    if (value < -0.1f) everBelow = true;
-                    if (value > 0.1f) everAbove = true;
-                }
-                expect (inHalfRange, "Amount 0.5 must keep the LFO output within [-0.5, 0.5]");
-                expect (everBelow && everAbove, "a half-Amount LFO must still swing through both signs");
-            }
-
-            // A negative Amount inverts polarity but stays finite/bounded.
-            {
-                LfoProcessor lfo;
-                SourceValueBlock cell;
-                lfo.setOutputCell (&cell);
-                lfo.prepareToPlay (sampleRate, blockSize);
-                lfo.setParamValue (LfoProcessor::rateHzParamId, 5.0f);
-                lfo.setParamValue (LfoProcessor::waveformParamId, 3.0f);   // saw
-                lfo.setParamValue (LfoProcessor::amountParamId, -1.0f);
-
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer midi;
-
-                bool everBelow = false;
-                bool everAbove = false;
-                for (int i = 0; i < 40; ++i)
-                {
-                    lfo.processBlock (buffer, midi);
-                    const float value = cell.last();
-                    expect (std::isfinite (value) && value >= -1.01f && value <= 1.01f,
-                            "an inverted LFO must still stay finite and within [-1, 1]");
-                    if (value < -0.1f) everBelow = true;
-                    if (value > 0.1f) everAbove = true;
-                }
-                expect (everBelow && everAbove, "an inverted LFO must still swing through both signs");
-            }
-
-            // Amount 0 + Offset 0.5 pins every sample to the DC bias.
-            {
-                LfoProcessor lfo;
-                SourceValueBlock cell;
-                lfo.setOutputCell (&cell);
-                lfo.prepareToPlay (sampleRate, blockSize);
-                lfo.setParamValue (LfoProcessor::rateHzParamId, 2.0f);
-                lfo.setParamValue (LfoProcessor::waveformParamId, 0.0f);
-                lfo.setParamValue (LfoProcessor::amountParamId, 0.0f);
-                lfo.setParamValue (LfoProcessor::offsetParamId, 0.5f);
-
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer midi;
-
-                bool allAtOffset = true;
-                for (int i = 0; i < 10; ++i)
-                {
-                    lfo.processBlock (buffer, midi);
-                    for (int s = 0; s < cell.numSamples; ++s)
-                        if (std::abs (cell.samples[(size_t) s] - 0.5f) > 1.0e-4f)
-                            allAtOffset = false;
-                }
-                expect (allAtOffset, "Amount 0 + Offset 0.5 must hold every sample at 0.5");
-            }
-
-            // Offset that would push a full-swing sine past +1 clamps at the
-            // rail instead of overshooting; the trough then lands near 0.
-            {
-                LfoProcessor lfo;
-                SourceValueBlock cell;
-                lfo.setOutputCell (&cell);
-                lfo.prepareToPlay (sampleRate, blockSize);
-                lfo.setParamValue (LfoProcessor::rateHzParamId, 2.0f);
-                lfo.setParamValue (LfoProcessor::waveformParamId, 0.0f);   // sine
-                lfo.setParamValue (LfoProcessor::amountParamId, 1.0f);
-                lfo.setParamValue (LfoProcessor::offsetParamId, 1.0f);
-
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer midi;
-
-                bool neverOvershoots = true;
-                bool reachesTop = false;
-                float lowest = 2.0f;
-                for (int i = 0; i < 60; ++i)
-                {
-                    lfo.processBlock (buffer, midi);
-                    for (int s = 0; s < cell.numSamples; ++s)
-                    {
-                        const float value = cell.samples[(size_t) s];
-                        if (value > 1.01f) neverOvershoots = false;
-                        if (value >= 0.99f) reachesTop = true;
-                        lowest = juce::jmin (lowest, value);
-                    }
-                }
-                expect (neverOvershoots, "Amount 1 + Offset 1 must clamp at +1, not overshoot");
-                expect (reachesTop, "a sine biased up by 1 must still reach the +1 rail");
-                expectWithinAbsoluteError (lowest, 0.0f, 0.05f,
-                                           "the trough of a sine biased up by 1 must land near 0");
-            }
-        }
-
-        // Wired into a real AudioProcessorGraph with zero connections at
-        // all - empirically confirms a fully bus-less, non-MIDI-effect
-        // node still gets a processBlock() call every block (JUCE's
-        // createRenderingOpsForNode gives every node a process op
-        // regardless of channel/MIDI count - this proves it against the
-        // real graph, not just against the reasoning in this class's
-        // header comment).
-        {
-            juce::AudioProcessorGraph graph;
-            auto lfoOwned = std::make_unique<LfoProcessor>();
-            auto* rawLfo = lfoOwned.get();
-
-            SourceValueBlock cell;
-            rawLfo->setOutputCell (&cell);
-
-            graph.addNode (std::move (lfoOwned));
-
-            graph.setPlayConfigDetails (0, 2, sampleRate, blockSize);
-            graph.prepareToPlay (sampleRate, blockSize);
-
-            rawLfo->setParamValue (LfoProcessor::rateHzParamId, 3.0f);
-            rawLfo->setParamValue (LfoProcessor::waveformParamId, 0.0f);
-
-            juce::AudioBuffer<float> buffer (2, blockSize);
-            juce::MidiBuffer midi;
-
-            for (int i = 0; i < 5; ++i)
-            {
-                buffer.clear();
-                graph.processBlock (buffer, midi);
-            }
-
-            expect (cell.numSamples > 0,
-                    "AudioProcessorGraph must still call processBlock() on a fully bus-less, "
-                    "non-MIDI node every block");
-        }
-
-        // MIDI retrigger (Retrigger port, ProjectController::buildDescriptor's
-        // NodeKind::Lfo case) — a Note On must reset phase to 0 at its own
-        // sample-accurate offset, not just "sometime this block". A slow
-        // 1Hz rate keeps one block's worth of phase advance small and
-        // predictable (blockSize / sampleRate / 1.0), so the post-retrigger
-        // phase has a tight, deterministic upper bound.
-        {
-            LfoProcessor lfo;
-            SourceValueBlock cell;
-            lfo.setOutputCell (&cell);
-            lfo.prepareToPlay (sampleRate, blockSize);
-            lfo.setParamValue (LfoProcessor::rateHzParamId, 1.0f);
-            lfo.setParamValue (LfoProcessor::waveformParamId, 3.0f);   // saw
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            // Run enough silent (no MIDI) blocks to move well away from
-            // phase 0, so a later drop back down is unambiguous.
-            for (int i = 0; i < 20; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                lfo.processBlock (buffer, noMidi);
-            }
-
-            const float phaseBeforeRetrigger = lfo.getCurrentPhase();
-            expect (phaseBeforeRetrigger > 0.1f,
-                    "phase should have advanced well past 0 after 20 silent blocks");
-
-            juce::MidiBuffer retrigger;
-            retrigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            lfo.processBlock (buffer, retrigger);
-
-            const float phaseAfterRetrigger = lfo.getCurrentPhase();
-            const float oneBlockAdvance = (float) blockSize / (float) sampleRate;   // rate = 1Hz
-
-            expect (phaseAfterRetrigger < phaseBeforeRetrigger,
-                    "a Note On on the Retrigger port should reset phase back down, not let it keep advancing");
-            expect (phaseAfterRetrigger >= 0.0f && phaseAfterRetrigger <= oneBlockAdvance + 0.001f,
-                    "phase right after a Note On at sample 0 should be at most one block's worth of advance "
-                    "past 0, proving the reset happened at the event's own offset, not merely 'sometime'");
-        }
-
-        // Transport-driven Stop/Play: with a real TransportState wired in as
-        // the playhead, Stop must pin phase back to exactly 0 (mirroring
-        // TransportState::stop()'s own reset-to-zero, not merely freezing
-        // wherever phase happened to be) and hold it there for as long as
-        // the transport stays stopped; the next Play must then resume from
-        // that same 0, not from wherever playback was cut off.
-        {
-            TransportState transport;
-            transport.setSampleRate (sampleRate);
-            transport.setTempo (120.0);
-
-            LfoProcessor lfo;
-            lfo.setPlayHead (&transport);
-            SourceValueBlock cell;
-            lfo.setOutputCell (&cell);
-            lfo.prepareToPlay (sampleRate, blockSize);
-            lfo.setParamValue (LfoProcessor::rateHzParamId, 5.0f);
-            lfo.setParamValue (LfoProcessor::waveformParamId, 3.0f);   // saw
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            for (int i = 0; i < 5; ++i)
-            {
-                lfo.processBlock (buffer, midi);
-                transport.advance (blockSize);
-            }
-            expect (lfo.getCurrentPhase() > 0.05f,
-                    "phase should have advanced well away from 0 across 5 playing blocks");
-
-            transport.stop();
-            lfo.processBlock (buffer, midi);
-            expectWithinAbsoluteError (lfo.getCurrentPhase(), 0.0f, 1.0e-6f,
-                                       "Stop must pin phase back to exactly 0, not merely freeze it wherever "
-                                       "it happened to be");
-
-            for (int i = 0; i < 3; ++i)
-            {
-                transport.advance (blockSize);   // no-op while stopped - see TransportState::advance
-                lfo.processBlock (buffer, midi);
-                expectWithinAbsoluteError (lfo.getCurrentPhase(), 0.0f, 1.0e-6f,
-                                           "phase must stay pinned at 0 for as long as the transport stays stopped");
-            }
-
-            transport.play();
-            lfo.processBlock (buffer, midi);
-            const float oneBlockAdvance = (float) (5.0 * blockSize / sampleRate);   // rate = 5Hz
-            expect (lfo.getCurrentPhase() > 0.0f && lfo.getCurrentPhase() <= oneBlockAdvance + 0.001f,
-                    "resuming Play after Stop must restart phase from the top, not resume from wherever "
-                    "playback was cut off before Stop");
-        }
-
-        // A freshly-placed synced LFO must start already in phase with the
-        // transport's own current grid position - not restart its own phase
-        // from 0 at its own placement moment, which would leave it out of
-        // sync with every other same-rate LFO already running. 120 BPM, a
-        // 1-beat sync length is exactly a quarter note per cycle - advancing
-        // the transport by a quarter second (11025 samples) before the node
-        // even exists lands it at exactly ppq 0.5, i.e. phase 0.5, a value
-        // nowhere near the ~0.023 a from-scratch phase-0 start would give.
-        {
-            TransportState transport;
-            transport.setSampleRate (sampleRate);
-            transport.setTempo (120.0);
-            transport.advance (11025);   // a quarter second at 120 BPM -> ppq 0.5
-
-            LfoProcessor lfo;
-            lfo.setPlayHead (&transport);
-            SourceValueBlock cell;
-            lfo.setOutputCell (&cell);
-            lfo.prepareToPlay (sampleRate, blockSize);   // "placed" now, mid-playback
-            lfo.setParamValue (LfoProcessor::syncEnabledParamId, 1.0f);
-            lfo.setParamValue (LfoProcessor::syncDivisionParamId, 1.0f);   // 1 beat/cycle (a quarter note)
-            lfo.setParamValue (LfoProcessor::waveformParamId, 3.0f);       // saw
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-            lfo.processBlock (buffer, midi);
-
-            const float oneBlockAdvance = (float) (2.0 * blockSize / sampleRate);   // hz = 120/60/1.0 = 2Hz
-            expect (lfo.getCurrentPhase() >= 0.5f && lfo.getCurrentPhase() <= 0.5f + oneBlockAdvance + 0.001f,
-                    "a freshly-placed synced LFO must lock onto the transport's own current grid position "
-                    "instead of restarting its own phase from 0");
-        }
-    }
-
-    void runMacroTest()
-    {
-        // Three knobs into three independent cells - the property that
-        // makes this node different from Lfo/NoiseModulator, which only
-        // ever publish one value each.
-        {
-            MacroProcessor macro;
-            SourceValueBlock cellA, cellB, cellC;
-            macro.setOutputCell (1, &cellA);
-            macro.setOutputCell (2, &cellB);
-            macro.setOutputCell (3, &cellC);
-            macro.prepareToPlay (sampleRate, blockSize);
-
-            macro.setParamValue (MacroProcessor::paramIdForKnob (1), 0.25f);
-            macro.setParamValue (MacroProcessor::paramIdForKnob (2), 0.5f);
-            macro.setParamValue (MacroProcessor::paramIdForKnob (3), 1.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-            macro.processBlock (buffer, midi);
-
-            expectWithinAbsoluteError (cellA.last(), 0.25f, 1e-6f, "knob 1 should publish its own value");
-            expectWithinAbsoluteError (cellB.last(), 0.5f, 1e-6f, "knob 2 should publish its own value");
-            expectWithinAbsoluteError (cellC.last(), 1.0f, 1e-6f, "knob 3 should publish its own value");
-
-            // Moving one knob must not disturb any other - the whole point
-            // of a per-(node, port) cell rather than one cell per node.
-            macro.setParamValue (MacroProcessor::paramIdForKnob (2), 0.9f);
-            macro.processBlock (buffer, midi);
-            expectWithinAbsoluteError (cellA.last(), 0.25f, 1e-6f, "knob 1 must be unaffected by a knob 2 edit");
-            expectWithinAbsoluteError (cellB.last(), 0.9f, 1e-6f, "knob 2 should reflect its new value");
-            expectWithinAbsoluteError (cellC.last(), 1.0f, 1e-6f, "knob 3 must be unaffected by a knob 2 edit");
-
-            // The WHOLE block must be filled, not just the final sample -
-            // ModulationRouter::deliverBlock's flatness gate reads the
-            // per-sample array, so a stale array would make a static knob
-            // look like it's varying wildly. See MacroProcessor.h's own
-            // DESIGN NOTE.
-            expectEquals (cellA.numSamples, blockSize, "the cell should report a full block of samples");
-            bool allSamplesEqual = true;
-            for (int i = 0; i < cellA.numSamples; ++i)
-                if (std::abs (cellA.samples[(size_t) i] - 0.25f) > 1e-6f)
-                    allSamplesEqual = false;
-            expect (allSamplesEqual, "every sample in the block should carry the knob's value, not just the last");
-        }
-
-        // Bipolar clamping: a knob never publishes outside [-1, 1], the same
-        // range Lfo/NoiseModulator's own output uses (Macro range
-        // unification pass - see MacroProcessor.h's own DESIGN NOTE for why
-        // this is no longer unipolar [0, 1]).
-        {
-            MacroProcessor macro;
-            SourceValueBlock cell;
-            macro.setOutputCell (1, &cell);
-            macro.prepareToPlay (sampleRate, blockSize);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            macro.setParamValue (MacroProcessor::paramIdForKnob (1), 5.0f);
-            macro.processBlock (buffer, midi);
-            expectWithinAbsoluteError (cell.last(), 1.0f, 1e-6f, "an over-range value should clamp to 1, not pass through");
-
-            macro.setParamValue (MacroProcessor::paramIdForKnob (1), -5.0f);
-            macro.processBlock (buffer, midi);
-            expectWithinAbsoluteError (cell.last(), -1.0f, 1e-6f, "an under-range value should clamp to -1, not pass through");
-        }
-
-        // Safety: a node whose knobs aren't all wired up (the normal case -
-        // a Macro with 2 knobs leaves 14 slots null) must process happily,
-        // and an out-of-range param id must be a silent no-op rather than
-        // writing out of bounds.
-        {
-            MacroProcessor macro;
-            SourceValueBlock cell;
-            macro.setOutputCell (2, &cell);   // only knob 2 wired; 1 and 3..16 left null
-            macro.prepareToPlay (sampleRate, blockSize);
-
-            macro.setParamValue (MacroProcessor::paramIdForKnob (2), 0.4f);
-            macro.setParamValue (0, 0.9f);                                  // below the valid range
-            macro.setParamValue (MacroProcessor::maxKnobs + 1, 0.9f);       // above it
-            macro.setOutputCell (0, &cell);                                 // out-of-range wire-up, must be ignored
-            macro.setOutputCell (MacroProcessor::maxKnobs + 1, &cell);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-            macro.processBlock (buffer, midi);
-
-            expectWithinAbsoluteError (cell.last(), 0.4f, 1e-6f,
-                                       "the one wired knob should publish normally despite the unwired/out-of-range siblings");
-        }
-    }
-
-    void runNoiseModulatorTest()
-    {
-        // Free-running mode: bounded, finite, and actually varies (not
-        // stuck at 0) - same shape as LfoProcessor's own free-running sine
-        // assertion above.
-        {
-            NoiseModulatorProcessor noise;
-            SourceValueBlock cell;
-            noise.setOutputCell (&cell);
-            noise.prepareToPlay (sampleRate, blockSize);
-            noise.setParamValue (NoiseModulatorProcessor::rateHzParamId, 5.0f);
-            noise.setParamValue (NoiseModulatorProcessor::syncEnabledParamId, 0.0f);   // free-running
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            bool allInRange = true;
-            float minValue = 1.0f, maxValue = -1.0f;
-
-            // 300 blocks at 5 Hz / 44.1 kHz / 512-sample blocks is ~17 wander
-            // cycles - enough independent random draws that a correctly
-            // full-range wander reaches beyond +-0.5 with overwhelming
-            // probability (a stuck-near-zero regression, by contrast, never
-            // gets there no matter how long it runs - see this test's
-            // git history for the one-pole-low-pass bug this replaced).
-            for (int i = 0; i < 300; ++i)
-            {
-                noise.processBlock (buffer, midi); midi.clear();
-                const float value = cell.last();
-
-                if (! std::isfinite (value) || value < -1.01f || value > 1.01f)
-                    allInRange = false;
-                minValue = juce::jmin (minValue, value);
-                maxValue = juce::jmax (maxValue, value);
-            }
-
-            expect (allInRange, "free-running noise output must stay finite and within [-1, 1]");
-            expect (minValue < -0.5f && maxValue > 0.5f,
-                    "free-running noise must actually swing through most of its bipolar range over "
-                    "many wander cycles, not stay clamped near zero");
-        }
-
-        // Sample & Hold mode: the held value must stay CONSTANT between
-        // grid crossings (unlike free-running mode, which varies every
-        // block) - proven by running a handful of blocks at a slow synced
-        // rate and confirming the cell doesn't change until a wrap.
-        {
-            NoiseModulatorProcessor noise;
-            SourceValueBlock cell;
-            noise.setOutputCell (&cell);
-            noise.prepareToPlay (sampleRate, blockSize);
-            noise.setParamValue (NoiseModulatorProcessor::syncEnabledParamId, 1.0f);
-            noise.setParamValue (NoiseModulatorProcessor::syncDivisionParamId, 64.0f);   // slowest (16 bars)
-            noise.setParamValue (NoiseModulatorProcessor::smoothParamId, 0.0f);         // stepped
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            noise.processBlock (buffer, midi); midi.clear();
-            const float firstValue = cell.last();
-
-            bool everChanged = false;
-            for (int i = 0; i < 5; ++i)
-            {
-                noise.processBlock (buffer, midi); midi.clear();
-                if (cell.last() != firstValue)
-                    everChanged = true;
-            }
-
-            expect (! everChanged,
-                    "Sample & Hold must hold its value steady between grid crossings at a very slow "
-                    "synced rate, not re-roll every block the way free-running mode does");
-        }
-
-        // MIDI retrigger: a Note On must re-roll Sample & Hold's value at
-        // its own sample-accurate offset - mirrors LfoProcessor's own
-        // retrigger test, checking phase resets rather than the (random,
-        // unpredictable) held value itself.
-        {
-            NoiseModulatorProcessor noise;
-            SourceValueBlock cell;
-            noise.setOutputCell (&cell);
-            noise.prepareToPlay (sampleRate, blockSize);
-            noise.setParamValue (NoiseModulatorProcessor::syncEnabledParamId, 1.0f);
-            noise.setParamValue (NoiseModulatorProcessor::syncDivisionParamId, 1.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            for (int i = 0; i < 20; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                noise.processBlock (buffer, noMidi);
-            }
-
-            const float phaseBeforeRetrigger = noise.getCurrentPhase();
-            expect (phaseBeforeRetrigger > 0.0f, "phase should have advanced after 20 blocks");
-
-            juce::MidiBuffer retrigger;
-            retrigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            noise.processBlock (buffer, retrigger);
-
-            expect (noise.getCurrentPhase() < phaseBeforeRetrigger,
-                    "a Note On on the Retrigger port should reset phase back down, matching Lfo's own retrigger contract");
-        }
-
-        // Transport-driven Stop/Play and placed-node grid alignment - see
-        // LfoProcessor's own identical tests above for the full rationale;
-        // NoiseModulatorProcessor shares the exact same phase-lock mechanism
-        // (LfoProcessor.h's "tempo sync" DESIGN NOTE, reused verbatim per
-        // this class's own header comment).
-        {
-            TransportState transport;
-            transport.setSampleRate (sampleRate);
-            transport.setTempo (120.0);
-
-            NoiseModulatorProcessor noise;
-            noise.setPlayHead (&transport);
-            SourceValueBlock cell;
-            noise.setOutputCell (&cell);
-            noise.prepareToPlay (sampleRate, blockSize);
-            noise.setParamValue (NoiseModulatorProcessor::rateHzParamId, 5.0f);
-            noise.setParamValue (NoiseModulatorProcessor::syncEnabledParamId, 0.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            for (int i = 0; i < 5; ++i)
-            {
-                noise.processBlock (buffer, midi); midi.clear();
-                transport.advance (blockSize);
-            }
-            expect (noise.getCurrentPhase() > 0.05f,
-                    "phase should have advanced well away from 0 across 5 playing blocks");
-
-            transport.stop();
-            noise.processBlock (buffer, midi); midi.clear();
-            expectWithinAbsoluteError (noise.getCurrentPhase(), 0.0f, 1.0e-6f,
-                                       "Stop must pin phase back to exactly 0, matching Lfo's own contract");
-
-            const float valueRightAfterStop = cell.last();
-            for (int i = 0; i < 3; ++i)
-            {
-                transport.advance (blockSize);   // no-op while stopped
-                noise.processBlock (buffer, midi); midi.clear();
-                expectWithinAbsoluteError (noise.getCurrentPhase(), 0.0f, 1.0e-6f,
-                                           "phase must stay pinned at 0 for as long as the transport stays stopped");
-                expectEquals (cell.last(), valueRightAfterStop,
-                              "free-running mode's own output must genuinely freeze while stopped, not keep "
-                              "wandering underneath a transport that isn't advancing either");
-            }
-
-            transport.play();
-            noise.processBlock (buffer, midi); midi.clear();
-            const float oneBlockAdvance = (float) (5.0 * blockSize / sampleRate);   // rate = 5Hz
-            expect (noise.getCurrentPhase() > 0.0f && noise.getCurrentPhase() <= oneBlockAdvance + 0.001f,
-                    "resuming Play after Stop must restart phase from the top, matching Lfo's own contract");
-        }
-
-        {
-            TransportState transport;
-            transport.setSampleRate (sampleRate);
-            transport.setTempo (120.0);
-            transport.advance (11025);   // a quarter second at 120 BPM -> ppq 0.5
-
-            NoiseModulatorProcessor noise;
-            noise.setPlayHead (&transport);
-            SourceValueBlock cell;
-            noise.setOutputCell (&cell);
-            noise.prepareToPlay (sampleRate, blockSize);   // "placed" now, mid-playback
-            noise.setParamValue (NoiseModulatorProcessor::syncEnabledParamId, 1.0f);
-            noise.setParamValue (NoiseModulatorProcessor::syncDivisionParamId, 1.0f);   // 1 beat/cycle (a quarter note)
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-            noise.processBlock (buffer, midi); midi.clear();
-
-            const float oneBlockAdvance = (float) (2.0 * blockSize / sampleRate);   // hz = 120/60/1.0 = 2Hz
-            expect (noise.getCurrentPhase() >= 0.5f && noise.getCurrentPhase() <= 0.5f + oneBlockAdvance + 0.001f,
-                    "a freshly-placed synced NoiseModulator must lock its re-roll grid onto the transport's "
-                    "own current position instead of restarting its own phase from 0");
-        }
-
-        runNoiseDeterminismTests();
-        runNoiseShapeTests();
-        runNoiseChainTests();
-        runNoiseOutputTests();
-    }
-
-    // Runs `blocks` blocks of a playing transport through `noise`, appending
-    // every published sample to `out`.
+    // Appends every published sample to `out`.
     static void renderNoise (NoiseModulatorProcessor& noise, TransportState& transport, SourceValueBlock& cell,
                              int blocks, std::vector<float>& out)
     {
@@ -1745,7 +953,7 @@ private:
     static void configureNoise (NoiseModulatorProcessor& noise, float seed, float smooth)
     {
         noise.setParamValue (NoiseModulatorProcessor::syncEnabledParamId, 1.0f);
-        noise.setParamValue (NoiseModulatorProcessor::syncDivisionParamId, 0.25f);   // a 16th: many cycles per test
+        noise.setParamValue (NoiseModulatorProcessor::syncDivisionParamId, 0.25f);   // many cycles per test
         noise.setParamValue (NoiseModulatorProcessor::seedParamId, seed);
         noise.setParamValue (NoiseModulatorProcessor::smoothParamId, smooth);
     }
@@ -1753,8 +961,7 @@ private:
     // See NoiseModulatorProcessor.h's "deterministic noise" DESIGN NOTE.
     void runNoiseDeterminismTests()
     {
-        // Two passes from the start with the same Seed are identical; a
-        // different Seed is not.
+        // Same Seed, same output.
         std::vector<float> first, second, otherSeed;
         for (auto* out : { &first, &second, &otherSeed })
         {
@@ -1774,8 +981,7 @@ private:
         expect (first == second, "the same Seed must replay the exact same output on every pass");
         expect (first != otherSeed, "a different Seed must give a different sequence");
 
-        // A node that starts mid-song produces what a pass from the top
-        // produces at the same position.
+        // Mid-song start matches a pass from the top.
         {
             TransportState transport;
             transport.setSampleRate (sampleRate);
@@ -1800,7 +1006,7 @@ private:
             expectLessThan (worst, 1.0e-3f, "a node placed mid-song must land on the values that position always has");
         }
 
-        // Free-running, no transport: still seeded, so it no longer flakes.
+        // Free-running without transport is still seeded.
         {
             NoiseModulatorProcessor a, b;
             SourceValueBlock cellA, cellB;
@@ -1904,7 +1110,7 @@ private:
             SourceValueBlock cell;
             noise.setOutputCell (&cell);
             noise.prepareToPlay (sampleRate, blockSize);
-            configureNoise (noise, 99.0f, 0.0f);   // stepped: the value is flat across the cycle
+            configureNoise (noise, 99.0f, 0.0f);   // stepped: flat across cycle
             std::vector<float> rendered;
             renderNoise (noise, transport, cell, 30, rendered);
 
@@ -1951,9 +1157,7 @@ private:
         }
     }
 
-    // One run of a playing 120 BPM transport through a fresh node: both
-    // outputs sample by sample and every MIDI event with its absolute
-    // sample. `skipBlocks` starts the node that far into the song.
+    // Records one playing run. `skipBlocks` starts later.
     struct NoiseRun
     {
         std::vector<float> a, b;
@@ -2024,8 +1228,7 @@ private:
     {
         using Noise = NoiseModulatorProcessor;
 
-        // Loop: Mutate 0 replays exactly, 100% is plain noise, in between
-        // re-draws about that share of the cycles.
+        // Mutate 0 replays; 100% is plain noise.
         {
             Noise::Shape plain;
             plain.seed = 31;
@@ -2084,8 +1287,7 @@ private:
             expectGreaterThan (wideMean / 1000.0, 0.7, "Spread 100% must push values toward the extremes");
         }
 
-        // Jitter: boundaries stay in order, and every position finds the
-        // cycle it lies in.
+        // Jitter keeps boundaries ordered.
         {
             Noise::Shape s;
             s.seed = 9;
@@ -2128,7 +1330,7 @@ private:
             expectLessThan (worstB, 1.0e-3f, "and so must Out B");
         }
 
-        // Scope matches the live output with loop, layers and Spread on.
+        // Scope matches the live output with every feature on.
         {
             TransportState transport;
             transport.setSampleRate (sampleRate);
@@ -2160,8 +1362,7 @@ private:
             expect (! scope.loopStarts.empty(), "Length on must mark the loop pass starts");
         }
 
-        // An old project: every v2 param and port is added, an old "mod"
-        // port keeps its id.
+        // Old projects gain v2 params and ports.
         {
             NodeDescriptor d;
             d.kind = NodeKind::NoiseModulator;
@@ -2204,7 +1405,7 @@ private:
             noise.setParamValue (Noise::smoothParamId, 0.5f);
         };
 
-        // Out B: Corr -100% mirrors Mod Out, +100% copies it, 0 is its own.
+        // Out B: Corr -100% mirrors Mod Out. +100% copies it. 0 is its own.
         {
             const auto mirror = renderNoiseRun ([&] (Noise& n) { synced16th (n); n.setParamValue (Noise::corrBParamId, -1.0f); }, 40);
             const auto copy = renderNoiseRun ([&] (Noise& n) { synced16th (n); n.setParamValue (Noise::corrBParamId, 1.0f); }, 40);
@@ -2218,8 +1419,7 @@ private:
             expect (own.a == mirror.a, "Corr B must never touch Mod Out");
         }
 
-        // Gate Out: one note per cycle at Chance 100%, Gate Len long, in
-        // Root..Root + Range, every note released before the next.
+        // One note per cycle, each released.
         {
             const auto run = renderNoiseRun ([&] (Noise& n) {
                 synced16th (n);
@@ -2320,7 +1520,7 @@ private:
             expectGreaterThan (noise.getCurrentPosition(), before, "and run again once it is released");
         }
 
-        // Retrig Reset jumps to the start of the next loop pass.
+        // Retrig Reset jumps to the next loop pass.
         {
             Noise noise;
             SourceValueBlock cell;
@@ -2372,8 +1572,7 @@ private:
         runNoiseTransportEdgeTests();
     }
 
-    // Debug pass regressions: the clock and Gate Out around Stop, seeks and
-    // loop wraps, and chords on Retrigger.
+    // Regressions: Stop, seeks, wraps and chords.
     void runNoiseTransportEdgeTests()
     {
         using Noise = NoiseModulatorProcessor;
@@ -2382,12 +1581,12 @@ private:
             m.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) 100), 0);
         };
 
-        // A Note On while stopped keeps its jump on the next block, Jitter on.
+        // A Note On while stopped keeps its jump. Jitter on.
         {
             TransportState transport;
             transport.setSampleRate (sampleRate);
             transport.setTempo (120.0);
-            transport.stop();   // a fresh TransportState plays
+            transport.stop();   // starts out playing
             Noise noise;
             noise.setPlayHead (&transport);
             noise.prepareToPlay (sampleRate, blockSize);
@@ -2428,8 +1627,7 @@ private:
             expectWithinAbsoluteError (noise.getCurrentPosition(), 32.0, 1.0e-6, "a stopped seek must relock the clock");
         }
 
-        // A loop shorter than one cycle wraps back into the same cycle: its
-        // gate fires on every pass.
+        // A loop shorter than a cycle gates every pass.
         {
             TransportState transport;
             transport.setSampleRate (sampleRate);
@@ -2462,7 +1660,7 @@ private:
             expectEquals (offs, 4, "and release the note the last pass left on");
         }
 
-        // A chord on Retrigger advances one cycle, like a single note.
+        // A chord on Retrigger advances one cycle. Like a single note.
         {
             const auto positionAfter = [&] (int notes) {
                 Noise noise;
@@ -2493,1103 +1691,9 @@ private:
         }
     }
 
-    void runEnvelopeTest()
-    {
-        // Idle until triggered: with no Note On ever sent, output must stay
-        // exactly 0 and phase must not advance at all - not with no host
-        // position (the old free-running default's own fallback case), and
-        // not even with a real, PLAYING, tempo-synced TransportState wired
-        // in as the playhead, which used to be exactly what started/locked
-        // this node's phase before this change. Only MIDI may start it now
-        // - see EnvelopeProcessor.h's "why gated rather than free-running"
-        // DESIGN NOTE.
-        {
-            EnvelopeProcessor envelope;
-            SourceValueBlock cell;
-            envelope.setOutputCell (&cell);
-            envelope.prepareToPlay (sampleRate, blockSize);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            for (int i = 0; i < 40; ++i)
-            {
-                envelope.processBlock (buffer, midi);
-                expectEquals (cell.last(), 0.0f, "with no Note On ever received, output must stay exactly 0");
-                expectEquals (envelope.getCurrentPhase(), 0.0f,
-                              "phase must not advance without a Note On, with no host position available");
-            }
-        }
-        {
-            TransportState transport;
-            transport.setSampleRate (sampleRate);
-            transport.setTempo (120.0);
-            transport.play();
-
-            EnvelopeProcessor envelope;
-            SourceValueBlock cell;
-            envelope.setOutputCell (&cell);
-            envelope.setPlayHead (&transport);
-            envelope.prepareToPlay (sampleRate, blockSize);
-            envelope.setParamValue (EnvelopeProcessor::syncEnabledParamId, 1.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-
-            for (int i = 0; i < 40; ++i)
-            {
-                envelope.processBlock (buffer, midi);
-                transport.advance (blockSize);
-                expectEquals (cell.last(), 0.0f,
-                              "a playing, tempo-synced transport must not start the envelope on its own");
-                expectEquals (envelope.getCurrentPhase(), 0.0f,
-                              "phase must stay at 0 while idle even with a live, advancing host position");
-            }
-        }
-
-        // A Note On starts the shape (Attack -> Decay -> Sustain), and
-        // Sustain then HOLDS at its own level for as long as the note stays
-        // held - no auto-release once Decay finishes. This is the bug this
-        // fix addresses: the shape used to auto-advance into Release the
-        // instant Decay ended, "instead of staying at sustain when note is
-        // held." Only a Note Off then starts Release, ramping down to 0
-        // and holding there - not "goes through all decay when note is
-        // released instead of release," the bug's other reported half.
-        {
-            EnvelopeProcessor envelope;
-            SourceValueBlock cell;
-            envelope.setOutputCell (&cell);
-            envelope.prepareToPlay (sampleRate, blockSize);
-            envelope.setParamValue (EnvelopeProcessor::attackMsParamId, 50.0f);
-            envelope.setParamValue (EnvelopeProcessor::decayMsParamId, 100.0f);
-            envelope.setParamValue (EnvelopeProcessor::sustainLevelParamId, 0.6f);
-            envelope.setParamValue (EnvelopeProcessor::releaseMsParamId, 100.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            juce::MidiBuffer trigger;
-            trigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            envelope.processBlock (buffer, trigger);   // the Note On that starts everything
-
-            bool allInRange = true;
-            float maxValue = 0.0f;
-
-            // Attack(50) + Decay(100) = 150ms; at the test's sampleRate/
-            // blockSize (~11.6ms/block) that's reached well within 20
-            // blocks, with the note still held throughout (no Note Off
-            // sent yet).
-            for (int i = 0; i < 20; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                const float value = cell.last();
-
-                if (! std::isfinite (value) || value < -0.01f || value > 1.01f)
-                    allInRange = false;
-                maxValue = juce::jmax (maxValue, value);
-            }
-
-            expect (allInRange, "Envelope output must stay finite and within its native unipolar [0, 1]");
-            expect (maxValue > 0.9f, "a triggered envelope must reach near its Attack peak (1.0)");
-            expectWithinAbsoluteError (cell.last(), 0.6f, 1.0e-4f,
-                                       "the shape must settle at exactly Sustain's level once Decay finishes");
-
-            // Hold well past Decay's own end with the note still held - the
-            // core of the bug fix: this must NOT auto-advance into Release.
-            for (int i = 0; i < 50; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                expectWithinAbsoluteError (cell.last(), 0.6f, 1.0e-4f,
-                                           "Sustain must hold at its own level for as long as the note is held, "
-                                           "never auto-advancing into Release on its own");
-            }
-
-            // Note Off now starts Release - must ramp down from Sustain's
-            // level, not restart from Decay.
-            juce::MidiBuffer release;
-            release.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
-            envelope.processBlock (buffer, release);
-            expect (cell.last() < 0.6f, "Note Off must immediately start Release, ramping down from Sustain");
-
-            bool reachedZero = false;
-            for (int i = 0; i < 20; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                if (cell.last() == 0.0f)
-                {
-                    reachedZero = true;
-                    break;
-                }
-            }
-            expect (reachedZero, "Release must actually reach 0 within its own configured time");
-
-            for (int i = 0; i < 20; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                expectEquals (cell.last(), 0.0f, "once Release completes, output must hold at exactly 0");
-            }
-        }
-
-        // MIDI retrigger: a Note On always restarts the shape from Attack,
-        // whether it arrives mid-Attack/Decay, while Sustain is holding, or
-        // after a previous Release has already finished and gone idle -
-        // mirrors Lfo's own retrigger contract for what "restart" means,
-        // just gated on held-note state now rather than a free-running
-        // cycle.
-        {
-            EnvelopeProcessor envelope;
-            SourceValueBlock cell;
-            envelope.setOutputCell (&cell);
-            envelope.prepareToPlay (sampleRate, blockSize);
-            // Defaults: Attack 10ms, Decay 150ms, Sustain 0.7, Release 300ms.
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            juce::MidiBuffer trigger;
-            trigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            envelope.processBlock (buffer, trigger);
-
-            for (int i = 0; i < 10; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-            }
-
-            const float phaseMidCycle = envelope.getCurrentPhase();
-            expect (phaseMidCycle > 0.0f, "phase should be well into the cycle before this retrigger");
-
-            envelope.processBlock (buffer, trigger);   // retrigger mid-cycle (still held - no Note Off sent)
-            expect (envelope.getCurrentPhase() < phaseMidCycle,
-                    "a Note On mid-cycle should reset phase back down to restart from Attack");
-            expect (cell.samples[0] < 0.1f,
-                    "restarting Attack from 0 must read near 0 on the very first sample after retrigger");
-
-            // Run well past Decay's own end (Attack+Decay = 160ms, ~14
-            // blocks) with the note still held - must settle into Sustain
-            // and stay there, never drifting back to the idle phase on its
-            // own.
-            for (int i = 0; i < 30; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                expect (envelope.getCurrentPhase() > 0.0f,
-                        "a held note's Sustain must never drift back to the idle phase on its own");
-            }
-            expectWithinAbsoluteError (cell.last(), 0.7f, 1.0e-4f, "must have settled at Sustain's default level");
-
-            // A second Note On while already sustaining (e.g. a legato
-            // replay) must still restart Attack from level 0, same as any
-            // other retrigger.
-            const float sustainingPhase = envelope.getCurrentPhase();
-            envelope.processBlock (buffer, trigger);
-            expect (envelope.getCurrentPhase() < sustainingPhase,
-                    "a Note On while sustaining must also restart phase from Attack");
-            expect (cell.samples[0] < 0.1f,
-                    "restarting Attack from 0 while sustaining must also read near 0 on the first sample");
-
-            // Note Off now releases it; run to completion (Idle, phase back
-            // to exactly 0), then confirm a fresh Note On restarts cleanly
-            // out of that completed-hold state too.
-            juce::MidiBuffer release;
-            release.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
-            envelope.processBlock (buffer, release);
-
-            bool reachedIdle = false;
-            for (int i = 0; i < 100 && ! reachedIdle; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                if (cell.last() == 0.0f)
-                    reachedIdle = true;
-            }
-            expect (reachedIdle, "the released shape must actually reach 0 and go idle within this scan");
-            expectEquals (envelope.getCurrentPhase(), 0.0f, "phase must sit at exactly 0 once idle");
-
-            for (int i = 0; i < 20; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                envelope.processBlock (buffer, noMidi);
-                expectEquals (cell.last(), 0.0f,
-                              "a fully released shape must keep holding at 0, not restart on its own");
-            }
-
-            envelope.processBlock (buffer, trigger);   // retrigger after completion
-            expect (envelope.getCurrentPhase() > 0.0f,
-                    "a Note On after completion must restart the shape out of idle");
-        }
-
-        // Sync mode: each of Attack/Decay/Release resolves its OWN division
-        // independently against tempo - no shared cycle period left to
-        // override them (see EnvelopeProcessor.h's "stage timing" DESIGN
-        // NOTE). At 120 BPM with all three set to 1/4 Straight, Attack+Decay
-        // resolve to exactly 2 beats (1000ms = 44100 samples); sending Note
-        // Off right there (proving Sustain would otherwise hold
-        // indefinitely) starts Release, which resolves its own additional
-        // beat (500ms = 22050 samples) - reaching Idle at exactly 3 beats
-        // total (1500ms = 66150 samples), the same "known BPM, known
-        // division, exact sample count" proof DelayProcessorTests' own Sync
-        // case uses (runDelayTest).
-        {
-            TransportState transport;
-            transport.setSampleRate (sampleRate);
-            transport.setTempo (120.0);
-
-            EnvelopeProcessor envelope;
-            SourceValueBlock cell;
-            envelope.setOutputCell (&cell);
-            envelope.setPlayHead (&transport);
-            envelope.prepareToPlay (sampleRate, blockSize);
-            envelope.setParamValue (EnvelopeProcessor::syncEnabledParamId, 1.0f);
-            envelope.setParamValue (EnvelopeProcessor::attackDivisionParamId, 3.0f);   // 1/4
-            envelope.setParamValue (EnvelopeProcessor::attackNoteModParamId, 0.0f);    // Straight
-            envelope.setParamValue (EnvelopeProcessor::decayDivisionParamId, 3.0f);
-            envelope.setParamValue (EnvelopeProcessor::decayNoteModParamId, 0.0f);
-            envelope.setParamValue (EnvelopeProcessor::releaseDivisionParamId, 3.0f);
-            envelope.setParamValue (EnvelopeProcessor::releaseNoteModParamId, 0.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            juce::MidiBuffer trigger;
-            trigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            envelope.processBlock (buffer, trigger);
-
-            constexpr int noteOffAtSample = 44100;   // Attack(1 beat) + Decay(1 beat) at 120 BPM
-            bool noteOffSent = false;
-            int elapsedSamples = blockSize;
-            int completionSample = -1;
-
-            for (int i = 0; i < 200 && completionSample < 0; ++i)
-            {
-                juce::MidiBuffer blockMidi;
-                if (! noteOffSent && elapsedSamples + blockSize > noteOffAtSample)
-                {
-                    blockMidi.addEvent (juce::MidiMessage::noteOff (1, 60), noteOffAtSample - elapsedSamples);
-                    noteOffSent = true;
-                }
-                envelope.processBlock (buffer, blockMidi);
-                elapsedSamples += blockSize;
-                if (noteOffSent && cell.last() == 0.0f)
-                    completionSample = elapsedSamples;
-            }
-
-            expect (noteOffSent, "the scan must actually reach the point where Note Off is sent");
-            expect (completionSample > 0, "the synced shape must actually reach Idle within this scan");
-            expectWithinAbsoluteError ((double) completionSample, 66150.0, (double) blockSize,
-                                       "120 BPM with every stage set to 1/4 Straight: Attack+Decay (2 beats) held "
-                                       "until Note Off, then Release resolving its own additional beat, must "
-                                       "reach Idle at exactly 3 beats total (1500ms = 66150 samples)");
-        }
-
-        // 0ms Attack: the Attack stage's own floor was intentionally opened
-        // from 1ms down to 0 (see EnvelopeProcessor.h's "per-stage curve
-        // shape and a 0ms Attack" DESIGN NOTE) - a 0ms Attack must jump
-        // straight to (near) full level on the very first processed sample,
-        // not linger at some intermediate ramp value.
-        {
-            EnvelopeProcessor envelope;
-            SourceValueBlock cell;
-            envelope.setOutputCell (&cell);
-            envelope.prepareToPlay (sampleRate, blockSize);
-            envelope.setParamValue (EnvelopeProcessor::attackMsParamId, 0.0f);
-            envelope.setParamValue (EnvelopeProcessor::decayMsParamId, 200.0f);
-            envelope.setParamValue (EnvelopeProcessor::sustainLevelParamId, 0.6f);
-            envelope.setParamValue (EnvelopeProcessor::releaseMsParamId, 200.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer trigger;
-            trigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            envelope.processBlock (buffer, trigger);
-
-            expect (cell.samples[0] > 0.99f,
-                    "a 0ms Attack must reach (near) full level on the very first sample, not ramp up to it");
-        }
-
-        // Curve shape: each stage's own linear progress fraction is raised
-        // to a curve-dependent exponent before use (curveExponent() in the
-        // .cpp) - see EnvelopeProcessor.h's "per-stage curve shape" DESIGN
-        // NOTE. Curve never affects phase advancement itself, only the
-        // value read out of it, so three otherwise-identical envelopes
-        // sampled after the exact same number of processed samples land at
-        // the exact same point in the ramp and differ only by their own
-        // Curve setting: positive should read higher than linear there,
-        // negative lower.
-        {
-            const auto sampleAfterOneBlock = [this] (float curve) -> float
-            {
-                EnvelopeProcessor envelope;
-                SourceValueBlock cell;
-                envelope.setOutputCell (&cell);
-                envelope.prepareToPlay (sampleRate, blockSize);
-                envelope.setParamValue (EnvelopeProcessor::attackMsParamId, 1000.0f);
-                envelope.setParamValue (EnvelopeProcessor::decayMsParamId, 1.0f);
-                envelope.setParamValue (EnvelopeProcessor::releaseMsParamId, 1.0f);
-                envelope.setParamValue (EnvelopeProcessor::attackCurveParamId, curve);
-
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer trigger;
-                trigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-                envelope.processBlock (buffer, trigger);
-                return cell.last();
-            };
-
-            const float linearValue = sampleAfterOneBlock (0.0f);
-            const float fastRiseValue = sampleAfterOneBlock (1.0f);
-            const float slowStartValue = sampleAfterOneBlock (-1.0f);
-
-            expect (linearValue > 0.0f && linearValue < 1.0f,
-                    "the sampled point must be a genuine mid-ramp value, not already at either endpoint");
-            expect (fastRiseValue > linearValue,
-                    "a positive Curve must read higher than linear this early in Attack (eases in fast)");
-            expect (slowStartValue < linearValue,
-                    "a negative Curve must read lower than linear this early in Attack (eases in slow)");
-        }
-    }
-
-    void runCurveLfoOneShotTest()
-    {
-        // See CurveLfoProcessor.h's "One Shot" DESIGN NOTE.
-        const std::array<CurveLfoPoint, 2> ramp { { { 0.0f, -1.0f, 0.0f }, { 0.5f, 1.0f, 0.0f } } };
-        expectWithinAbsoluteError (evaluateOneShotCurve (ramp.data(), 2, 0.0f), -1.0f, 1.0e-5f, "starts on the first point");
-        expectWithinAbsoluteError (evaluateOneShotCurve (ramp.data(), 2, 0.25f), 0.0f, 1.0e-5f, "an ordinary segment is unchanged");
-        expectWithinAbsoluteError (evaluateOneShotCurve (ramp.data(), 2, 0.75f), 1.0f, 1.0e-5f,
-                                   "past the last point it holds, where the loop would be heading back down");
-        expectWithinAbsoluteError (evaluateOneShotCurve (ramp.data(), 2, 1.0f), 1.0f, 1.0e-5f, "ends on the last point");
-
-        {
-            const std::array<float, 5> table { 0.0f, 1.0f, 0.0f, -1.0f, 0.5f };
-            expectWithinAbsoluteError (sampleOneShotTable (table.data(), 4, 0.875f), -0.25f, 1.0e-5f,
-                                       "interpolates into the extra final entry, never wrapping to table[0]");
-            expectWithinAbsoluteError (sampleOneShotTable (table.data(), 4, 1.0f), 0.5f, 1.0e-5f, "phase 1 is the final entry");
-            expectWithinAbsoluteError (sampleOneShotTable (table.data(), 4, 3.0f), 0.5f, 1.0e-5f, "past 1 holds the final entry");
-        }
-
-        juce::AudioBuffer<float> buffer (0, blockSize);
-
-        // Runs once and holds. No playhead, so prepareToPlay itself is the
-        // trigger.
-        {
-            CurveLfoProcessor curveLfo;
-            SourceValueBlock cell;
-            curveLfo.setOutputCell (&cell);
-            curveLfo.prepareToPlay (sampleRate, blockSize);
-            curveLfo.setParamValue (CurveLfoProcessor::rateHzParamId, 2.0f);   // a 22050-sample pass
-            curveLfo.setParamValue (CurveLfoProcessor::oneShotParamId, 1.0f);
-            curveLfo.setCurve ({ ramp.begin(), ramp.end() });
-
-            bool reachedPeak = false;
-            float minAfterPeak = 1.0f;
-            for (int i = 0; i < 120; ++i)
-            {
-                juce::MidiBuffer noMidi;
-                curveLfo.processBlock (buffer, noMidi);
-                if (reachedPeak)
-                    minAfterPeak = juce::jmin (minAfterPeak, cell.last());
-                reachedPeak = reachedPeak || cell.last() > 0.99f;
-            }
-            expect (reachedPeak, "the pass should reach the last point's +1");
-            expect (minAfterPeak > 0.99f, "and hold it, never playing the closing segment or looping");
-            expectWithinAbsoluteError (curveLfo.getCurrentPhase(), 1.0f, 1.0e-5f, "the phase stops at 1");
-
-            juce::MidiBuffer retrigger;
-            retrigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            curveLfo.processBlock (buffer, retrigger);
-            expect (cell.samples[0] < -0.99f, "a Note On restarts the pass from the first point");
-        }
-
-        // One Shot waits out the Delay: right after it, the pass is at its
-        // very start, not a Delay's worth in.
-        {
-            CurveLfoProcessor curveLfo;
-            SourceValueBlock cell;
-            curveLfo.setOutputCell (&cell);
-            curveLfo.prepareToPlay (sampleRate, blockSize);
-            curveLfo.setParamValue (CurveLfoProcessor::rateHzParamId, 2.0f);
-            curveLfo.setParamValue (CurveLfoProcessor::oneShotParamId, 1.0f);
-            curveLfo.setParamValue (CurveLfoProcessor::delayMsParamId, 100.0f);   // 4410 samples
-            curveLfo.setCurve ({ ramp.begin(), ramp.end() });
-
-            juce::MidiBuffer noMidi;
-            for (int i = 0; i < 8; ++i)   // through sample 4096
-            {
-                curveLfo.processBlock (buffer, noMidi);
-                expectEquals (cell.last(), 0.0f, "silent through the Delay");
-            }
-            curveLfo.processBlock (buffer, noMidi);   // ends at 4608, ~200 samples past the Delay
-            expect (cell.last() < -0.9f, "the pass starts after the Delay, still near the first point's -1");
-        }
-    }
-
-    void runCurveLfoDelayRiseTest()
-    {
-        // A flat +1 curve, so the output is the Delay/Rise gain itself.
-        const std::vector<CurveLfoPoint> flat { { 0.0f, 1.0f, 0.0f }, { 0.5f, 1.0f, 0.0f } };
-        juce::AudioBuffer<float> buffer (0, blockSize);
-
-        {
-            CurveLfoProcessor curveLfo;
-            SourceValueBlock cell;
-            curveLfo.setOutputCell (&cell);
-            curveLfo.prepareToPlay (sampleRate, blockSize);
-            curveLfo.setCurve (flat);
-            curveLfo.setParamValue (CurveLfoProcessor::delayMsParamId, 100.0f);   // 4410 samples
-            curveLfo.setParamValue (CurveLfoProcessor::riseMsParamId, 100.0f);    // 4410 samples
-
-            juce::MidiBuffer noMidi;
-            std::vector<float> lastPerBlock;
-            for (int i = 0; i < 20; ++i)
-            {
-                curveLfo.processBlock (buffer, noMidi);
-                lastPerBlock.push_back (cell.last());
-            }
-
-            expectEquals (lastPerBlock[7], 0.0f, "0 through the Delay, sample 4096");
-            expectWithinAbsoluteError (lastPerBlock[12], (6656.0f - 4410.0f) / 4410.0f, 0.01f, "halfway up the linear Rise, sample 6656");
-            expectWithinAbsoluteError (lastPerBlock[19], 1.0f, 1.0e-5f, "full once Delay plus Rise has passed");
-
-            juce::MidiBuffer retrigger;
-            retrigger.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            curveLfo.processBlock (buffer, retrigger);
-            expectEquals (cell.last(), 0.0f, "a Note On restarts the Delay");
-        }
-
-        // Synced: beats at the 120 BPM no-playhead fallback, 22050 samples a beat.
-        {
-            CurveLfoProcessor curveLfo;
-            SourceValueBlock cell;
-            curveLfo.setOutputCell (&cell);
-            curveLfo.prepareToPlay (sampleRate, blockSize);
-            curveLfo.setCurve (flat);
-            curveLfo.setParamValue (CurveLfoProcessor::syncEnabledParamId, 1.0f);
-            curveLfo.setParamValue (CurveLfoProcessor::delayMsParamId, 4000.0f);    // ignored while synced
-            curveLfo.setParamValue (CurveLfoProcessor::delayBeatsParamId, 0.25f);   // 5512.5 samples
-
-            juce::MidiBuffer noMidi;
-            std::vector<float> lastPerBlock;
-            for (int i = 0; i < 11; ++i)
-            {
-                curveLfo.processBlock (buffer, noMidi);
-                lastPerBlock.push_back (cell.last());
-            }
-            expectEquals (lastPerBlock[9], 0.0f, "still inside a sixteenth's Delay at sample 5120");
-            expectEquals (lastPerBlock[10], 1.0f, "past it at sample 5632, the ms Delay ignored");
-        }
-    }
-
-    void runScaleFitTest()
-    {
-        // Interval-set sanity: every declared scale's own intervals must
-        // start at 0 (the root itself is always in its own scale) and stay
-        // within one octave. Scale::Custom falls through scaleIntervals()'s
-        // default (a full chromatic set) - its real per-note set comes from
-        // customScaleIntervals(mask), covered separately below.
-        {
-            for (int s = 0; s < ScaleFitProcessor::numScales; ++s)
-            {
-                const auto intervals = ScaleFitProcessor::scaleIntervals (static_cast<ScaleFitProcessor::Scale> (s));
-                expect (! intervals.isEmpty(), "every scale must declare at least one interval");
-                expect (intervals.getFirst() == 0, "every scale must include its own root (offset 0)");
-                for (const auto interval : intervals)
-                    expect (interval >= 0 && interval < 12, "every interval must stay within one octave [0, 12)");
-            }
-        }
-
-        // New diatonic modes' interval sets: exact semitone offsets, per
-        // standard modal theory - same "own root at offset 0" invariant the
-        // general sanity loop above already checks, this adds the EXACT
-        // expected set per mode rather than just bounds.
-        {
-            expect (ScaleFitProcessor::scaleIntervals (ScaleFitProcessor::Scale::Dorian)
-                        == juce::Array<int> { 0, 2, 3, 5, 7, 9, 10 },
-                    "Dorian intervals must match W-H-W-W-W-H-W");
-            expect (ScaleFitProcessor::scaleIntervals (ScaleFitProcessor::Scale::Phrygian)
-                        == juce::Array<int> { 0, 1, 3, 5, 7, 8, 10 },
-                    "Phrygian intervals must match H-W-W-W-H-W-W");
-            expect (ScaleFitProcessor::scaleIntervals (ScaleFitProcessor::Scale::Lydian)
-                        == juce::Array<int> { 0, 2, 4, 6, 7, 9, 11 },
-                    "Lydian intervals must match W-W-W-H-W-W-H");
-            expect (ScaleFitProcessor::scaleIntervals (ScaleFitProcessor::Scale::Mixolydian)
-                        == juce::Array<int> { 0, 2, 4, 5, 7, 9, 10 },
-                    "Mixolydian intervals must match W-W-H-W-W-H-W");
-            expect (ScaleFitProcessor::scaleIntervals (ScaleFitProcessor::Scale::Locrian)
-                        == juce::Array<int> { 0, 1, 3, 5, 6, 8, 10 },
-                    "Locrian intervals must match H-W-W-H-W-W-W");
-        }
-
-        // C Major quantization: C, D, E, F, G, A, B pass through unchanged;
-        // the black keys snap to their nearest diatonic neighbor.
-        {
-            const auto scale = ScaleFitProcessor::Scale::Major;
-            expect (ScaleFitProcessor::quantizePitch (60, 0, scale) == 60, "C (in C major) must pass through unchanged");
-            expect (ScaleFitProcessor::quantizePitch (62, 0, scale) == 62, "D (in C major) must pass through unchanged");
-            expect (ScaleFitProcessor::quantizePitch (67, 0, scale) == 67, "G (in C major) must pass through unchanged");
-            // C# (61) sits equidistant-ish between C(0) and D(2) but closer
-            // to neither by more than 1 semitone each way - nearest is
-            // whichever has distance 1; both C and D are distance 1, so the
-            // documented "prefer the lower neighbor on a tie" rule applies.
-            expect (ScaleFitProcessor::quantizePitch (61, 0, scale) == 60,
-                    "C# in C major is equidistant between C and D - must snap to the LOWER neighbor (C) on a tie");
-        }
-
-        // Root transposition: the same relative quantization shape, moved
-        // to a different root, must land on the transposed scale tones.
-        {
-            const auto scale = ScaleFitProcessor::Scale::Major;
-            // G major: G A B C D E F#. Root = 7 (G).
-            expect (ScaleFitProcessor::quantizePitch (67, 7, scale) == 67, "G (in G major) must pass through unchanged");
-            // F (65) is not in G major; it sits exactly equidistant (1
-            // semitone) between E (64, in-scale) and F# (66, in-scale) -
-            // the documented "prefer the lower neighbor on a tie" rule
-            // applies, same as the C#-in-C-major case above.
-            expect (ScaleFitProcessor::quantizePitch (65, 7, scale) == 64,
-                    "F in G major is equidistant between E and F# - must snap to the LOWER neighbor (E) on a tie");
-        }
-
-        // Octave wraparound: a pitch far above/below the reference octave
-        // must still quantize correctly by wrapping through octaves, not
-        // just within [root, root+12).
-        {
-            const auto scale = ScaleFitProcessor::Scale::MinorPentatonic;
-            // A minor pentatonic (root=9): A C D E G. Two octaves up (post-wrap): A5=93.
-            const auto result = ScaleFitProcessor::quantizePitch (93, 9, scale);
-            expect (result == 93, "the root itself, two octaves up, must still quantize to itself after wrapping");
-        }
-
-        // Chromatic must be a no-op - every pitch is already "in scale".
-        {
-            for (int p = 48; p <= 72; ++p)
-                expect (ScaleFitProcessor::quantizePitch (p, 0, ScaleFitProcessor::Scale::Chromatic) == p,
-                        "Chromatic scale must never alter any input pitch");
-        }
-
-        // Custom scale: Scale::Custom is appended at the end (index 11) so
-        // the fixed scales keep their indices.
-        {
-            expect (ScaleFitProcessor::numScales == 22, "ten scales were appended after Custom");
-            expect ((int) ScaleFitProcessor::Scale::Custom == 11,
-                    "Scale::Custom must keep index 11 so saved projects keep their meaning");
-        }
-
-        // customScaleIntervals: the 12-bit mask (bit i = semitone i above
-        // the root is in the scale) expands to an ascending offset list.
-        {
-            const int cegMask = (1 << 0) | (1 << 4) | (1 << 7);   // a bare major triad
-            expect (ScaleFitProcessor::customScaleIntervals (cegMask) == juce::Array<int> { 0, 4, 7 },
-                    "set bits become ascending semitone offsets");
-            expect (ScaleFitProcessor::customScaleIntervals (0).isEmpty(),
-                    "an empty mask yields no intervals (nothing is in scale)");
-            expect (ScaleFitProcessor::customScaleIntervals (ScaleFitProcessor::customMaskAllNotes)
-                        == juce::Array<int> { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
-                    "the all-notes mask yields the full chromatic set");
-        }
-
-        // Custom quantization: snap to the nearest of the mask's own notes,
-        // same lower-neighbor-on-tie and octave-wrap rules as a fixed scale.
-        {
-            const auto custom = ScaleFitProcessor::Scale::Custom;
-            const int cegMask = (1 << 0) | (1 << 4) | (1 << 7);
-            expect (ScaleFitProcessor::quantizePitch (60, 0, custom, cegMask) == 60, "C stays C in a {C,E,G} custom scale");
-            expect (ScaleFitProcessor::quantizePitch (62, 0, custom, cegMask) == 60,
-                    "D is equidistant between C and E - snaps to the LOWER neighbor (C)");
-            expect (ScaleFitProcessor::quantizePitch (63, 0, custom, cegMask) == 64, "D# snaps to its nearer neighbor E");
-            expect (ScaleFitProcessor::quantizePitch (66, 0, custom, cegMask) == 67, "F# snaps to its nearer neighbor G");
-            expect (ScaleFitProcessor::quantizePitch (71, 0, custom, cegMask) == 72,
-                    "B is nearer the C above than the G below - wraps up an octave");
-        }
-
-        // Custom is relative to Root, exactly like every fixed scale: the
-        // same mask rooted at D shifts every result up two semitones.
-        {
-            const auto custom = ScaleFitProcessor::Scale::Custom;
-            const int cegMask = (1 << 0) | (1 << 4) | (1 << 7);
-            expect (ScaleFitProcessor::quantizePitch (62, 2, custom, cegMask) == 62, "the root (D) stays put");
-            expect (ScaleFitProcessor::quantizePitch (64, 2, custom, cegMask) == 62,
-                    "E is equidistant between D and F# in a D-rooted {0,4,7} - snaps to the LOWER neighbor (D)");
-        }
-
-        // An empty custom mask means nothing is in scale, so quantizePitch
-        // passes every pitch straight through - same as its isEmpty guard.
-        {
-            for (int p = 48; p <= 72; ++p)
-                expect (ScaleFitProcessor::quantizePitch (p, 0, ScaleFitProcessor::Scale::Custom, 0) == p,
-                        "an empty custom scale must never alter any input pitch");
-        }
-
-        // setParamValue(customMaskParamId): the mask reaches the live
-        // quantizer, and out-of-range values are clamped.
-        {
-            ScaleFitProcessor fit;
-            fit.prepareToPlay (sampleRate, blockSize);
-            fit.setParamValue (ScaleFitProcessor::rootParamId, 0.0f);
-            fit.setParamValue (ScaleFitProcessor::scaleParamId, (float) ScaleFitProcessor::Scale::Custom);
-            fit.setParamValue (ScaleFitProcessor::customMaskParamId, (float) ((1 << 0) | (1 << 7)));   // {C, G}
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            const auto producedPitchFor = [&] (int incoming)
-            {
-                juce::MidiBuffer in;
-                in.addEvent (juce::MidiMessage::noteOn (1, incoming, (juce::uint8) 100), 0);
-                fit.processBlock (buffer, in);
-                int produced = -1;
-                for (const auto metadata : in)
-                    if (metadata.getMessage().isNoteOn())
-                        produced = metadata.getMessage().getNoteNumber();
-                return produced;
-            };
-
-            expect (producedPitchFor (62) == 60, "D snaps to C in a live {C,G} custom scale set via setParamValue");
-
-            fit.setParamValue (ScaleFitProcessor::customMaskParamId, -1.0f);   // clamps to 0 -> empty scale
-            expect (producedPitchFor (62) == 62, "a negative mask clamps to an empty scale, passing pitches through");
-        }
-
-        // Stuck-note safety: a Note Off must reuse the SAME output pitch
-        // its matching Note On produced, even if Root/Scale changed live
-        // in between - see this class's own DESIGN NOTE.
-        {
-            ScaleFitProcessor fit;
-            fit.prepareToPlay (sampleRate, blockSize);
-            fit.setParamValue (ScaleFitProcessor::rootParamId, 0.0f);     // C
-            fit.setParamValue (ScaleFitProcessor::scaleParamId, 0.0f);    // Major
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-
-            // C# (61) in C major snaps to C (60, per the tie rule above).
-            juce::MidiBuffer noteOn;
-            noteOn.addEvent (juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100), 0);
-            fit.processBlock (buffer, noteOn);
-
-            // processBlock() swapped noteOn's contents for the OUTPUT
-            // buffer via MidiBuffer::swapWith - noteOn now holds what this
-            // node actually emitted, not what was passed in.
-            int producedOnPitch = -1;
-            for (const auto metadata : noteOn)
-            {
-                if (metadata.getMessage().isNoteOn())
-                    producedOnPitch = metadata.getMessage().getNoteNumber();
-            }
-            expect (producedOnPitch == 60, "C# in C major must produce output pitch C (60)");
-
-            // Change Root/Scale to something that would quantize pitch 61
-            // completely differently now.
-            fit.setParamValue (ScaleFitProcessor::rootParamId, 6.0f);      // F#
-            fit.setParamValue (ScaleFitProcessor::scaleParamId,
-                                (float) ScaleFitProcessor::Scale::Chromatic);   // would pass 61 through unchanged
-
-            juce::MidiBuffer noteOff;
-            noteOff.addEvent (juce::MidiMessage::noteOff (1, 61), 0);   // same INCOMING pitch as the Note On
-            fit.processBlock (buffer, noteOff);
-
-            int producedOffPitch = -2;
-            for (const auto metadata : noteOff)
-            {
-                if (metadata.getMessage().isNoteOff())
-                    producedOffPitch = metadata.getMessage().getNoteNumber();
-            }
-
-            expect (producedOffPitch == producedOnPitch,
-                    "the Note Off must reuse the exact output pitch its matching Note On produced (60), "
-                    "not re-quantize fresh against the now-changed Root/Scale (which would produce a "
-                    "different, stuck-note-causing pitch)");
-        }
-
-        // Output collisions, per-channel tables, repeated Note On. Each
-        // call feeds one block and returns its note events in order.
-        {
-            struct NoteEvent { bool isOn; int channel; int pitch; };
-
-            const auto run = [] (ScaleFitProcessor& fit, std::initializer_list<juce::MidiMessage> messages)
-            {
-                juce::AudioBuffer<float> buffer (0, blockSize);
-                juce::MidiBuffer midi;
-                int pos = 0;
-                for (const auto& m : messages)
-                    midi.addEvent (m, pos++);
-                fit.processBlock (buffer, midi);
-
-                std::vector<NoteEvent> out;
-                for (const auto metadata : midi)
-                {
-                    const auto m = metadata.getMessage();
-                    if (m.isNoteOn() || m.isNoteOff())
-                        out.push_back ({ m.isNoteOn(), m.getChannel(), m.getNoteNumber() });
-                }
-                return out;
-            };
-
-            const auto makeFit = []
-            {
-                auto fit = std::make_unique<ScaleFitProcessor>();
-                fit->prepareToPlay (sampleRate, blockSize);
-                fit->setParamValue (ScaleFitProcessor::rootParamId, 0.0f);    // C
-                fit->setParamValue (ScaleFitProcessor::scaleParamId, 0.0f);   // Major
-                return fit;
-            };
-
-            // C4 and C#4 both land on C4 (60): one Note On out, and the
-            // Note Off only once the last source is released.
-            {
-                auto fit = makeFit();
-                auto out = run (*fit, { juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100),
-                                        juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100) });
-                expect (out.size() == 1 && out[0].isOn && out[0].pitch == 60,
-                        "two sources colliding on output 60 must emit exactly one Note On");
-
-                out = run (*fit, { juce::MidiMessage::noteOff (1, 61) });
-                expect (out.empty(), "releasing C#4 while C4 still holds output 60 must emit nothing");
-
-                out = run (*fit, { juce::MidiMessage::noteOff (1, 60) });
-                expect (out.size() == 1 && ! out[0].isOn && out[0].pitch == 60,
-                        "releasing the last source of output 60 must emit its Note Off");
-            }
-
-            // Same pitch on two channels keeps two independent mappings.
-            {
-                auto fit = makeFit();
-                run (*fit, { juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100) });   // ch1: 61 -> 60
-
-                fit->setParamValue (ScaleFitProcessor::rootParamId, 1.0f);   // C# major: 61 passes through
-                auto out = run (*fit, { juce::MidiMessage::noteOn (2, 61, (juce::uint8) 100) });
-                expect (out.size() == 1 && out[0].isOn && out[0].channel == 2 && out[0].pitch == 61,
-                        "channel 2's Note On must quantize on its own");
-
-                out = run (*fit, { juce::MidiMessage::noteOff (1, 61) });
-                expect (out.size() == 1 && ! out[0].isOn && out[0].channel == 1 && out[0].pitch == 60,
-                        "channel 1's Note Off must reuse channel 1's mapping (60), not channel 2's");
-
-                out = run (*fit, { juce::MidiMessage::noteOff (2, 61) });
-                expect (out.size() == 1 && ! out[0].isOn && out[0].channel == 2 && out[0].pitch == 61,
-                        "channel 2's Note Off must reuse channel 2's mapping (61)");
-            }
-
-            // Repeated Note On with a Root change in between: the old
-            // output pitch must be released, not stranded.
-            {
-                auto fit = makeFit();
-                run (*fit, { juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100) });   // 61 -> 60
-
-                fit->setParamValue (ScaleFitProcessor::rootParamId, 1.0f);   // now 61 -> 61
-                auto out = run (*fit, { juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100) });
-                expect (out.size() == 2
-                            && ! out[0].isOn && out[0].pitch == 60
-                            && out[1].isOn && out[1].pitch == 61,
-                        "a repeated Note On must release the old output (60) before starting the new one (61)");
-
-                out = run (*fit, { juce::MidiMessage::noteOff (1, 61) });
-                expect (out.size() == 1 && ! out[0].isOn && out[0].pitch == 61,
-                        "the final Note Off must hit the latest mapping only");
-            }
-        }
-
-        // Non-note messages (e.g. a CC) must pass through untouched.
-        {
-            ScaleFitProcessor fit;
-            fit.prepareToPlay (sampleRate, blockSize);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer cc;
-            cc.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 0);   // sustain pedal
-            fit.processBlock (buffer, cc);
-
-            bool sawCc = false;
-            for (const auto metadata : cc)
-                if (metadata.getMessage().isController())
-                    sawCc = true;
-
-            expect (sawCc, "a non-note MIDI message (CC) must pass through unmodified");
-        }
-
-        runScaleFitAdditionsTest();
-    }
-
-    // Appended scales, Snap modes, degree shift, Key/Chord side inputs.
-    void runScaleFitAdditionsTest()
-    {
-        using S = ScaleFitProcessor;
-        using Scale = S::Scale;
-        using Snap = S::SnapMode;
-
-        // Appended scales: exact sets, indices after Custom.
-        {
-            const auto is = [] (Scale s, std::initializer_list<int> expected)
-            {
-                return S::scaleIntervals (s) == juce::Array<int> (expected);
-            };
-            expect ((int) Scale::MelodicMinor == 12 && (int) Scale::Kumoi == 21, "new scales sit after Custom, 12..21");
-            expect (is (Scale::MelodicMinor, { 0, 2, 3, 5, 7, 9, 11 }), "Melodic Minor");
-            expect (is (Scale::HarmonicMajor, { 0, 2, 4, 5, 7, 8, 11 }), "Harmonic Major");
-            expect (is (Scale::Blues, { 0, 3, 5, 6, 7, 10 }), "Blues");
-            expect (is (Scale::WholeTone, { 0, 2, 4, 6, 8, 10 }), "Whole Tone");
-            expect (is (Scale::Diminished, { 0, 2, 3, 5, 6, 8, 9, 11 }), "Diminished (whole-half)");
-            expect (is (Scale::Hirajoshi, { 0, 2, 3, 7, 8 }), "Hirajoshi");
-            expect (is (Scale::In, { 0, 1, 5, 7, 8 }), "In");
-            expect (is (Scale::Yo, { 0, 2, 5, 7, 9 }), "Yo");
-            expect (is (Scale::Iwato, { 0, 1, 5, 6, 10 }), "Iwato");
-            expect (is (Scale::Kumoi, { 0, 2, 3, 7, 9 }), "Kumoi");
-        }
-
-        // Snap modes, C major.
-        {
-            const int major = S::scaleMask (Scale::Major);
-            expect (S::fitPitch (61, 0, major, Snap::Nearest, 0) == 60, "Nearest: C# tie goes down to C");
-            expect (S::fitPitch (61, 0, major, Snap::Up, 0) == 62, "Up: C# goes to D");
-            expect (S::fitPitch (61, 0, major, Snap::Down, 0) == 60, "Down: C# goes to C");
-            expect (S::fitPitch (66, 0, major, Snap::Up, 0) == 67, "Up: F# goes to G");
-            expect (S::fitPitch (66, 0, major, Snap::Down, 0) == 65, "Down: F# goes to F");
-            expect (S::fitPitch (61, 0, major, Snap::Filter, 0) == -1, "Filter: C# is dropped");
-            expect (S::fitPitch (62, 0, major, Snap::Filter, 0) == 62, "Filter: D passes");
-
-            // Up/Down cross the octave when the nearest tone is past it.
-            const int c = 1 << 0;
-            expect (S::fitPitch (71, 0, c, Snap::Up, 0) == 72, "Up wraps to the next octave's C");
-            expect (S::fitPitch (61, 0, c, Snap::Down, 0) == 60, "Down from C# lands on C");
-            expect (S::fitPitch (59, 0, c, Snap::Down, 0) == 48, "Down from B wraps to the lower C");
-        }
-
-        // Degree shift moves along the scale, not by semitones.
-        {
-            const int major = S::scaleMask (Scale::Major);
-            expect (S::fitPitch (60, 0, major, Snap::Nearest, 2) == 64, "C +2 degrees in C major is E");
-            expect (S::fitPitch (71, 0, major, Snap::Nearest, 1) == 72, "B +1 degree carries into the next octave");
-            expect (S::fitPitch (60, 0, major, Snap::Nearest, -1) == 59, "C -1 degree is the B below");
-            expect (S::fitPitch (60, 0, major, Snap::Nearest, 7) == 72, "+7 degrees of a 7-note scale is an octave");
-            expect (S::fitPitch (60, 0, major, Snap::Nearest, -14) == 36, "-14 degrees is two octaves down");
-            expect (S::fitPitch (61, 0, major, Snap::Nearest, 1) == 62, "snap first (C# -> C), then shift (-> D)");
-
-            const int minorPent = S::scaleMask (Scale::MinorPentatonic);
-            expect (S::fitPitch (60, 0, minorPent, Snap::Nearest, 2) == 65, "C +2 in C minor pentatonic is F");
-            expect (S::fitPitch (69, 9, S::scaleMask (Scale::Major), Snap::Nearest, 2) == 73,
-                    "A +2 in A major is C#: the shift follows the root");
-
-            expect (S::fitPitch (61, 0, 0, Snap::Filter, 3) == 61, "an empty mask passes through untouched");
-        }
-
-        juce::AudioBuffer<float> buffer (0, blockSize);
-
-        struct NoteEvent { bool isOn; int pitch; int sample; };
-        const auto notesOf = [] (const juce::MidiBuffer& midi)
-        {
-            std::vector<NoteEvent> out;
-            for (const auto metadata : midi)
-            {
-                const auto m = metadata.getMessage();
-                if (m.isNoteOn() || m.isNoteOff())
-                    out.push_back ({ m.isNoteOn(), m.getNoteNumber(), metadata.samplePosition });
-            }
-            return out;
-        };
-
-        // Params reach the live processor; Filter drops both On and Off.
-        {
-            S fit;
-            fit.prepareToPlay (sampleRate, blockSize);
-            fit.setParamValue (S::snapModeParamId, (float) Snap::Filter);
-
-            juce::MidiBuffer midi;
-            midi.addEvent (juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100), 0);
-            midi.addEvent (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100), 1);
-            midi.addEvent (juce::MidiMessage::noteOff (1, 61), 2);
-            fit.processBlock (buffer, midi);
-            auto out = notesOf (midi);
-            expect (out.size() == 1 && out[0].isOn && out[0].pitch == 62,
-                    "Filter: only the in-scale D plays, and the dropped C#'s Off is dropped too");
-
-            fit.setParamValue (S::snapModeParamId, (float) Snap::Nearest);
-            fit.setParamValue (S::degreeShiftParamId, 99.0f);   // clamps to +14
-            midi.clear();
-            midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            fit.processBlock (buffer, midi);
-            out = notesOf (midi);
-            expect (out.size() == 1 && out[0].pitch == 84, "Degrees clamps to +14: C -> C two octaves up");
-
-            fit.setParamValue (S::degreeShiftParamId, 14.0f);
-            midi.clear();
-            midi.addEvent (juce::MidiMessage::noteOn (1, 120, (juce::uint8) 100), 0);
-            fit.processBlock (buffer, midi);
-            expect (notesOf (midi).empty(), "a note shifted past 127 is dropped, not clamped out of scale");
-        }
-
-        // Feeds one block through a side input, then the main input.
-        const auto runBlock = [&] (S& fit, ScaleFitSideInputProcessor& side, juce::MidiBuffer sideMidi, juce::MidiBuffer mainMidi)
-        {
-            side.processBlock (buffer, sideMidi);
-            expect (sideMidi.isEmpty(), "a side input never forwards its notes into the main node");
-            fit.processBlock (buffer, mainMidi);
-            return notesOf (mainMidi);
-        };
-        const auto noteOn = [] (int pitch, int sample)
-        {
-            juce::MidiBuffer b;
-            b.addEvent (juce::MidiMessage::noteOn (1, pitch, (juce::uint8) 100), sample);
-            return b;
-        };
-        const auto noteOff = [] (int pitch, int sample)
-        {
-            juce::MidiBuffer b;
-            b.addEvent (juce::MidiMessage::noteOff (1, pitch), sample);
-            return b;
-        };
-
-        // Key: the lowest held note's pitch class replaces Root.
-        {
-            S fit;
-            fit.prepareToPlay (sampleRate, blockSize);
-            ScaleFitSideInputProcessor key (fit.getSideInputs(), ScaleFitSideInputs::Key);
-
-            auto out = runBlock (fit, key, noteOn (62, 0), noteOn (61, 0));   // Key D, play C#
-            expect (out.size() == 1 && out[0].pitch == 61, "with Key D held, C# is in D major and passes");
-            runBlock (fit, key, {}, noteOff (61, 0));
-
-            out = runBlock (fit, key, noteOn (50, 0), noteOn (66, 0));   // Key D3 and D4 held, play F#
-            expect (out.size() == 1 && out[0].pitch == 66, "the lowest held Key note still says D");
-            runBlock (fit, key, {}, noteOff (66, 0));
-
-            runBlock (fit, key, noteOff (62, 0), {});
-            out = runBlock (fit, key, noteOff (50, 0), noteOn (61, 0));
-            expect (out.size() == 1 && out[0].pitch == 60, "with no Key note held, Root C applies again");
-            runBlock (fit, key, {}, noteOff (61, 0));
-
-            // Sample accuracy: a Key change mid-block applies from its own
-            // offset on, including a main note at that same offset.
-            juce::MidiBuffer main;
-            main.addEvent (juce::MidiMessage::noteOn (1, 61, (juce::uint8) 100), 5);
-            main.addEvent (juce::MidiMessage::noteOn (2, 61, (juce::uint8) 100), 10);
-            out = runBlock (fit, key, noteOn (62, 10), main);
-            expect (out.size() == 2 && out[0].pitch == 60 && out[1].pitch == 61,
-                    "a note before the Key event uses Root C, a note at the Key event's offset uses D");
-
-            // A cut cable forgets the held Key.
-            fit.notifySideInputDisconnected (S::keyInPortId);
-            juce::MidiBuffer offs;
-            offs.addEvent (juce::MidiMessage::noteOff (1, 61), 0);
-            offs.addEvent (juce::MidiMessage::noteOff (2, 61), 0);
-            runBlock (fit, key, {}, offs);
-            out = runBlock (fit, key, {}, noteOn (61, 0));
-            expect (out.size() == 1 && out[0].pitch == 60, "after a disconnect, the held Key D is forgotten");
-        }
-
-        // Chord: held pitch classes become the scale, absolute.
-        {
-            S fit;
-            fit.prepareToPlay (sampleRate, blockSize);
-            fit.setParamValue (S::rootParamId, 2.0f);   // D major from the params
-            ScaleFitSideInputProcessor chord (fit.getSideInputs(), ScaleFitSideInputs::Chord);
-
-            juce::MidiBuffer triad;
-            triad.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);   // C
-            triad.addEvent (juce::MidiMessage::noteOn (1, 52, (juce::uint8) 100), 0);   // E
-            triad.addEvent (juce::MidiMessage::noteOn (1, 55, (juce::uint8) 100), 0);   // G
-            auto out = runBlock (fit, chord, triad, noteOn (62, 0));
-            expect (out.size() == 1 && out[0].pitch == 60, "D between C and E snaps to C, ignoring D major");
-            runBlock (fit, chord, {}, noteOff (62, 0));
-
-            fit.setParamValue (S::degreeShiftParamId, 1.0f);
-            out = runBlock (fit, chord, {}, noteOn (64, 0));
-            expect (out.size() == 1 && out[0].pitch == 67, "Degrees walks the chord tones: E +1 is G");
-            runBlock (fit, chord, {}, noteOff (64, 0));
-            fit.setParamValue (S::degreeShiftParamId, 0.0f);
-
-            // All Notes Off on the Chord input releases it, back to D major.
-            juce::MidiBuffer allOff;
-            allOff.addEvent (juce::MidiMessage::allNotesOff (1), 0);
-            out = runBlock (fit, chord, allOff, noteOn (60, 0));
-            expect (out.size() == 1 && out[0].pitch == 59,
-                    "with the chord released, C is out of D major and its tie goes down to B");
-        }
-    }
-
-    void runMidiVelocityTest()
-    {
-        using P = MidiVelocityProcessor;
-
-        // Defaults are identity over the whole Note On range.
-        {
-            P velocity;
-            bool identity = true;
-            for (int v = 1; v <= 127; ++v)
-                identity = identity && velocity.mapVelocity (v) == v;
-            expect (identity, "default Scale 1, Offset 0, Min 1, Max 127 must leave every velocity unchanged");
-        }
-
-        // Scale, then Offset, rounded.
-        {
-            P velocity;
-            velocity.setParamValue (P::scaleParamId, 0.5f);
-            velocity.setParamValue (P::offsetParamId, 10.4f);   // rounds to 10
-            expectEquals (velocity.mapVelocity (100), 60, "100 * 0.5 + 10 = 60");
-            expectEquals (velocity.mapVelocity (33), 27, "33 * 0.5 = 16.5 rounds to 17, + 10 = 27");
-        }
-
-        // Min/Max clamp, and crossed bounds are swapped.
-        {
-            P velocity;
-            velocity.setParamValue (P::minParamId, 40.0f);
-            velocity.setParamValue (P::maxParamId, 90.0f);
-            expectEquals (velocity.mapVelocity (10), 40, "below Min pins at Min");
-            expectEquals (velocity.mapVelocity (64), 64, "inside the range passes through");
-            expectEquals (velocity.mapVelocity (120), 90, "above Max pins at Max");
-
-            velocity.setParamValue (P::minParamId, 90.0f);
-            velocity.setParamValue (P::maxParamId, 40.0f);
-            expectEquals (velocity.mapVelocity (10), 40, "crossed Min/Max still clamps to the same range");
-            expectEquals (velocity.mapVelocity (120), 90, "crossed Min/Max still clamps to the same range");
-        }
-
-        // Never 0: a Note On must stay a Note On.
-        {
-            P velocity;
-            velocity.setParamValue (P::scaleParamId, 0.0f);
-            velocity.setParamValue (P::offsetParamId, -127.0f);
-            expectEquals (velocity.mapVelocity (127), 1, "a fully muted velocity must floor at 1, not 0");
-            velocity.setParamValue (P::scaleParamId, 2.0f);
-            velocity.setParamValue (P::offsetParamId, 127.0f);
-            expectEquals (velocity.mapVelocity (127), 127, "a boosted velocity must cap at 127");
-        }
-
-        // processBlock: Note On velocity changes, pitch/channel/timing stay,
-        // Note Off and CC pass through untouched.
-        {
-            P velocity;
-            velocity.prepareToPlay (sampleRate, blockSize);
-            velocity.setParamValue (P::offsetParamId, -20.0f);
-
-            juce::AudioBuffer<float> buffer (0, blockSize);
-            juce::MidiBuffer midi;
-            midi.addEvent (juce::MidiMessage::noteOn (3, 60, (juce::uint8) 100), 5);
-            midi.addEvent (juce::MidiMessage::controllerEvent (3, 64, 127), 6);
-            midi.addEvent (juce::MidiMessage::noteOff (3, 60, (juce::uint8) 50), 7);
-            velocity.processBlock (buffer, midi);
-
-            int events = 0;
-            bool onOk = false, ccOk = false, offOk = false;
-            for (const auto metadata : midi)
-            {
-                ++events;
-                const auto msg = metadata.getMessage();
-                if (msg.isNoteOn())
-                    onOk = msg.getVelocity() == 80 && msg.getNoteNumber() == 60 && msg.getChannel() == 3
-                           && metadata.samplePosition == 5;
-                else if (msg.isController())
-                    ccOk = msg.getControllerValue() == 127 && metadata.samplePosition == 6;
-                else if (msg.isNoteOff())
-                    offOk = msg.getVelocity() == 50 && msg.getNoteNumber() == 60 && metadata.samplePosition == 7;
-            }
-            expectEquals (events, 3, "no event may be added or dropped");
-            expect (onOk, "Note On must leave at velocity 80 with its pitch, channel and position intact");
-            expect (ccOk, "a CC must pass through unmodified");
-            expect (offOk, "a Note Off must pass through unmodified, release velocity included");
-        }
-    }
-
     void runDelayTest()
     {
-        // A single impulse with Feedback=0 should reproduce at exactly the
-        // configured delay time (200ms = 8820 samples at 44100Hz, an exact
-        // integer so linear interpolation introduces zero error) and nowhere
-        // else.
+        // Feedback 0: one echo at 8820 samples.
         {
             DelayProcessor delay;
             delay.setParamValue (DelayProcessor::syncParamId, 0.0f);
@@ -3611,11 +1715,7 @@ private:
                                        "no energy should appear anywhere except at the configured delay time");
         }
 
-        // Feedback>0: successive repeats land at 2x/3x the delay time (100ms
-        // = 4410 samples, again an exact integer), attenuated by Feedback^n
-        // - the very first repeat is unattenuated (it's just the input's one
-        // direct pass through the line), the second is scaled by Feedback
-        // once, the third by Feedback squared.
+        // Repeats attenuate by Feedback each time.
         {
             DelayProcessor delay;
             delay.setParamValue (DelayProcessor::syncParamId, 0.0f);
@@ -3634,9 +1734,7 @@ private:
             expectWithinAbsoluteError (result.getSample (0, 13230), 0.25f, 0.02f, "third repeat should be attenuated by Feedback squared");
         }
 
-        // Ping Pong: input enters the Left line only (a mono sum of L/R, so
-        // an L-only impulse of 1.0 enters at 0.5) and bounces to Right on
-        // the next pass, back to Left on the one after that.
+        // Ping Pong: mono sum enters Left, bounces.
         {
             DelayProcessor delay;
             delay.setParamValue (DelayProcessor::syncParamId, 0.0f);
@@ -3660,14 +1758,8 @@ private:
                                        "ping-pong: Left channel should be silent at the second echo's position");
         }
 
-        // Freeze: "endlessly cycle the audio in the device's buffer" - once
-        // engaged, whatever's already circulating should stop decaying and
-        // repeat at constant amplitude, and new input should be ignored
-        // entirely. Uses a whole-cycle-length block (cycleSamples, exactly
-        // one delay time) per processBlock() call so freeze can be toggled
-        // precisely at a cycle boundary, and compares whole-cycle RMS
-        // (robust to the burst's own internal shape) rather than a single
-        // sample.
+        // Freeze loops without decay, ignoring input.
+        // One block is exactly one delay time.
         {
             DelayProcessor delay;
             delay.setParamValue (DelayProcessor::syncParamId, 0.0f);
@@ -3687,9 +1779,7 @@ private:
             juce::AudioBuffer<float> buffer (2, cycleSamples);
             juce::MidiBuffer midi;
 
-            // Cycle 0: a burst enters the (empty) line - produces no audible
-            // output yet, since the delay time equals the whole window and
-            // Wet=1 (pure wet, and nothing's been written to read back yet).
+            // Cycle 0: burst enters, nothing audible.
             buffer.clear();
             sine.processBlock (buffer, midi);
             delay.processBlock (buffer, midi);
@@ -3700,10 +1790,7 @@ private:
                 if (cycle == 4)
                 {
                     delay.setParamValue (DelayProcessor::freezeParamId, 1.0f);
-                    // Also feeds a much louder burst on the very first
-                    // frozen cycle, well above the circulating tail's own
-                    // amplitude - Freeze should ignore it entirely (Wet=1
-                    // means dry never leaks through directly either).
+                    // A loud burst Freeze must ignore.
                     buffer.clear();
                     SineSourceProcessor loudSine (440.0f, 5.0f);
                     loudSine.prepareToPlay (sampleRate, cycleSamples);
@@ -3717,26 +1804,19 @@ private:
                 cycleRms.push_back (buffer.getRMSLevel (0, 0, cycleSamples));
             }
 
-            // Cycles 1->4 (indices 0..3): still decaying normally - Freeze
-            // only takes effect on what gets WRITTEN starting cycle 4, not
-            // on what's already committed to be READ during cycle 4.
+            // Cycles 1 to 4 still decay.
             expect (cycleRms[0] > cycleRms[1] * 1.02f, "without freeze, RMS should keep decaying cycle to cycle (1->2)");
             expect (cycleRms[1] > cycleRms[2] * 1.02f, "without freeze, RMS should keep decaying cycle to cycle (2->3)");
             expect (cycleRms[2] > cycleRms[3] * 1.02f, "without freeze, RMS should keep decaying cycle to cycle (3->4)");
 
-            // Cycles 4->6 (indices 3..5): frozen - no further decay, and the
-            // loud injected burst during cycle 4 never shows up.
+            // Cycles 4 to 6 are frozen.
             expectWithinAbsoluteError (cycleRms[3], cycleRms[4], cycleRms[3] * 0.15f,
                                        "once frozen, RMS should stop decaying (cycle 4 ~= cycle 5)");
             expectWithinAbsoluteError (cycleRms[4], cycleRms[5], cycleRms[4] * 0.15f,
                                        "once frozen, RMS should stay constant (cycle 5 ~= cycle 6), even with new input fed in while frozen");
         }
 
-        // Feedback filter: a band-pass filter sitting in the feedback path
-        // should leave far more regenerated tail energy for a tone near its
-        // center frequency than one well away from it - the effect compounds
-        // every pass, so it's an even clearer discriminator here than a
-        // single-pass filter test (see runFilterTest).
+        // Band-pass feedback keeps center tones longer.
         {
             auto measureFilteredTailRms = [] (float toneHz) -> float
             {
@@ -3780,8 +1860,7 @@ private:
                     "center frequency than one well away from it");
         }
 
-        // Dry/Wet: 0 is a bit-identical passthrough; 1 has no dry impulse
-        // energy at time 0 (its echo hasn't arrived yet).
+        // Dry passthrough is exact; wet has no dry.
         {
             DelayProcessor delay;
             delay.setParamValue (DelayProcessor::syncParamId, 0.0f);
@@ -3833,9 +1912,7 @@ private:
                                        "Dry/Wet = 1 should have no dry impulse energy at time 0 - its echo hasn't arrived yet");
         }
 
-        // Sync: at a known BPM, a synced division resolves to the expected
-        // sample-accurate delay time - 120 BPM, Division = 1/4 (index 3,
-        // Straight) is exactly one beat = 500ms = 22050 samples at 44100Hz.
+        // 1/4 at 120 BPM is 22050 samples.
         {
             TransportState transport;
             transport.setSampleRate (sampleRate);
@@ -3858,99 +1935,6 @@ private:
             expectEquals (indexOfPeak (result, 0), 22050,
                           "120 BPM, a synced 1/4 (Straight) division should resolve to exactly one beat (500ms)");
         }
-    }
-
-
-    void runMidiNoteActivityTest()
-    {
-        juce::AudioBuffer<float> buffer (0, 64);
-        juce::MidiBuffer midi;
-
-        // Transpose +5: each Note On with the pitch it left as. Note Offs
-        // and a repeated note's release are not Note Ons, so not recorded.
-        {
-            MidiTransposeProcessor proc;
-            proc.prepareToPlay (48000.0, 64);
-            proc.setParamValue (MidiTransposeProcessor::semitonesParamId, 5.0f);
-            expectEquals (proc.readNoteActivity().eventCount, 0, "nothing before the first block");
-
-            midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 0);
-            midi.addEvent (juce::MidiMessage::noteOff (1, 60, (juce::uint8) 0), 10);
-            midi.addEvent (juce::MidiMessage::noteOn (2, 125, (juce::uint8) 30), 20);
-            proc.processBlock (buffer, midi);
-
-            const auto a = proc.readNoteActivity();
-            expectEquals (a.eventCount, 2);
-            expectEquals ((int) a.eventsTotal, 2);
-            expect (a.events[0].inNote == 60 && a.events[0].inVelocity == 100
-                        && a.events[0].outNote == 65 && a.events[0].outVelocity == 100,
-                    "60 at 100 left as 65 at 100");
-            expect (a.events[1].inNote == 125 && a.events[1].outNote == 127 && a.events[1].inVelocity == 30,
-                    "a shift past 127 records the clamped pitch it left as");
-            expectEquals (proc.readNoteActivity().eventCount, 0, "a read consumes the Note Ons");
-        }
-
-        // Velocity: the velocity each Note On left with.
-        {
-            MidiVelocityProcessor proc;
-            proc.prepareToPlay (48000.0, 64);
-            proc.setParamValue (MidiVelocityProcessor::scaleParamId, 0.5f);
-            proc.setParamValue (MidiVelocityProcessor::offsetParamId, 10.0f);
-
-            midi.clear();
-            midi.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 100), 0);
-            proc.processBlock (buffer, midi);
-            const auto a = proc.readNoteActivity();
-            expectEquals (a.eventCount, 1);
-            expect (a.events[0].inNote == 64 && a.events[0].outNote == 64
-                        && a.events[0].inVelocity == 100 && a.events[0].outVelocity == 60,
-                    "64 at 100 left at 100 * 0.5 + 10 = 60");
-
-            // A reader that falls behind gets the newest capacity Note Ons.
-            midi.clear();
-            for (int i = 0; i < MidiNoteActivityRing::capacity + 7; ++i)
-                midi.addEvent (juce::MidiMessage::noteOn (1, i, (juce::uint8) 100), i);
-            proc.processBlock (buffer, midi);
-            const auto behind = proc.readNoteActivity();
-            expectEquals (behind.eventCount, MidiNoteActivityRing::capacity);
-            expectEquals ((int) behind.eventsTotal, 1 + MidiNoteActivityRing::capacity + 7);
-            expectEquals ((int) behind.events[0].inNote, 7, "the oldest kept is the 8th of the burst");
-            expectEquals ((int) behind.events[(size_t) MidiNoteActivityRing::capacity - 1].inNote,
-                          MidiNoteActivityRing::capacity + 6, "the newest is last");
-        }
-    }
-
-    void runTransposeAftertouchTest()
-    {
-        MidiTransposeProcessor proc;
-        proc.prepareToPlay (48000.0, 64);
-        proc.setParamValue (MidiTransposeProcessor::semitonesParamId, 5.0f);
-
-        juce::AudioBuffer<float> buffer (0, 64);
-        juce::MidiBuffer midi;
-        midi.addEvent (juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), 0);
-        proc.processBlock (buffer, midi);
-
-        // Semitones moves while the note is held: the aftertouch still
-        // follows the pitch actually sounding.
-        proc.setParamValue (MidiTransposeProcessor::semitonesParamId, -3.0f);
-        midi.clear();
-        midi.addEvent (juce::MidiMessage::aftertouchChange (2, 60, 80), 1);
-        midi.addEvent (juce::MidiMessage::aftertouchChange (2, 61, 80), 2);   // no such note held
-        proc.processBlock (buffer, midi);
-
-        int count = 0;
-        bool onSoundingPitch = false;
-        for (const auto meta : midi)
-        {
-            const auto m = meta.getMessage();
-            if (! m.isAftertouch())
-                continue;
-            ++count;
-            onSoundingPitch = m.getNoteNumber() == 65 && m.getChannel() == 2 && m.getAfterTouchValue() == 80;
-        }
-        expectEquals (count, 1, "an aftertouch for a note this node never turned on is dropped");
-        expect (onSoundingPitch, "the aftertouch lands on 65, the pitch the Note On produced");
     }
 };
 

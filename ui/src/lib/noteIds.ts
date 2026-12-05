@@ -1,14 +1,13 @@
 /**
- * Piano Roll note ids. A note's `id` is its identity for selection, drags
- * and undo, unique within one pattern (GraphTypes.h MidiNoteDescriptor).
+ * Note ids drive selection, drags and undo.
+ * Unique per pattern, see MidiNoteDescriptor.
  */
 import type { MidiNoteDescriptor } from "@/types";
 
 /**
- * Fills every missing or duplicate note id with a fresh one above the
- * list's maximum, in list order. The same rule as GraphTypes.h's
- * assignMissingNoteIds, so a list the backend fills and one filled here
- * agree. Returns the same array when nothing changed.
+ * Fills missing or duplicate ids above the maximum.
+ * Matches assignMissingNoteIds in GraphTypes.h.
+ * Returns the same array if unchanged.
  */
 export function withNoteIds(notes: MidiNoteDescriptor[]): MidiNoteDescriptor[] {
   let maxId = 0;
@@ -27,7 +26,7 @@ export function withNoteIds(notes: MidiNoteDescriptor[]): MidiNoteDescriptor[] {
   return out ?? notes;
 }
 
-/** The next free note id in a list. */
+/** Next free id. */
 export function nextNoteId(notes: MidiNoteDescriptor[]): number {
   let maxId = 0;
   for (const n of notes) if (n.id !== undefined && n.id > maxId) maxId = n.id;

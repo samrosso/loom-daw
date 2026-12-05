@@ -1,12 +1,10 @@
-# Builds, tests, signs and packages Loom, then drafts a GitHub release.
+# Builds, tests, signs and packages Loom, then drafts a release.
 #
-# Push a tag such as v1.0.0 to make a draft release with the installer, the
-# portable zip and SHA256SUMS.txt. Run it by hand (Actions > Release > Run
-# workflow) to get the same files as a workflow artifact, with no release.
+# A v* tag drafts a release.
+# A manual run only uploads a workflow artifact.
 #
-# Signing goes through SignPath Foundation. It turns on when the repository
-# variable SIGNPATH_ORGANIZATION_ID is set; until then the assets are
-# unsigned. Setup is in .github/signpath/README.md.
+# Signing needs SIGNPATH_ORGANIZATION_ID. Else assets are unsigned.
+# Setup: .github/signpath/README.md.
 
 name: Release
 
@@ -32,9 +30,8 @@ concurrency:
 
 jobs:
   release:
-    # VS 2022 17.14 (MSVC 14.44) is the oldest toolset Loom is verified with.
-    # Set the repository variable LOOM_WINDOWS_RUNNER to try another image,
-    # e.g. windows-2025-vs2026.
+    # Oldest verified toolset: VS 2022 17.14.
+    # LOOM_WINDOWS_RUNNER overrides the image.
     runs-on: ${{ vars.LOOM_WINDOWS_RUNNER || 'windows-2025' }}
     timeout-minutes: 180
     env:

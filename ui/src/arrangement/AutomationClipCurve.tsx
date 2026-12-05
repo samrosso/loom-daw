@@ -1,31 +1,15 @@
 /**
- * The curve inside one automation clip, edited in place on the lane
- * (the removed spec 2026-11-05-arrangement-automation-design (git history)).
+ * One automation clip's curve, edited in place.
+ * Double-click adds a point. Drag moves it between neighbours.
+ * Shift+click deletes. The last point stays.
+ * Ctrl+drag selects points. Ctrl+click toggles one.
+ * Selected points move and delete together.
+ * Segment handles bend. Paint, via toggle or Alt-drag, writes flat steps.
+ * Paint cells align to the song, not the clip.
+ * Alt+click without drag splits the clip instead.
  *
- * - Double-click the curve area: a point there (time snapped, Alt for free).
- * - Drag a point: move it between its neighbours; the value reads out. Alt
- *   while dragging ignores the grid.
- * - Shift+click a point: delete it (the last one stays). While Shift is
- *   held a hovered point turns red (the timeline's --shift class).
- * - Ctrl+drag inside the clip: select a zone of points. Ctrl+click a point
- *   toggles it. Dragging a selected point moves the whole selection,
- *   Shift+click on one deletes all of it, Delete/Backspace too, Escape or
- *   a press elsewhere clears it. A Ctrl+click on the curve with no drag
- *   still toggles the clip in the timeline's selection (onCtrlClick).
- * - Drag a segment's small middle handle up or down: bend it (tension).
- *   Double-click the handle: straight again.
- * - Paint (the panel's Paint toggle, or Alt-drag on the clip): every grid
- *   cell the stroke crosses becomes a flat step at the cursor's value. An
- *   Alt+click with no drag is the timeline's clip split instead
- *   (onAltClick), so the clip gesture stays reachable through the curve. The
- *   cells are the point snap grid, aligned to the song, not the clip.
- *   While Paint is on, a full-size surface on the controls layer takes the
- *   whole clip, so the stroke never moves or resizes it.
- *
- * Points and handles draw on their own layer above the clip's resize
- * edges. Anything else falls through to the clip itself: drag to move,
- * edges to resize, Shift+click to delete, right-click for the clip menu. Edits preview through `onPreview`
- * and commit once on release through `onCommit`, so a drag is one undo step.
+ * Points sit above resize edges. Other presses reach the clip.
+ * Previews go to `onPreview`, one commit to `onCommit`.
  */
 import { useEffect, useRef, useState } from "react";
 import type { ArrangementAutomationPoint, ArrangementClip } from "@/types";
@@ -42,33 +26,31 @@ import {
   setPointTension,
 } from "@/arrangement/automationMath";
 
-// Room above and below the curve so a point at 0 or 1 stays grabbable.
+// Keeps points at 0 or 1 grabbable.
 const PAD_PX = 4;
 const POINT_R = 3.5;
 const HANDLE_R = 2.5;
-const TENSION_DRAG_PX = 50;   // vertical travel for a full bend
+const TENSION_DRAG_PX = 50;   // full bend travel
 const MIN_HANDLE_SEGMENT_PX = 14;
 
 interface Props {
   clip: ArrangementClip;
   pxPerBeat: number;
   height: number;
-  // Snaps a clip-relative offset in beats to the timeline grid.
+  // Clip relative, snapped to the timeline grid.
   snapOffset: (offset: number) => number;
-  // The paint cell size in song beats, the same grid snapOffset uses.
+  // In song beats, the snapOffset grid.
   paintGridBeats: number;
   // The panel's Paint toggle.
   paintActive: boolean;
-  // Value fraction to the param's own readout ("-6.0 dB").
+  // Fraction to the param's readout.
   formatValue: (fraction: number) => string;
   onPreview: (points: ArrangementAutomationPoint[]) => void;
   onCommit: (points: ArrangementAutomationPoint[]) => void;
   onCancel: () => void;
-  // A Ctrl+click on the curve without a drag: the timeline's own
-  // Ctrl+click clip toggle, which the point marquee otherwise shadows.
+  // Clip toggle, which the point marquee would shadow.
   onCtrlClick: () => void;
-  // An Alt+click on the curve without a drag: the timeline's own Alt+click
-  // clip split, which the Alt-drag paint stroke otherwise shadows.
+  // Clip split, which the paint stroke would shadow.
   onAltClick: (clientX: number) => void;
 }
 
@@ -90,8 +72,7 @@ export function AutomationClipCurve({
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [readout, setReadout] = useState<{ x: number; y: number; text: string } | null>(null);
-  // Selected point indices. Indices stay valid across a move (the order
-  // never changes); anything that adds or removes points clears them.
+  // Indices survive moves. Adds and removes clear them.
   const [selected, setSelected] = useState<ReadonlySet<number>>(NO_SELECTION);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
@@ -101,12 +82,10 @@ export function AutomationClipCurve({
   const yOf = (value: number) => PAD_PX + (1 - value) * inner;
   const points = clip.points;
 
-  // A change in point count (an add, a delete, an undo) invalidates indices.
+  // A count change invalidates indices.
   useEffect(() => setSelected(NO_SELECTION), [points.length]);
 
-  // While points are selected: Delete/Backspace removes them, Escape or a
-  // press outside this clip clears them. Window capture, so the timeline's
-  // own Delete (which removes clips) never sees a key meant for points.
+  // Window capture, so timeline Delete never removes clips here.
   const pointsRef = useRef(points);
   pointsRef.current = points;
   const commitRef = useRef(onCommit);
@@ -140,7 +119,7 @@ export function AutomationClipCurve({
     };
   }, [selected]);
 
-  // Pointer position to (offset, value) inside this clip.
+  // Pointer to offset and value.
   function locate(clientX: number, clientY: number, free: boolean): { offset: number; value: number } {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return { offset: 0, value: 0.5 };
@@ -173,8 +152,7 @@ export function AutomationClipCurve({
     );
   }
 
-  // Drags every selected point together; the pressed one snaps, the rest
-  // follow by the same delta.
+  // The pressed point snaps. Others follow by its delta.
   function dragSelection(e: React.PointerEvent, index: number, start: ArrangementAutomationPoint[]) {
     const anchor = start[index];
     let next = start;
@@ -207,7 +185,7 @@ export function AutomationClipCurve({
     e.stopPropagation();
     e.preventDefault();
     if (e.shiftKey) {
-      // Shift+click deletes: the whole selection when this point is in it.
+      // Shift+click on a selected point deletes the selection.
       const next = selected.has(index) ? deletePoints(points, selected) : deletePoint(points, index);
       setSelected(NO_SELECTION);
       if (next !== points) onCommit(next);
@@ -228,8 +206,7 @@ export function AutomationClipCurve({
     dragPoint(e, index, points);
   }
 
-  // Ctrl+drag: a zone of points, replacing the selection. Without a drag
-  // the press is the timeline's Ctrl+click clip toggle instead.
+  // Without a drag this is the clip toggle.
   function beginMarquee(e: React.PointerEvent) {
     e.stopPropagation();
     e.preventDefault();
@@ -269,7 +246,7 @@ export function AutomationClipCurve({
     const a = points[index];
     const b = points[index + 1];
     if (!a || !b) return;
-    // Up always bends the curve up, whichever way the segment goes.
+    // Up always bends up, whatever the slope.
     const direction = b.value >= a.value ? 1 : -1;
     const t0 = a.tension;
     let next = points;
@@ -286,11 +263,8 @@ export function AutomationClipCurve({
     );
   }
 
-  // A paint stroke. Cells skipped by a fast move are filled too, their
-  // values interpolated along the way, so a quick swipe leaves no gaps. A
-  // plain click paints its one cell. Commits once, on release.
-  // `onClick` (Alt-drag only): a press with no drag is not a one-cell
-  // stroke but the timeline's own Alt+click, the clip split.
+  // Fills cells skipped by fast moves, interpolated.
+  // `onClick` makes a dragless press a clip split.
   function beginPaint(e: React.PointerEvent, onClick?: () => void) {
     if (e.button !== 0 || paintGridBeats <= 0) return;
     e.stopPropagation();
@@ -344,9 +318,7 @@ export function AutomationClipCurve({
     );
   }
 
-  // Alt-drag on the curve paints without the toggle (an Alt+click splits
-  // the clip), Ctrl-drag selects a zone of points. Anything else falls
-  // through to the clip: move, select, delete.
+  // Alt-drag paints, Ctrl-drag selects. Else the clip handles it.
   function onCurvePointerDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     if (e.ctrlKey || e.metaKey) beginMarquee(e);
@@ -361,7 +333,7 @@ export function AutomationClipCurve({
   }
 
   const line = curvePath(points, clip.length, w, inner);
-  // curvePath draws in [0, inner]; shift it down by the top pad.
+  // curvePath draws from 0. Shift by the top pad.
   const area = line ? `${line} L${w.toFixed(2)},${inner} L0,${inner} Z` : "";
 
   const handles = [];
@@ -404,16 +376,14 @@ export function AutomationClipCurve({
           {line && <path className="automation-curve__line" d={line} />}
         </g>
       </svg>
-      {/* Points and handles sit above the clip's resize edges, so a point
-          on a clip border stays grabbable. Only the circles take the pointer. */}
+      {/* Above resize edges, so border points stay grabbable. */}
       <svg
         className={`automation-curve automation-curve--controls${paintActive ? " automation-curve--paint" : ""}`}
         width={w}
         height={height}
         viewBox={`0 0 ${w} ${height}`}
       >
-        {/* Paint mode: the brush surface covers the whole clip, edges
-            included, and points and handles let the stroke through. */}
+        {/* Paint surface covers the whole clip, edges included. */}
         {paintActive && (
           <rect
             className="automation-curve__paint-surface"

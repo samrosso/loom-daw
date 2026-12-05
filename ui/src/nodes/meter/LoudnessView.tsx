@@ -1,13 +1,6 @@
 /**
- * The Loudness view (the removed spec 2026-08-30-meter-node-views-design (git history)'s Phase 4, "Remaining views") — Momentary/Short-term/Integrated
- * LUFS and Loudness Range numerics, a draggable-by-select LoudnessTarget
- * reference line, and a frontend-only scrolling history graph of
- * short-term loudness.
- *
- * MeterProcessor's own LoudnessMeter (Source/Nodes/Analysis/LoudnessMeter.h)
- * publishes only the CURRENT four readings, not a history. The two-minute
- * history lives in the node's session (meter/meterSession.ts), which keeps
- * filling while this view is hidden, so a tab switch no longer empties it.
+ * Loudness view: LUFS readouts, LRA, target line, history graph.
+ * History lives in meterSession.ts, surviving tab switches.
  */
 import { useLayoutEffect, useRef } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -23,14 +16,12 @@ import { levelToDb } from "@/nodes/meterShared";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import * as bridge from "@/bridge";
 
-// Source/Graph/GraphTypes.h's kMeterLoudnessTargetParamId — stepped index
-// 0..3, in this exact order. -24 was appended last so a saved index keeps
-// its meaning.
+// Order mirrors kMeterLoudnessTargetParamId in GraphTypes.h.
+// -24 is last so saved indices keep meaning.
 export const LOUDNESS_TARGET_OPTIONS = [-14, -16, -23, -24] as const;
 export type LoudnessTarget = (typeof LOUDNESS_TARGET_OPTIONS)[number];
 
-// Each target's true-peak ceiling, dBTP: streaming (-14) and Apple (-16) at
-// -1, EBU R128 (-23) at -1, ATSC A/85 (-24) at -2. TP max turns red above it.
+// True-peak ceiling per target, dBTP. TP max turns red above.
 const TARGET_CEILING_DBTP: Record<LoudnessTarget, number> = { [-14]: -1, [-16]: -1, [-23]: -1, [-24]: -2 };
 
 function formatDb(value: number): string {
@@ -41,24 +32,19 @@ export function loudnessTargetFromIndex(index: number): LoudnessTarget {
   return LOUDNESS_TARGET_OPTIONS[Math.round(index)] ?? LOUDNESS_TARGET_OPTIONS[0];
 }
 
-// LoudnessMeter.h's own silence-floor sentinel (-100 LUFS, published when
-// z == 0 - see that class's own comment) - shown as "-inf" rather than a
-// literal "-100.0", matching how a real loudness meter reads true silence.
+// LoudnessMeter's silence sentinel, shown as "-inf".
 const SILENCE_SENTINEL_LUFS = -100;
 
 function formatLufs(value: number): string {
   return value <= SILENCE_SENTINEL_LUFS + 1 ? "−∞" : value.toFixed(1);
 }
 
-// The graph's range follows the target: 30 LU below it to 12 LU above, so
-// a mix near its target sits in the middle third instead of a fixed -60..0
-// scale where music only used the top. Guides every 12 LU under the target,
-// and a +/-1 LU tolerance band around it.
+// Range follows the target, keeping mixes mid-graph.
 const RANGE_BELOW_LU = 30;
 const RANGE_ABOVE_LU = 12;
 const TOLERANCE_LU = 1;
 
-// Height fraction from the top, 0..1, for a reading against `target`.
+// Reading's height fraction from the top, 0..1.
 function lufsTopFrac(lufs: number, target: number): number {
   const floor = target - RANGE_BELOW_LU;
   const ceiling = target + RANGE_ABOVE_LU;
@@ -76,9 +62,7 @@ function loudnessLabels(ctx: CanvasRenderingContext2D, box: VizBox, target: numb
   vizLabel(ctx, `${target} LUFS`, box.x + box.w - 3, y(target + TOLERANCE_LU) - 2, "right", "bottom");
 }
 
-// Draws the session's two-minute short-term history, newest at the right
-// edge. Each unbroken run of buckets is its own filled segment; a NaN bucket
-// (no push: node off screen, or nothing changed) is a gap.
+// NaN buckets are gaps: no push happened.
 function drawHistory(ctx: CanvasRenderingContext2D, box: VizBox, session: MeterSession, target: number): void {
   const y = (lufs: number) => box.y + lufsTopFrac(lufs, target) * box.h;
   const x = (i: number) => box.x + (i / (LOUDNESS_BUCKETS - 1)) * box.w;
@@ -116,9 +100,8 @@ export function LoudnessView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const valueRefs = useRef<Array<HTMLSpanElement | null>>([]);
 
-  // The trail grows once per push (onData, so a dropped frame drops no
-  // history); the history line and the four readouts are painted on the live
-  // overlay, over the static canvas (which keeps the grid and target line).
+  // History grows on data, so dropped frames lose nothing.
+  // Moving parts paint on the live overlay.
   const hovered = useRef(false);
   const { active, invalidate } = useLiveSlot({
     kind: "meter.loudness",
@@ -174,7 +157,7 @@ export function LoudnessView({
           draw={({ ctx, box, hover }) => {
             const y = (lufs: number) => box.y + lufsTopFrac(lufs, target) * box.h;
             for (const g of guideLufs(target)) vizHLine(ctx, box, y(g));
-            // The tolerance band, then the target itself as a neutral reference line.
+            // Tolerance band, then the neutral target line.
             const top = y(target + TOLERANCE_LU);
             ctx.fillStyle = vizPalette().grid;
             ctx.fillRect(box.x, top, box.w, y(target - TOLERANCE_LU) - top);

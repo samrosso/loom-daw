@@ -83,8 +83,7 @@ void MidiClockInput::handleIncomingMidiMessage (juce::MidiInput*, const juce::Mi
     else
         return;
 
-    // JUCE stamps input in seconds on its millisecond counter. A backend
-    // that leaves it unset, or on another base, gets the arrival time.
+    // A backend may leave the stamp unset: use arrival time.
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     const double stamp = message.getTimeStamp();
     e.time = (stamp > 0.0 && std::abs (stamp - now) < 1.0) ? stamp : now;

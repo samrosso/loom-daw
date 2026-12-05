@@ -1,15 +1,8 @@
 /**
- * Pitch Tracker - audio in, MIDI out. See Source/Nodes/PitchTrackerProcessor.h.
- * Every setting is an ordinary param: Range Low/High as stepped note selects,
- * Threshold, Confidence and Min Length as the shared ParamKnob.
- *
- * The readout and the trail are live overlay slots fed by the
- * pitchTrackerStates channel. The readout shows the note being sent, the
- * detected pitch in cents and Hz, and a confidence bar marked at the
- * Confidence param. The trail scrolls right to left: the detected pitch as
- * a line, the MIDI notes sent as bars behind it. Each tick carries only the
- * analysis hops new since the previous one, so the trail history lives in
- * this component's closure, never in the store.
+ * Pitch Tracker: audio in, MIDI out.
+ * Readout and trail are live overlay slots.
+ * Each tick carries only new hops.
+ * So trail history lives in this closure.
  */
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -30,7 +23,7 @@ import {
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 const TRAIL_SECONDS = 4;
-// Hops kept: TRAIL_SECONDS at the processor's ~200 hops/s, with headroom.
+// TRAIL_SECONDS at ~200 hops/s, with headroom.
 const HISTORY = 2048;
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
@@ -102,7 +95,7 @@ function PitchDisplay({
       const audio = PORT_COLORS.audio;
       const muted = tokenColor("neutral-500");
 
-      // --- readout -------------------------------------------------------
+      // --- readout ---
       const sounding = s?.sounding ?? -1;
       drawTextIn(ctx, notePart, sounding >= 0 ? pitchName(sounding) : "--", sounding >= 0 ? midi : muted);
 
@@ -125,7 +118,7 @@ function PitchDisplay({
         ctx.fillRect(bar.x + bar.w * confMin - 0.5, bar.y - 1, 1, bar.h + 2);
       }
 
-      // --- trail ---------------------------------------------------------
+      // --- trail ---
       const box = insideBorder(trailPart);
       if (box.w <= 0 || box.h <= 0 || trailPart.el === null) return;
 
@@ -134,7 +127,7 @@ function PitchDisplay({
       const yOf = (n: number) => box.y + box.h * (1 - (n - lo) / (hi - lo));
       const semitone = box.h / (hi - lo);
 
-      // Semitone lines where they fit, every C brighter and named.
+      // Semitone lines where they fit, Cs named.
       const text = textStyleOf(trailPart.el);
       ctx.font = text.font;
       ctx.letterSpacing = "0px";
@@ -157,11 +150,11 @@ function PitchDisplay({
       const visible = Math.min(t.count, Math.ceil(fps * TRAIL_SECONDS));
       if (visible === 0) return;
       const dx = box.w / (fps * TRAIL_SECONDS);
-      // Index `age` hops back from the newest, which sits at the right edge.
+      // Newest sits at the right edge.
       const at = (age: number) => (t.write - 1 - age + HISTORY * 2) % HISTORY;
       const xOf = (age: number) => box.x + box.w - age * dx;
 
-      // Note bars: runs of the same sounding note.
+      // Runs of the same sounding note.
       ctx.fillStyle = tokenColor("amber-400", 0.35);
       let runNote = -1;
       let runStart = 0;
@@ -179,7 +172,7 @@ function PitchDisplay({
         runStart = age;
       }
 
-      // Pitch line, broken wherever a hop was unvoiced.
+      // Broken at unvoiced hops.
       ctx.strokeStyle = audio;
       ctx.lineWidth = 1.5;
       ctx.lineJoin = "round";
@@ -201,8 +194,7 @@ function PitchDisplay({
     },
   });
 
-  // The range sets the trail's scale and Confidence the bar's mark: redraw
-  // when either moves, even with the audio stopped.
+  // Redraw on param change, even with audio stopped.
   useEffect(() => invalidate(), [invalidate, rangeLow, rangeHigh, confidenceMin]);
 
   return (

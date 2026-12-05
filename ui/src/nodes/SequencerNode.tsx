@@ -1,38 +1,10 @@
 /**
- * The Sequencer node: a monophonic step sequencer
- * (Source/Nodes/SequencerProcessor.h). One MIDI Out port, meant to be wired
- * straight into a Sampler's MIDI In (SamplerProcessor::rootNote is also 60/
- * C3, matching this node's own Key default, so a step plays back with no
- * transposition unless Key/Octave are changed).
- *
- * Layout, top to bottom:
- * - Header: name, Rate, Length, Edit. Four controls; Key, Octave and the
- *   old row toggles moved to the footer or became lenses.
- * - The step lane (SequencerLane.tsx): a gate strip over one value lane,
- *   lens tabs choosing Velocity, Decay, Pitch, Chance, Ratchet or
- *   Condition. Per-step values
- *   are carried on each step's own note (velocity, lengthBeats, pitch,
- *   chance, ratchet, condition), never node-level params.
- * - Footer, three rows across the full width. Selects: Key, Octave and
- *   Scale (the shared pitch every step adds its offset to, fixedPitch + key
- *   + octave*12, snapped to the Scale when one is on) and Direction, each
- *   labelled above. Knobs: Swing, then Velocity, Decay, Pitch and Chance
- *   Mod, one shared modulatable offset per value applied to every step
- *   alike (one modulation target per step would mean up to 128 Control
- *   ports, a scope call confirmed with the user, see SequencerProcessor.h).
- *   Playback: Loop or One-Shot as a real two-way choice, and Seed.
- *
- * The selects use a bespoke label-over-select cell (ParamSelectField)
- * rather than DeviceNode.tsx's ParamKnob select branch, which reserves a
- * label column wide enough for a plugin's longest param names. Octave's
- * dropdown shows the classic octave number (sequencerShared.ts's
- * octaveLabel), the backend stores the signed shift.
- *
- * Deliberately NOT wrapped in <NodeResizer> (unlike PianoRollNode). The
- * node is always one width, sixteen COLUMN_W steps, and a step is always
- * COLUMN_W wide whatever the Rate: a Rate change keeps the step count
- * (setSequencerRate rescales the pattern), so only the length in beats
- * moves. More than sixteen steps scroll; fewer leave the window part empty.
+ * Sequencer node: a monophonic step sequencer.
+ * Default Key 60 matches SamplerProcessor::rootNote.
+ * Per-step values live on each step's note.
+ * Mod knobs offset all steps alike.
+ * Per-step targets would need up to 128 ports.
+ * Fixed width; no NodeResizer. Extra steps scroll.
  */
 import { memo, useCallback, useRef } from "react";
 import { type NodeProps } from "@xyflow/react";
@@ -75,10 +47,10 @@ import {
 import { COLUMN_W, SequencerLane } from "@/nodes/SequencerLane";
 import type { MidiNoteDescriptor, ParamDescriptor, PortDescriptor } from "@/types";
 
-// The node's fixed content width, whatever the Rate or length.
+// Fixed content width.
 const WINDOW_W = 16 * COLUMN_W;
 
-// Wide enough for the longest Rate label ("16/1").
+// Fits "16/1".
 const RATE_SELECT_WIDTH_CLASS = "sequencer-node__rate-select";
 
 const KEY_OPTIONS: SelectOption[] = KEY_NAMES.map((name, i) => ({ value: i, label: name }));
@@ -94,15 +66,14 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Optimistic live value, then the undo-tracked commit: ParamKnob's own
-// contract for a discrete choice.
+// Optimistic live value, then undoable commit.
 function commitParam(nodeId: number, paramId: number, value: number) {
   const { setParamValueLive, setParamValue } = useGraphStore.getState();
   setParamValueLive(nodeId, paramId, value);
   void setParamValue(nodeId, paramId, value);
 }
 
-// One footer select cell: its name above, the select filling the cell.
+// One footer select cell.
 function ParamSelectField({ nodeId, param, options }: { nodeId: number; param: ParamDescriptor; options: SelectOption[] }) {
   return (
     <div className="sequencer-node__cell">
@@ -116,9 +87,7 @@ function ParamSelectField({ nodeId, param, options }: { nodeId: number; param: P
   );
 }
 
-// The step grid's own note-value (1/32 .. 16/1). Deliberately NOT
-// ParamSelectField: a Rate change must go through setSequencerRate, which
-// rescales the whole stored pattern (ProjectController::setSequencerRate).
+// Rate must use setSequencerRate, which rescales the pattern.
 function RateSelectField({ rateIndex, onChange }: { rateIndex: number; onChange: (rateIndex: number) => void }) {
   return (
     <div className="sequencer-node__select-field" title="Rate: the note-value one step represents">
@@ -146,7 +115,7 @@ function SequencerParamKnob({ nodeId, param }: { nodeId: number; param: ParamDes
   );
 }
 
-// Loop or One-Shot: a two-way choice, so two chips rather than a knob.
+// Loop or One-Shot as two chips.
 function PlaybackChoice({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
   const oneShot = param.value >= 0.5;
   const choose = (next: boolean) => {
@@ -178,8 +147,7 @@ function PlaybackChoice({ nodeId, param }: { nodeId: number; param: ParamDescrip
   );
 }
 
-// Seed is a whole number: drag it or click to type. Commits once per drag
-// or typed Enter/blur, so a drag is one undo step.
+// One undo step per drag or typed commit.
 function SeedField({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
   return (
     <label className="sequencer-node__select-field" title="Seed of the Chance rolls. Same seed, same skipped steps.">
@@ -218,11 +186,10 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     .map(param)
     .filter((p): p is ParamDescriptor => p !== undefined);
   const isOneShot = (oneShotParam?.value ?? 0) >= 0.5;
-  // Live pattern anchor (SequencerProcessor.h's Trigger/One-Shot DESIGN
-  // NOTE). Changes rarely, unlike the ~30Hz ppq the playhead isolates.
+  // Pattern anchor for Trigger/One-Shot. Changes rarely.
   const anchorPpq = useLiveValue("sequencerAnchors", nodeId, 0);
   const stepLengthBeats = stepLengthBeatsForRateIndex(rateParam?.value);
-  // At least 1: at Rate 1/1 and slower, round(1 / stepLengthBeats) is 0.
+  // At least 1: slow Rates round to 0.
   const stepsPerBeat = Math.max(1, Math.round(1 / stepLengthBeats));
   const patternLengthBeats = data.patternLengthBeats ?? patternLengthFromNumSteps(16, stepLengthBeats);
   const numSteps = numStepsFromPatternLength(patternLengthBeats, stepLengthBeats);
@@ -244,8 +211,7 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     void setSequencerRate(nodeId, clamp(Math.round(rateIndex), 0, NOTE_DIVISION_LABELS.length - 1));
   }
 
-  // The lane commits whole note arrays. Read the length through a ref so
-  // the callback stays stable and the lane's memo holds.
+  // Ref keeps the callback stable for memo.
   const lengthRef = useRef(patternLengthBeats);
   lengthRef.current = patternLengthBeats;
   const commitSteps = useCallback(
@@ -312,8 +278,7 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </div>
         {(oneShotParam || seedParam) && (
           <div className="sequencer-node__playback-row">
-            {/* A param someone already wired to a Control edge keeps its
-                knob, so the wire and its "mod" toggle stay reachable. */}
+            {/* Wired params keep their knob reachable. */}
             {oneShotParam &&
               (oneShotParam.mappedControlPort != null ? (
                 <SequencerParamKnob nodeId={nodeId} param={oneShotParam} />

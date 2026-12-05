@@ -1,6 +1,5 @@
-// Kind-specific node edits: patterns, switches, curves, dynamic inputs
-// (Mixer, Math, Macro, Button Macro, Audio Loop), tunnels, and the
-// display-only state of Notes, Meters and Piano Rolls.
+// Kind-specific node edits: patterns, switches, curves.
+// Dynamic inputs, tunnels, and display-only state.
 
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -49,8 +48,7 @@ bool ProjectController::setPianoRollLanes (NodeId id, std::vector<PianoRollLane>
 
     lanes = sanitizePianoRollLanes (std::move (lanes));
 
-    // Mirror-disconnect after GraphModel drops the edges of a removed mod
-    // lane, same split as removeMacroKnob.
+    // Mirror-disconnect after GraphModel drops removed lanes' edges.
     std::vector<EdgeId> outgoing;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.fromNode == id)
@@ -134,8 +132,7 @@ bool ProjectController::finalizePianoRollTakes (std::vector<NodeId>* committedNo
             n.id = 0;
         }
 
-        // A recorded note replaces any same-pitch note it lands on, like an
-        // edit in the editor does.
+        // Recorded notes replace overlapped same-pitch notes.
         auto notes = desc->midiNotes;
         notes.erase (std::remove_if (notes.begin(), notes.end(), [&] (const MidiNoteDescriptor& old)
                      {
@@ -232,9 +229,7 @@ void ProjectController::setSequencerSteps (NodeId id, std::vector<MidiNoteDescri
     if (desc == nullptr || desc->kind != NodeKind::Sequencer)
         return;
 
-    // Step pitch pass: a step's pitch is fixedPitch + its own semitone
-    // offset. Clamped here into the declared offset range as
-    // belt-and-suspenders on top of the frontend's own knob range.
+    // Clamp step pitch offsets, beyond the frontend's knob.
     for (auto& note : notes)
     {
         note.pitch = clampSequencerStepPitch (note.pitch);
@@ -268,13 +263,7 @@ void ProjectController::setSequencerRate (NodeId id, int newDivisionIndex)
     if (oldDivisionIndex == newDivisionIndex)
         return;
 
-    // Rescale, not reinterpret: every stored beat value (a step's own
-    // startBeat/lengthBeats, and the pattern's own total length) multiplies
-    // by the same ratio, so the exact same steps stay on/off and each step's
-    // Decay FRACTION (lengthBeats / one step's own length) is preserved —
-    // only the loop's total real-time duration changes, the same way a
-    // hardware sequencer's clock-divide switch works. See this method's own
-    // header comment.
+    // Scale all beat values, preserving steps and Decay.
     const double oldStepBeats = SequencerProcessor::beatsPerDivision[(size_t) oldDivisionIndex];
     const double newStepBeats = SequencerProcessor::beatsPerDivision[(size_t) newDivisionIndex];
     const double ratio = newStepBeats / oldStepBeats;
@@ -282,15 +271,13 @@ void ProjectController::setSequencerRate (NodeId id, int newDivisionIndex)
     auto notes = desc->midiNotes;
     for (auto& note : notes)
     {
-        note.pitch = clampSequencerStepPitch (note.pitch);   // same belt-and-suspenders as setSequencerSteps
+        note.pitch = clampSequencerStepPitch (note.pitch);   // as in setSequencerSteps.
         note.startBeat *= ratio;
         note.lengthBeats *= ratio;
     }
     const double newPatternLengthBeats = desc->patternLengthBeats * ratio;
 
-    // One undo transaction for both the param and the rescaled pattern —
-    // see this method's own header comment for why undoing only one half
-    // would leave the pattern and the Rate control disagreeing.
+    // One transaction, so param and pattern stay consistent.
     graphModel.setParam (id, SequencerProcessor::rateParamId, (float) newDivisionIndex);
     graphModel.setSequencerPattern (id, notes, newPatternLengthBeats);
     projectState.setParam (id, SequencerProcessor::rateParamId, (float) newDivisionIndex);
@@ -308,19 +295,9 @@ void ProjectController::setMidiSwitchState (NodeId id, MidiSwitchMode mode, int,
     if (desc == nullptr || desc->kind != NodeKind::MidiSwitch)
         return;
 
-    // The bridge caller doesn't reliably know the node's own CURRENT Grid
-    // selection — committing a Rotation/Trigger-steps or Random-weights edit
-    // used to pass a meaningless placeholder here (MidiSwitchNode.tsx's own
-    // commitRotation/commitWeights), and MidiSwitchOutputProcessor::
-    // setSwitchState rebuilds its whole schedule snapshot from scratch on
-    // every call, so that placeholder silently clobbered the real Grid the
-    // user had set — see midiSwitchGridFractionFromParams's own comment.
-    // Re-deriving it fresh from the descriptor's own Grid param instead,
-    // the same way a fresh live-node construction/republish already does,
-    // means a rotation/weights/trigger-steps commit can never again reset
-    // the grid to an unrelated value — Mode/Grid themselves still only ever
-    // really change through the ordinary setParam/ParamKnob path, which
-    // already preserves everything else in the live schedule.
+    // Re-derive Grid from the param. Callers don't know it,
+    // and setSwitchState rebuilds the whole schedule.
+    // A placeholder once clobbered the user's Grid.
     const auto [gridNumerator, gridDenominator] = midiSwitchGridFractionFromParams (desc->params);
 
     graphModel.setMidiSwitchState (id, mode, gridNumerator, gridDenominator, rotation, weights);
@@ -338,8 +315,7 @@ void ProjectController::setAudioSwitchState (NodeId id, AudioSwitchMode mode, in
     if (desc == nullptr || ! nodeKindUsesAudioSwitchEngine (desc->kind))
         return;
 
-    // Same re-derive-the-grid-fresh fix setMidiSwitchState's own comment
-    // documents — see audioSwitchGridFractionFromParams's own comment.
+    // Re-derive the grid, as in setMidiSwitchState.
     const auto [gridNumerator, gridDenominator] = audioSwitchGridFractionFromParams (desc->params);
 
     graphModel.setAudioSwitchState (id, mode, gridNumerator, gridDenominator, rotation, weights);
@@ -355,13 +331,7 @@ void ProjectController::setCurveLfoPoints (NodeId id, std::vector<CurveLfoPoint>
     if (desc == nullptr || desc->kind != NodeKind::CurveLfo || points.empty())
         return;
 
-    // Belt-and-suspenders on top of the frontend editor's own sorted-by-
-    // construction dragging (a point can never be dragged past its
-    // neighbour's x) - matches setSequencerSteps' own pitch-forcing
-    // precedent just above. CurveLfoProcessor::evaluateCurve's segment
-    // search assumes ascending x; clamping x/y/curve into their declared
-    // ranges here means a malformed bridge call can't push an out-of-range
-    // value into the live processor or the saved project either.
+    // Sort and clamp: evaluateCurve assumes ascending x.
     for (auto& point : points)
     {
         point.x = juce::jlimit (0.0f, 1.0f, point.x);
@@ -383,12 +353,7 @@ void ProjectController::setOscillatorWaveform (NodeId id, std::vector<CurveLfoPo
     if (desc == nullptr || desc->kind != NodeKind::Oscillator || points.empty())
         return;
 
-    // Identical belt-and-suspenders as setCurveLfoPoints just above — the
-    // frontend editor already keeps points sorted and in range by
-    // construction, but a malformed bridge call can't be allowed to push an
-    // out-of-order or out-of-range point into the live processor or the
-    // saved project. OscillatorProcessor::setWaveformCurve samples this into
-    // its wavetable via the same evaluateCurve() that assumes ascending x.
+    // Same sort and clamp as setCurveLfoPoints.
     for (auto& point : points)
     {
         point.x = juce::jlimit (0.0f, 1.0f, point.x);
@@ -422,8 +387,7 @@ bool ProjectController::setSaturationCurve (NodeId id, std::vector<CurveLfoPoint
     points.back().x = 1.0f;
 
     graphModel.setSaturationCurve (id, points);
-    // ProjectState's CurvePoint writer is kind-agnostic: Saturation persists
-    // its curve under the same VT::CurvePoint children CurveLfo uses.
+    // Saturation persists curves via the CurveLfo writer.
     projectState.setCurveLfoPoints (id, points);
     return true;
 }
@@ -448,8 +412,7 @@ void ProjectController::queueMidiSwitchInput (NodeId id, PortId inputPort)
     if (desc == nullptr || desc->kind != NodeKind::MidiSwitch)
         return;
 
-    // Arrangement panel: a live pick takes the lane off the arrangement
-    // until the next Stop, before it is queued exactly as today.
+    // A live pick detaches the lane before queueing.
     detachArrangementLaneForManualPick (id);
     graphModel.queueMidiSwitchInput (id, inputPort);
 }
@@ -463,7 +426,7 @@ void ProjectController::queueAudioSwitchInput (NodeId id, PortId inputPort)
     if (desc == nullptr || ! nodeKindUsesAudioSwitchEngine (desc->kind))
         return;
 
-    detachArrangementLaneForManualPick (id);   // see queueMidiSwitchInput
+    detachArrangementLaneForManualPick (id);   // see queueMidiSwitchInput.
     graphModel.queueAudioSwitchInput (id, inputPort);
 }
 
@@ -480,10 +443,7 @@ bool ProjectController::addMidiSwitchInput (NodeId id)
     if (desc == nullptr)
         return false;
 
-    // A standalone user gesture (the "+" button), not a side effect of
-    // connecting an edge, so it gets its own undo step — setNodePorts()
-    // opens one. A grown MidiSwitch input has no accompanying param (unlike
-    // a Macro knob), so the plain ports-only mirror is enough.
+    // Own undo step; no param, so ports-only mirror.
     projectState.setNodePorts (id, desc->ports, desc->pluginInputBuses);
     return true;
 }
@@ -493,11 +453,7 @@ bool ProjectController::removeMidiSwitchInput (NodeId id, PortId portId)
     if (refuseFrozenEdit (id, "removeMidiSwitchInput"))
         return false;
 
-    // Mirror-disconnect first, while the edge is still resolvable —
-    // GraphModel::removeMidiSwitchInput drops any edge wired into the
-    // removed port internally, but has no route back into ProjectState
-    // (§3.1), same split ProjectController::removeMacroKnob already
-    // handles this way.
+    // Mirror-disconnect first, while edges still resolve, §3.1.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.toNode == id && edge.toPort == portId)
@@ -510,28 +466,19 @@ bool ProjectController::removeMidiSwitchInput (NodeId id, PortId portId)
     if (desc == nullptr)
         return false;
 
-    // Opens the ONE transaction for this whole operation; the mirror-
-    // disconnect and the pruned Rotation/Weights mirror below both fold
-    // into it.
+    // Opens the one transaction; everything below folds in.
     projectState.setNodePorts (id, desc->ports, desc->pluginInputBuses);
 
     for (const auto edgeId : affected)
         if (! graphModel.containsEdge (edgeId))
             projectState.disconnectNoTransaction (edgeId);
 
-    // GraphModel already pruned any Rotation step/Random weight entry that
-    // referenced the removed port (and any Midi-In port's display name that
-    // shifted) — mirror the resulting descriptor state into the tree too,
-    // same "GraphModel is the source of truth, ProjectState mirrors it"
-    // contract every other mutator here follows. Mode/grid themselves are
-    // unchanged by this call (they ride the generic Param path) — passing
-    // Manual/0/0 here is harmless, since ProjectState::setMidiSwitchState
-    // never reads those three arguments (see its own doc comment).
+    // Mirror pruned rotation and names. Mode/grid args
+    // are never read here, so placeholders are fine.
     projectState.setMidiSwitchStateNoTransaction (id, MidiSwitchMode::Manual, 0, 0,
                                                   desc->midiSwitchRotation, desc->midiSwitchWeights);
 
-    // Arrangement panel: an Input segment on the removed port becomes Auto,
-    // folded into this same undo step.
+    // Segments on the removed port become Auto.
     pruneArrangementAfterGraphEdit();
     return true;
 }
@@ -549,10 +496,7 @@ bool ProjectController::addAudioSwitchInput (NodeId id)
     if (desc == nullptr)
         return false;
 
-    // A standalone user gesture (the "+" button), not a side effect of
-    // connecting an edge, so it gets its own undo step — mirrors
-    // addMidiSwitchInput's own contract exactly. A Mod Clips input also
-    // grew a hidden param (addMathInput's shape).
+    // Own undo step. Mod Clips also grows a hidden param.
     if (desc->kind == NodeKind::ModSwitch)
         projectState.setNodePortsAndParams (id, desc->ports, desc->params);
     else
@@ -565,8 +509,7 @@ bool ProjectController::removeAudioSwitchInput (NodeId id, PortId portId)
     if (refuseFrozenEdit (id, "removeAudioSwitchInput"))
         return false;
 
-    // Mirror-disconnect first, while the edge is still resolvable — same
-    // split removeMidiSwitchInput's own comment documents.
+    // Mirror-disconnect first, as for MidiSwitch.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.toNode == id && edge.toPort == portId)
@@ -579,9 +522,7 @@ bool ProjectController::removeAudioSwitchInput (NodeId id, PortId portId)
     if (desc == nullptr)
         return false;
 
-    // Opens the ONE transaction for this whole operation; the mirror-
-    // disconnect and the pruned Rotation/Weights mirror below both fold
-    // into it. Mod Clips also dropped the input's hidden param.
+    // Opens the one transaction for everything below.
     if (desc->kind == NodeKind::ModSwitch)
         projectState.setNodePortsAndParams (id, desc->ports, desc->params);
     else
@@ -591,13 +532,11 @@ bool ProjectController::removeAudioSwitchInput (NodeId id, PortId portId)
         if (! graphModel.containsEdge (edgeId))
             projectState.disconnectNoTransaction (edgeId);
 
-    // Mode/grid themselves are unchanged by this call (they ride the
-    // generic Param path) — passing Manual/0/0 here is harmless, same
-    // reasoning removeMidiSwitchInput's own comment documents.
+    // Placeholders are harmless, as for MidiSwitch.
     projectState.setAudioSwitchStateNoTransaction (id, AudioSwitchMode::Manual, 0, 0,
                                                    desc->audioSwitchRotation, desc->audioSwitchWeights);
 
-    pruneArrangementAfterGraphEdit();   // same as removeMidiSwitchInput
+    pruneArrangementAfterGraphEdit();   // same as removeMidiSwitchInput.
     return true;
 }
 
@@ -691,8 +630,7 @@ bool ProjectController::setTunnelChannel (NodeId id, juce::String channel)
     if (channel == desc->tunnelChannel)
         return true;
 
-    // An existing channel keeps its kind, taken from its Tunnel Ins first
-    // since that is where the type is chosen.
+    // Existing channels keep their kind, Tunnel Ins first.
     auto kind = desc->ports.front().kind;
     bool kindTaken = false;
     for (const auto otherId : tunnelsOnChannel (channel))
@@ -714,8 +652,7 @@ bool ProjectController::setTunnelChannel (NodeId id, juce::String channel)
         }
     }
 
-    // Same kind keeps the cables, so the move must not close a cycle. A
-    // kind change drops them, and setTunnel skips the check.
+    // Same kind keeps cables, so check for cycles.
     if (kind == desc->ports.front().kind && graphModel.tunnelChannelWouldCreateCycle (id, channel))
         return false;
 
@@ -739,8 +676,7 @@ bool ProjectController::renameTunnelChannel (NodeId id, juce::String newName)
     if (! tunnelsOnChannel (newName).empty())
         return false;
 
-    // An unlinked tunnel just takes the name. A linked one brings its whole
-    // channel along, so the same pairs stay linked and no cycle can appear.
+    // Linked tunnels move their whole channel together.
     auto members = tunnelsOnChannel (desc->tunnelChannel);
     if (members.empty())
         members.push_back (id);
@@ -790,9 +726,7 @@ bool ProjectController::setNoteStyle (NodeId id, int fontSize, juce::String colo
 
     graphModel.setNoteStyle (id, fontSize, color);
 
-    // GraphModel::setNoteStyle clamps fontSize into [8, 48] - re-read the
-    // descriptor rather than clamping a second time here, so ProjectState
-    // never mirrors a pre-clamp value the live descriptor doesn't hold.
+    // Mirror the clamped value, not the input.
     projectState.setNoteStyle (id, graphModel.getNodeDescriptor (id)->noteFontSize, std::move (color));
     return true;
 }
@@ -805,8 +739,7 @@ bool ProjectController::setNoteSize (NodeId id, float width, float height)
 
     graphModel.setNoteSize (id, width, height);
 
-    // Same "re-read the clamped descriptor rather than clamp twice" reasoning
-    // as setNoteStyle above.
+    // Mirror the clamped value here too.
     const auto* updated = graphModel.getNodeDescriptor (id);
     projectState.setNoteSize (id, updated->noteWidth, updated->noteHeight);
     return true;
@@ -886,13 +819,7 @@ bool ProjectController::addMixerInput (NodeId id)
     if (desc == nullptr)
         return false;
 
-    // Deliberately the whole-list replace rather than appendPortAndParam/
-    // appendParamNoTransaction (which connectEdge's own OLD auto-grow used
-    // to use): those two open no transaction of their own, because their
-    // only caller folded into the one connectEdge() already opened — adding
-    // a Mixer input is a standalone user gesture instead (the "+" button),
-    // so it needs its own undo step. Same fix addMacroKnob's own doc
-    // comment already flags for the identical shape.
+    // Whole-list replace: needs its own undo step.
     projectState.setNodePortsAndParams (id, desc->ports, desc->params);
     return true;
 }
@@ -902,20 +829,15 @@ bool ProjectController::removeMixerInput (NodeId id, PortId portId)
     if (refuseFrozenEdit (id, "removeMixerInput"))
         return false;
 
-    // Snapshot every edge currently wired into ANY input on this node
-    // (audio, and a Level's own Control "mod" edge if any) BEFORE calling
-    // GraphModel — its own toPort is about to shift for every surviving
-    // input past the removed one, and this old toPort is the only way to
-    // tell afterward whether a given survivor actually got re-pointed (vs.
-    // one at/before the removed index, whose toPort never moves).
+    // Snapshot input edges first. Old toPort shows
+    // afterwards which survivors were re-pointed.
     struct OldEdge { NodeId fromNode; PortId fromPort; PortId oldToPort; float amount; bool unipolar; };
     std::unordered_map<EdgeId, OldEdge> oldEdges;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.toNode == id)
             oldEdges[edgeId] = { edge.fromNode, edge.fromPort, edge.toPort, edge.amount, edge.unipolar };
 
-    // Input indices shift below, so no take may stay open across it. A
-    // still-armed channel reopens a fresh take on the next play().
+    // Indices shift, so close open takes first.
     finalizeMixerTakes (id);
 
     if (! graphModel.removeMixerInput (id, portId))
@@ -925,23 +847,11 @@ bool ProjectController::removeMixerInput (NodeId id, PortId portId)
     if (desc == nullptr)
         return false;
 
-    // Opens the ONE transaction for this whole operation — the ports+params
-    // renumber and every re-point/drop below all fold into it. Unlike
-    // MidiSwitch's own removal (setNodePorts alone — ids never move), a
-    // Mixer input's Level/Mute ids renumber right alongside its port, so
-    // this needs setNodePortsAndParams, the same pairing removeMacroKnob
-    // already uses for its own id-renumbering removal.
+    // Opens the one transaction. Level/Mute ids renumber too.
     projectState.setNodePortsAndParams (id, desc->ports, desc->params);
 
-    // GraphModel already dropped the removed input's own edge(s) outright
-    // and re-pointed every surviving edge's toPort at its input's new id
-    // (see GraphModel::removeMixerInput's own comment) — mirror exactly
-    // that outcome into the tree. A survivor whose toPort actually shifted
-    // is re-created at the SAME edge id (disconnect then reconnect, not a
-    // fresh id) so React Flow doesn't remount its wire component, carrying
-    // over amount/unipolar exactly as GraphModel::restoreEdge's own trailing
-    // parameters already do for undo/redo/project-load. A survivor at/before
-    // the removed index (toPort unchanged) needs no tree update at all.
+    // Mirror dropped and re-pointed edges. Keep edge ids,
+    // so React Flow doesn't remount wires.
     for (const auto& [edgeId, old] : oldEdges)
     {
         const auto* survivor = graphModel.getEdge (edgeId);
@@ -975,10 +885,7 @@ bool ProjectController::addAudioLoopTrack (NodeId id)
     if (desc == nullptr)
         return false;
 
-    // Same "whole-list replace, own undo step" shape as addMixerInput just
-    // above - the new port and the grown track/clip array both fold into
-    // one transaction (setNodePortsAndParams opens it; the tracks call
-    // below rides the same one).
+    // One transaction for ports and tracks.
     projectState.setNodePortsAndParams (id, desc->ports, desc->params);
     projectState.setAudioLoopTracksNoTransaction (id, desc->audioLoopTracks, desc->audioLoopLengthBeats);
     return true;
@@ -989,12 +896,7 @@ bool ProjectController::removeAudioLoopTrack (NodeId id, PortId trackPortId)
     if (refuseFrozenEdit (id, "removeAudioLoopTrack"))
         return false;
 
-    // Snapshot every edge currently wired OFF this node (track ports are
-    // OUTPUTS, so fromNode/fromPort here, unlike removeMixerInput's own
-    // toNode/toPort scan of its input ports) BEFORE calling GraphModel -
-    // its own fromPort is about to shift for every surviving track past the
-    // removed one, and this old fromPort is the only way to tell afterward
-    // whether a given survivor actually got re-pointed.
+    // Snapshot output edges before ports renumber.
     struct OldEdge { NodeId toNode; PortId toPort; PortId oldFromPort; float amount; bool unipolar; };
     std::unordered_map<EdgeId, OldEdge> oldEdges;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
@@ -1008,9 +910,7 @@ bool ProjectController::removeAudioLoopTrack (NodeId id, PortId trackPortId)
     if (desc == nullptr)
         return false;
 
-    // Opens the ONE transaction for this whole operation - the ports
-    // renumber, the track/clip array shrink, and every re-point/drop below
-    // all fold into it, same shape removeMixerInput uses.
+    // Opens the one transaction for everything below.
     projectState.setNodePortsAndParams (id, desc->ports, desc->params);
     projectState.setAudioLoopTracksNoTransaction (id, desc->audioLoopTracks, desc->audioLoopLengthBeats);
 
@@ -1076,7 +976,7 @@ bool ProjectController::renameMixerInput (NodeId id, PortId portId, juce::String
         return false;
 
     graphModel.setNodePorts (id, ports, {});
-    projectState.setNodePorts (id, ports, {});   // opens the ONE transaction for this whole operation
+    projectState.setNodePorts (id, ports, {});   // opens the ONE transaction for this operation.
     return true;
 }
 
@@ -1101,8 +1001,7 @@ bool ProjectController::removeMathInput (NodeId nodeId)
     if (refuseFrozenEdit (nodeId, "removeMathInput"))
         return false;
 
-    // Same mirror-disconnect split as removeMacroKnob: note the edges
-    // first, then mirror whichever ones GraphModel actually dropped.
+    // Note edges first, then mirror what actually dropped.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.toNode == nodeId)
@@ -1145,8 +1044,7 @@ bool ProjectController::removeMidiSplitterOutput (NodeId nodeId, PortId portId)
     if (refuseFrozenEdit (nodeId, "removeMidiSplitterOutput"))
         return false;
 
-    // Same mirror as removeAudioLoopTrack: survivors' fromPort shifts, the
-    // removed output's cables (and any into its params' mod ports) vanish.
+    // Survivors' ports shift; removed output's cables vanish.
     struct OldEdge { NodeId fromNode; PortId fromPort; NodeId toNode; PortId toPort; float amount; bool unipolar; };
     std::unordered_map<EdgeId, OldEdge> oldEdges;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
@@ -1160,7 +1058,7 @@ bool ProjectController::removeMidiSplitterOutput (NodeId nodeId, PortId portId)
     if (desc == nullptr)
         return false;
 
-    // Opens the ONE transaction; the edge mirror below folds into it.
+    // Opens the ONE transaction; the edge mirror joins.
     projectState.setNodePortsAndParams (nodeId, desc->ports, desc->params);
 
     for (const auto& [edgeId, old] : oldEdges)
@@ -1196,13 +1094,7 @@ bool ProjectController::addMacroKnob (NodeId nodeId)
     if (desc == nullptr)
         return false;
 
-    // Deliberately the whole-list replace rather than appendPortAndParam
-    // (which the Mixer's own grown input/Level pair uses): that helper
-    // opens no transaction of its own, because its only caller folds into
-    // the one connectEdge() already opened — adding a Macro knob is a
-    // standalone user gesture instead, so it needs its own undo step. Using
-    // the same setNodePortsAndParams call the other two knob mutators use
-    // also keeps all three on one code path.
+    // Whole-list replace: needs its own undo step.
     projectState.setNodePortsAndParams (nodeId, desc->ports, desc->params);
     return true;
 }
@@ -1212,18 +1104,13 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
     if (refuseFrozenEdit (nodeId, "removeMacroKnob"))
         return false;
 
-    // Mirror-disconnect first, while the edges are still resolvable:
-    // GraphModel::removeMacroKnob drops any edge wired out of the removed
-    // (or renumbered) knob internally, but has no route back into
-    // ProjectState (§3.1) — the same split ProjectController::
-    // setControlTarget's own disable path already handles this way.
+    // Note edges first, while still resolvable, §3.1.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.fromNode == nodeId)
             affected.push_back (edgeId);
 
-    // Validate before touching anything: the un-expose below must not run
-    // for a removal GraphModel is about to reject.
+    // Validate first: don't unexpose for a rejected removal.
     const auto* before = graphModel.getNodeDescriptor (nodeId);
     if (before == nullptr || before->kind != NodeKind::Macro)
         return false;
@@ -1240,12 +1127,10 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
     if (knobIndex < 1 || knobIndex > knobCount || knobCount <= 1)
         return false;
 
-    // ONE undo step for the whole operation: every mutator below is a
-    // NoTransaction one.
+    // One undo step: all mutators below are NoTransaction.
     projectState.beginUndoStep();
 
-    // A removed knob mirrored on its parent Group takes the mirror (and any
-    // outer re-exposure of it) along, same cascade as a direct un-expose.
+    // Removed knobs take their Group mirrors along.
     if (removedKnobExposed)
         persistGroupUnexposes (unexposeGroupParamChain (nodeId, MacroProcessor::paramIdForKnob (knobIndex)), false);
 
@@ -1258,19 +1143,14 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
 
     projectState.setNodePortsAndParamsNoTransaction (nodeId, desc->ports, desc->params);
 
-    // Surviving knobs above the removed one were renumbered, and
-    // GraphModel re-pointed their Group mirrors. Persist that; an unchanged
-    // mirror writes the same value, which ValueTree ignores.
+    // Persist mirrors re-pointed by the renumber.
     if (const auto* groupDesc = graphModel.getNodeDescriptor (desc->parentGroupId))
         for (const auto& mirror : groupDesc->params)
             if (mirror.groupExposedFromNode == nodeId && mirror.groupExposedFromParam.has_value())
                 projectState.setGroupMirrorSourceParamNoTransaction (groupDesc->id, mirror.id,
                                                                      *mirror.groupExposedFromParam);
 
-    // GraphModel dropped every edge whose port id no longer resolves —
-    // including ones that merely shifted index during the renumber — so
-    // mirror exactly the set that actually disappeared rather than assuming
-    // which ones those were.
+    // Mirror exactly the edges that actually disappeared.
     for (const auto edgeId : affected)
         if (! graphModel.containsEdge (edgeId))
             projectState.disconnectNoTransaction (edgeId);
@@ -1287,12 +1167,10 @@ bool ProjectController::renameMacroKnob (NodeId nodeId, int knobIndex, juce::Str
     if (desc == nullptr)
         return false;
 
-    // Both lists in one step, since a knob's name lives on its port AND its
-    // param — see ProjectState::setNodePortsAndParams's own comment.
+    // Name lives on both port and param.
     projectState.setNodePortsAndParams (nodeId, desc->ports, desc->params);
 
-    // GraphModel renamed every Group mirror of this knob too. Persist each
-    // one in the same undo step, walking the same chain outward.
+    // Persist renamed Group mirrors in the same step.
     NodeId sourceNode = nodeId;
     uint32_t sourceParam = MacroProcessor::paramIdForKnob (knobIndex);
     for (int depth = 0; depth < 32; ++depth)
@@ -1324,9 +1202,7 @@ bool ProjectController::renameMacroNode (NodeId nodeId, juce::String name)
 
     graphModel.setMacroName (nodeId, name);
 
-    // Macro reuses NodeDescriptor::name, and therefore the same tree
-    // property, as a Group's own label — see GraphTypes.h's comment on that
-    // field for why one shared field rather than two.
+    // Macro shares NodeDescriptor::name with Group labels.
     projectState.setGroupName (nodeId, std::move (name));
     return true;
 }
@@ -1344,9 +1220,7 @@ bool ProjectController::addButtonMacroButton (NodeId nodeId)
     if (desc == nullptr)
         return false;
 
-    // A standalone user gesture (the "+ Add Button" button), same "its own
-    // undo step, not folded into a connect()" reasoning addMacroKnob's own
-    // comment gives.
+    // Own undo step.
     projectState.setNodePortsAndButtonMacroButtons (nodeId, desc->ports, desc->buttonMacroButtons);
     return true;
 }
@@ -1356,11 +1230,7 @@ bool ProjectController::removeButtonMacroButton (NodeId nodeId, uint32_t buttonI
     if (refuseFrozenEdit (nodeId, "removeButtonMacroButton"))
         return false;
 
-    // Mirror-disconnect first, while the edges are still resolvable —
-    // GraphModel::removeButtonMacroButton drops any edge wired into either
-    // of the removed button's two ports internally, but has no route back
-    // into ProjectState (§3.1), same split ProjectController::
-    // removeMacroKnob already handles this way.
+    // Note edges first, while still resolvable, §3.1.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.fromNode == nodeId)
@@ -1373,13 +1243,10 @@ bool ProjectController::removeButtonMacroButton (NodeId nodeId, uint32_t buttonI
     if (desc == nullptr)
         return false;
 
-    // Opens the ONE transaction for this whole operation; the per-edge
-    // mirror-disconnects below fold into it.
+    // Opens the one transaction for everything below.
     projectState.setNodePortsAndButtonMacroButtons (nodeId, desc->ports, desc->buttonMacroButtons);
 
-    // Unlike a Macro knob, a surviving button's id is never renumbered
-    // (see GraphModel.h's ButtonMacroButtonGrowth comment) — only edges
-    // that actually pointed at the removed button's own two ports vanish.
+    // Surviving ids are never renumbered.
     for (const auto edgeId : affected)
         if (! graphModel.containsEdge (edgeId))
             projectState.disconnectNoTransaction (edgeId);
@@ -1396,9 +1263,7 @@ bool ProjectController::renameButtonMacroButton (NodeId nodeId, uint32_t buttonI
     if (desc == nullptr)
         return false;
 
-    // Both lists in one step, since a button's name lives on its own
-    // ButtonMacroButton entry AND its Control Out port — same lockstep
-    // reasoning renameMacroKnob's own comment gives.
+    // Name lives on the button and its port.
     projectState.setNodePortsAndButtonMacroButtons (nodeId, desc->ports, desc->buttonMacroButtons);
     return true;
 }

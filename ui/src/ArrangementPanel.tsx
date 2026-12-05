@@ -1,13 +1,6 @@
 /**
- * ArrangementPane — the dock tab (dock/BottomDock.tsx) holding the song
- * arrangement: one lane of free clips per MidiSwitch/AudioSwitch the user
- * added (canvas right-click "Add to Arrangement"), named markers and a song
- * end. See the removed spec 2026-11-05-arrangement-panel-design (git
- * history).
- *
- * This file puts the playhead readout, song length and the panel tools in
- * the dock header (dockSlots.tsx). The timeline itself lives in
- * ui/src/arrangement/.
+ * Arrangement dock tab, with its header tools.
+ * The timeline lives in ui/src/arrangement/.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
@@ -42,17 +35,15 @@ export function ArrangementPane() {
   const [follow, setFollow] = useState(true);
   // Session-local like Follow: a tool, not part of the song.
   const [paint, setPaint] = useState(false);
-  // Where the timeline puts the Audio Loop clip inspector while Audio Loop
-  // clips are selected (ArrangementTimeline's inspectorSlot).
+  // Slot for the Audio Loop clip inspector.
   const [inspectorSlot, setInspectorSlot] = useState<HTMLDivElement | null>(null);
-  // The tempo map the transport is playing, for the m:ss readouts.
+  // The playing tempo map, for the m:ss readouts.
   const tempoMap = useMemo(
     () => buildTempoMap(tempo, tempoPointsInEffect(arrangement, liveMode)),
     [tempo, arrangement, liveMode]
   );
 
-  // The playhead readout is written imperatively, never through React
-  // state: it changes at ~30Hz (conventions.md's live-data rule).
+  // Written imperatively: changes at ~30Hz.
   const positionRef = useRef<HTMLSpanElement>(null);
   const redrawPosition = useLiveFrame([{ channel: "transport", key: "ppqPosition" }], () => {
     const el = positionRef.current;
@@ -70,7 +61,7 @@ export function ArrangementPane() {
   const songBars = barNumberAt(arrangement, songLengthBeats(arrangement)) - 1;
   const empty = !hasSong(arrangement);
 
-  // "+ Marker" drops a marker at the playhead, snapped down.
+// Marker at the playhead, snapped down.
   function addMarkerAtPlayhead() {
     const ppq = liveStore.get("transport", "ppqPosition") ?? 0;
     const at = snapGrid(arrangement).floor(ppq);
@@ -101,9 +92,8 @@ export function ArrangementPane() {
               onChange={(v) => void commitArrangement(setSnap(arrangement, v))}
             />
             <DockSeparator />
-            {/* Live, Loop and Follow use the shared accent "selected" chip:
-                purple is reserved for control and modulation. Loop is off limits with no
-                song end, and means nothing while Live. */}
+            {/* Accent chip: purple is reserved for modulation.
+                Loop is off without a song end or while Live. */}
             <button
               type="button"
               className={chipButtonClass(liveMode ? "selected" : "neutral")}
@@ -158,8 +148,7 @@ export function ArrangementPane() {
           </>
         }
       />
-      {/* Live keeps every edit working, only dims the lanes: they still
-          hold the song, they just don't drive playback right now. */}
+      {/* Live only dims lanes. Editing still works. */}
       <div className={`arrangement-panel__body ${liveMode ? "arrangement-panel__body--live" : ""}`}>
         <ArrangementTimeline follow={follow} paint={paint} inspectorSlot={inspectorSlot} />
       </div>

@@ -24,10 +24,8 @@ if (container === null) {
   throw new Error('index.html is missing its <div id="root"> mount point');
 }
 
-// An OS file dropped anywhere no handler takes it (a panel, the menu bar)
-// would make the WebView navigate to that file and lose the whole UI.
-// React's own handlers run first (they listen on #root), so a drop zone
-// that already accepted the drag has set defaultPrevented: leave it be.
+// Unhandled OS file drops would navigate the WebView away.
+// React handlers run first and set defaultPrevented.
 window.addEventListener("dragover", (e) => {
   if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
   e.preventDefault();

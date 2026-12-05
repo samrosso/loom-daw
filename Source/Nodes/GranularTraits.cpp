@@ -9,12 +9,8 @@ namespace loom
 
 namespace
 {
-// Granular synth — see GranularProcessor.h. MIDI In plays voices,
-// Audio In feeds the live ring, one stereo Audio Out. Spawns with no
-// sample loaded, same "spawns empty" flow as Sampler (loadSample).
-// Source, Window and Drone are stepped; their labels live in
-// ui/src/nodes/granularShared.ts, in GranularProcessor's enum order.
-// Every other param is continuous, so it can be modulated.
+// Granular synth, spawns empty.
+// Stepped labels live in granularShared.ts, in enum order.
 void buildGranular (NodeDescriptor& d)
 {
     using G = GranularProcessor;

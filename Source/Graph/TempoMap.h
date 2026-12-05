@@ -9,39 +9,37 @@
 namespace loom
 {
 
-// One tempo point of the Arrangement panel's tempo lane. `ramp` shapes the
-// stretch that ENDS here: false holds the previous tempo and jumps at this
-// point, true glides linearly (in beats) from the previous point's tempo.
+// One tempo point. `ramp` shapes the stretch ENDING here.
+// True glides linearly in beats; false jumps.
 struct TempoPoint
 {
-    double beats = 0.0;   // > 0: beat 0 always carries the project tempo
+    double beats = 0.0;   // > 0: beat 0 carries the project tempo.
     double bpm = 120.0;
     bool ramp = false;
 };
 
-// A time signature change: from bar `bar` (0-based) on, a bar is
-// `numerator` notes of 1/`denominator`, so numerator * 4 / denominator
-// quarter notes. Beats (and tempo) are always quarter notes; see the meter
-// DESIGN NOTE on TempoMap.
+// Time signature from bar `bar`, 0-based.
+// Beats and tempo are always quarter notes.
+// See TempoMap's meter DESIGN NOTE.
 struct MeterChange
 {
-    int bar = 0;          // > 0: bar 0 always carries the project meter
+    int bar = 0;          // > 0: bar 0 carries the project meter.
     int numerator = 4;
-    int denominator = 4;  // 2, 4, 8 or 16
+    int denominator = 4;  // 2, 4, 8 or 16.
 };
 
 namespace tempoMapLimits
 {
     constexpr int maxTempoPoints = 256;
     constexpr int maxMeterChanges = 128;
-    constexpr double minBpm = 20.0;      // same clamp as the toolbar's setTempo
+    constexpr double minBpm = 20.0;      // same clamp as the toolbar's setTempo.
     constexpr double maxBpm = 300.0;
     constexpr int minNumerator = 1;
     constexpr int maxNumerator = 32;
     constexpr int minDenominator = 2;
     constexpr int maxDenominator = 16;
 
-    // The nearest of 2, 4, 8 and 16 (geometric midpoints).
+    // Nearest of 2, 4, 8, 16 by geometric midpoint.
     [[nodiscard]] constexpr int clampDenominator (int d) noexcept
     {
         return d >= 12 ? 16 : d >= 6 ? 8 : d >= 3 ? 4 : 2;
@@ -52,8 +50,7 @@ namespace tempoMapLimits
         return n < minNumerator ? minNumerator : n > maxNumerator ? maxNumerator : n;
     }
 
-    // A bar's length in quarter notes. Always a multiple of 1/4, so exact
-    // in a double, and so is every bar line.
+    // Bar length in quarters, a multiple of 1/4: exact.
     [[nodiscard]] constexpr double barBeats (int numerator, int denominator) noexcept
     {
         return (double) clampNumerator (numerator) * 4.0 / (double) clampDenominator (denominator);
@@ -61,37 +58,16 @@ namespace tempoMapLimits
 }
 
 /**
-    The song's tempo and meter maps: beats to seconds and back, the tempo
-    at any beat, and where every bar line falls.
+    Tempo and meter maps: beats, seconds, bar lines.
+    Fixed capacity, so nothing allocates, build() included.
 
-    Fixed capacity, so no method allocates, build() included: TransportState
-    rebuilds one on the message thread and reads it from the audio thread
-    (see its own DESIGN NOTE on the hand-off). Pure math otherwise, tested
-    on its own in TempoMapTests.cpp.
-
-    DESIGN NOTE, tempo ramps are linear in BEATS, not in time: the lane is
-    drawn against beats, so a straight line on screen is a straight ramp in
-    what plays. Time over a ramp has a closed form, 60/k * ln(T(b)/T0) with
-    k the tempo slope per beat, and so has its inverse, so beat and time
-    convert exactly both ways with no lookup table.
-
-    DESIGN NOTE, a map with no tempo points computes exactly what the old
-    single-tempo TransportState did, bit for bit: `0.0 + (s - 0.0) * bpm /
-    60.0` rounds identically to `s * bpm / 60.0`. Processors reconstruct
-    block-end positions from that formula and their tests compare exact
-    sample offsets, so the constant case must not drift by even one ulp.
-
-    DESIGN NOTE, meter changes are stored by bar, not by beat: a change can
-    then never land mid-bar, so every bar is whole and the next bar line is
-    always the current bar's start plus its length. Editing an earlier
-    meter moves a later change's beat with it, as in most DAWs.
-
-    DESIGN NOTE, odd meters keep quarter-note beats: tempo, positions and
-    every "beats" value stay in quarter notes whatever the denominator, as
-    Ableton and Logic do. A 7/8 bar is 3.5 beats long, so a bar line can
-    fall mid-beat. Only the click (clickAtOrAfter) and the UI's beat grid
-    count in the meter's own unit, 4 / denominator beats. Denominators are
-    2, 4, 8 and 16, so every bar line is a multiple of 1/4 beat and exact.
+    DESIGN NOTE: ramps are linear in BEATS, closed-form.
+    DESIGN NOTE: constant tempo must match s * bpm / 60.
+    Tests compare exact offsets, so no ulp drift.
+    DESIGN NOTE: meter changes are stored by bar.
+    So a change never lands mid-bar.
+    DESIGN NOTE: beats are always quarter notes.
+    Only click and UI grid count 4 / denominator.
 */
 class TempoMap
 {
@@ -105,9 +81,8 @@ public:
         build (baseBpm, points, numPoints, baseNumerator, 4, meters, numMeters);
     }
 
-    // `points` sorted by beats, every beats > 0; `meters` sorted by bar,
-    // every bar > 0 (ArrangementFlatten's normalization guarantees both).
-    // Out-of-order or out-of-range entries are skipped, never trusted.
+    // Inputs sorted, with beats and bars > 0.
+    // Bad entries are skipped, never trusted.
     void build (double baseBpm, const TempoPoint* points, int numPoints,
                 int baseNumerator, int baseDenominator, const MeterChange* meters, int numMeters) noexcept
     {
@@ -122,8 +97,7 @@ public:
             if (! (p.beats > prev.startBeat) || ! std::isfinite (p.beats))
                 continue;
 
-            // The new segment goes in first: whether `prev` is a ramp, and
-            // its slope, both read the segment after it.
+            // Insert first: ramp checks read the next segment.
             const double bpm = clampBpm (p.bpm);
             prev.endBpm = p.ramp ? bpm : prev.startBpm;
             auto& next = segments[(size_t) numSegments];
@@ -184,14 +158,14 @@ public:
         return seg.startBpm + slope (seg) * juce::jmax (0.0, beats - seg.startBeat);
     }
 
-    // True when `beats` lies inside a ramp rather than at a held tempo.
+    // True when `beats` lies inside a ramp.
     [[nodiscard]] bool isRampAtBeat (double beats) const noexcept
     {
         return isRamp (segments[(size_t) segmentAtBeat (beats)]);
     }
 
-    // The first tempo point strictly after `beats`, or +infinity. Passes
-    // stop here, so no render pass ever spans a tempo jump.
+    // Next tempo point after `beats`, or +infinity.
+    // Passes stop here.
     [[nodiscard]] double nextTempoPointAfter (double beats) const noexcept
     {
         const int i = segmentAtBeat (beats) + 1;
@@ -202,18 +176,18 @@ public:
 
     struct BarPosition
     {
-        int bar = 0;               // 0-based
-        double startBeat = 0.0;    // where that bar begins
+        int bar = 0;               // 0-based.
+        double startBeat = 0.0;    // where that bar begins.
         int numerator = 4;
         int denominator = 4;
-        double lengthBeats = 4.0;  // numerator * 4 / denominator
+        double lengthBeats = 4.0;  // numerator * 4 / denominator.
 
         // One count of the meter, in beats: 0.5 in 7/8.
         [[nodiscard]] double unitBeats() const noexcept { return 4.0 / (double) denominator; }
     };
 
-    // `epsilon` lets a position a hair short of a bar line (float noise in
-    // a UI-facing readout) count as that bar. Boundary counting passes 0.
+    // `epsilon` counts near-bar-line positions as that bar.
+    // Boundary counting passes 0.
     [[nodiscard]] BarPosition barAt (double beats, double epsilon = barEpsilon) const noexcept
     {
         const double b = juce::jmax (0.0, beats);
@@ -229,8 +203,7 @@ public:
                  seg.numerator, seg.denominator, seg.barBeats };
     }
 
-    // True when every bar of the song is `lengthBeats` quarter notes long
-    // (4/4, but also 2/2 or 8/8, for 4.0).
+    // True when every bar is `lengthBeats` quarters long.
     [[nodiscard]] bool hasUniformBars (double lengthBeats) const noexcept
     {
         for (int i = 0; i < numMeterSegments; ++i)
@@ -240,8 +213,7 @@ public:
     }
 
     // --- click ---------------------------------------------------------------
-    // The meter's own counts: every 4 / denominator beats from each bar's
-    // start. 7/8 counts 7 eighths, 3/2 counts 3 halves.
+    // Counts every 4 / denominator beats from bar starts.
 
     struct Click
     {
@@ -283,7 +255,7 @@ private:
         double startBeat;
         double startSeconds;
         double startBpm;
-        double endBpm;   // == startBpm for a held segment; the next point's tempo for a ramp
+        double endBpm;   // equals startBpm unless ramping to the next point.
     };
 
     struct MeterSegment
@@ -302,7 +274,7 @@ private:
         return { startBar, startBeat, n, d, tempoMapLimits::barBeats (n, d) };
     }
 
-    // Count `k` of `bar`, rolling over to the next bar line past its last.
+    // Count `k` of `bar`, rolling into the next.
     [[nodiscard]] static Click clickInBar (const BarPosition& bar, int k) noexcept
     {
         if (k >= bar.numerator)
@@ -312,16 +284,13 @@ private:
 
     static constexpr double barEpsilon = 1.0e-9;
 
-    // Only guards the math: the [minBpm, maxBpm] range is enforced where
-    // tempos are edited (ProjectController::setTempo, normalization), and
-    // tests drive tempos outside it.
+    // Math guard only; edits enforce minBpm..maxBpm.
     [[nodiscard]] static double clampBpm (double bpm) noexcept
     {
         return std::isfinite (bpm) && bpm > 0.0 ? bpm : 120.0;
     }
 
-    // A ramp too shallow to matter is treated as held: 60/k * ln(...)
-    // loses everything to cancellation as k goes to zero.
+    // Near-flat ramps are held, avoiding cancellation.
     [[nodiscard]] bool isRamp (const Segment& seg) const noexcept
     {
         return std::abs (seg.endBpm - seg.startBpm) > 1.0e-9 && (&seg - segments.data()) + 1 < numSegments;
@@ -344,8 +313,7 @@ private:
         return beatsIn * 60.0 / seg.startBpm;
     }
 
-    // The last segment starting at or before `beats` (segment 0 for
-    // anything before the song start). Binary search: up to 257 segments.
+    // Binary search; segment 0 before song start.
     [[nodiscard]] int segmentAtBeat (double beats) const noexcept
     {
         int lo = 0, hi = numSegments - 1;

@@ -1,13 +1,9 @@
 /**
- * The frame every node visualizer draws into: a bordered canvas whose backing
- * store follows devicePixelRatio times the canvas zoom, so hairlines stay one
- * device pixel and waveform columns stay one pixel wide at any zoom.
+ * Every node visualizer's canvas. Backing store follows pixel ratio
+ * times zoom. Hairlines stay one device pixel.
  *
- * `draw` gets the content box in layout px and whether the pointer is over the
- * visualizer (scale labels show only then). It runs again when `deps` change,
- * on resize, on hover, and after a zoom settles (vizRescale.ts). Moving parts
- * (playheads, scope traces) stay on the live overlay, which measures this
- * canvas like any other part; their slot also paints the hover labels.
+ * `draw` reruns on `deps`, resize, hover and settled zoom.
+ * Moving parts and hover labels stay on the live overlay.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, type CanvasHTMLAttributes } from "react";
 import type { VizBox } from "@/lib/viz/vizDraw";
@@ -19,36 +15,29 @@ export interface VizDrawArgs {
   hover: boolean;
 }
 
-/** Backing-store scale cap: zoom 2 on a 2x screen, beyond that the bitmap gets costly. */
+/** Backing scale cap. Bigger bitmaps get costly. */
 const MAX_SCALE = 4;
 
 /**
- * CPU-backed on purpose. Once the zoom makes a backing store big enough,
- * Chromium moves a 2D canvas to the GPU, and a GPU canvas is its own
- * composited layer. With about 25 of them in a project, every frame's
- * layerize had to sort the whole page's paint chunks around them: 50 to
- * 70 ms a frame at zoom 1 while playing (10 fps), against 1 ms with CPU
- * canvases (measured on a 91-node project). These canvases only redraw
- * on a data or zoom change, so the CPU raster costs nothing per frame.
+ * CPU backed on purpose. Large GPU canvases become composited layers.
+ * About 25 cost 50 to 70 ms per frame.
+ * CPU canvases cost 1 ms: measured on 91 nodes.
+ * They redraw only on data or zoom changes.
  */
 const CONTEXT_OPTIONS: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
 type Props = Omit<CanvasHTMLAttributes<HTMLCanvasElement>, "height"> & {
   /**
-   * Drawing height in CSS px (VIZ_HEIGHT). Omit to fill the parent, which
-   * must then be positioned: the canvas is laid out absolutely so its
-   * backing-store size never feeds back into the parent's height.
+   * Drawing height in CSS px. Omit to fill a positioned parent.
+   * Absolute layout stops the bitmap size resizing the parent.
    */
   height?: number;
   draw: (args: VizDrawArgs) => void;
   /** Values the drawing depends on; a change redraws. */
   deps: ReadonlyArray<unknown>;
-  /** False for a visualizer with no hover labels, so hover does not redraw it. */
+  /** False without hover labels, so hover skips redraws. */
   hoverLabels?: boolean;
-  /**
-   * Hover, for labels a live slot paints over its data: the overlay sits
-   * above this canvas, so a label drawn here would sit under the data.
-   */
+  /** For labels a live slot paints. Here they would sit under data. */
   onHoverChange?: (hover: boolean) => void;
 };
 
@@ -70,7 +59,7 @@ export const VizCanvas = forwardRef<HTMLCanvasElement, Props>(function VizCanvas
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (w <= 0 || h <= 0) return;
-    // offsetWidth is layout px, the bounding rect is after the canvas zoom.
+    // offsetWidth ignores canvas zoom. The bounding rect has it.
     const zoom = canvas.offsetWidth > 0 ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1;
     const scale = Math.min(MAX_SCALE, (window.devicePixelRatio || 1) * (zoom > 0 ? zoom : 1));
     const bw = Math.max(1, Math.round(w * scale));

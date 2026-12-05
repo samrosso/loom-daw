@@ -1,25 +1,11 @@
 /**
- * The canvas debug-info readout, pinned just above the minimap. Toggled by
- * Settings > General's "Debug info" (persisted in AppSettings, so it comes
- * back on relaunch).
+ * Debug-info readout above the minimap.
  *
- * Two halves, deliberately measured on different sides of the bridge:
+ * Frontend half: frame rate, heap, rendered counts.
+ * Native half: one `getDebugStats` pull.
  *
- *  - the frontend half (frame rate, frame time, JS heap, what React Flow is
- *    actually rendering right now) can only be seen from in here — the
- *    WebView paints on its own compositor clock that the C++ message thread
- *    never observes;
- *  - the native half (audio device, CPU load, xruns, latencies, the real
- *    graph's node/edge counts, and the 30Hz push loop's own tick cost) comes
- *    from one `getDebugStats` pull — see SettingsBridge::handleGetDebugStats
- *    for why it's a pull and not another push event.
- *
- * The whole thing only mounts while the setting is on, so nothing here polls,
- * animates, or costs anything when it's off. While on, everything refreshes
- * together a couple of times a second, which is as fast as a human reads it
- * and slow enough that the overlay doesn't distort the numbers it's
- * reporting. Frame timing is a short rAF burst per window, not a loop that
- * runs all the time, and the whole panel commits once per window.
+ * Mounted only while enabled, so off costs nothing.
+ * Refreshes slowly so it doesn't distort its numbers.
  */
 import { useEffect, useState } from "react";
 import { Panel, useStoreApi } from "@xyflow/react";
@@ -27,11 +13,10 @@ import { useGraphStore } from "@/store";
 import * as bridge from "@/bridge";
 import type { DebugStats } from "@/types";
 
-// How often the native pull, the frame-rate burst and the panel refresh.
+// Rate of native pull, frame-rate burst and panel refresh.
 const REFRESH_MS = 500;
 
-// Chrome-only, and only exposed on some builds — hence the hand-rolled shape
-// rather than a lib.dom type. Absent means the heap row is simply skipped.
+// Chrome-only. Absent means no heap row.
 interface PerformanceMemory {
   usedJSHeapSize: number;
   jsHeapSizeLimit: number;
@@ -80,8 +65,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-// Everything the panel shows, committed together once per refresh window so
-// the panel renders twice a second, not once per animation frame or per push.
+// Committed together, so only two renders a second.
 interface DebugSnapshot {
   fps: number;
   worstFrameMs: number;
@@ -98,8 +82,7 @@ const INITIAL_SNAPSHOT: DebugSnapshot = {
   heap: null,
 };
 
-// rAF callbacks sampled per refresh window. Enough for a stable average and a
-// worst-frame reading; the rest of the window runs no animation-frame work.
+// rAF samples per refresh window.
 const BURST_FRAMES = 8;
 
 function DebugOverlayPanel() {
@@ -114,10 +97,7 @@ function DebugOverlayPanel() {
     let inFlight = false;
     let handle = 0;
 
-    // Frame timing in a short rAF burst per refresh window instead of a loop
-    // that runs for the panel's whole lifetime. Frame rate is computed from
-    // the burst alone; the counters live in this closure, not in React state,
-    // so nothing re-renders per frame.
+    // A short burst, not a permanent loop. No state per frame.
     const sampleBurst = () =>
       new Promise<{ fps: number; worstFrameMs: number }>((resolve) => {
         let first = 0;
@@ -143,14 +123,11 @@ function DebugOverlayPanel() {
       });
 
     const refresh = async () => {
-      // A hidden window pauses rAF, so a burst can outlast the interval; never
-      // stack a second one on top.
+      // Hidden windows pause rAF. Never stack bursts.
       if (inFlight) return;
       inFlight = true;
 
-      // Read once, off the subscription — subscribing to React Flow's node
-      // store would re-render this panel on every drag frame, which is
-      // exactly the load the frame counter is trying to measure.
+      // Read once. Subscribing would add the load measured.
       const state = storeApi.getState();
       const counts: CanvasCounts = {
         renderedNodes: state.nodes.length,
@@ -207,9 +184,7 @@ function DebugOverlayPanel() {
       </Section>
 
       <Section title="UI thread">
-        {/* The 30Hz push loop's own cost. gap is what the message thread
-            actually delivered between the last two ticks — ~33ms when
-            healthy, higher whenever something else blocked it. */}
+        {/* Gap between the last ticks: ~33ms is healthy. */}
         <Row label="Tick" value={formatMs(stats?.uiTickMs ?? 0, 2)} warn={(stats?.uiTickMs ?? 0) > 8} />
         <Row label="Tick gap" value={formatMs(stats?.uiTickGapMs ?? 0, 0)} warn={(stats?.uiTickGapMs ?? 0) > 66} />
         <Row
@@ -264,8 +239,7 @@ function DebugOverlayPanel() {
       <Section title="Latency">
         <Row label="Output" value={stats != null ? samplesToMs(stats.outputLatencySamples, sampleRate) : "—"} />
         <Row label="Input" value={stats != null ? samplesToMs(stats.inputLatencySamples, sampleRate) : "—"} />
-        {/* Plugin-latency compensation's rolled-up total — see
-            SettingsBridge::handleGetAudioDeviceSettings' comment on it. */}
+        {/* Total plugin latency compensation. */}
         <Row label="Graph" value={stats != null ? `${stats.graphLatencySamples} sm / ${samplesToMs(stats.graphLatencySamples, sampleRate)}` : "—"} />
         <Row label="Out + graph" value={stats != null ? samplesToMs(roundTripSamples, sampleRate) : "—"} />
       </Section>
@@ -275,7 +249,6 @@ function DebugOverlayPanel() {
 
 export function DebugOverlay() {
   const enabled = useGraphStore((s) => s.generalSettings?.debugInfoEnabled ?? false);
-  // Gate by mounting, not by an early return inside the panel: off must mean
-  // no rAF loop and no polling at all, not a hidden component still running.
+  // Gate by mounting: off means no loop or polling.
   return enabled ? <DebugOverlayPanel /> : null;
 }

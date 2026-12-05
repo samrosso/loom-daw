@@ -1,10 +1,5 @@
 /**
- * Shared geometry/data helpers between the compact PianoRollNode (click to
- * add/remove a note, no dragging) and PianoRollEditor's advanced modal
- * (drag-to-move, drag-to-resize, a velocity lane) — both render the same
- * pitch x beat grid and must agree on note identity and the playhead's
- * position math, so that logic lives here once rather than risking the two
- * views drifting apart.
+ * Geometry and helpers shared by both piano roll views.
  */
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -18,10 +13,10 @@ import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 
 export const STEPS_PER_BEAT = 4; // sixteenth notes at 4/4
 export const STEP_LENGTH_BEATS = 1 / STEPS_PER_BEAT;
-export const LOWEST_PITCH = 12; // C-1
-export const HIGHEST_PITCH = 84; // C5 - six octaves
-export const MIN_NOTE_LENGTH_BEATS = 0.0625; // a 64th note - matches the backend's own floor
-export const DEFAULT_VELOCITY_MIDI = 100; // out of 127 - matches every other DAW's default
+export const LOWEST_PITCH = 12; // C-1.
+export const HIGHEST_PITCH = 84; // C5, six octaves.
+export const MIN_NOTE_LENGTH_BEATS = 0.0625; // 64th, matches the backend floor.
+export const DEFAULT_VELOCITY_MIDI = 100; // out of 127.
 // PianoRollProcessor::maxNotes: the backend drops any note past it.
 export const PIANO_ROLL_MAX_NOTES = 4096;
 
@@ -29,9 +24,7 @@ export const PIANO_ROLL_MAX_NOTES = 4096;
 export const PIANO_ROLL_ARM_PARAM_ID = 1;
 
 /**
- * Arm for the Piano Roll's MIDI In (Piano Roll v2, D4 A). Armed, what is
- * played into the node while the transport runs is merged into the pattern
- * on stop or disarm. Unarmed, input only passes through.
+ * Arm for MIDI In. Takes merge on stop or disarm.
  */
 export function PianoRollArmButton({ nodeId, label = true }: { nodeId: number; label?: boolean }) {
   const armed = useGraphStore(
@@ -56,15 +49,12 @@ export function PianoRollArmButton({ nodeId, label = true }: { nodeId: number; l
   );
 }
 
-/** True while `nodeId` has a Piano Roll lane in the arrangement. */
+/** True with a Piano Roll lane. */
 export function usePianoRollInArrangement(nodeId: number): boolean {
   return useGraphStore((s) => s.arrangement.lanes.some((l) => l.kind === "pianoRoll" && l.nodeId === nodeId));
 }
 
-/**
- * The beats a Piano Roll shows: its pattern, or in arrangement mode the
- * song timeline, long enough for the song end and every note.
- */
+/** Pattern, or song length in arrangement mode. */
 export function usePianoRollTimelineBeats(nodeId: number, notes: MidiNoteDescriptor[], patternLengthBeats: number): number {
   const inArrangement = usePianoRollInArrangement(nodeId);
   const songEnd = useGraphStore((s) => s.arrangement.songEnd);
@@ -79,26 +69,18 @@ export function pianoRollNotesEndBeats(notes: MidiNoteDescriptor[]): number {
   return end;
 }
 
-// The box a node's step grid overflows into: PianoRollNode's grid scroll, or
-// SequencerNode's step area once its pattern outgrows the viewport. The overlay
-// clips the column to it, so a missing entry paints steps outside the node.
+// Overlay clips to these boxes.
+// A missing entry paints steps outside the node.
 const SCROLL_HOST_SELECTOR = ".piano-roll-node__grid-scroll, .sequencer-node__step-area, .drum-pattern-node__grid-scroll";
 
 const BLACK_KEY_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]); // C#, D#, F#, G#, A#
 
 export function pitchName(pitch: number): string {
-  // Octave numbering matches the common DAW convention (Cubase, Logic,
-  // Ableton, Pro Tools, Reason, Bitwig all default to this) where MIDI 60 -
-  // universally "middle C" in pitch terms - is named "C3", not scientific
-  // pitch notation's "C4". Getting this wrong previously meant clicking the
-  // row labeled e.g. "C3" actually sent MIDI 48, a real octave under what
-  // the label implied.
+  // MIDI 60 is "C3", the DAW convention, not C4.
   return formatPitch(pitch);
 }
 
-// Used by both piano-roll views to shade a row like the key it corresponds
-// to (white/black) and to draw a highlighted guide line at every C, so a
-// six-octave grid stays readable without counting rows.
+// Used for key row shading and C guide lines.
 export function isBlackKey(pitch: number): boolean {
   return BLACK_KEY_PITCH_CLASSES.has(pitch % 12);
 }
@@ -128,11 +110,7 @@ export function sameNote(a: NoteKey, b: NoteKey): boolean {
   return a.pitch === b.pitch && Math.abs(a.startBeat - b.startBeat) < 1e-6;
 }
 
-// Same pitch (a different pitch sounding at the same time is a chord, not an
-// overlap) and overlapping [startBeat, startBeat + lengthBeats) ranges — used
-// by PianoRollEditor to drop any note a move/resize/add lands on top of, since
-// two notes at the same pitch overlapping in time isn't a state the advanced
-// editor allows the user to create.
+// Same pitch and overlapping time. Chords aren't overlaps.
 export function notesOverlap(a: MidiNoteDescriptor, b: MidiNoteDescriptor): boolean {
   return (
     a.pitch === b.pitch &&
@@ -141,16 +119,14 @@ export function notesOverlap(a: MidiNoteDescriptor, b: MidiNoteDescriptor): bool
   );
 }
 
-// Every pitch row from HIGHEST_PITCH down to LOWEST_PITCH, top to bottom.
+// Every pitch row, top to bottom.
 export const ALL_PITCHES: number[] = (() => {
   const result: number[] = [];
   for (let p = HIGHEST_PITCH; p >= LOWEST_PITCH; p--) result.push(p);
   return result;
 })();
 
-// Fold: only the rows that hold at least one note, top to bottom. An empty
-// pattern falls back to the full range, since a grid with no rows at all
-// would leave nothing to click a first note into.
+// Empty pattern keeps full range, so clicks work.
 export function foldedPitches(notes: MidiNoteDescriptor[]): number[] {
   if (notes.length === 0) return ALL_PITCHES;
   const used = new Set(notes.map((n) => n.pitch));
@@ -158,16 +134,10 @@ export function foldedPitches(notes: MidiNoteDescriptor[]): number[] {
 }
 
 /**
- * The live playhead column, isolated in its own component so it's the only
- * part of either piano-roll view that follows the live `ppqPosition` — the
- * rest of a note grid (potentially thousands of step buttons) never re-renders
- * on that ~30Hz tick, and neither does this: the column is moved with a
- * transform through a ref, once per animation frame. Inside a graph canvas
- * (the node views) the column is painted on the live overlay instead, over a
- * static full-size placeholder; the docked editor has no overlay and keeps the
- * transform write. `cellPx`/`labelWidthPx`
- * are explicit (no defaults) since PianoRollNode and PianoRollEditor use
- * different cell sizes for the same underlying beat grid.
+ * Playhead column, isolated from the grid's renders.
+ * Painted on the overlay in node views.
+ * The docked editor writes a transform instead.
+ * `cellPx` and `labelWidthPx` are required.
  */
 function PianoRollPlayheadImpl({
   numSteps,
@@ -186,36 +156,20 @@ function PianoRollPlayheadImpl({
   rowCount: number;
   cellPx: number;
   labelWidthPx: number;
-  // Overridable so PianoRollEditor's adjustable grid resolution still lines
-  // up the playhead column with the right step — PianoRollNode never passes
-  // this and keeps the fixed sixteenth-note default.
+  // For the editor's adjustable resolution.
   stepLengthBeats?: number;
-  // A row's own height, if it differs from a step's width — PianoRollNode/
-  // PianoRollEditor use square cells (cellPx does double duty for both) and
-  // never pass this; SequencerNode's cells are wider than they are tall, so
-  // it passes its own row height explicitly rather than the overlay coming
-  // out only cellPx tall instead of the real row.
+  // For SequencerNode's non-square cells.
   rowPx?: number;
-  // Sequencer-only (Source/Nodes/SequencerProcessor.h's own Trigger/
-  // One-Shot DESIGN NOTE): the pattern-relative ppq offset every position
-  // calculation there is measured from, and whether that node currently has
-  // One-Shot checked. Both default to the pre-existing "always 0, always
-  // Loop" shape, so PianoRollNode/PianoRollEditor — which have no anchor or
-  // One-Shot concept — behave bit-identically without passing either.
+  // Sequencer only: pattern anchor and One-Shot flag.
   anchorPpq?: number;
   oneShot?: boolean;
-  // Sequencer with a non-Forward Direction: the column follows the step the
-  // processor reports (liveStore "sequencerSteps") instead of the time
-  // position, which no longer says which step plays.
+  // Non-Forward Direction: follow "sequencerSteps".
   stepNodeId?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const lastStep = useRef(-1);
-  // The column's box inside the part and the part's client size, in layout
-  // px. Read once and kept: reading them per draw forced a layout of the
-  // whole page on every frame that had moved anything (a node drag, a
-  // knob), for every sequencer on the canvas. Dropped on scroll, resize and
-  // any prop that moves the column.
+  // Cached: reading per draw forced page layout.
+  // Dropped on scroll, resize or prop changes.
   const geom = useRef<{ part: Element; partW: number; x: number; y: number; h: number; clipW: number; clipH: number } | null>(null);
 
   const slot = useLiveSlot({
@@ -224,10 +178,8 @@ function PianoRollPlayheadImpl({
       stepNodeId === undefined
         ? [{ channel: "transport", key: "ppqPosition" }]
         : [{ channel: "sequencerSteps", key: stepNodeId }],
-    // A partial frame clears only the part's box, so the part must hold every
-    // step. A column painted outside it would never clear, and the translucent
-    // fill would build up to solid amber over the grid. In a scrolling grid the
-    // part is the visible scroll box, since the grid itself overflows the node.
+    // Part must hold every step, or fill accumulates.
+    // Scrolling grids use the visible scroll box.
     parts: () => [ref.current?.closest(SCROLL_HOST_SELECTOR) ?? ref.current],
     bleed: 1,
     draw(ctx, [part]) {
@@ -264,7 +216,7 @@ function PianoRollPlayheadImpl({
   const overlayActive = slot.active;
   const invalidateSlot = slot.invalidate;
 
-  // The DOM path, for hosts with no overlay (the docked editor).
+  // DOM path for the docked editor.
   const domSources: LiveSource[] =
     stepNodeId === undefined ? [{ channel: "transport", key: "ppqPosition" }] : [{ channel: "sequencerSteps", key: stepNodeId }];
   const redraw = useLiveFrame(overlayActive ? [] : domSources, () => {
@@ -279,14 +231,13 @@ function PianoRollPlayheadImpl({
     el.style.visibility = "visible";
     el.style.transform = `translateX(${step * cellPx}px)`;
   });
-  // A changed pattern, anchor or cell size moves the column without a tick.
+  // Pattern or size changes move it without ticks.
   useLayoutEffect(() => {
     geom.current = null;
     redraw();
     invalidateSlot();
   }, [redraw, invalidateSlot, anchorPpq, oneShot, patternLengthBeats, numSteps, stepLengthBeats, cellPx, rowPx, rowCount, labelWidthPx, stepNodeId]);
-  // Scrolling moves the column inside its scroll box without a tick, and a
-  // resize of either box can move it too.
+  // Scroll and resize move it without ticks.
   useEffect(() => {
     const column = ref.current;
     if (!overlayActive || column === null) return;
@@ -313,10 +264,8 @@ function PianoRollPlayheadImpl({
     if (patternLengthBeats <= 0) return -1;
     const beatsSinceAnchor = ppqPosition - anchorPpq;
 
-    // One-Shot never wraps: a pass before its own start, or past its own
-    // length, means silence — hide the playhead rather than show a stale
-    // step. Mirrors SequencerProcessor::processBlock's own isOneShot branch
-    // exactly (beatsSincePass deliberately not clamped >= 0 there either).
+    // One-Shot never wraps; hide outside the pass.
+    // Mirrors the isOneShot branch in SequencerProcessor::processBlock.
     if (oneShot) {
       if (beatsSinceAnchor < 0 || beatsSinceAnchor >= patternLengthBeats) return -1;
       return Math.min(numSteps - 1, Math.floor(beatsSinceAnchor / stepLengthBeats));

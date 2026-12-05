@@ -11,46 +11,14 @@
 namespace loom
 {
 
-/** Channel vocoder backing NodeKind::Vocoder. Stereo Carrier In (bus 0),
-    stereo Modulator (bus 1), stereo Out.
+/** Channel vocoder, NodeKind::Vocoder.
+    Carrier In is bus 0, Modulator bus 1.
 
-    The modulator (summed to mono) runs through a bank of Bands bandpass
-    filters log-spaced from Low Freq to High Freq. Each band's level drives
-    an envelope follower (Attack/Release). The carrier runs through a
-    matching bank, each band scaled by its modulator envelope and summed.
-    Formant moves the carrier bank by up to an octave against the
-    modulator's, so the voice reads higher or lower without retuning the
-    carrier. Width scales every band's bandwidth around the natural one
-    the band spacing gives.
+    DESIGN NOTE, filters: cascaded TPT bandpass pairs.
+    TPT stays stable under modulation. Zero latency.
 
-    Carrier picks the carrier signal: External reads Carrier In; Saw and
-    Noise are built in, so a voice alone on Modulator is enough. Saw plays
-    at Pitch (a MIDI note number, continuous so it can be modulated).
-    Mix blends that same carrier (dry) with the vocoded signal.
-
-    Sibilance adds the modulator's own content above sibilanceCutoffHz on
-    top of the vocoded signal, so consonants (s, t, f) survive a carrier
-    with little high end. Freeze holds every band envelope where it is.
-
-    DESIGN NOTE, filters: each band is two cascaded TPT state-variable
-    bandpasses (4th order) on both the modulator and the carrier side.
-    A single 2nd-order band leaks too much into its neighbours at 16+
-    bands, which smears the formants and costs intelligibility. The TPT
-    form stays stable while Formant or Width are modulated, so the
-    coefficients are simply recomputed at block rate whenever an input
-    to them changes. Zero latency.
-
-    DESIGN NOTE, level: a vocoder's output is a product of two signals,
-    so its level scales with both and falls as bands narrow. The wet sum
-    is multiplied by wetMakeup * sqrt(Bands / 16). With either built-in
-    carrier, a broadband modulator comes out within a few dB of its own
-    level (VocoderProcessorTests checks this). The Noise carrier runs
-    hotter than the Saw (0.8 vs 0.5 peak) because a saw packs its energy
-    into the low bands. Output Gain trims from there.
-
-    Live display: getBandLevels() copies each band's modulator envelope,
-    normalised to [0, 1] over displayFloorDb..0 dBFS, written at the end
-    of every block (plain relaxed atomics). */
+    DESIGN NOTE, level: wet gain scales by sqrt(Bands / 16).
+*/
 class VocoderProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -68,8 +36,7 @@ public:
     static constexpr uint32_t mixParamId = 12;
     static constexpr uint32_t outputGainParamId = 13;
 
-    // Declaration order is the Carrier select's option order (the UI's
-    // STEPPED_OPTION_LABELS["vocoder"]["Carrier"]).
+    // Order matches the UI's Carrier options.
     enum class Carrier { External = 0, Saw = 1, Noise = 2 };
 
     // The Bands select's options, by index.
@@ -95,11 +62,10 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
 
-    // The band count in use and each band's display level, lowest band
-    // first. `out` must hold maxBands values; entries past the count are 0.
+    // `out` holds maxBands values, lowest band first.
     int getBandLevels (float* out) const noexcept;
 
-    // Centre frequency of band `index` of `count` on the modulator side.
+    // Centre frequency of band `index` of `count`, modulator side.
     [[nodiscard]] static float bandCentreHz (int index, int count, float lowHz, float highHz) noexcept;
 
     const juce::String getName() const override { return "Vocoder"; }

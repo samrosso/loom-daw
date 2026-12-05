@@ -24,62 +24,18 @@ namespace loom
 struct SourceValueBlock;
 
 /**
-    An audio source switcher, backing NodeKind::AudioSwitch — several
-    growable stereo Audio-In ports, one stereo Audio Out port, plus one
-    fixed non-removable "Trigger In" MIDI port, crossfading between
-    whichever one input is currently "active," switched on a musical grid
-    boundary (Manual/Random), a Sequence step position, or a real MIDI
-    signal (Trigger). See
-    GraphTypes.h's NodeKind::AudioSwitch comment for why this is a SINGLE
-    ordinary AudioProcessor rather than MidiSwitch's multi-graph-node/
-    shared_ptr-state cluster: audio ports already have a native "several
-    simultaneous ports on one processor" mechanism
-    (GraphModel::audioChannelRangeForPort), and this node's one real MIDI
-    pin (Trigger In) is exactly what AudioProcessorGraph already grants
-    every node for free — neither of MidiSwitch's own constraints applies
-    here. Mode-resolution logic (manual queue / Sequence / Random / Trigger
-    priority, grid-boundary detection, Stop/Play step-pointer reset) is a
-    straight port of MidiSwitchOutputProcessor's own — see that class's
-    comment for the shared rationale, not repeated here.
-
-    The one genuinely new mechanism this node needs that MidiSwitch never
-    did: a switch between two AUDIO signals can click unless smoothed
-    (MidiSwitch's forced-note-off has no audio analogue — there's no
-    "stuck note" to silence, only a discontinuous waveform jump to avoid).
-    See the Rail struct and switchActiveInput() below for the two-rail
-    equal-power crossfade this uses instead.
+    Audio source switcher, NodeKind::AudioSwitch.
+    One ordinary processor, unlike MidiSwitch's node cluster.
+    Mode logic ports MidiSwitchOutputProcessor.
+    Switches use an equal-power rail crossfade.
 */
 
-// Bus/port/id layout: growable Audio-In ports at ids [1, maxInputs], each
-// stereo, mapped to channel pair ((id-1)*2, (id-1)*2+1) of one fixed-width
-// discrete input bus (GraphModel::audioChannelRangeForPort's own
-// NodeKind::AudioSwitch branch derives this straight from the id, the same
-// id-derived-not-position-summed scheme GroupInput/GroupOutput already
-// established — see that function's comment for why: this node, like
-// MidiSwitch, carries Rotation/Weights/active/queued state that references
-// a PortId directly and must survive an unrelated input's removal with no
-// remap pass, unlike Mixer's own dense/renumbered ids).
+// Growable stereo inputs. Ids never renumber.
+// Port ids are unique per direction only.
 //
-// audioOutPortId is fixed and non-removable, its own separate channel
-// space (the output bus, not a slice of the input bus). triggerInPortId is
-// fixed, non-removable, and PortKind::Midi — 10 rather than MidiSwitch's
-// own 9, only because 9 is already taken by this node's Audio Out; port
-// ids are only ever unique per (id, direction) pair on a given node, an
-// existing precedent (see MidiSwitch's own Midi-Out/growable-input id
-// overlap).
-//
-// Signal::Control is NodeKind::ModSwitch ("Mod Clips"): the same scheduling,
-// with Control In ports instead of Audio In and a Control Out at the same
-// id 9. A Control edge is a ModulationRouter route, never a graph
-// connection, so each input is a hidden param (inputParamId (port), never
-// shown as a knob) whose Control In port is minted at construction, the
-// MathProcessor.h scheme: a cable into it is an ordinary route, delivered
-// into controlInputs, starting at full depth (GraphModel::connect). The
-// rails glide LINEARLY (rising gain = phase, falling = 1 - phase), so a
-// switch between two equal values never bumps and the output never leaves
-// the inputs' own range. No rail means 0, so Off and Stop glide to 0. The
-// output keeps rendering while the transport is stopped: a held modulation
-// value must not drop to 0 on Stop the way audio goes silent.
+// ModSwitch: same scheduling, Control I/O.
+// Inputs are hidden router-fed params.
+// Rails glide linearly. Output renders while stopped.
 class AudioSwitchProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -91,8 +47,7 @@ public:
     static constexpr PortId audioOutPortId = 9;   // Control Out in Signal::Control
     static constexpr PortId triggerInPortId = 10;
 
-    // Signal::Control: input port N (1..maxInputs) feeds param 100 + N.
-    // Clear of Mode/Grid/Fade (1..3) and of kControlSourceQualityParamId.
+    // Control input N feeds param 100 + N.
     static constexpr uint32_t inputParamBase = 100;
     static constexpr uint32_t inputParamId (PortId inputPort) noexcept { return inputParamBase + inputPort; }
     static constexpr bool isInputParamId (uint32_t paramId) noexcept
@@ -100,8 +55,7 @@ public:
         return paramId > inputParamBase && paramId <= inputParamBase + (uint32_t) maxInputs;
     }
 
-    // ModSwitch's Control In port and its hidden param for input `inputPort`,
-    // shared by the kind's buildDescriptor and GraphModel::addAudioSwitchInput.
+    // Shared by buildDescriptor and addAudioSwitchInput.
     [[nodiscard]] static PortDescriptor makeControlInputPort (PortId inputPort, const juce::String& name)
     {
         return { inputPort, name, PortKind::Control, PortDirection::In, 0 };
@@ -115,25 +69,16 @@ public:
 
     static constexpr uint32_t modeParamId = 1;
 
-    // Same contract as MidiSwitchOutputProcessor::gridDivisionParamId —
-    // the raw value IS the grid length directly, in beats (continuous, a
-    // 3-segment Bars.Beat.16th picker on the UI side), not a stepped index.
+    // The raw value IS the grid in beats.
     static constexpr uint32_t gridDivisionParamId = 2;
 
-    // Equal-power crossfade window, now the user's "Fade" param (ms).
-    // Default 8ms: short enough to read as instantaneous and not smear
-    // rhythmic/transient content, long enough to guarantee no click on two
-    // uncorrelated, non-zero-crossing-aligned signals (the worst case a hard
-    // cut would produce) — see switchActiveInput()'s own comment for the
-    // full mechanism. 0ms is a hard cut; up to 4s for long transitions.
+    // Default 8ms: click-free yet feels instant. 0 cuts.
     static constexpr double crossfadeSeconds = 0.008;   // the default
     static constexpr uint32_t fadeMsParamId = 3;
     static constexpr float defaultFadeMs = 8.0f;
     static constexpr float maxFadeMs = 4000.0f;
 
-    // The Fade ParamDescriptor, shared by ProjectController::buildDescriptor
-    // and ProjectState's load-time repair for nodes saved before it existed.
-    // ModSwitch names the same param "Glide".
+    // Shared with ProjectState's load-time repair.
     [[nodiscard]] static ParamDescriptor makeFadeParam (const juce::String& name = "Fade")
     {
         ParamDescriptor fade { fadeMsParamId, name, defaultFadeMs, { 0.0f, maxFadeMs }, true };
@@ -154,31 +99,25 @@ public:
 
     [[nodiscard]] Signal getSignal() const noexcept { return signal; }
 
-    // Signal::Control's Control Out. Never owned: a router cell, same
-    // lifetime contract as LfoProcessor's.
+    // Control Out cell, owned by the router.
     void setOutputCell (SourceValueBlock* cell) noexcept { outputCell = cell; }
 
-    // Message-thread only — mirrors MidiSwitchOutputProcessor::
-    // setSwitchState's exact shape and contract. `inputPorts` is every
-    // currently-declared Audio-In port id, in declaration order.
+    // Message thread. `inputPorts` is in declaration order.
     void setSwitchState (AudioSwitchMode mode, int gridNumerator, int gridDenominator,
                          const std::vector<AudioSwitchRotationStep>& rotation,
                          const std::vector<AudioSwitchInputWeight>& weights,
                          const std::vector<PortId>& inputPorts);
 
-    // Message-thread only — GraphModel::queueAudioSwitchInput's hand-off.
+    // Message thread.
     void queueInput (PortId inputPort) noexcept;
 
-    // Message-thread only. Arrangement panel: replaces this node's lane
-    // snapshot (see ArrangementLane.h). Picked up at the next audio block.
+    // Message thread. Picked up next block.
     void setArrangementLane (const ArrangementLaneSnapshot& lane) noexcept { arrangementLane.publish (lane); }
 
-    // Automation record: active-input changes while a switch take writes.
+    // Automation record.
     [[nodiscard]] SwitchChangeReporter& getChangeReporter() noexcept { return changeReporter; }
 
-    // Message-thread-safe polls, same "plain atomic" precedent
-    // MidiSwitchOutputProcessor::getActiveInput/getPendingInput already
-    // establish.
+    // Message-thread polls of atomics.
     [[nodiscard]] PortId getActiveInput() const noexcept
     {
         return activeInput.load (std::memory_order_relaxed);
@@ -196,10 +135,7 @@ public:
     const juce::String getName() const override { return signal == Signal::Control ? "ModSwitch" : "AudioSwitch"; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    // Real, ordinary single MIDI pin (Trigger In) — unlike MidiSwitch's own
-    // acceptsMidi()==true, which exists purely to force render ordering
-    // between hidden sibling nodes, this processor genuinely reads its own
-    // midiMessages block argument in processBlock() below.
+    // Real MIDI pin: Trigger In.
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
 
@@ -218,14 +154,11 @@ private:
 
     const Signal signal;
 
-    // Signal::Control only. One per possible input, indexed port - 1, fed by
-    // the router through setParamValue/setParamValueRamp. Every one advances
-    // every sample, so a rail picking one up mid-block reads its live value.
+    // Indexed `port - 1`. All advance every sample.
     std::array<ModulatableParam, maxInputs> controlInputs {};
     SourceValueBlock* outputCell = nullptr;
 
-    // False until the first Control block renders after prepareToPlay. Until
-    // then moveTo() snaps (nothing to glide from); afterwards it glides.
+    // Until the first Control block, moveTo() snaps.
     bool controlOutputLive = false;
 
     // One switch landing inside a block, at its sample offset. Port 0 is Off.
@@ -235,19 +168,11 @@ private:
     // controlInputs, writes outputCell. Audio thread only.
     void renderControl (int numSamples, const SwitchEvent* events, int eventCount) noexcept;
 
-    // A switch the callers made where nothing was audible: a hard snap for
-    // audio. Control output is always live (it holds through Stop), so once
-    // it has rendered this glides like any other switch.
+    // For inaudible switches: audio snaps, Control glides.
     void moveTo (PortId port) noexcept;
 
-    // The scheduling/mode half of this node's state — mode, grid division,
-    // rotation steps, weights, currently-declared input ports. Handed off
-    // through a TripleBuffer exactly like MidiSwitchState's own schedules
-    // (message-thread write via setSwitchState()/setParamValue(),
-    // audio-thread read each block) — plain members here
-    // rather than wrapped in a std::shared_ptr<...State>, since (unlike
-    // MidiSwitch) there is only ever one AudioSwitchProcessor instance per
-    // node and nothing else needs shared ownership of this state.
+    // Mode, grid, steps, weights and inputs.
+    // Handed to the audio thread via TripleBuffer.
     struct ScheduleSnapshot
     {
         static constexpr int maxRotationSteps = 32;
@@ -267,29 +192,23 @@ private:
         int inputPortCount = 0;
     };
 
-    TripleBuffer<ScheduleSnapshot> schedules;   // message thread writes, audio thread reads
-    ScheduleSnapshot lastSchedule;              // message-thread only, the newest published snapshot
+    TripleBuffer<ScheduleSnapshot> schedules;   // message writes, audio reads.
+    ScheduleSnapshot lastSchedule;              // message thread only.
 
     void publishSchedule (const ScheduleSnapshot& next) noexcept;
 
-    // Manual queue — same "0 (invalid PortId) means nothing queued, plain
-    // atomic<uint32_t>" contract MidiSwitchState::manualQueue uses.
+    // 0 = nothing queued.
     std::atomic<uint32_t> manualQueue { 0 };
 
-    // Audio-thread only — mirrors MidiSwitchOutputProcessor's own
-    // scheduleResetPending/triggerStepIndex/sequenceLive/random/
-    // wasPlayingLastBlock members exactly; see that class's own comments for
-    // what each tracks.
-    bool scheduleResetPending = true;   // set by prepareToPlay, as a fresh schedule would
+    // Audio thread only, as in MidiSwitchOutputProcessor.
+    bool scheduleResetPending = true;   // set by prepareToPlay
     PortId currentActiveInput = 0;
     int triggerStepIndex = -1;
     bool sequenceLive = false;
     AudioSwitchMode lastSeenMode = AudioSwitchMode::Manual;
     std::atomic<bool> sequenceLiveFlag { false };
 
-    // Audio-thread only: Trigger mode's own "armed" next step - see
-    // MidiSwitchOutputProcessor::triggerArmedStepIndex's own comment for the
-    // full rationale (this is a straight port). -1 means nothing armed.
+    // Armed Trigger step, audio thread. -1 = none.
     int triggerArmedStepIndex = -1;
 
     juce::Random random;
@@ -299,27 +218,12 @@ private:
     std::atomic<PortId> activeInput { 0 };
     std::atomic<PortId> pendingInput { 0 };
 
-    // Fade param: written by setParamValue (message thread, or the
-    // modulation pass), latched into fadeSecondsThisBlock once per
-    // processBlock so every rail retarget in a block uses one window.
+    // Latched per block so retargets share one window.
     std::atomic<float> fadeSeconds { static_cast<float> (crossfadeSeconds) };
     double fadeSecondsThisBlock = crossfadeSeconds;   // audio thread only
 
-    // One crossfade rail: which input port it's carrying (0 = idle, this
-    // rail isn't contributing anything), a smoothed [0,1] PHASE (not gain
-    // directly — see switchActiveInput()'s own comment for why), and
-    // whether this rail is heading toward full presence (risingToOne, gain
-    // = sin(phase*pi/2)) or fading out (gain = cos(phase*pi/2)). Steady
-    // state (no switch in flight): exactly one rail holds
-    // {currentActiveInput, phase pinned at 1, risingToOne=true}, the rest
-    // are idle. Three rails, fixed-size, no allocation — two rails would
-    // bound the design to a single fade-in + fade-out pair, so a third
-    // switch landing while both were still in flight had to snap one of
-    // them silent (an audible click/"rollback" on rapid Trigger-mode
-    // re-triggering). The third rail lets that third switch retarget
-    // continuously instead; only a fourth switch inside one crossfade
-    // window falls back to snapping the quietest rail (see
-    // switchActiveInput()).
+    // One crossfade rail; input 0 is idle.
+    // Holds PHASE, not gain. Three rails let a third switch retarget.
     struct Rail
     {
         PortId port = 0;
@@ -329,69 +233,42 @@ private:
     static constexpr int numRails = 3;
     std::array<Rail, numRails> rails;
 
-    // A rail's gain at its current phase: equal-power for audio, linear for
-    // control. Both satisfy gain(rising, p) == gain(falling, 1 - p), the
-    // identity switchActiveInput()'s role flips rely on.
+    // Both laws satisfy `gain(rising, p) == gain(falling, 1 - p)`.
     [[nodiscard]] float railGain (const Rail& rail) const noexcept;
 
-    // Resolves the next active input at a grid crossing — a straight port
-    // of MidiSwitchOutputProcessor::resolveNextInput's own priority chain
-    // (manual queue first / Random weighted-pick / Manual-mode
-    // keep-current), operating on ScheduleSnapshot instead of
-    // MidiSwitchScheduleSnapshot. Not used by Sequence or Trigger mode, which
-    // resolve their own next input directly in processBlock().
+    // Next input for manual queue, Random or Manual.
     [[nodiscard]] PortId resolveNextInput (const ScheduleSnapshot& schedule) noexcept;
 
-    // The Sequence step in effect at `ppq`, see SwitchSequence.h. An empty
-    // authored list falls back to every declared input for one Quantize
-    // length each.
+    // Sequence step at `ppq`.
+    // An empty list walks all inputs.
     [[nodiscard]] PortId sequenceInputAt (const ScheduleSnapshot& schedule, double ppq, double* stepEndBeat = nullptr) const noexcept;
 
-    // Retargets the crossfade rails toward `next`, starting a fresh
-    // crossfadeSeconds ramp from wherever the rails currently are — see
-    // this file's own class comment and the .cpp implementation for the
-    // full equal-power mechanism and the rapid-re-queue-mid-fade handling.
-    // A no-op if `next` is already active or is 0. Audio-thread only.
+    // Crossfades toward `next` from current rail state.
+    // No-op if active or 0. Audio thread.
     void switchActiveInput (PortId next) noexcept;
 
-    // Hard, non-crossfaded reset of all rails to {port, steady-state} /
-    // {idle} — used only for the rare cases where a smooth transition
-    // isn't meaningful: the very first sound this node ever produces
-    // (nothing to fade from), an active input that got removed out from
-    // under a live schedule change, and resuming Play after Stop (nothing
-    // was audible a moment ago either way). Audio-thread only.
+    // Hard reset when a fade is meaningless. Audio thread.
     void snapRailsTo (PortId port) noexcept;
 
-    // --- Arrangement panel, audio thread only (except the exchange) ---
+    // --- Arrangement panel, audio only but the exchange ---
     ArrangementLaneExchange arrangementLane;
     ArrangementLaneFollower laneFollower;
     PlayheadJumpDetector jumpDetector;
     SwitchChangeReporter changeReporter;
-    PortId lastNonOffInput = 0;   // see MidiSwitchOutputProcessor's own
+    PortId lastNonOffInput = 0;   // see MidiSwitchOutputProcessor
 
-    // Audio-thread only. A landed Stop pick (switchStopPortId), see
-    // MidiSwitchOutputProcessor::stoppedByUser's own comment.
+    // A landed Stop pick. Audio thread.
     bool stoppedByUser = false;
 
-    // Off segment: the "active input 0" rail state. Flips the incoming rail
-    // to fading out over the same crossfadeSeconds, with the same gain
-    // continuity switchActiveInput() uses, and starts no new rail: the
-    // output fades to silence. Leaving Off is a plain switchActiveInput(),
-    // which finds no incoming rail and fades the new input in from an idle
-    // one. A no-op when already Off.
+    // Fades to silence with no new rail.
+    // No-op when already Off.
     void switchToSilence() noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioSwitchProcessor)
 };
 
-// True for one of an AudioSwitch node's growable, switchable "Audio In N"
-// ports. Unlike MidiSwitch's own isSwitchableMidiSwitchInputPort(), no id
-// exclusion is needed here — Trigger In is PortKind::Midi and every
-// growable input is PortKind::Audio, so the kind check alone already
-// disambiguates them.
-// ModSwitch's inputs are Control In ports 1..maxInputs. A "mod" port minted
-// on Glide/Fade (GraphModel::setControlTarget, max port id + 1) always sits
-// above Trigger In's id 10, so the id range keeps it out.
+// True for a switchable input port.
+// Id range excludes "mod" ports above Trigger In.
 [[nodiscard]] inline bool isSwitchableAudioSwitchInputPort (const PortDescriptor& port) noexcept
 {
     if (port.direction != PortDirection::In)
@@ -401,10 +278,7 @@ private:
     return port.kind == PortKind::Control && port.id >= 1 && port.id <= (PortId) AudioSwitchProcessor::maxInputs;
 }
 
-// AudioSwitch's analogue of midiSwitchGridFractionFromParams — identical
-// contract and fallback, operating on AudioSwitchProcessor::
-// gridDivisionParamId instead of MidiSwitch's own. See that function's own
-// comment for the full numerator/denominator-of-a-beat contract.
+// See midiSwitchGridFractionFromParams.
 [[nodiscard]] inline std::pair<int, int> audioSwitchGridFractionFromParams (const std::vector<ParamDescriptor>& params) noexcept
 {
     for (const auto& param : params)

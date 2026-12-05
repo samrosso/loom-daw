@@ -1,5 +1,4 @@
-// Kind-specific node edits: patterns, switches, curves, dynamic inputs,
-// tunnels, MIDI devices and Note/Meter/Piano Roll display state.
+// Kind-specific node edits and Note, Meter, Piano Roll display.
 
 import * as bridge from "@/bridge";
 import {
@@ -21,10 +20,9 @@ import type { StoreSet, StoreGet } from "./storeTypes";
 import { withNoteIds } from "@/lib/noteIds";
 
 export interface NodeEditsSlice {
-  // Macro node — see bridge.ts's matching calls. knobIndex is 1-based;
-  // removeMacroKnob renumbers the knobs above the one it removes.
+  // knobIndex is 1-based. Removal renumbers higher knobs.
   addMacroKnob: (nodeId: number) => Promise<void>;
-  // Math node: grow/shrink the highest input, applying the backend NodePatch.
+  // Math node: add or drop the highest input.
   addMathInput: (nodeId: number) => Promise<void>;
   removeMathInput: (nodeId: number) => Promise<void>;
   // MIDI Splitter: grow, or remove one output and renumber the rest.
@@ -34,28 +32,21 @@ export interface NodeEditsSlice {
   renameMacroKnob: (nodeId: number, knobIndex: number, name: string) => Promise<void>;
   renameMacroNode: (nodeId: number, name: string) => Promise<void>;
 
-  // Button Macro node — see bridge.ts's matching calls. buttonId is
-  // permanent for its own lifetime (unlike knobIndex above, removing a
-  // button never renumbers a survivor). Node-level rename reuses the
-  // generic renameNode above, no bespoke renameButtonMacroNode.
+  // buttonId is permanent. Removal never renumbers.
   addButtonMacroButton: (nodeId: number) => Promise<void>;
   removeButtonMacroButton: (nodeId: number, buttonId: number) => Promise<void>;
   renameButtonMacroButton: (nodeId: number, buttonId: number, name: string) => Promise<void>;
-  // Live-audio-only, no undo, no refresh() — see queueMidiSwitchInput's own
-  // comment for the identical "transient live state, not authored content"
-  // contract this follows.
+  // Live only: no undo, no refresh().
   pressButtonMacroButton: (nodeId: number, buttonId: number, down: boolean) => Promise<void>;
 
-  // M10
   setPianoRollNotes: (nodeId: number, notes: MidiNoteDescriptor[], patternLengthBeats: number) => Promise<void>;
-  // Piano Roll v2 lanes. Optimistic, then the backend's patch (mod lanes add ports).
+  // Optimistic, then backend patch: mod lanes add ports.
   setPianoRollLanes: (nodeId: number, lanes: PianoRollLane[]) => Promise<void>;
   importPianoRollMidi: (nodeId: number, path?: string) => Promise<void>;
   exportPianoRollMidi: (nodeId: number) => Promise<void>;
   setSequencerSteps: (nodeId: number, notes: MidiNoteDescriptor[], patternLengthBeats: number) => Promise<void>;
   setSequencerRate: (nodeId: number, rateIndex: number) => Promise<void>;
-  // Drum Pattern: the Sequencer's two pattern actions for the 16-lane grid.
-  // setDrumPatternSteps resolves false when the backend refuses the hits.
+  // False when the backend refuses the hits.
   setDrumPatternSteps: (nodeId: number, notes: MidiNoteDescriptor[], patternLengthBeats: number) => Promise<boolean>;
   setDrumPatternRate: (nodeId: number, rateIndex: number) => Promise<void>;
   setMidiSwitchState: (
@@ -68,15 +59,13 @@ export interface NodeEditsSlice {
   ) => Promise<void>;
   setCurveLfoPoints: (nodeId: number, points: CurveLfoPoint[]) => Promise<void>;
   setOscillatorWaveform: (nodeId: number, points: CurveLfoPoint[]) => Promise<void>;
-  // Saturation's Custom transfer curve, see bridge.setSaturationCurve.
+  // Custom transfer curve, see bridge.setSaturationCurve.
   setSaturationCurve: (nodeId: number, points: CurveLfoPoint[]) => Promise<void>;
   queueMidiSwitchInput: (nodeId: number, inputPort: number) => Promise<void>;
-  // Explicit +/- input buttons — see bridge.ts's own doc comments.
-  // removeMidiSwitchInput can renumber survivors' DISPLAY NAMES.
+  // removeMidiSwitchInput can rename surviving inputs.
   addMidiSwitchInput: (nodeId: number) => Promise<void>;
   removeMidiSwitchInput: (nodeId: number, portId: number) => Promise<void>;
-  // AudioSwitch's exact analogues of the five MidiSwitch actions above —
-  // see bridge.ts's own doc comments.
+  // AudioSwitch equivalents.
   setAudioSwitchState: (
     nodeId: number,
     mode: number,
@@ -88,36 +77,21 @@ export interface NodeEditsSlice {
   queueAudioSwitchInput: (nodeId: number, inputPort: number) => Promise<void>;
   addAudioSwitchInput: (nodeId: number) => Promise<void>;
   removeAudioSwitchInput: (nodeId: number, portId: number) => Promise<void>;
-  // MIDI/Audio Clips: renames one input. Empty restores the default name.
+  // Empty restores the default name.
   renameSwitchInput: (nodeId: number, portId: number, name: string) => Promise<void>;
-  // Explicit +/- input buttons for the Mixer — see bridge.ts's own doc
-  // comments. removeMixerInput can renumber survivors' IDS (port, Level,
-  // Mute alike), not just display names — a bigger remap than MidiSwitch's
-  // own removal above.
+  // removeMixerInput renumbers ids, not just names.
   addMixerInput: (nodeId: number) => Promise<void>;
   removeMixerInput: (nodeId: number, portId: number) => Promise<void>;
   renameMixerInput: (nodeId: number, portId: number, name: string) => Promise<void>;
-  // Explicit +/- track buttons for AudioLoop — see bridge.ts's own doc
-  // comments. removeAudioLoopTrack can renumber survivors' port ids/names,
-  // same "array position, not the port's own id" reasoning as
-  // removeMixerInput above.
+  // removeAudioLoopTrack can renumber port ids and names.
   addAudioLoopTrack: (nodeId: number) => Promise<void>;
   removeAudioLoopTrack: (nodeId: number, portId: number) => Promise<void>;
-  // Overlay editor (AudioLoopEditor.tsx): replaces a node's whole track/clip
-  // arrangement — same "always resend the whole thing" shape
-  // setPianoRollNotes above uses.
+  // Replaces the whole track and clip arrangement.
   setAudioLoopTracks: (nodeId: number, tracks: AudioLoopTrackDescriptor[], loopLengthBeats: number) => Promise<void>;
 
-  // Note node: see NoteNode.tsx's own header comment for the full "three
-  // independent commit granularities" rationale. All three patch this
-  // node's local data optimistically before their bridge call, then
-  // syncState() rather than refresh(); none adds, removes, or renames a
-  // port, so a full getGraphState() refetch would be pure cost, same
-  // reasoning setPianoRollNotes/setAudioLoopTracks above already establish.
+  // Note edits patch locally, then syncState(). No port changes.
   setNoteText: (nodeId: number, text: string) => Promise<void>;
-  // Tunnel In/Out. Each resolves to the backend's ok, false when refused
-  // (a cycle, a name already in use), then refreshes: a retype changes
-  // ports and can drop cables across the whole channel.
+  // Tunnels: false when refused. A retype can drop cables.
   setTunnelChannel: (nodeId: number, channel: string) => Promise<boolean>;
   renameTunnelChannel: (nodeId: number, name: string) => Promise<boolean>;
   setTunnelKind: (nodeId: number, kind: PortKind) => Promise<boolean>;
@@ -127,19 +101,15 @@ export interface NodeEditsSlice {
   setMeterSize: (nodeId: number, width: number, height: number) => Promise<void>;
   setPianoRollSize: (nodeId: number, width: number, height: number) => Promise<void>;
   setPianoRollScroll: (nodeId: number, x: number, y: number) => Promise<void>;
-  // Any kind: the editor panel's view-state JSON, see types.ts editorView.
+  // Editor view-state JSON, see types.ts editorView.
   setEditorView: (nodeId: number, view: string) => Promise<void>;
 
-  // PianoInput: picks the hardware MIDI input device a Piano Input node
-  // forwards ("" = None). Refetches graph state on success, same refetch
-  // shape loadSample uses; returns the { ok, error? } result so
-  // PianoInputNode.tsx can show its own inline error line (mirrors
-  // Settings.tsx's MidiTab).
+  // "" means None. The caller shows any error inline.
   setPianoInputDevice: (
     nodeId: number,
     identifier: string,
   ) => Promise<{ ok: boolean; error?: string }>;
-  // MidiOutput: the same, for a MIDI Output node's output device.
+  // The same for MIDI Output.
   setMidiOutputDevice: (
     nodeId: number,
     identifier: string,
@@ -147,10 +117,7 @@ export interface NodeEditsSlice {
 }
 
 export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSlice => ({
-  // Macro node. Add and remove change real ports/params (a removal also
-  // renumbers the surviving knobs' ids and drops the wires that orphans),
-  // which the frontend can't predict from its own optimistic patch. Both
-  // apply the backend's NodePatch for this one node instead.
+  // Renumbering is unpredictable here, so apply the NodePatch.
   addMathInput: async (nodeId) => {
     const patch = await bridge.addMathInput(nodeId);
     if (!patch) {
@@ -176,7 +143,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // Later outputs' params renumber, so their automation lanes may move.
+    // Renumbered params may move automation lanes.
     void get().fetchArrangement();
   },
 
@@ -187,7 +154,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // An automation lane on the removed input's knob may have changed.
+    // A lane on that knob may have changed.
     void get().fetchArrangement();
   },
 
@@ -207,13 +174,11 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // An automation lane on a removed or renumbered knob may have changed.
+    // A lane on that knob may have changed.
     void get().fetchArrangement();
   },
 
-  // Renames are the exception to the comment above: nothing is added,
-  // removed or renumbered, so an optimistic patch is exact. Port and param
-  // ids both equal knobIndex (MacroProcessor::portIdForKnob/paramIdForKnob).
+  // Renames patch exactly. Port and param ids equal knobIndex.
   renameMacroKnob: async (nodeId, knobIndex, name) => {
     set((s) => ({
       nodes: patchNodeDescriptor(s.nodes, nodeId, (d) => ({
@@ -236,7 +201,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     await get().syncState();
   },
 
-  // Button Macro node. Same NodePatch shape as the Macro knob actions above.
+  // Button Macro, same NodePatch shape as Macro.
   addButtonMacroButton: async (nodeId) => {
     const patch = await bridge.addButtonMacroButton(nodeId);
     if (!patch) {
@@ -255,9 +220,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     set((s) => nodePatchState(patch, s.nodes, s.edges));
   },
 
-  // Rename is exact to patch locally, same exception renameMacroKnob takes.
-  // Port ids mirror ButtonMacroButtonProcessor::controlOutPortId (2n-1) and
-  // midiOutPortId (2n); the MIDI port keeps its " (MIDI)" suffix.
+  // Port ids are 2n-1 control and 2n MIDI.
   renameButtonMacroButton: async (nodeId, buttonId, name) => {
     const controlPortId = 2 * buttonId - 1;
     const midiPortId = 2 * buttonId;
@@ -278,23 +241,14 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   pressButtonMacroButton: async (nodeId, buttonId, down) => {
-    // No optimistic patch and no refresh() — transient live performance
-    // state, not authored project content, same contract queueMidiSwitchInput
-    // below already follows.
+    // Live performance state: no patch, no refresh().
     await bridge.pressButtonMacroButton(nodeId, buttonId, down);
   },
 
   setPianoRollNotes: async (nodeId, rawNotes, patternLengthBeats) => {
-    // Every note leaves with an id, the same one the backend would give it.
+    // Ids match what the backend would assign.
     const notes = withNoteIds(rawNotes);
-    // Optimistic local patch first — instant grid feedback on every note
-    // click instead of waiting a full bridge round trip + getGraphState()
-    // refetch before anything visibly changes (GraphModel::
-    // setPianoRollPattern clamps patternLengthBeats the same way, so this
-    // matches what the follow-up refresh() below will confirm). The
-    // refresh still runs, just after the UI has already updated — it's
-    // what keeps canUndo/canRedo and any other node's derived state
-    // (untouched here) authoritative.
+    // Patch first for instant feedback. Clamp matches the backend.
     const clampedLength = Math.max(0.0625, patternLengthBeats);
     set((s) => ({
       nodes: s.nodes.map((n) =>
@@ -302,11 +256,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       ),
     }));
     await bridge.setPianoRollNotes(nodeId, notes, clampedLength);
-    // syncState(), not refresh() — the optimistic patch above already is
-    // this node's full new state; see "Stop refetching the whole graph per
-    // edit" in setParamValue's own comment for the general rationale (this
-    // is the exact case that motivated it — a single note click on a large
-    // graph was triggering a full getGraphState() round trip).
+    // The patch is complete, so syncState() suffices.
     await get().syncState();
   },
 
@@ -319,10 +269,8 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     await get().syncState();
   },
 
-  importPianoRollMidi: async (nodeId, path) => {    // No optimistic patch here, unlike setPianoRollNotes above — the actual
-    // parsed notes only exist backend-side (MidiFileIO::readPatternFromMidiFile
-    // runs in ProjectController::importPianoRollMidi), so the backend returns
-    // this node's fresh descriptor (NodePatch), same as loadSample's own shape.
+  importPianoRollMidi: async (nodeId, path) => {
+    // Notes exist only backend-side, so apply its NodePatch.
     // `path` set: a dropped file, no dialog.
     const patch = path ? await bridge.importPianoRollMidi(nodeId, path) : await bridge.importPianoRollMidi(nodeId);
     if (!patch) {
@@ -333,8 +281,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   exportPianoRollMidi: async (nodeId) => {
-    // No graph state changes on export, so no refresh() — just surface a
-    // failure (dialog cancelled, or the destination couldn't be written).
+    // Export changes nothing. Only surface failure.
     const ok = await bridge.exportPianoRollMidi(nodeId);
     if (!ok) {
       set({ lastError: "Failed to export the MIDI file — cancelled, or the destination couldn't be written." });
@@ -342,7 +289,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setSequencerSteps: async (nodeId, notes, patternLengthBeats) => {
-    // Same optimistic-patch-then-refresh shape as setPianoRollNotes above.
+    // Optimistic, like setPianoRollNotes.
     const clampedLength = Math.max(0.0625, patternLengthBeats);
     set((s) => ({
       nodes: s.nodes.map((n) =>
@@ -350,17 +297,11 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       ),
     }));
     await bridge.setSequencerSteps(nodeId, notes, clampedLength);
-    // syncState(), not refresh() — same rationale as setPianoRollNotes above.
     await get().syncState();
   },
 
   setSequencerRate: async (nodeId, rateIndex) => {
-    // Optimistic patch mirrors the rescale ProjectController::
-    // setSequencerRate performs authoritatively server-side (see that
-    // method's own comment) — same notes/patternLengthBeats/param-value
-    // shape setSequencerSteps/setParamValueLive already patch, just all
-    // three together so the step grid never flashes an inconsistent
-    // in-between frame.
+    // Mirrors the backend rescale, avoiding an inconsistent frame.
     const node = get().nodes.find((n) => Number(n.id) === nodeId);
     const rateParam = node?.data.params.find((p) => p.id === RATE_PARAM_ID);
     const oldStepBeats = stepLengthBeatsForRateIndex(rateParam?.value);
@@ -386,13 +327,11 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     }
 
     await bridge.setSequencerRate(nodeId, rateIndex);
-    // syncState(), not refresh() — same rationale as setSequencerSteps above.
     await get().syncState();
   },
 
   setDrumPatternSteps: async (nodeId, notes, patternLengthBeats) => {
-    // Optimistic, setSequencerSteps' shape. A refusal leaves the backend
-    // untouched, and the syncState() below puts the old hits back.
+    // A refusal is undone by syncState() below.
     set((s) => ({
       nodes: s.nodes.map((n) =>
         Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, notes, patternLengthBeats } }
@@ -400,7 +339,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     }));
     const ok = await bridge.setDrumPatternSteps(nodeId, notes, patternLengthBeats);
     if (!ok) {
-      // Refused: fetch the node back so the optimistic hits disappear.
+      // Refetch so the refused hits disappear.
       const patch = await bridge.getNodePatch(nodeId);
       if (patch) set((s) => nodePatchState(patch, s.nodes, s.edges));
     }
@@ -409,8 +348,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setDrumPatternRate: async (nodeId, rateIndex) => {
-    // The backend rescales the hits with the Rate (setSequencerRate's
-    // contract), so the node comes back whole rather than patched here.
+    // The backend rescales hits, so take the whole node.
     const changed = await bridge.setDrumPatternRate(nodeId, rateIndex);
     if (changed) {
       const patch = await bridge.getNodePatch(nodeId);
@@ -420,31 +358,25 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setMidiSwitchState: async (nodeId, mode, gridNumerator, gridDenominator, rotation, weights) => {
-    // Same optimistic-patch-then-refresh shape as setSequencerSteps above —
-    // mode/grid aren't patched here (they ride the generic setParam path,
-    // whose own optimistic patch already covers them), only the structured
-    // fields this call actually owns.
+    // Mode and grid are patched by setParam.
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, rotation, weights } })),
     }));
     await bridge.setMidiSwitchState(nodeId, mode, gridNumerator, gridDenominator, rotation, weights);
-    // syncState(), not refresh() — same rationale as setPianoRollNotes above.
     await get().syncState();
   },
 
   setCurveLfoPoints: async (nodeId, points) => {
-    // Same optimistic-patch-then-refresh shape as setPianoRollNotes above.
+    // Optimistic, like setPianoRollNotes.
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, curvePoints: points } })),
     }));
     await bridge.setCurveLfoPoints(nodeId, points);
-    // syncState(), not refresh() — same rationale as setPianoRollNotes above.
     await get().syncState();
   },
 
   setOscillatorWaveform: async (nodeId, points) => {
-    // Same optimistic-patch-then-syncState shape as setCurveLfoPoints above —
-    // no port change, so a full refresh() isn't needed.
+    // No port change, so no refresh().
     set((s) => ({
       nodes: s.nodes.map((n) =>
         Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, oscillatorWaveform: points } },
@@ -455,9 +387,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setSaturationCurve: async (nodeId, points) => {
-    // Same optimistic-patch-then-syncState shape as setCurveLfoPoints. The
-    // backend pins the end points and may refuse; syncState brings back
-    // whatever it actually kept.
+    // The backend may refuse; syncState() restores its curve.
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, curvePoints: points } })),
     }));
@@ -466,26 +396,17 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   queueMidiSwitchInput: async (nodeId, inputPort) => {
-    // No optimistic patch and no refresh() — this is transient live
-    // scheduling state (mirrors previewParam's contract), not authored
-    // project content; midiSwitchState's own push-event slice picks up the
-    // queued/active change on its next ~30Hz tick instead.
+    // Live scheduling state. The next push reports it.
     await bridge.queueMidiSwitchInput(nodeId, inputPort);
   },
 
-  // Explicit +/- input buttons. Each adds or removes a real port (and, for
-  // a removal, drops an edge and can rename the surviving inputs' display
-  // names), none of which the frontend can safely predict on its own. The
-  // backend returns the node's fresh descriptor instead (NodePatch), so
-  // only this node is swapped in. A full refresh() here froze the UI for
-  // seconds on a heavy project.
+  // Port changes are unpredictable here, so apply the NodePatch.
   addMidiSwitchInput: async (nodeId) => {
     const patch = await bridge.addMidiSwitchInput(nodeId);
     if (!patch) {
       set({ lastError: "Could not add another MIDI Clips input (8 is the maximum)." });
       return;
     }
-    // Patch this one node, not a full refresh(): see applyNodePatch.
     set((s) => ({
       ...applyNodePatch(patch, s.nodes, s.edges),
       canUndo: patch.canUndo,
@@ -502,7 +423,6 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       set({ lastError: "Could not remove that input (a MIDI Clips node keeps at least one)." });
       return;
     }
-    // Patch this one node, not a full refresh(): see applyNodePatch.
     set((s) => ({
       ...applyNodePatch(patch, s.nodes, s.edges),
       canUndo: patch.canUndo,
@@ -511,13 +431,11 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       isPlaying: patch.isPlaying,
       lastError: null,
     }));
-    // An arrangement Input clip on the removed port fell back to Auto.
+    // Input clips on that port fell back to Auto.
     void get().fetchArrangement();
   },
 
-  // AudioSwitch's exact analogues of the four MidiSwitch actions above —
-  // same optimistic-patch-then-syncState/no-patch-transient/node-patch
-  // split, same rationale.
+  // AudioSwitch equivalents of the above.
   setAudioSwitchState: async (nodeId, mode, gridNumerator, gridDenominator, rotation, weights) => {
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, rotation, weights } })),
@@ -527,8 +445,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   queueAudioSwitchInput: async (nodeId, inputPort) => {
-    // No optimistic patch and no refresh() — transient live scheduling
-    // state, same contract as queueMidiSwitchInput above.
+    // Live scheduling state only.
     await bridge.queueAudioSwitchInput(nodeId, inputPort);
   },
 
@@ -538,7 +455,6 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       set({ lastError: "Could not add another Audio Clips input (8 is the maximum)." });
       return;
     }
-    // Patch this one node, not a full refresh(): see applyNodePatch.
     set((s) => ({
       ...applyNodePatch(patch, s.nodes, s.edges),
       canUndo: patch.canUndo,
@@ -555,7 +471,6 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       set({ lastError: "Could not remove that input (an Audio Clips node keeps at least one)." });
       return;
     }
-    // Patch this one node, not a full refresh(): see applyNodePatch.
     set((s) => ({
       ...applyNodePatch(patch, s.nodes, s.edges),
       canUndo: patch.canUndo,
@@ -564,19 +479,17 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       isPlaying: patch.isPlaying,
       lastError: null,
     }));
-    // An arrangement Input clip on the removed port fell back to Auto.
+    // Input clips on that port fell back to Auto.
     void get().fetchArrangement();
   },
 
-  // No optimistic patch: an empty name resolves to a default server-side,
-  // so the backend's NodePatch carries the resolved name back.
+  // The backend resolves empty names, so no optimistic patch.
   renameSwitchInput: async (nodeId, portId, name) => {
     const patch = await bridge.renameSwitchInput(nodeId, portId, name);
     if (!patch) {
       set({ lastError: "Could not rename that input." });
       return;
     }
-    // Patch this one node, not a full refresh(): see applyNodePatch.
     set((s) => ({
       ...applyNodePatch(patch, s.nodes, s.edges),
       canUndo: patch.canUndo,
@@ -587,12 +500,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     }));
   },
 
-  // Same shape/rationale as addMidiSwitchInput/removeMidiSwitchInput above
-  // — the full refresh() is required here even more than for MidiSwitch,
-  // since a Mixer removal can renumber every surviving input's actual ids
-  // (port, Level, Mute), not just cosmetic display names.
-  // Both apply the backend's NodePatch. A removal's renumbering re-points
-  // surviving wires in place; the patch's `edges` carry those back.
+  // Removal renumbers ids. The patch carries re-pointed wires.
   addMixerInput: async (nodeId) => {
     const patch = await bridge.addMixerInput(nodeId);
     if (!patch) {
@@ -609,7 +517,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // An automation lane on a removed or renumbered Level may have changed.
+    // A lane on a Level may have changed.
     void get().fetchArrangement();
   },
 
@@ -628,11 +536,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     await get().syncState();
   },
 
-  // Same shape/rationale as addMixerInput/removeMixerInput above — the full
-  // refresh() is required since a track add/remove changes the node's own
-  // port list (a new/removed "Track N Out" handle on the canvas), not just
-  // its data content the way setAudioLoopTracks below does.
-  // Both apply the backend's NodePatch, same as the Mixer.
+  // Track changes alter ports. Apply the NodePatch.
   addAudioLoopTrack: async (nodeId) => {
     const patch = await bridge.addAudioLoopTrack(nodeId);
     if (!patch) {
@@ -652,9 +556,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     void get().fetchArrangement();
   },
 
-  // Same optimistic-patch-then-refresh shape as setPianoRollNotes above —
-  // used for every add/remove/move/trim/delete/length-change clip edit
-  // alike, always resending the node's whole track/clip arrangement.
+  // Always resends the whole arrangement.
   setAudioLoopTracks: async (nodeId, tracks, loopLengthBeats) => {
     const clampedLength = Math.max(0.0625, loopLengthBeats);
     set((s) => ({
@@ -665,8 +567,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       ),
     }));
     await bridge.setAudioLoopTracks(nodeId, tracks, clampedLength);
-    // syncState(), not refresh() — same rationale as setPianoRollNotes
-    // above: this never changes the node's own port list, only its data.
+    // Ports never change here.
     await get().syncState();
   },
 
@@ -693,8 +594,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, noteText: text } })),
     }));
     await bridge.setNoteText(nodeId, text);
-    // syncState(), not refresh(): same rationale as setPianoRollNotes
-    // above. A text edit never touches this node's own port list.
+    // Ports never change here.
     await get().syncState();
   },
 
@@ -738,7 +638,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     await get().syncState();
   },
 
-  // No syncState(): a scroll adds no undo step, so nothing it mirrors moved.
+  // Scrolling adds no undo step: skip syncState().
   setPianoRollScroll: async (nodeId, x, y) => {
     const node = get().nodes.find((n) => Number(n.id) === nodeId);
     if (!node || (node.data.pianoRollScrollX === x && node.data.pianoRollScrollY === y)) return;
@@ -750,7 +650,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
     await bridge.setPianoRollScroll(nodeId, x, y);
   },
 
-  // No syncState(), same reason as setPianoRollScroll: view state only.
+  // View state only: skip syncState().
   setEditorView: async (nodeId, view) => {
     const node = get().nodes.find((n) => Number(n.id) === nodeId);
     if (!node || (node.data.editorView ?? "") === view) return;
@@ -762,12 +662,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
 
   setPianoInputDevice: async (nodeId, identifier) => {
     const result = await bridge.setPianoInputDevice(nodeId, identifier);
-    // Patched locally on success, then syncState(), not refresh(). The
-    // backend resolves the display name from the same device catalogue
-    // midiDeviceOptions lists (MidiControllerHub::getAvailableDevices),
-    // empty for "None" or an id not in it. On failure the descriptor is
-    // untouched server-side, so nothing to patch; the caller shows the
-    // error inline.
+    // The backend resolves the name. Failures change nothing.
     if (result.ok) {
       const deviceName = get().midiDeviceOptions?.devices.find((d) => d.identifier === identifier)?.name ?? "";
       set((s) => ({
@@ -784,7 +679,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
 
   setMidiOutputDevice: async (nodeId, identifier) => {
     const result = await bridge.setMidiOutputDevice(nodeId, identifier);
-    // Same local patch then syncState() as setPianoInputDevice.
+    // Same as setPianoInputDevice.
     if (result.ok) {
       const deviceName =
         get().midiDeviceOptions?.outputDevices?.find((d) => d.identifier === identifier)?.name ?? "";

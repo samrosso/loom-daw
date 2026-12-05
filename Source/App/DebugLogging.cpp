@@ -7,9 +7,7 @@ namespace
 {
     std::unique_ptr<juce::FileLogger> fileLogger;
 
-    // LOOM_LOG_FILE (absolute path) gives a script-launched run its own log,
-    // so parallel agents don't interleave in one file (scripts/lib/LoomRun.ps1).
-    // Otherwise the same file createDefaultAppLogger ("Loom", "loom.log", ...) opens.
+    // LOOM_LOG_FILE gives script runs their own log.
     juce::File logFile()
     {
         const auto overridePath = juce::SystemStats::getEnvironmentVariable ("LOOM_LOG_FILE", {});
@@ -22,11 +20,8 @@ namespace
 
 void setFileLoggingEnabled (bool enabled)
 {
-    // scripts/selftest.ps1 verifies by grepping loom.log for SELFTEST
-    // PASS/FAIL, so a selftest launch (LOOM_SELFTEST set) always logs,
-    // whatever the persisted "Debug log file" setting says. The setting
-    // itself is left untouched on disk.
-    // scripts/shots.ps1 (LOOM_SHOT) reads its scene cues from the log too.
+    // Selftest and shot scripts grep loom.log.
+    // So those launches log regardless of the setting.
     if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty()
         || juce::SystemStats::getEnvironmentVariable ("LOOM_SHOT", {}).isNotEmpty())
         enabled = true;
@@ -58,7 +53,7 @@ void writeToLogAlways (const juce::String& message)
     if (! file.getParentDirectory().createDirectory())
         return;
 
-    // The live FileLogger trims to 1MB when it opens; keep the same bound.
+    // Match the live FileLogger's 1MB trim.
     if (file.getSize() > 1024 * 1024)
         juce::FileLogger::trimFileSize (file, 512 * 1024);
 

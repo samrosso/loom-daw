@@ -6,6 +6,13 @@
 namespace loom
 {
 
+ParamDescriptor MixerProcessor::makeOutputLevelParam()
+{
+    ParamDescriptor p { outputLevelParamId, "Output Level", 0.0f, { minLevelDb, maxLevelDb }, true };
+    p.resetValue = p.defaultValue;
+    return p;
+}
+
 MixerProcessor::MixerProcessor()
     : AudioProcessor (BusesProperties()
                            .withInput ("In", juce::AudioChannelSet::discreteChannels (maxInputs * 2))
@@ -17,16 +24,15 @@ MixerProcessor::MixerProcessor()
         gain.store (1.0f, std::memory_order_relaxed);
     appliedLevel.fill (1.0f);
     muteSwitchAt.fill (-1);
+    outputLevel.setCurrentAndTargetValue (1.0f);
 }
 
 void MixerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
 
-    // Start from the params as they stand (a project load sets them before
-    // the first prepare), so a restored Level or Mute doesn't ramp in from
-    // the defaults on the first block. A Mute still waiting for its bar
-    // line lands now.
+    // Snap to current params, so loads don't ramp.
+    // A pending Mute lands now.
     for (size_t pair = 0; pair < (size_t) maxInputs; ++pair)
     {
         appliedLevel[pair] = levelGain[pair].load (std::memory_order_relaxed);
@@ -38,6 +44,11 @@ void MixerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
     for (auto& level : levels)
         level.prepare (sampleRate, samplesPerBlock);
+
+    appliedOutputGain = outputGain.load (std::memory_order_relaxed);
+    outputLevel.setCurrentAndTargetValue (appliedOutputGain);
+    outputLevel.prepare (sampleRate, samplesPerBlock);
+
     dbToGainScratch.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
     mixScratchL.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
     mixScratchR.assign ((size_t) juce::jmax (1, samplesPerBlock), 0.0f);
@@ -51,18 +62,11 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     const auto numChannels = buffer.getNumChannels();
     const auto numSamples = buffer.getNumSamples();
 
-    // Read every pair before write: channels 0/1 are both an input (pair 1
-    // L/R) and where the output gets written, so pair 1's samples must be
-    // captured before the output overwrites them. Pairs beyond whatever the
-    // current NodeDescriptor exposes are still silence (no incoming
-    // connection -> AudioProcessorGraph clears them), so summing all
-    // maxInputs pairs unconditionally is correct and RT-cheap — no
-    // branching on "how many inputs does this mixer currently have."
+    // Read all pairs first: pair 1 shares output channels.
+    // Unconnected pairs are already silent.
     auto* const* channelData = buffer.getArrayOfWritePointers();
 
-    // Per-channel recording taps the raw input pairs (pre-fader), so it
-    // runs before the mix below overwrites channels 0/1. Same shared
-    // play-head read RecorderProcessor::processBlock does.
+    // Channel recording taps pre-fader, before the mix.
     auto* playHead = getPlayHead();
     const auto position = playHead != nullptr ? playHead->getPosition()
                                                : juce::Optional<juce::AudioPlayHead::PositionInfo> {};
@@ -79,12 +83,8 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                                              numSamples);
     }
 
-    // Apply the message thread's Level and Mute writes, before beginBlock
-    // like the old message-thread setTargetValue (see the DESIGN NOTE on
-    // `levels`). A Ctrl+click Mute waits for the bar line while transport
-    // plays: it switches at that sample if the line falls in this block,
-    // stays pending if it doesn't, and is immediate when the play head
-    // can't place a bar.
+    // Apply message-thread writes, see `levels`.
+    // A Ctrl+click Mute waits for the bar line.
     constexpr int barNotComputed = -2;
     int barOffset = barNotComputed;
 
@@ -131,19 +131,17 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     for (auto& level : levels)
         level.beginBlock();
 
-    // DESIGN NOTE: pair-outer, sample-inner, with the per-sample sums kept in
-    // scratch. The original sample-outer loop called getNextValue() on all 16
-    // pairs for every sample (4096 smoother steps per 256-sample block even
-    // when nothing moves), which the offline node benchmark
-    // (NodeBenchTests.cpp) showed as the project's largest native cost. A pair
-    // whose level is not smoothing and has no modulation ramp this block is a
-    // constant gain, so its whole contribution is one vectorizable multiply-
-    // add loop and its smoother needs no stepping. A pair that is moving
-    // still steps its smoother once per sample, exactly as before.
-    // Each sample's sum is still built pair 0 first, pair 15 last, from the
-    // same products, so the output is bit-identical to the old loop. A
-    // constant zero gain (a muted or floored pair) adds +/-0 to a sum that is
-    // never -0, so it is skipped outright.
+    if (const float g = outputGain.load (std::memory_order_relaxed); g != appliedOutputGain)
+    {
+        appliedOutputGain = g;
+        outputLevel.setTargetValue (g);
+    }
+    outputLevel.beginBlock();
+
+    // DESIGN NOTE: pair-outer loop, from benchmarks.
+    // Static pairs are one vectorized multiply-add.
+    // Summing order keeps output bit-identical.
+    // Zero gain pairs are skipped.
     const size_t chunkCapacity = mixScratchL.size();
     const bool hasRight = numChannels > 1;
 
@@ -188,8 +186,7 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 int i = 0;
                 if (switchesHere)
                 {
-                    // The bar line: a waiting mute takes over the level
-                    // here, cutting any modulation curve short.
+                    // The waiting mute takes over at the bar.
                     for (; i < switchAt - start; ++i)
                         gains[i] = level.getNextValue();
                     level.stopRampAt (switchAt);
@@ -209,6 +206,27 @@ void MixerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             }
         }
 
+        // Unity skips the multiply, keeping bit-identity.
+        const bool outputSettled = outputLevel.rampSamplesThisBlock() == 0
+                                   && outputLevel.getCurrentValue() == outputLevel.getTargetValue();
+        if (outputSettled)
+        {
+            const float g = outputLevel.getTargetValue();
+            if (g != 1.0f)
+            {
+                juce::FloatVectorOperations::multiply (accL, g, n);
+                juce::FloatVectorOperations::multiply (accR, g, n);
+            }
+        }
+        else
+        {
+            float* const gains = gainScratch.data();
+            for (int i = 0; i < n; ++i)
+                gains[i] = outputLevel.getNextValue();
+            juce::FloatVectorOperations::multiply (accL, gains, n);
+            juce::FloatVectorOperations::multiply (accR, gains, n);
+        }
+
         std::copy (accL, accL + n, channelData[0] + start);
         if (hasRight)
             std::copy (accR, accR + n, channelData[1] + start);
@@ -224,12 +242,16 @@ void MixerProcessor::setParamValue (uint32_t paramId, float value)
     if (paramId >= 1 && paramId <= (uint32_t) maxInputs)
     {
         const auto idx = (size_t) (paramId - 1);
-        // `value` is dB (see this class's own minLevelDb/maxLevelDb
-        // comment) — storedLevel/levels stay linear gain internally, same
-        // as before this pass, so processBlock's per-sample math is
-        // unchanged.
+        // `value` is dB; stored gain is linear.
         const auto clampedDb = juce::jlimit (minLevelDb, maxLevelDb, value);
         levelGain[idx].store (juce::Decibels::decibelsToGain (clampedDb), std::memory_order_relaxed);
+        return;
+    }
+
+    if (paramId == outputLevelParamId)
+    {
+        const auto clampedDb = juce::jlimit (minLevelDb, maxLevelDb, value);
+        outputGain.store (juce::Decibels::decibelsToGain (clampedDb), std::memory_order_relaxed);
         return;
     }
 
@@ -254,6 +276,12 @@ void MixerProcessor::setParamValue (uint32_t paramId, float value)
 
 void MixerProcessor::setParamValueRamp (uint32_t paramId, const float* values, int numSamples)
 {
+    if (paramId == outputLevelParamId)
+    {
+        outputLevel.pushRampDecibels (values, numSamples, { minLevelDb, maxLevelDb, false });
+        return;
+    }
+
     if (paramId < 1 || paramId > (uint32_t) maxInputs)
     {
         ParameterizedNode::setParamValueRamp (paramId, values, numSamples);
@@ -262,7 +290,7 @@ void MixerProcessor::setParamValueRamp (uint32_t paramId, const float* values, i
 
     const auto idx = (size_t) (paramId - 1);
     if (muteApplied[idx].load (std::memory_order_relaxed))
-        return;   // mute owns this pair's level; let the ramp resume on unmute
+        return;   // mute owns this pair's level
 
     const int n = juce::jmin (numSamples, (int) dbToGainScratch.size());
     for (int i = 0; i < n; ++i)
@@ -275,6 +303,8 @@ void MixerProcessor::setParamModulated (uint32_t paramId, int mode)
 {
     if (paramId >= 1 && paramId <= (uint32_t) maxInputs)
         levels[(size_t) (paramId - 1)].setModulationMode (mode);
+    else if (paramId == outputLevelParamId)
+        outputLevel.setModulationMode (mode);
 }
 
 bool MixerProcessor::prepareChannelTake (int pairIndex, const juce::File& file)

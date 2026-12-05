@@ -10,9 +10,7 @@ namespace loom
 
 namespace
 {
-// Envelope follower, see EnvelopeFollowerProcessor.h. Audio In only, no
-// Audio Out: the input is analysed, never passed through. Mod Out is
-// unipolar [0, 1] like Envelope's (controlRange below).
+// Audio In only. Mod Out is unipolar.
 void buildEnvelopeFollower (NodeDescriptor& d)
 {
     using P = EnvelopeFollowerProcessor;
@@ -20,8 +18,7 @@ void buildEnvelopeFollower (NodeDescriptor& d)
     d.ports.push_back ({ P::audioInPortId, "Audio In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ P::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0,
                           false, modRange.getStart(), modRange.getEnd() });
-    // A stepped 0..1 param, so DeviceNode draws it as a checkbox: off is
-    // Peak, on is RMS.
+    // Stepped 0..1, drawn as a checkbox.
     d.params.push_back ({ P::rmsParamId, "RMS", (float) P::Mode::Peak, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ P::gainParamId, "Gain", 0.0f, { P::minGainDb, P::maxGainDb }, true });
     d.params.push_back ({ P::attackParamId, "Attack", P::defaultAttackMs, { 0.0f, P::maxAttackMs }, true });
@@ -39,8 +36,7 @@ void restoreEnvelopeFollower (juce::AudioProcessor& processor, const NodeDescrip
             follower->setOutputCell (router.getOrCreateSourceValueCell (d.id, port->id));
 }
 
-// Reading consumes the display hops since the previous poll, so this must
-// stay the only reader.
+// Consumes display hops: must stay the only reader.
 void pollEnvelopeFollower (const NodePollContext& ctx)
 {
     if (auto* follower = dynamic_cast<EnvelopeFollowerProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

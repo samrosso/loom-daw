@@ -21,13 +21,10 @@ namespace
 
 void TransportBridge::tick (BridgeTick& tick)
 {
-    // Automation record: close takes at a loop wrap or song-end stop the
-    // audio thread made, before the auto-stop's own Stop work below.
+    // Close takes ended by the audio thread first.
     controller.pollArrangementRecording();
 
-    // Arrangement panel: the song end stopped playback on the audio thread.
-    // Run the same message-thread Stop work a user Stop does (finalize
-    // takes, reattach every lane), then tell the UI.
+    // Song end stopped playback. Run the message-thread Stop work.
     if (controller.getTransportState().consumeAutoStopped())
     {
         controller.handleTransportAutoStopped();
@@ -66,8 +63,7 @@ juce::var TransportBridge::handleGetMetronomeEnabled() const
     return juce::var (ctx.audioEngine.isMetronomeEnabled());
 }
 
-// Allowed during a song export: the click never reaches an exported file
-// (see Metronome.h), so there is nothing to refuse.
+// Allowed during export: the click never reaches the file.
 juce::var TransportBridge::handleSetMetronomeEnabled (const juce::Array<juce::var>& args)
 {
     if (hasArgs (args, 1))
@@ -81,8 +77,7 @@ juce::var TransportBridge::handleSetMetronomeEnabled (const juce::Array<juce::va
 
 juce::var TransportBridge::handleGetArrangement() const
 {
-    // `live` rides along here only: getArrangement is what the UI refetches
-    // after a load, undo or New Project, the moments Live can change.
+    // `live` rides here only: refetched whenever Live can change.
     auto result = arrangementResult (true, controller.getArrangement());
     result.getDynamicObject()->setProperty ("live", controller.isArrangementLive());
     return result;
@@ -174,7 +169,7 @@ void TransportBridge::pushArrangementLiveEvent (int ticksSinceBatchResync)
     for (const auto id : controller.getDetachedArrangementLanes())
         detached.add (static_cast<juce::int64> (id));
 
-    // Automation lanes by "nodeId:paramId", the same lane key the panel uses.
+    // Keys are "nodeId:paramId", as the panel uses.
     juce::Array<juce::var> detachedAutomation;
     for (const auto& [nodeId, paramId] : controller.getDetachedAutomationLanes())
         detachedAutomation.add (juce::String (nodeId) + ":" + juce::String (paramId));
@@ -189,9 +184,8 @@ void TransportBridge::pushArrangementLiveEvent (int ticksSinceBatchResync)
     obj->setProperty ("currentSegment", juce::var (current));
     const juce::var payload (obj);
 
-    // Only when changed: the segment in effect moves a few times a song,
-    // not 30 times a second. Forgotten once a second, with the tick batch,
-    // so a reloaded page never waits on a change to learn the state.
+    // Pushed only on change.
+    // Forgotten once a second, so reloaded pages catch up.
     if (ticksSinceBatchResync == 0)
         lastArrangementLivePayload.clear();
     const auto text = juce::JSON::toString (payload, true);
@@ -221,16 +215,14 @@ juce::var TransportBridge::handleSetArrangementRecord (const juce::Array<juce::v
 
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("armed", controller.isArrangementRecordArmed());
-    obj->setProperty ("live", controller.isArrangementLive());   // arming leaves Live
-    pushArrangementRecordingEvent();   // a punch-out commit reaches the UI at once
+    obj->setProperty ("live", controller.isArrangementLive());   // Arming leaves Live.
+    pushArrangementRecordingEvent();   // A punch-out commit reaches the UI at once.
     return juce::var (obj);
 }
 
 void TransportBridge::pushArrangementRecordingEvent()
 {
-    // Automation record: every 30Hz tick while takes are open, and once on
-    // any change of the armed state, the commit count or a notice, so the
-    // UI learns a run ended, a commit landed or Record went off on a load.
+    // Push while takes are open, and on any state change.
     const bool armed = controller.isArrangementRecordArmed();
     const auto commits = controller.getRecordingCommitCount();
     auto takes = controller.collectRecordingTakes();
@@ -289,9 +281,7 @@ juce::var TransportBridge::handlePlay()
     return juce::var (true);
 }
 
-// Returns whether stopping changed graph/arrangement data (see
-// ProjectController::stop()). store.ts's stop() runs a full refresh() only
-// when this is true, a cheap syncState() otherwise.
+// Returns whether stop changed data. Else a cheap sync suffices.
 juce::var TransportBridge::handleStop() { return stopResult (false); }
 
 juce::var TransportBridge::handlePause() { return stopResult (true); }
@@ -307,11 +297,7 @@ juce::var TransportBridge::handleResume()
 
 juce::var TransportBridge::stopResult (bool keepPosition)
 {
-    // { changed, patch }: `changed` as ProjectController::stop() reports it;
-    // `patch` a NodePatch over every node stop() edited (MidiRecorder takes,
-    // Resampler sections), or null when it edited none, so the frontend
-    // patches those nodes plus the arrangement instead of refetching the
-    // whole graph.
+    // { changed, patch }. patch covers nodes stop() edited, or null.
     auto* result = new juce::DynamicObject();
     result->setProperty ("changed", false);
     result->setProperty ("patch", juce::var());
@@ -334,8 +320,7 @@ juce::var TransportBridge::stopResult (bool keepPosition)
 
 juce::var TransportBridge::handleSetTempo (const juce::Array<juce::var>& args)
 {
-    // A tempo change mid-export would move the range end the worker is
-    // rendering toward, since the song end is stored in beats.
+    // A tempo change would move the export's end.
     if (! hasArgs (args, 1) || ctx.offlineRenderActive)
         return juce::var (false);
 
@@ -350,12 +335,7 @@ void TransportBridge::pushTransportPositionEvent()
     if (! ppq.hasValue())
         return;
 
-    // TransportState::getPosition() sets timeInSeconds in the same branch as
-    // ppqPosition (both gated on sampleRate > 0), so this is present whenever
-    // ppq is — real elapsed-sample-derived time, not ppq/tempo division, so
-    // it stays exactly correct across a live tempo change mid-playback (see
-    // TransportState.h's own getPosition() body). Frontend: BeatIndicator.tsx's
-    // elapsed-time readout, added alongside its existing bar/beat one.
+    // Elapsed sample time, exact across tempo changes.
     const auto timeInSeconds = position->getTimeInSeconds();
 
     auto* obj = new juce::DynamicObject();

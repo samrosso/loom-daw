@@ -30,7 +30,7 @@ juce::File findProjectFileArgument (const juce::StringArray& args)
 
 juce::File findProjectFileArgument (const juce::String& commandLine)
 {
-    // preserveQuotedStrings: "C:\My Projects\song.loomproj" stays one token.
+    // preserveQuotedStrings keeps quoted paths with spaces whole.
     return findProjectFileArgument (juce::StringArray::fromTokens (commandLine, true));
 }
 
@@ -69,7 +69,7 @@ bool registerAssociation (const juce::File& executable, const juce::String& root
     using R = juce::WindowsRegistry;
     const auto exe = executable.getFullPathName();
 
-    // Trailing backslash = the key's (Default) value.
+    // Trailing backslash means the key's default value.
     const bool ok = R::setValue (extensionKey (root) + "\\", juce::String (progId))
                  && R::setValue (progIdKey (root) + "\\", juce::String ("Loom Project"))
                  && R::setValue (progIdKey (root) + "\\DefaultIcon\\", exe.quoted() + ",0")

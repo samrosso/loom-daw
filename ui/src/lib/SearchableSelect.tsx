@@ -1,15 +1,6 @@
 /**
- * A small, dependency-free searchable dropdown — the same "custom control,
- * no extra package" approach as lib/knob/Knob.tsx, for the one place this
- * app used a raw <select> (PluginDeviceNode.tsx's "Map Parameter" dropdown)
- * and any future one. The list is portaled through lib/AnchoredPopup.tsx so
- * no node or panel clip can cut it off.
- *
- * Typing filters the option list by label (case-insensitive substring) and
- * moves the keyboard highlight to the top match. ArrowUp/ArrowDown move the
- * highlight (ArrowDown also reopens a list closed while focused), Home/End
- * jump to either end, Enter picks the highlighted option. Clicking an option
- * picks it too. Closes on Escape, blur, or a click outside.
+ * Searchable dropdown for long lists.
+ * Typing filters by label. Arrows, Home, End and Enter work.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnchoredPopup } from "./AnchoredPopup";
@@ -47,12 +38,12 @@ export function SearchableSelect<T extends string | number>({
     return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
   }, [options, query]);
 
-  // Clamped at render: the options list can shrink while the menu is open.
+  // Clamped at render: options can shrink while open.
   const active = Math.max(0, Math.min(activeIndex, filtered.length - 1));
 
   const openList = () => {
     setQuery("");
-    // Start on the current value, so ArrowDown moves on from it.
+    // Start on the current value.
     setActiveIndex(Math.max(0, options.findIndex((o) => o.value === value)));
     setOpen(true);
   };
@@ -67,7 +58,7 @@ export function SearchableSelect<T extends string | number>({
   }, [open, active]);
 
   return (
-    // The list is portaled (AnchoredPopup), so it escapes node bounds and the live overlay.
+    // The portaled list escapes node bounds and the live overlay.
     <div ref={rootRef} className={`nodrag nowheel searchable-select ${className}`}>
       <input
         type="text"

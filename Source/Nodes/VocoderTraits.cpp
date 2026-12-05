@@ -8,11 +8,8 @@ namespace loom
 
 namespace
 {
-// Channel vocoder, see VocoderProcessor.h. Carrier In is bus 0 and
-// Modulator bus 1, so the ports keep that order. Carrier and Bands are
-// stepped; STEPPED_OPTION_LABELS["vocoder"] must match
-// VocoderProcessor::Carrier and bandCountOptions. Low/High Freq get a log
-// taper from their names.
+// Port order is bus order. Option labels must match
+// Carrier and bandCountOptions.
 void buildVocoder (NodeDescriptor& d)
 {
     using V = VocoderProcessor;

@@ -1,16 +1,9 @@
 /**
- * The Gate node: a noise gate or downward expander (Mode select), with an
- * always-present Sidechain input like the Compressor's. Reuses
- * CompressorNode.tsx's GainReductionMeter over a wider 60 dB span, since a
- * closed gate reduces far more than a compressor does. GateProcessor's
- * readout rides the same compressorGainReduction channel.
- *
- * Ratio only means something in Expander mode and Hysteresis only in Gate
- * mode, so each is shown only in its own mode, the way FilterNode.tsx hides
- * Slope for the shelf/peak modes. A hidden param keeps its value and any
- * modulation routed onto it.
- *
- * Param ids are Source/Nodes/GateProcessor.h's, hand-synced.
+ * Gate node: noise gate or downward expander.
+ * Meter spans 60 dB, since closed gates reduce far.
+ * Reuses the compressorGainReduction channel.
+ * Mode-specific params hide, keeping value and modulation.
+ * Param ids are hand-synced with GateProcessor.h.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -28,7 +21,7 @@ const RELEASE_PARAM_ID = 6;
 const HYSTERESIS_PARAM_ID = 7;
 const MODE_PARAM_ID = 8;
 
-// GateProcessor::Mode's declaration order.
+// GateProcessor::Mode order.
 const MODE_EXPANDER = 1;
 
 const GATE_GR_RANGE_DB = 60;

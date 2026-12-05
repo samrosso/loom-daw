@@ -1,29 +1,21 @@
 /**
- * frameBeat: the one animation-frame request every live canvas and DOM visual
- * shares, so a 30Hz tick paints all of its layers on the SAME frame and the
- * browser composites once for them, instead of once per layer whose private
- * requestAnimationFrame happened to land on a different frame.
+ * One animation frame shared by live canvas and DOM visuals.
+ * All layers paint together, so the browser composites once.
  *
- * A caller asks for a callback on the next beat with `requestBeat(order, cb)`.
- * A beat runs the callbacks in `order` (lowest first), then by the order they
- * were first requested; requesting the same callback twice before the beat
- * runs collapses to one call. A callback that requests during a beat is served
- * on the NEXT beat, as with a plain rAF.
- *
- * The order matters to the Signal Field: it runs last and asks `beatDrew()`
- * whether the overlay or the wires painted on this beat, so a still view's
- * field joins a frame that is being composited anyway.
- *
+ * `requestBeat(order, cb)` runs callbacks lowest `order` first.
+ * A repeat request before the beat collapses to one call.
+ * A request made during a beat runs on the next.
+ * The Signal Field runs last and reads `beatDrew()`.
  * Framework-free, like liveStore.
  */
 
-/** Live DOM visuals (useLive.ts). */
+/** Live DOM visuals. */
 export const BEAT_DOM = 0;
-/** The node overlay canvas (LiveOverlay). */
+/** The node overlay canvas. */
 export const BEAT_OVERLAY = 1;
-/** The wire glow canvas (LiveWires). */
+/** The wire glow canvas. */
 export const BEAT_WIRES = 2;
-/** The Signal Field, which reads `beatDrew()` and so must run after the layers above. */
+/** The Signal Field. It reads `beatDrew()`, so it runs last. */
 export const BEAT_FIELD = 3;
 
 const buckets: Array<Set<() => void>> = [new Set(), new Set(), new Set(), new Set()];
@@ -51,7 +43,7 @@ function runBeat(): void {
   }
 }
 
-/** Runs `cb` on the next beat, after every callback of a lower `order`. */
+/** Runs `cb` next beat, after all lower `order` callbacks. */
 export function requestBeat(order: number, cb: () => void): void {
   buckets[order].add(cb);
   if (handle === 0) handle = requestAnimationFrame(runBeat);
@@ -62,12 +54,12 @@ export function cancelBeat(order: number, cb: () => void): void {
   buckets[order].delete(cb);
 }
 
-/** A canvas layer calls this when it actually painted, so later layers can follow it. */
+/** Layers call this when they paint, for later layers. */
 export function markBeatDrew(): void {
   drew = true;
 }
 
-/** True when a layer painted earlier on the beat now running. */
+/** True when an earlier layer painted this beat. */
 export function beatDrew(): boolean {
   return drew;
 }

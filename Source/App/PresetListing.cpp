@@ -15,9 +15,7 @@ namespace
     constexpr const char* presetFileExtension = ".loompreset";
     constexpr const char* presetRootTag = "LoomPreset";
     constexpr const char* presetNameProperty = "name";
-    // The fixed display name a "Make Default Preset" save writes, and the
-    // one defaultPresetFile() / ProjectController's auto-load-on-create
-    // path look for. Kept here alongside the other preset-format literals.
+    // "Make Default Preset" name, looked up on node creation.
     constexpr const char* defaultPresetDisplayName = "default";
 
     void sortByName (std::vector<PresetEntry>& entries)
@@ -97,8 +95,7 @@ juce::String nextAvailablePresetName (const juce::File& groupFolder, const juce:
             return candidate;
     }
 
-    // Effectively unreachable (10000 presets of the same kind), but keeps
-    // this total rather than partial.
+    // Practically unreachable; keeps the function total.
     return baseName + " " + juce::String (juce::Random::getSystemRandom().nextInt());
 }
 
@@ -158,7 +155,7 @@ namespace
         if (points.size() > (size_t) CurveLfoProcessor::maxPoints)
             points.resize ((size_t) CurveLfoProcessor::maxPoints);
         if (! points.empty())
-            points.front().x = 0.0f;   // every curve editor pins its first point there
+            points.front().x = 0.0f;   // curve editors pin the first point there.
         return points;
     }
 

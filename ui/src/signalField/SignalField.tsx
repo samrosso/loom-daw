@@ -1,38 +1,13 @@
 /**
- * The Signal Field — an ambient WebGL2 background layer that renders every
- * live cable as a soft fluid dye emitted from the wire: color born at the
- * centerline, drifting and curling away in a slowly-rotating global flow
- * and dissolving into the black canvas as it goes, rather than only
- * glowing the wire itself (LevelEdge.tsx's job, unchanged). Mounted in
- * Canvas.tsx between `<Background>` and the edges/nodes.
+ * Ambient WebGL2 background: each live cable emits fluid dye.
+ * Per-pixel model is dyeField() in shader.ts.
+ * Peak-hold emission keeps short bursts visible for a moment.
  *
- * Volume/activity is represented as per-segment EMISSION STRENGTH, not raw
- * brightness - see shader.ts's dyeField() for the per-pixel model. To make
- * even a short burst stay visible for a moment instead of vanishing the
- * instant the signal does, this file tracks a per-edge peak-hold emission
- * strength (decaying over DYE_TRAILING_TIME_CONSTANT_SECONDS) rather than
- * feeding the shader raw instantaneous activity.
+ * Geometry rebuilds only on node or edge changes.
+ * Activity and view transform are read each rAF frame.
  *
- * Two update rates run independently on purpose:
- *  - Geometry (each edge's sampled curve) rebuilds only when node
- *    positions/topology change (a `useEffect` keyed on the store's
- *    `nodes`/`edges` arrays), since dragging a node is the only thing
- *    that actually moves a cable.
- *  - Activity (level/rms/note/controlValue) is read directly off the live
- *    store (`liveStore.get`) and the view transform (pan/zoom) off React
- *    Flow's store, inside a `requestAnimationFrame` loop, so the field
- *    animates at display refresh rate even though the underlying data
- *    only updates at the native bridge's ~30Hz `meter-update` tick — see
- *    this feature's design doc for why.
- *
- * The cost of a frame is bounded two ways. The canvas backing store is only
- * FIELD_RESOLUTION_SCALE of the CSS size (the compositor stretches it), and
- * each frame the segments are binned into screen tiles (tileBins.ts) so a
- * pixel's shader loop covers only the few segments that can reach it.
- *
- * No React re-renders happen because of the animation loop itself or a
- * pan/zoom; the only things that trigger a re-render are topology changes
- * and the enabled/intensity settings toggling.
+ * Cost bounds: scaled-down buffer and per-tile segment bins.
+ * The animation loop never triggers React renders.
  */
 import { useEffect, useMemo, useRef } from "react";
 import { useReactFlow, useStoreApi, type InternalNode, type Handle, type Position } from "@xyflow/react";
@@ -81,21 +56,14 @@ interface EdgeSegments {
   kind: PortKind;
   baseColor: Rgb;
   points: Point[];
-  // Arc length from the curve's own start to each of `points`, so the
-  // shader's along-wire cloud noise phase can use a true cumulative
-  // distance instead of each chord's own local 0..length range, keeping
-  // plume texture independent of chord length - see cumulativeArcLengths'
-  // comment.
+  // Arc length from curve start to each point.
+  // Keeps noise phase independent of chord length.
   cumulativeLengths: number[];
 }
 
-// Per-kind mapping into the shader's two scalar drivers - see
-// computeSegmentActivity. One shader, one plume model for every kind; the
-// branches differ only in what drives the along-wire SCROLL SPEED (dominant
-// frequency for Audio, note pitch for MIDI, rate-of-change for Control) and
-// what drives the plume WIDTH + brightness (RMS / velocity / |value|). The
-// dye color is no longer signal-driven - it is always the wire's own port
-// color.
+// Audio, MIDI and Control differ only in drivers.
+// Scroll speed: dominant frequency, note pitch or rate of change.
+// Width and brightness: RMS, velocity or absolute value.
 const MIDI_SPEED_NOTE_LO = 24; // C0 -> slowest scroll
 const MIDI_SPEED_NOTE_HI = 96; // C6 -> fastest scroll
 const CONTROL_DELTA_SPEED_GAIN = 6.0; // |per-frame delta value| -> 0..1 speed driver
@@ -119,7 +87,7 @@ function handleAbsolutePosition(
   };
 }
 
-// One edge's sampled curve, keyed by the endpoint handles it was built from.
+// One edge's sampled curve, keyed by endpoint handles.
 interface CachedEdgeSegments {
   sourceX: number;
   sourceY: number;
@@ -130,12 +98,9 @@ interface CachedEdgeSegments {
   segments: EdgeSegments;
 }
 
-// The geometry effect reruns on every store `nodes` change, and a node drag
-// changes `nodes` on every pointer move. Resampling every wire each time made
-// a drag cost O(all edges) bezier builds per frame. The cache keeps any edge
-// whose two endpoint handles and port kind are unchanged, so a drag only
-// resamples the wires on the nodes actually moving. Returns the new cache,
-// holding only the edges still present.
+// Node drags change `nodes` on every pointer move.
+// Only edges with moved endpoints are resampled.
+// Returns a new cache holding live edges only.
 function buildEdgeSegments(
   edges: LoomEdge[],
   nodesById: Map<number, NodeDescriptor>,
@@ -209,21 +174,17 @@ function buildEdgeSegments(
 }
 
 interface SegmentActivity {
-  // Peak-hold input driving both plume half-width and brightness (volume /
-  // velocity / |value|), 0..1.
+  // Peak-held volume, velocity or |value|, 0..1.
+  // Drives plume half-width and brightness.
   intensity: number;
   // Fixed dye color: the wire's own port color, every kind.
   color: Rgb;
-  // 0..1 driver for the along-wire scroll speed (frequency / pitch /
-  // rate-of-change). Mapped to flow units/s in the render loop.
+  // 0..1 scroll speed driver.
+  // Mapped to flow units/s in the render loop.
   speed: number;
 }
 
-// Deterministic per-edge hash seed, folded into the shader's along-wire
-// cloud noise so two edges whose curves happen to pass through the same
-// region don't share an identical-looking plume texture - an
-// irrational-ish multiplier scatters consecutive edge ids well without
-// needing any stored random state.
+// Per-edge noise seed, so overlapping plumes look different.
 function edgeHashSeedFor(edgeId: number): number {
   return edgeId * 2.399963;
 }
@@ -251,18 +212,13 @@ function computeSegmentActivity(
   if (seg.kind === "control") {
     const value = liveStore.get("edgeControlValues", id) ?? 0;
     const intensity = clamp01(Math.abs(value) * meterIntensity);
-    // No frequency for a Control signal - use its rate of change. A fast
-    // sweep scrolls fast, a value at rest does not scroll. The per-frame
-    // delta is peak-held in the render loop, which makes this robust to the
-    // 30Hz-vs-refresh sampling mismatch.
+    // Control has no frequency, so use its rate of change.
+    // The render loop peak-holds the delta against 30Hz sampling.
     const speed = clamp01(Math.abs(value - prevControlValue) * CONTROL_DELTA_SPEED_GAIN);
     return { intensity, color, speed };
   }
 
-  // Audio. A concave exponent (<1) compresses the linear RMS response so a
-  // quiet cable still shows a thin plume instead of nothing — see
-  // DYE_AUDIO_INTENSITY_EXPONENT. Scroll speed is the normalized
-  // dominant-tone estimate: low frequency scrolls slowly.
+  // Exponent below 1 keeps quiet audio cables visible.
   const left = liveStore.get("edgeRmsLeft", id) ?? 0;
   const right = liveStore.get("edgeRmsRight", id) ?? 0;
   const linear = clamp01(((left + right) / 2) * meterIntensity);
@@ -276,7 +232,7 @@ interface GlState {
   program: WebGLProgram;
   vertexBuffer: WebGLBuffer;
   segmentTexture: WebGLTexture;
-  // Recreated when the tile grid changes size (see applyBufferSize).
+  // Recreated by applyBufferSize on grid size change.
   headerTexture: WebGLTexture;
   headerTilesX: number;
   headerTilesY: number;
@@ -298,9 +254,8 @@ function mustGetUniformLocation(gl: WebGL2RenderingContext, program: WebGLProgra
 
 const FIELD_BACKGROUND_CSS = `rgb(${Math.round(FIELD_BACKGROUND * 255)} ${Math.round(FIELD_BACKGROUND * 255)} ${Math.round(FIELD_BACKGROUND * 255)})`;
 
-// The canvas is opaque (alpha: false), so the browser composites it without
-// blending a window-sized transparent layer. An opaque buffer starts black and
-// is black again after every resize, so "empty" means the app background.
+// The canvas is opaque, which composites cheaper.
+// It clears black on resize, so repaint the background.
 function clearToBackground(gl: WebGL2RenderingContext): void {
   gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
   gl.clearColor(FIELD_BACKGROUND, FIELD_BACKGROUND, FIELD_BACKGROUND, 1);
@@ -356,47 +311,30 @@ function setTexel(data: Float32Array, row: number, col: number, x: number, y: nu
   data[i + 3] = w;
 }
 
-// The underlying activity data (levels/rms/notes/controlValues) only updates
-// at the native bridge's ~30Hz meter tick, so redrawing a still view faster
-// than that spends GPU time on frames whose only change is the slow
-// curl-noise animation - imperceptible on a background layer. While the view
-// is still, cap the fragment pass at about 15fps (every second tick): the
-// plume is a soft, slow-moving glow, so halving the rate again from the old
-// 30fps cap halves the field's GPU cost (measured: GPU process roughly
-// 28% -> 23% of a core on the 98 node graph) with no visible stepping. The
-// rAF loop still runs at display refresh so it stays responsive the instant
-// activity or the viewport changes. A pan or zoom has its own, looser cap,
-// see MOVING_RENDER_INTERVAL_MS. The small slack keeps a 60Hz display
-// landing reliably on every fourth frame instead of occasionally skipping to
-// every fifth on rAF jitter.
+// Meter data ticks at only 30Hz.
+// Still views draw at 15fps, halving GPU cost.
+// Measured GPU process 28% to 23% on 98 nodes.
+// The slack avoids rAF jitter skipping a frame on 60Hz.
 const MIN_RENDER_INTERVAL_MS = 1000 / 15 - 4;
 
-// While the view pans or zooms, the field draws at about 30fps instead of the
-// display rate. Uncapped, a pan ran the full-window fragment pass on every
-// display frame, the GPU-process load that made canvas navigation cost audio
-// dropouts on a loaded project. A frame skipped here does not lag the wires:
-// the canvas is moved with a CSS transform that maps the last drawn view onto
-// the current one (holdViewWithCss), which the compositor applies for free.
-// Only a strip newly scrolled in at the window edge waits for the next draw,
-// and it shows the field's own empty background meanwhile, see the wrapper
-// div in the JSX. Same slack as above, so 60Hz lands on every second frame.
+// While panning or zooming, draw at about 30fps.
+// Uncapped pans caused audio dropouts on a loaded project.
+// holdViewWithCss keeps skipped frames aligned with the wires.
+// Newly uncovered strips show the empty background until drawn.
 const MOVING_RENDER_INTERVAL_MS = 1000 / 30 - 4;
 
-// A still view only draws on a frameBeat beat that the overlay or the wires
-// painted on, or that follows a publish of the edge activity it reads, so the
-// field lands on a frame the browser composites anyway instead of adding one of
-// its own. When neither happens (every edge value constant) it still draws
-// after this many intervals, so the peak-hold decay can finish and reach idle.
+// A still view draws only on beats other layers painted.
+// Or after a publish, adding no composite frame.
+// This fallback lets peak-hold decay finish and reach idle.
 const UNSYNCED_FALLBACK_INTERVALS = 2;
 
-// The activity channels computeSegmentActivity reads. A change in any of them
-// is the tick the field is waiting to join.
+// Channels computeSegmentActivity reads. Any change means draw.
 const ACTIVITY_CHANNELS = ["edgeLevels", "edgeRmsLeft", "edgeMidiNotes", "edgeControlValues", "edgeDominantTone"] as const;
 
-// Debug and harness surface, window.__loomSignalField. Counters accumulate
-// until resetStats(); `last*` describe the most recent drawn frame.
+// Debug and harness surface: window.__loomSignalField.
+// `last*` fields describe the most recent drawn frame.
 interface FieldStats {
-  // rAF callbacks that passed the throttle, and the subset that drew.
+  // rAF callbacks past the throttle, and those drawn.
   frames: number;
   draws: number;
   idle: boolean;
@@ -435,11 +373,9 @@ export function SignalField() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const glStateRef = useRef<GlState | null>(null);
   const enabledRef = useRef(enabled);
-  // Set by a resize or by switching the field on; the next frame draws without
-  // waiting for the throttle or a synced beat.
+  // Set on resize or enable: draw immediately, unthrottled.
   const forceDrawRef = useRef(true);
-  // CSS size of the canvas, and the field buffer it is drawn at (CSS size
-  // times the resolution scale, rounded).
+  // CSS size, and the scaled field buffer size.
   const sizeRef = useRef({ cssWidth: 0, cssHeight: 0, bufferWidth: 0, bufferHeight: 0 });
   const edgeSegmentsRef = useRef<EdgeSegments[]>([]);
   const edgeSegmentCacheRef = useRef(new Map<number, CachedEdgeSegments>());
@@ -447,30 +383,21 @@ export function SignalField() {
   const binnerRef = useRef(new TileBinner());
   const startTimeRef = useRef(performance.now());
   const lastFrameSecondsRef = useRef(0);
-  // Wall-clock of the last frame that actually issued GL work, for the
-  // ~30fps cap (MIN_RENDER_INTERVAL_MS).
+  // Last frame that issued GL work, for the cap.
   const lastRenderMsRef = useRef(0);
-  // View transform the last frame was computed for; a change lifts the cap.
+  // Last frame's view. A change lifts the cap.
   const lastViewRef = useRef({ x: NaN, y: NaN, zoom: NaN });
-  // True once the field has gone fully idle (no live segment emitting above
-  // DYE_EMISSION_EPSILON) and the canvas has been cleared. While set, the
-  // loop issues no draws at all; cleared again the moment activity returns.
+  // True once idle and cleared. No draws until activity.
   const idleRef = useRef(false);
-  // Peak-hold-with-decay per edge, in activity units (same 0..1 scale as
-  // computeSegmentActivity's own `intensity`). Written into the segment
-  // texture's row-1 alpha as the per-segment emission strength the shader
-  // multiplies every plume contribution by - fed this way instead of raw
-  // instantaneous activity so a short burst keeps emitting dye for a
-  // moment after the signal itself drops - see this file's own top comment.
+  // Peak-hold with decay per edge, 0..1.
+  // Feeds emission strength, so short bursts linger.
   const emissionStrengthRef = useRef(new Map<number, number>());
-  // Peak-hold-with-decay of the 0..1 scroll-speed driver per edge (same
-  // shape as emissionStrengthRef, shorter time constant). Smooths the
-  // 30Hz-vs-refresh jitter of Control's per-frame delta and lets a Control
-  // jab ripple briefly faster, then settle.
+  // Same for scroll speed, with a shorter time constant.
+  // Smooths Control delta jitter at 30Hz.
   const speedHoldRef = useRef(new Map<number, number>());
   // Asks the render loop for a beat. A no-op until the loop's effect has run.
   const wakeRef = useRef<() => void>(() => {});
-  // Last Control value seen per edge, for the rate-of-change -> speed map.
+  // Last Control value per edge, for rate of change.
   const prevControlValueRef = useRef(new Map<number, number>());
 
   useEffect(() => {
@@ -487,23 +414,12 @@ export function SignalField() {
     edgeSegmentCacheRef.current = built.cache;
   }, [edges, nodesById, getInternalNode]);
 
-  // GL setup - once for the component's lifetime. Toggling `enabled` never
-  // tears this down; it just gates the render loop below, so flipping the
-  // Settings checkbox back on doesn't pay context-creation cost again.
+  // GL setup runs once. `enabled` only gates the render loop.
   //
-  // Everything below is wrapped in try/catch deliberately: an uncaught
-  // exception thrown from inside a useEffect callback - a WebGL2 context
-  // that refuses to compile this shader on some driver, a browser quirk,
-  // anything - was found (while building this feature) to wedge the whole
-  // app, not just leave this one background effect blank. Concretely: with
-  // a real, working GPU/driver, `scripts/selftest.ps1`'s scripted bridge
-  // sequence ran to completion normally; forcing literally any exception
-  // out of this effect (verified with a bare `throw`, independent of
-  // anything WebGL-specific) made that same sequence hang indefinitely,
-  // reproducibly. This is a purely decorative background layer - it must
-  // never be able to take the rest of the app down with it, so every risky
-  // call here is caught and degrades to "log a warning, stay disabled"
-  // instead of ever throwing past this boundary.
+  // Everything here is in try/catch on purpose.
+  // Any exception escaping this effect hung the whole app.
+  // selftest.ps1 reproduced the hang with a bare `throw`.
+  // This layer is decorative: log, stay disabled, never throw.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -519,7 +435,7 @@ export function SignalField() {
       console.warn("Signal Field: WebGL2 unavailable, background will stay plain");
       return undefined;
     }
-    const glState = state; // re-bind as `const` so the closures below can rely on its non-null type
+    const glState = state; // `const` keeps the non-null type in closures
     glStateRef.current = glState;
     const binner = binnerRef.current;
 
@@ -541,9 +457,8 @@ export function SignalField() {
       segments: 0,
     };
 
-    // Sizes the canvas backing store and the tile grid for the current CSS
-    // size and resolution scale. Resizing clears the canvas, so the next
-    // frame skips the throttle and redraws.
+    // Sizes backing store and tile grid.
+    // Resizing clears the canvas, so force the next draw.
     const applyBufferSize = () => {
       const size = sizeRef.current;
       if (size.cssWidth <= 0 || size.cssHeight <= 0) return;
@@ -551,8 +466,7 @@ export function SignalField() {
       size.bufferHeight = Math.max(1, Math.round(size.cssHeight * settings.scale));
       canvas.width = size.bufferWidth;
       canvas.height = size.bufferHeight;
-      // The resize blacked the buffer; repaint it now so no black frame shows
-      // before the next beat redraws (or, when idle, never redraws).
+      // Repaint now, or a black frame shows until redraw.
       clearToBackground(glState.gl);
 
       binner.resize(size.bufferWidth, size.bufferHeight);
@@ -618,21 +532,15 @@ export function SignalField() {
       },
     };
 
-    // Per-frame work is wrapped the same defensive way as setup above - a
-    // runtime GL error (e.g. a context lost mid-session) stops the loop
-    // and logs once rather than throwing an uncaught exception 60 times a
-    // second forever.
+    // A GL error stops the loop and logs once.
+    // Context loss must not throw 60 times a second.
     let stopped = false;
-    // True once the live store published edge activity since the last draw.
+    // True after an activity publish since last draw.
     let published = false;
-    // The loop only asks for a beat when it has a reason to: a publish, a moved
-    // view, a forced draw, or the next draw coming due while the plume is still
-    // animating. A beat re-requested unconditionally would keep the main thread
-    // running a full paint and layerize lifecycle at the display rate for frames
-    // that draw nothing.
+    // Request beats only with a reason to draw.
+    // Constant requests would run paint lifecycle every frame.
     let wakeTimer = 0;
-    // True while the canvas shows an older view moved into place by CSS, so
-    // the moving cap's own draw is still owed (the pan may have just ended).
+    // True while CSS holds an older view. A draw is owed.
     let viewHeld = false;
     const wake = () => {
       if (!stopped) requestBeat(BEAT_FIELD, renderFrame);
@@ -651,10 +559,8 @@ export function SignalField() {
           : intervalMs * UNSYNCED_FALLBACK_INTERVALS - sinceMs;
       wakeTimer = window.setTimeout(wake, Math.max(1, dueInMs));
     };
-    // Maps the last drawn view onto the current one. A flow point f sat at
-    // f * z0 + p0 on screen when drawn and belongs at f * z + p now, so the
-    // canvas moves by translate(p - p0 * k) scale(k), with k = z / z0 and the
-    // transform origin at the canvas's top-left (the flow's screen origin).
+    // Drawn at f*z0+p0, wanted at f*z+p.
+    // So the canvas translates by `p - p0 * k`.
     const holdViewWithCss = (panX: number, panY: number, zoom: number) => {
       const drawn = lastViewRef.current;
       if (!Number.isFinite(drawn.zoom) || drawn.zoom <= 0) return;
@@ -688,9 +594,7 @@ export function SignalField() {
     };
     const renderOnce = () => {
       if (!enabledRef.current) {
-        // Wipe any last-drawn frame once when the feature is switched off,
-        // then idle - the canvas stays mounted (see this effect's comment),
-        // so without this the last plume would freeze on screen.
+        // On disable, clear once so the last plume doesn't freeze.
         if (!idleRef.current) {
           clearToBackground(glState.gl);
           idleRef.current = true;
@@ -701,18 +605,14 @@ export function SignalField() {
       const { cssWidth, cssHeight, bufferWidth, bufferHeight } = sizeRef.current;
       if (cssWidth <= 0 || cssHeight <= 0 || bufferWidth <= 0) return;
 
-      // The view transform is read straight off React Flow's store, the same
-      // value the viewport DOM was just given, so the field cannot trail the
-      // wires by a React render. A moved view draws at the looser
-      // MOVING_RENDER_INTERVAL_MS cap and is held in place by CSS between
-      // draws; a still view draws at MIN_RENDER_INTERVAL_MS and also waits
-      // for a beat the other layers share, see UNSYNCED_FALLBACK_INTERVALS.
+      // Read React Flow's store directly, never lagging a render.
+      // Moving views use the looser cap plus CSS hold.
+      // Still views also wait for a shared beat.
       const [panX, panY, zoom] = flow.getState().transform;
       const lastView = lastViewRef.current;
       const viewMoved = panX !== lastView.x || panY !== lastView.y || zoom !== lastView.zoom;
       const nowMs = performance.now();
-      // Read per beat, not per draw: a publish from an earlier beat must not
-      // let a later beat that nothing else painted on through.
+      // Per beat, not per draw: stale publishes must not count.
       const synced = published || beatDrew();
       published = false;
       if (!forceDrawRef.current) {
@@ -727,7 +627,7 @@ export function SignalField() {
           if (!synced && sinceMs < settings.minIntervalMs * UNSYNCED_FALLBACK_INTERVALS) return;
         }
       }
-      // From here the canvas is redrawn (or cleared) for the current view.
+      // Past here the canvas is redrawn or cleared.
       releaseHeldView();
       forceDrawRef.current = false;
       lastRenderMsRef.current = nowMs;
@@ -747,9 +647,8 @@ export function SignalField() {
         const emissionDecay = Math.exp(-dt / DYE_TRAILING_TIME_CONSTANT_SECONDS);
         const speedDecay = Math.exp(-dt / DYE_SPEED_TIME_CONSTANT_SECONDS);
 
-        // Flow space -> field buffer pixels (y up, like gl_FragCoord). The
-        // shader inverts exactly this with uPan/uZoom/uScale/uBufferSize, so
-        // the bins and the plume stay pixel-locked at every zoom.
+        // Flow space to buffer pixels, y up like gl_FragCoord.
+        // The shader inverts exactly this mapping.
         const scaleX = bufferWidth / cssWidth;
         const scaleY = bufferHeight / cssHeight;
         const reachScale = zoom * Math.max(scaleX, scaleY);
@@ -780,8 +679,7 @@ export function SignalField() {
 
           const edgeSeed = edgeHashSeedFor(seg.edgeId);
           const emitting = emissionStrength > DYE_EMISSION_EPSILON;
-          // The shader's own plume half-width for this emission, plus the
-          // guard band, in buffer pixels.
+          // Plume half-width plus guard band, in buffer pixels.
           const reachPx = (Math.max(emissionStrength * HALO_RADIUS_FLOW_UNITS, 1.5) + DYE_HALO_SLACK) * reachScale;
 
           for (let i = 0; i < segmentsInEdge; i++) {
@@ -808,11 +706,8 @@ export function SignalField() {
 
         const { gl, program, uniforms, segmentTexture, headerTexture, listTexture, vertexBuffer } = glState;
 
-        // Nothing can be visible when no segment survived the cap or every
-        // one has decayed to the shader's own emission cutoff: the fragment
-        // pass would output vec4(0) for every pixel. Clear the canvas once
-        // and stop issuing draws until activity returns, so a stopped
-        // project costs no GPU at all.
+        // Nothing visible: clear once and stop drawing.
+        // A stopped project then costs no GPU.
         if (segmentCount === 0 || maxEmission <= DYE_EMISSION_EPSILON) {
           if (!idleRef.current) {
             clearToBackground(gl);
@@ -879,19 +774,12 @@ export function SignalField() {
       glState.gl.deleteTexture(glState.listTexture);
       glStateRef.current = null;
     };
-    // Deliberately empty deps beyond mount: this effect owns the GL
-    // context and the animation loop for the component's whole lifetime.
-    // Everything the loop needs per-frame is read through refs (updated by
-    // the other effects/hooks above) rather than through closures over
-    // props/state that would otherwise force this to re-run.
+    // Empty deps: this effect owns GL context and loop.
+    // Per-frame values come through refs.
   }, []);
 
-  // The CSS background is the same colour the buffer clears to. It is what
-  // shows when WebGL is unavailable or the context is lost, so the window
-  // never goes transparent or black there. <Background> draws the dots above.
-  // The wrapper stays put while holdViewWithCss moves the canvas during a pan,
-  // so a strip the canvas uncovers shows the same empty-field colour rather
-  // than React Flow's own, lighter pane background.
+  // CSS background matches the clear color.
+  // It shows on WebGL failure, context loss, or pan strips.
   return (
     <div
       style={{

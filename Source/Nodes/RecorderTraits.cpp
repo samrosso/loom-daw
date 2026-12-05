@@ -8,15 +8,8 @@ namespace loom
 
 namespace
 {
-// A "capture this signal path to a WAV file" utility — see
-// RecorderProcessor.h. Stereo Audio In -> Audio Out, a passthrough
-// tap (not a sink) so other nodes can still chain off Audio Out.
-// Arm/Monitor are stepped bools; Input Gain is continuous and only
-// affects what's captured to disk, never Audio Out (see the
-// processor's own "Monitor vs. Input Gain" DESIGN NOTE); Bit Depth
-// is a 3-way stepped choice (16/24/32-bit float, matching
-// juce::WavAudioFormat's supported PCM/float depths), read once at
-// the start of each take rather than live-switchable mid-recording.
+// Passthrough, so others can chain off Audio Out.
+// Bit Depth is read once per take.
 void buildRecorder (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -27,8 +20,7 @@ void buildRecorder (NodeDescriptor& d)
     d.params.push_back ({ RecorderProcessor::bitDepthParamId, "Bit Depth", 0.0f, { 0.0f, 2.0f }, true, std::nullopt, true });
 }
 
-// Passive readout only: record start/stop side effects live in
-// ProjectController's play()/stop()/setParam(), never in a poll.
+// Passive: record side effects live in ProjectController.
 void pollRecorder (const NodePollContext& ctx)
 {
     if (auto* recorder = dynamic_cast<RecorderProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

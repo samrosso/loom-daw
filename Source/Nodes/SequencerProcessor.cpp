@@ -14,9 +14,7 @@ namespace
 constexpr uint32_t chanceStream = 0xa4093822u;
 constexpr uint32_t directionStream = 0x5bd1e995u;
 
-// The anchor joins a hash stream, so each Trigger or One-Shot re-arm rolls
-// fresh instead of replaying pass 0's rolls every time. 960 ticks per beat
-// is far finer than any two distinct anchors can be.
+// The anchor joins the stream, so re-arms roll fresh.
 uint32_t anchoredStream (uint32_t base, double anchorPpq) noexcept
 {
     const auto anchorTicks = static_cast<uint64_t> (std::llround (anchorPpq * 960.0));
@@ -24,9 +22,8 @@ uint32_t anchoredStream (uint32_t base, double anchorPpq) noexcept
                                      ^ seededhash::mix32 (static_cast<uint32_t> (anchorTicks >> 32)));
 }
 
-// Sequencer Scale choice -> ScaleFitProcessor::Scale value, -1 = Off.
-// ScaleFit's Custom (11) is left out: it needs a note mask this node has
-// no control for.
+// Scale choice to ScaleFit value, -1 = Off.
+// Custom is skipped: no mask control here.
 constexpr int scaleChoiceTable[SequencerProcessor::numScaleChoices] = {
     -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21
 };
@@ -76,8 +73,7 @@ int SequencerProcessor::sourceStep (Direction dir, int slot, int64_t pass, int n
 
         case Direction::pingPong:
         {
-            // One cycle is up then down without repeating either end:
-            // 0 1 2 3 2 1 | 0 1 2 3 2 1 for four steps.
+            // Ping-Pong never repeats either end.
             const int64_t period = 2 * (int64_t) numSlots - 2;
             const auto g = (int) positiveMod (pass * numSlots + slot, period);
             return g < numSlots ? g : (int) period - g;
@@ -114,7 +110,7 @@ bool SequencerProcessor::conditionPlays (int condition, int64_t pass, int64_t fi
 }
 
 SequencerProcessor::SequencerProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see this class's header comment
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
 }
 
@@ -125,10 +121,7 @@ void SequencerProcessor::prepareToPlay (double sampleRate, int)
     soundingNoteIndex = -1;
     soundingHit = -1;
 
-    // This node only ever sounds one voice at a time (see
-    // soundingNoteIndex's own comment), so a block can carry at most one
-    // steal (off+on) per hit plus a handful of note events - generous
-    // headroom even at four ratchet hits per step.
+    // Generous headroom, even at four ratchets.
     scratchOutput.ensureSize (8192);
 }
 
@@ -170,37 +163,20 @@ void SequencerProcessor::setPattern (const std::vector<MidiNoteDescriptor>& note
     for (int i = 0; i < target.count; ++i)
         target.notes[(size_t) i] = notes[(size_t) i];
 
-    // Guards processBlock()'s std::fmod below against a zero/negative
-    // length - a malformed call (e.g. a stale UI value) shouldn't be able to
-    // divide by zero on the audio thread.
+    // Guards std::fmod against zero or negative length.
     target.lengthBeats = juce::jmax (0.0625, lengthBeats);
 
     patterns.publish();
 }
 
-// DESIGN NOTE, Trigger and Loop-versus-One-Shot windowing: triggerAnchorPpq
-// is the single source of truth for "where in the pattern are we" - every
-// position calculation below reads `ppq - triggerAnchorPpq` rather than raw
-// ppq. It only ever moves in two places: (1) a Note On on the Trigger port,
-// snapped to that note's own sample-accurate ppq position, regardless of
-// Loop/One-Shot mode; (2) a stopped-to-playing transport transition while
-// One-Shot is checked, snapped to this block's own start. Loop mode's
-// windowing (the existing two-window wraparound split, now anchor-
-// adjusted) and One-Shot mode's windowing (a new single non-wrapping
-// window, silent once beatsSincePass reaches the pattern's own length) are
-// two genuinely separate branches below, NOT one shared formula - a
-// one-shot pass never needs the wraparound split at all, since it never
-// loops. Both branches feed the same per-window slot walk, chronological
-// sort and ownership walk afterward.
+// DESIGN NOTE, Trigger and Loop-versus-One-Shot windowing:
+// positions are measured from triggerAnchorPpq.
+// Loop wraps in two windows; One-Shot never wraps.
 void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiOut)
 {
     buffer.clear();
 
-    // Trigger pass: scan for an incoming Note On before anything clears the
-    // shared buffer. Any Note On fires it regardless of pitch/channel,
-    // matching Lfo/Envelope/CurveLfo's own pitch-agnostic Retrigger
-    // convention - Sequencer has exactly one MIDI input port, so nothing in
-    // this buffer can come from anywhere else.
+    // Scan for a trigger before the buffer clears.
     bool triggerFired = false;
     int triggerSampleOffset = 0;
     for (const auto metadata : midiOut)
@@ -208,7 +184,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (metadata.getMessage().isNoteOn())
         {
             triggerFired = true;
-            triggerSampleOffset = metadata.samplePosition;   // last one wins if several arrive
+            triggerSampleOffset = metadata.samplePosition;   // last one wins
         }
     }
 
@@ -220,7 +196,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     if (! position.hasValue())
     {
         liveStep.store (-1, std::memory_order_relaxed);
-        return;   // no host position available - stay silent rather than guess
+        return;   // no host position: stay silent
     }
 
     const auto ppqOpt = position->getPpqPosition();
@@ -235,28 +211,15 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const bool isOneShot = oneShot.load (std::memory_order_relaxed) != 0;
     const bool jumped = jumpDetector.update (position, buffer.getNumSamples());
 
-    // Transport-start pass: re-arms a One-Shot instance for exactly one
-    // fresh pass, anchored at this block's own start. Deliberately does
-    // NOT fire when One-Shot is unchecked, which is what keeps default
-    // loop behavior untouched for every project that doesn't use this
-    // feature. If a trigger ALSO fires in this same block, its own
-    // sample-accurate anchor (below) is applied after this coarser one, so
-    // it wins.
-    //
-    // DESIGN NOTE, arrangement panel held-state audit: a seek or loop wrap
-    // re-arms One-Shot exactly like a fresh Play. Left alone, a backward
-    // jump past the anchor made beatsSincePass negative and the pass
-    // silently waited for the clock to catch up with the old anchor.
+    // Transport start re-arms One-Shot only.
+    // A same-block trigger anchor wins later.
+    // DESIGN NOTE, arrangement panel held-state audit:
+    // seeks and loop wraps re-arm too.
     const bool restarted = (! wasPlayingLastBlock || jumped) && isPlayingNow;
     if (restarted && isOneShot)
         triggerAnchorPpq = *ppqOpt;
 
-    // Bug fix: leaving One-Shot mode drops any anchor a trigger or the
-    // transport-start re-arm above left behind - see this class's own
-    // top-of-file DESIGN NOTE. Without this, Loop mode's own
-    // fmod(ppq - triggerAnchorPpq, lengthBeats) below stays phase-shifted
-    // by that stale value forever, since nothing else ever moves the
-    // anchor back toward 0.
+    // Leaving One-Shot drops its anchor, see the header.
     const bool leftOneShot = wasOneShotLastBlock && ! isOneShot;
     if (leftOneShot)
         triggerAnchorPpq = 0.0;
@@ -280,8 +243,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     if (patternChanged || releaseOnNextBlock)
     {
-        // Live pattern edits, see the header's DESIGN NOTE: find the
-        // sounding step in the new pattern by its startBeat.
+        // Live pattern edits: find the sounding step again.
         int keptIndex = -1;
         if (! releaseOnNextBlock && soundingHit != -1
             && std::abs (pattern.lengthBeats - lastPatternLengthBeats) < 1.0e-9)
@@ -310,9 +272,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
     lastPatternLengthBeats = pattern.lengthBeats;
 
-    // Held-state audit, see the One-Shot re-arm above: the sounding step's
-    // note-off sits in the skipped part of the timeline, so close it now
-    // rather than letting it ring until the next step happens to steal it.
+    // The note-off may be skipped by a jump.
     if (jumped)
         releaseVoice (midiOut, 0);
 
@@ -321,9 +281,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     if (! isPlayingNow)
     {
-        // A trigger arriving while stopped is ignored outright - see this
-        // class's own top-of-file DESIGN NOTE - so triggerFired is never
-        // consulted in this branch, same as before this feature existed.
+        // Triggers are ignored while stopped.
         releaseVoice (midiOut, 0);
     }
     else
@@ -332,10 +290,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const double blockBeats = static_cast<double> (numSamples) / samplesPerBeat;
         const double lengthBeats = pattern.lengthBeats;
 
-        // Trigger pass: cuts whatever's sounding and restarts the pattern
-        // at its OWN sample, in both Loop and One-Shot mode. Applied before
-        // this block's own windows are computed below, so the rest of this
-        // block's scheduling already runs against the new anchor.
+        // Applied before windows, so they use the new anchor.
         if (triggerFired)
         {
             releaseVoice (midiOut, triggerSampleOffset);
@@ -347,20 +302,13 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const double stepBeats = beatsPerDivision[(size_t) rateIndex];
         const double decayOffsetBeats = (double) decayModOffset.load (std::memory_order_relaxed) * stepBeats;
 
-        // Bug fix, mod offsets pushing a step past its own range: the
-        // effective gate (step Decay + Decay Mod) is clamped to
-        // [minGateFraction of one step, the whole pattern length]. Below the
-        // floor, a zero-length gate put its note-off on the same sample as
-        // its note-on, the sort placed the off first, and the step hung on
-        // until the next step stole it. Above the pattern length, the
-        // single wrap below could never bring the end back into range, so
-        // the note-off never fired at all. minGateFraction matches the
-        // floor sequencerEdit.ts's Decay row already applies.
+        // Clamp the gate. Zero length would hang it.
+        // Over-long would never send note-off.
+        // Matches sequencerEdit.ts's Decay floor.
         constexpr double minGateFraction = 0.01;
         const double minGateBeats = juce::jmin (minGateFraction * stepBeats, lengthBeats);
 
-        // Under a tempo map the span comes from the transport's own
-        // ppqAtSample() instead, the same telescoping (BlockPpq.h).
+        // Tempo maps use ppqAtSample(), see BlockPpq.h.
         const auto samplesOpt = position->getTimeInSamples();
         const auto mapped = tempoMapBlockPpq (playHead, *position, numSamples);
         const double blockSpanBeats = mapped ? mapped->end - mapped->start
@@ -369,8 +317,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
               - (static_cast<double> (*samplesOpt) / currentSampleRate * (*bpmOpt) / 60.0)
             : blockBeats;
 
-        // Shared pitch for this block; each step adds its own stored
-        // offset at note-on time below (step pitch pass), then Scale snaps.
+        // Shared pitch; steps add offsets, then Scale snaps.
         const int keyNow = key.load (std::memory_order_relaxed);
         const int pitchBase = fixedPitch + keyNow + octave.load (std::memory_order_relaxed) * 12;
         const int pitchModSemis = juce::jlimit (minStepPitchOffset, maxStepPitchOffset,
@@ -382,14 +329,10 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const double swingBeats = (double) swing.load (std::memory_order_relaxed) * 0.5 * stepBeats;
         const auto dir = static_cast<Direction> (juce::jlimit (0, numDirections - 1, direction.load (std::memory_order_relaxed)));
 
-        // Groove DESIGN NOTE: the time slots of one pass. Every note below
-        // the pattern length lands in one, so Forward plays exactly the
-        // notes it always did.
+        // Groove DESIGN NOTE: one pass's time slots.
         const int numSlots = juce::jlimit (1, maxSlots, (int) std::ceil (lengthBeats / stepBeats - 1.0e-9));
 
-        // Each slot's notes, as a chain through the snapshot (a step is
-        // normally one note; a malformed pattern with two on one step
-        // still plays both, as before).
+        // Chains each slot's notes through the snapshot.
         std::array<int16_t, maxSlots> firstNote;
         firstNote.fill (-1);
         std::array<int16_t, PatternSnapshot::maxNotes> nextNote;
@@ -402,39 +345,28 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             firstNote[(size_t) idx] = (int16_t) i;
         }
 
-        // `pass` counts whole pattern passes since the anchor, for Chance,
-        // Condition and Direction.
+        // `pass` counts passes since the anchor.
         struct Window { double beatStart, beatEnd; int sampleOffset; int64_t pass; };
         std::array<Window, 2> windows;
         int numWindows = 0;
 
-        // >= 0 only when a One-Shot pass's own end got clamped into this
-        // block (i.e. the pass finishes partway through it) - the sample
-        // offset (within this block) to force a note-off at, after the
-        // ownership walk below, if something is still sounding at that
-        // point.
+        // Set when a One-Shot pass ends mid-block.
         int oneShotForcedOffSample = -1;
 
-        // Pattern-relative position at this block's start, for the kept-
-        // voice gate re-check and the step LED below.
+        // Block-start position, for gate re-check and LED.
         double passPosition = 0.0;
         bool passRunning = true;
 
         if (isOneShot)
         {
-            // Deliberately NOT clamped to >= 0: a same-block trigger
-            // legitimately makes this negative for the part of the block
-            // before the trigger sample, and the per-window offset
-            // arithmetic below already resolves that on its own.
+            // Not clamped: same-block triggers make it negative.
             const double beatsSincePass = *ppqOpt - triggerAnchorPpq;
             passPosition = beatsSincePass;
             firstPass = 0;   // every One-Shot pass is pass 0, a first pass
 
             if (beatsSincePass >= lengthBeats)
             {
-                // The pass already finished - release and schedule nothing
-                // else this block, same unconditional-cleanup idiom as the
-                // stopped-transport branch above.
+                // Pass finished: release and schedule nothing.
                 releaseVoice (midiOut, 0);
                 passRunning = false;
             }
@@ -456,15 +388,10 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 blockStartBeat += lengthBeats;
             passPosition = blockStartBeat;
 
-            // Rounded from the same fmod result, so the pass number can
-            // never disagree with blockStartBeat at a pass boundary.
+            // Same fmod result, so pass number never disagrees.
             const auto pass = static_cast<int64_t> (std::llround ((sinceAnchor - blockStartBeat) / lengthBeats));
 
-            // Bug fix, First and Not first: they counted from the anchor,
-            // which Loop mode leaves at song beat 0, so starting playback
-            // anywhere past the first pass never played a First step. The
-            // first pass is now the one playback starts in (Play, a seek, a
-            // loop wrap); a Trigger moves the anchor, so its pass 0.
+            // First means the pass playback started in.
             if (triggerFired)
                 firstPass = 0;
             else if (restarted || leftOneShot)
@@ -489,8 +416,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                                  win.sampleOffset + static_cast<int> (std::lround ((beat - win.beatStart) * samplesPerBeat)));
         };
 
-        // Each hit's gate: the step's Decay plus Decay Mod, clamped, split
-        // across its ratchet hits.
+        // Each ratchet hit's share of the gate.
         const auto hitGateFor = [&] (const MidiNoteDescriptor& note)
         {
             const int ratchet = juce::jlimit (1, maxRatchet, note.ratchet);
@@ -498,9 +424,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             return juce::jmax (minGateBeats, gate / ratchet);
         };
 
-        // Live pattern edits, see the header's DESIGN NOTE: a kept voice
-        // takes its step's NEW gate, measured from where its hit started.
-        // In Loop mode a gate may have started in the previous pass.
+        // Live edits: a kept voice takes the new gate.
         if (recheckSoundingGate && soundingHit != -1 && soundingTied && pattern.notes[(size_t) soundingNoteIndex].link == 1)
         {
             // A tied voice still tied keeps its hand-over end.
@@ -522,8 +446,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         int numEvents = 0;
         const int capacity = static_cast<int> (events.size());
 
-        // The voice carried in from an earlier block ends here if its
-        // locked end falls in one of this block's windows.
+        // End a carried voice if it falls in a window.
         if (soundingHit != -1)
         {
             const double end = soundingEnd >= lengthBeats ? soundingEnd - lengthBeats : soundingEnd;
@@ -545,9 +468,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             for (int slot = 0; slot < numSlots; ++slot)
             {
                 const double slotStart = slot * stepBeats;
-                // A slot's hits all start inside [slotStart, slotStart + one
-                // step), give or take a sub-grid note offset: skip the slot
-                // when it cannot reach this window.
+                // Skip slots that cannot reach this window.
                 if (slotStart >= win.beatEnd || slotStart + 2.0 * stepBeats <= win.beatStart)
                     continue;
 
@@ -560,16 +481,11 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
                     const float velocity = juce::jlimit (0.0f, 1.0f, note.velocity + velocityOffset);
 
-                    // Bug fix: a velocity that quantizes to MIDI 0 (Velocity
-                    // Mod pulled below the step's own value) used to emit a
-                    // velocity-0 note-on, which every receiver reads as a
-                    // note-off. Such a step is a rest, like a disabled step.
+                    // MIDI velocity 0 reads as note-off: rest.
                     if (juce::MidiMessage::floatValueToMidiByte (velocity) == 0)
                         continue;
 
-                    // The note's own offset from its step's grid line: 0 for
-                    // every step the UI writes, kept so an off-grid note
-                    // still plays exactly where it sits.
+                    // Off-grid notes keep their offset.
                     const double inStep = note.startBeat - step * stepBeats;
                     const int ratchet = juce::jlimit (1, maxRatchet, note.ratchet);
                     const double firstHit = slotStart + inStep + delay;
@@ -582,9 +498,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                         if (start < win.beatStart || start >= win.beatEnd)
                             continue;
 
-                        // Condition, then Chance: both only rolled for a hit
-                        // that starts in this window, and both pure, so a
-                        // ratchet's later hits in a later block agree.
+                        // Pure rolls, so later ratchet hits agree.
                         if (! conditionPlays (note.condition, win.pass, firstPass)
                             || ! stepPlays (juce::jlimit (0.0f, 1.0f, note.chance + chanceOffset), seedValue,
                                             slot, win.pass, triggerAnchorPpq))
@@ -601,9 +515,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                         notePitch = juce::jlimit (0, 127, notePitch);
 
                         const int hit = slot * maxRatchet + r;
-                        // Tie: the last hit holds a hair past the next slot's
-                        // start, so that slot's note-on finds it sounding and
-                        // hands over legato (the walk below).
+                        // Tie holds just past the next slot start.
                         const bool tied = note.link == 1 && r == ratchet - 1;
                         double end = start + gate;
                         if (tied)
@@ -616,8 +528,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                         events[(size_t) numEvents++] = { offsetIn (win, start), true, velocity, i, hit, notePitch, start, end,
                                                          tied };
 
-                        // Its own note-off, when it lands in this block: the
-                        // same window, or past the loop point the next one.
+                        // Own note-off, possibly in the next window.
                         const int offWindow = end >= lengthBeats ? w + 1 : w;
                         const double wrappedEnd = end >= lengthBeats ? end - lengthBeats : end;
                         if (offWindow < numWindows)
@@ -631,9 +542,8 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             }
         }
 
-        // Chronological, a note-off before a note-on on the same sample.
-        // Insertion sort: stable, allocation-free, and a block holds a
-        // handful of events.
+        // Off before on at the same sample.
+        // Insertion sort: stable, allocation-free.
         for (int a = 1; a < numEvents; ++a)
         {
             const auto e = events[(size_t) a];
@@ -660,9 +570,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             {
                 if (soundingHit != -1 && soundingTied)
                 {
-                    // Tie hand-over, see the beyond-MIDI DESIGN NOTE: the
-                    // same pitch keeps the voice and sends nothing; another
-                    // pitch overlaps, new note-on first.
+                    // Tie hand-over: same pitch sends nothing.
                     if (e.pitch != currentPitch)
                     {
                         scratchOutput.addEvent (juce::MidiMessage::noteOn (1, e.pitch, e.velocity), e.sampleOffset);
@@ -671,11 +579,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 }
                 else
                 {
-                    // Any still-sounding voice is closed before a new
-                    // note-on, including the SAME step re-firing at the same
-                    // pitch (a gate as long as the whole pattern, via Decay
-                    // Mod). Skipping that case stacked a second note-on with
-                    // no note-off, leaving a stuck voice downstream.
+                    // Close even the same step, else voices stick.
                     releaseVoice (scratchOutput, e.sampleOffset);
                     scratchOutput.addEvent (juce::MidiMessage::noteOn (1, e.pitch, e.velocity), e.sampleOffset);
                 }
@@ -693,11 +597,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             }
         }
 
-        // One-Shot pass ending partway through this block: whatever's still
-        // sounding at the pattern's own length boundary gets its own
-        // note-off here, after the walk, so it's never left hanging into
-        // silence - only if genuinely still sounding (the walk above may
-        // have already closed it via its own decay).
+        // Close anything still sounding at One-Shot's end.
         if (oneShotForcedOffSample >= 0)
             releaseVoice (scratchOutput, oneShotForcedOffSample);
 
@@ -714,10 +614,7 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     // Resolved above, or moot: stop, a jump and a trigger all cut the voice.
     recheckSoundingGate = false;
 
-    // UI playhead feed: published unconditionally, after every path above
-    // that can move triggerAnchorPpq this block (transport-start re-arm,
-    // the One-Shot-to-Loop reset, a trigger's own sample-accurate anchor) -
-    // see getLiveAnchorPpq()'s own comment.
+    // Published after every path that moves the anchor.
     liveAnchorPpq.store (triggerAnchorPpq, std::memory_order_relaxed);
     liveStep.store (stepNow, std::memory_order_relaxed);
 }

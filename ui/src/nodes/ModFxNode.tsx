@@ -1,17 +1,9 @@
 /**
- * Phaser, Flanger and Chorus: the generic device layout plus one dependent
- * row. Rate is two params server-side, a Hz knob and a tempo-synced beat
- * length, shown in one slot that swaps with Sync, the same swap as
- * NoiseNode.tsx and LfoNode.tsx. Everything else is a plain ParamKnob.
- *
- * Param ids are PhaserProcessor.h's / FlangerProcessor.h's /
- * ChorusProcessor.h's constexpr ids, hand-synced (no shared schema, see
- * AGENTS.md's ui/src/types.ts gotcha). Phaser and Flanger put Sync at 1,
- * the Hz Rate at 2 and the synced Rate at 3, then the rest in display
- * order. Chorus kept its M11 ids 1..4 (Rate, Depth, Feedback, Mix) and
- * appended Sync, synced Rate, Delay and Stereo as 5..8, so its layout names
- * the ids and the knob order explicitly. A Chorus migrated from an old
- * project lists its params in that saved order, which `order` also fixes.
+ * Phaser, Flanger and Chorus nodes.
+ * Rate swaps Hz knob and beat length on Sync.
+ * Chorus appended ids 5..8, so it names `order`.
+ * `order` also fixes migrated old projects.
+ * Param ids are hand-synced with the processors.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -24,7 +16,7 @@ interface ModFxLayout {
   sync: number;
   rateHz: number;
   rateBeats: number;
-  /** Knob order after the Rate slot. Unlisted params follow in descriptor order. */
+  /** Knob order after Rate; unlisted follow. */
   order?: number[];
 }
 
@@ -33,7 +25,7 @@ const SIBLING_IDS = { sync: 1, rateHz: 2, rateBeats: 3 };
 const LAYOUTS: Record<string, ModFxLayout> = {
   phaser: { title: "Phaser", ...SIBLING_IDS },
   flanger: { title: "Flanger", ...SIBLING_IDS },
-  // Depth 2, Delay 7, Feedback 3, Stereo 8, Mix 4: Flanger's order.
+  // Flanger's order: Depth, Delay, Feedback, Stereo, Mix.
   chorus: { title: "Chorus", sync: 5, rateHz: 1, rateBeats: 6, order: [2, 7, 3, 8, 4] },
 };
 

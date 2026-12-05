@@ -8,11 +8,9 @@ namespace loom
 
 namespace
 {
-// MIDI-in, MIDI-out arpeggiator — see ArpeggiatorProcessor.h. Mode,
-// Rate, Feel, Octaves and Latch are stepped; their ranges follow
-// the processor's own enums/tables, which ui/src/nodes/
-// arpeggiatorShared.ts's label lists must match in order. Gate and
-// Swing are plain continuous knobs, so they can be modulated.
+// Stepped ranges follow the processor's enums.
+// arpeggiatorShared.ts labels must match their order.
+// Gate and Swing are continuous, so modulatable.
 void buildArpeggiator (NodeDescriptor& d)
 {
     using Arp = ArpeggiatorProcessor;

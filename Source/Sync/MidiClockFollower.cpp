@@ -53,7 +53,7 @@ void MidiClockFollower::handle (const MidiClockEvent& event) noexcept
 
 void MidiClockFollower::addPulseTime (double time) noexcept
 {
-    // A gap this long is a new clock, not a slow one: restart the fit.
+    // A gap this long means a new clock: refit.
     if (lastPulseTime >= 0.0 && (time - lastPulseTime > timeoutSeconds || time < lastPulseTime))
         count = 0;
 
@@ -73,8 +73,7 @@ void MidiClockFollower::refit() noexcept
         return;
     }
 
-    // x = 0..count-1 oldest first, y = time relative to the oldest stamp so
-    // the sums stay small. Closed-form mean and variance of x.
+    // x is oldest first. Times are relative, keeping sums small.
     const int oldest = (head - count + windowPulses) % windowPulses;
     const double origin = times[(size_t) oldest];
     const double n = (double) count;
@@ -112,7 +111,7 @@ double MidiClockFollower::firstPulseDueAt() const noexcept
     if (! running || ! awaitingFirstPulse || ! hasTempo())
         return -1.0;
 
-    // The pulse grid the fit predicts, first point at or after the Start.
+    // First predicted pulse at or after Start.
     const double last = fittedLastPulseTime();
     const double steps = std::ceil ((startTime - last) / slope - 1.0e-6);
     return last + slope * std::max (1.0, steps);
@@ -128,8 +127,7 @@ double MidiClockFollower::beatAt (double time) const noexcept
     if (awaitingFirstPulse)
         return position + (time - firstPulseDueAt()) * beatsPerSecond;
 
-    // No further than the timeout past the last pulse: a clock that went
-    // quiet must not keep moving the master on its own.
+    // Capped at the timeout, so a quiet clock stops advancing.
     const double since = std::min (time - fittedLastPulseTime(), timeoutSeconds);
     return position + since * beatsPerSecond;
 }

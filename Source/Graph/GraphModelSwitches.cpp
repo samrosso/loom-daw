@@ -1,5 +1,4 @@
-// MIDI Switch and Audio Switch nodes: their inputs, schedules and
-// queued picks.
+// MIDI Switch and Audio Switch inputs and schedules.
 
 #include "GraphModelInternal.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -27,9 +26,7 @@ void GraphModel::republishMidiSwitchSchedule (NodeId id)
     if (midiSwitch == nullptr)
         return;
 
-    // Same Mode/Grid re-derivation addLiveNode's own MidiSwitch restore path
-    // uses — see midiSwitchGridFractionFromParams's own comment for the
-    // grid-fraction contract.
+    // Same Mode/Grid derivation as addLiveNode's restore path.
     MidiSwitchMode mode = MidiSwitchMode::Manual;
     for (const auto& param : it->second.params)
         if (param.id == MidiSwitchOutputProcessor::modeParamId)
@@ -55,11 +52,11 @@ std::optional<PortDescriptor> GraphModel::addMidiSwitchInput (NodeId id)
     auto& desc = it->second;
 
     int inputCount = 0;
-    std::array<bool, MidiSwitchState::maxInputs + 1> used {};   // 1-based, [0] unused
+    std::array<bool, MidiSwitchState::maxInputs + 1> used {};   // 1-based, [0] unused.
     for (const auto& p : desc.ports)
     {
         if (! isSwitchableMidiSwitchInputPort (p))
-            continue;   // excludes the fixed "Trigger In" port too, not just direction/kind
+            continue;   // also excludes the fixed "Trigger In".
 
         ++inputCount;
         const auto idx = static_cast<int> (p.id);
@@ -74,10 +71,7 @@ std::optional<PortDescriptor> GraphModel::addMidiSwitchInput (NodeId id)
         return std::nullopt;
     }
 
-    // Lowest free id, scanning only the node's OTHER Midi-In ports (not its
-    // fixed "MIDI Out" port, which lives in the same node-wide id space but
-    // a different direction — see this method's own doc comment in
-    // GraphModel.h for why that's safe and deliberate).
+    // Lowest free id among Midi-In ports only.
     int newId = 0;
     for (int candidate = 1; candidate <= MidiSwitchState::maxInputs; ++candidate)
     {
@@ -89,22 +83,15 @@ std::optional<PortDescriptor> GraphModel::addMidiSwitchInput (NodeId id)
     }
 
     if (newId == 0)
-        return std::nullopt;   // defensive only - inputCount < maxInputs above already guarantees a free id exists
+        return std::nullopt;   // defensive: a free id is guaranteed.
 
     const PortDescriptor newPort { (PortId) newId, "MIDI In " + juce::String (inputCount + 1),
                                     PortKind::Midi, PortDirection::In, 0 };
     desc.ports.push_back (newPort);
 
-    // Unlike Mixer's audio channels (pre-allocated at max width from
-    // construction — MixerProcessor's own class comment), MIDI has no
-    // "always-there but unconnected" concept: a genuinely new live node
-    // must be constructed and registered here, while the graph may already
-    // be running — the same "mutate the live graph safely while
-    // processBlock() may be running on another thread" contract every
-    // other connect()/disconnect() call already relies on. The output
-    // processor's own shared_ptr is reused (not a fresh MidiSwitchState) so
-    // the new input joins the same shared coordination state every other
-    // input on this node already uses.
+    // MIDI inputs need a new live node.
+    // Safe while processBlock() runs.
+    // Reuse the output node's shared state.
     if (auto* outputNode = graph.getNodeForId (toGraphNodeId (id)))
     {
         if (auto* midiSwitch = dynamic_cast<MidiSwitchOutputProcessor*> (outputNode->getProcessor()))
@@ -114,20 +101,13 @@ std::optional<PortDescriptor> GraphModel::addMidiSwitchInput (NodeId id)
             graph.addNode (std::make_unique<MidiSwitchInputProcessor> (midiSwitch->getSharedState(), slotIndex),
                            inputGraphId);
 
-            // Same eventless ordering connection addLiveMidiSwitchNode
-            // wires for every input added at construction time — see
-            // MidiSwitchOutputProcessor::acceptsMidi()'s own comment for
-            // why this is required, not optional, even though no real
-            // MIDI event ever actually flows across it.
+            // Required eventless ordering connection, see acceptsMidi().
             graph.addConnection ({ { inputGraphId, juce::AudioProcessorGraph::midiChannelIndex },
                                     { outputNode->nodeID, juce::AudioProcessorGraph::midiChannelIndex } });
         }
     }
 
-    // The live schedule's own inputPorts list is what resolveNextInput/
-    // queueMidiSwitchInput actually check against — without this, the new
-    // input would sit in the descriptor but never be selectable until some
-    // unrelated edit (e.g. a Mode change) happened to republish it.
+    // Republish, else the new input isn't selectable.
     republishMidiSwitchSchedule (id);
 
     return newPort;
@@ -146,7 +126,7 @@ bool GraphModel::removeMidiSwitchInput (NodeId id, PortId portId)
     for (const auto& p : desc.ports)
     {
         if (! isSwitchableMidiSwitchInputPort (p))
-            continue;   // excludes the fixed "Trigger In" port too - it's never removable
+            continue;   // "Trigger In" is never removable.
 
         ++inputCount;
         if (p.id == portId)
@@ -173,12 +153,8 @@ bool GraphModel::removeMidiSwitchInput (NodeId id, PortId portId)
         if (! (p.kind == PortKind::Midi && p.direction == PortDirection::In && p.id == portId))
             newPorts.push_back (p);
 
-    // Display names only ("MIDI In 1".."MIDI In N", in port-list order) —
-    // ids themselves are untouched, so no live node needs rebuilding for a
-    // survivor. See this method's own doc comment in GraphModel.h. The fixed
-    // "Trigger In" port keeps its own name, it's not part of this numbering.
-    // A name the user gave (renameSwitchInput) is kept; only default
-    // "MIDI In N" names follow the new position.
+    // Renumber default display names only, not ids.
+    // User-given names are kept.
     int ordinal = 1;
     for (auto& p : newPorts)
     {
@@ -189,10 +165,7 @@ bool GraphModel::removeMidiSwitchInput (NodeId id, PortId portId)
         ++ordinal;
     }
 
-    // Not just cosmetic cleanup - MidiSwitchOutputProcessor::resolveNextInput
-    // picks directly off these arrays with no cross-check against which
-    // inputs still exist, so a stale entry could resolve to a port whose
-    // live node is about to be torn down below.
+    // Prune: resolveNextInput never checks inputs exist.
     auto& rotation = desc.midiSwitchRotation;
     rotation.erase (std::remove_if (rotation.begin(), rotation.end(),
                                     [portId] (const auto& step) { return step.inputPort == portId; }),
@@ -206,13 +179,9 @@ bool GraphModel::removeMidiSwitchInput (NodeId id, PortId portId)
     if (desc.midiSwitchQueuedInput.has_value() && *desc.midiSwitchQueuedInput == portId)
         desc.midiSwitchQueuedInput.reset();
 
-    setNodePorts (id, newPorts, desc.pluginInputBuses);   // unwires/drops any edge on the removed port
+    setNodePorts (id, newPorts, desc.pluginInputBuses);   // drops edges on the removed port.
 
-    // The hidden per-input live node is its own separate graph node
-    // (toMidiSwitchInputGraphNodeId), not touched by setNodePorts above —
-    // same "would otherwise leak as an orphaned node" hazard removeNode()'s
-    // own MidiSwitch cleanup already guards against, just for one input
-    // rather than the whole node.
+    // The hidden input node would otherwise leak.
     graph.removeNode (toMidiSwitchInputGraphNodeId (id, portId));
 
     republishMidiSwitchSchedule (id);
@@ -255,11 +224,11 @@ std::optional<PortDescriptor> GraphModel::addAudioSwitchInput (NodeId id)
     auto& desc = it->second;
 
     int inputCount = 0;
-    std::array<bool, AudioSwitchProcessor::maxInputs + 1> used {};   // 1-based, [0] unused
+    std::array<bool, AudioSwitchProcessor::maxInputs + 1> used {};   // 1-based, [0] unused.
     for (const auto& p : desc.ports)
     {
         if (! isSwitchableAudioSwitchInputPort (p))
-            continue;   // excludes the fixed "Audio Out"/"Trigger In" ports too
+            continue;   // excludes fixed "Audio Out"/"Trigger In" too.
 
         ++inputCount;
         const auto idx = static_cast<int> (p.id);
@@ -274,11 +243,7 @@ std::optional<PortDescriptor> GraphModel::addAudioSwitchInput (NodeId id)
         return std::nullopt;
     }
 
-    // Lowest free id, scanning only the node's OTHER Audio-In ports (not
-    // its fixed "Audio Out"/"Trigger In" ports, which live in the same
-    // node-wide id space but a different (kind, direction) — see
-    // addMidiSwitchInput's own doc comment in GraphModel.h for why that's
-    // safe and deliberate, applying identically here).
+    // Lowest free id among Audio-In ports only.
     int newId = 0;
     for (int candidate = 1; candidate <= AudioSwitchProcessor::maxInputs; ++candidate)
     {
@@ -290,13 +255,12 @@ std::optional<PortDescriptor> GraphModel::addAudioSwitchInput (NodeId id)
     }
 
     if (newId == 0)
-        return std::nullopt;   // defensive only - inputCount < maxInputs above already guarantees a free id exists
+        return std::nullopt;   // defensive: a free id is guaranteed.
 
     if (desc.kind == NodeKind::ModSwitch)
     {
-        // A Control In plus its hidden param, see AudioSwitchProcessor.h.
-        // The param starts at 0 on the router's base cell and the live
-        // processor, so a re-grown id never replays an old input's value.
+        // Control In plus hidden param, seeded to 0.
+        // So reused ids never replay old values.
         const auto name = "Mod In " + juce::String (inputCount + 1);
         const auto newPort = AudioSwitchProcessor::makeControlInputPort ((PortId) newId, name);
         auto newParam = AudioSwitchProcessor::makeControlInputParam ((PortId) newId, name);
@@ -316,14 +280,8 @@ std::optional<PortDescriptor> GraphModel::addAudioSwitchInput (NodeId id)
                                    PortKind::Audio, PortDirection::In, 2 };
     desc.ports.push_back (newPort);
 
-    // Unlike MidiSwitch's own growable inputs, no live graph node needs
-    // constructing here at all — this node's live bus is already
-    // pre-allocated at maximum width (AudioSwitchProcessor's constructor,
-    // MixerProcessor's own "always-there but unconnected" precedent) and
-    // audioChannelRangeForPort's own NodeKind::AudioSwitch branch derives
-    // the new id's channel slot purely from the id itself, needing no
-    // per-call setup. This is purely descriptor bookkeeping plus a
-    // schedule republish.
+    // No live node needed: the bus is max width.
+    // Channel slots derive from the id.
     republishAudioSwitchSchedule (id);
 
     return newPort;
@@ -342,7 +300,7 @@ bool GraphModel::removeAudioSwitchInput (NodeId id, PortId portId)
     for (const auto& p : desc.ports)
     {
         if (! isSwitchableAudioSwitchInputPort (p))
-            continue;   // excludes the fixed "Audio Out"/"Trigger In" ports - neither is ever removable
+            continue;   // fixed "Audio Out"/"Trigger In" are never removable.
 
         ++inputCount;
         if (p.id == portId)
@@ -372,12 +330,7 @@ bool GraphModel::removeAudioSwitchInput (NodeId id, PortId portId)
         if (! (isSwitchableAudioSwitchInputPort (p) && p.id == portId))
             newPorts.push_back (p);
 
-    // Display names only ("Audio In 1".."Audio In N", in port-list order)
-    // — ids themselves are untouched, matching MidiSwitch's own
-    // removeMidiSwitchInput contract (no live node to rebuild for a
-    // survivor here either — see addAudioSwitchInput's own comment).
-    // A name the user gave (renameSwitchInput) is kept; only default
-    // "Audio In N" names follow the new position.
+    // Renumber default display names only, not ids.
     int ordinal = 1;
     for (auto& p : newPorts)
     {
@@ -388,9 +341,8 @@ bool GraphModel::removeAudioSwitchInput (NodeId id, PortId portId)
         ++ordinal;
     }
 
-    // ModSwitch: the hidden input params follow their ports' names, and
-    // the removed input's param goes. Its route goes with the edge
-    // setNodePorts drops below.
+    // ModSwitch hidden params follow port names.
+    // The removed input's param goes.
     if (isMod)
     {
         auto& params = desc.params;
@@ -405,9 +357,7 @@ bool GraphModel::removeAudioSwitchInput (NodeId id, PortId portId)
                         param.name = p.name;
     }
 
-    // Not just cosmetic cleanup - AudioSwitchProcessor::resolveNextInput
-    // picks directly off these arrays with no cross-check against which
-    // inputs still exist.
+    // Prune: resolveNextInput never checks inputs exist.
     auto& rotation = desc.audioSwitchRotation;
     rotation.erase (std::remove_if (rotation.begin(), rotation.end(),
                                     [portId] (const auto& step) { return step.inputPort == portId; }),
@@ -421,7 +371,7 @@ bool GraphModel::removeAudioSwitchInput (NodeId id, PortId portId)
     if (desc.audioSwitchQueuedInput.has_value() && *desc.audioSwitchQueuedInput == portId)
         desc.audioSwitchQueuedInput.reset();
 
-    setNodePorts (id, newPorts, desc.pluginInputBuses);   // unwires/drops any edge on the removed port
+    setNodePorts (id, newPorts, desc.pluginInputBuses);   // drops edges on the removed port.
 
     if (isMod)
         republishModulationRoutes();
@@ -458,8 +408,7 @@ void GraphModel::queueMidiSwitchInput (NodeId id, PortId inputPort)
     if (it == descriptors.end() || it->second.kind != NodeKind::MidiSwitch)
         return;
 
-    // A Stop or Resume pick is live-only: never kept on the descriptor, so a
-    // live-node rebuild can't replay it later.
+    // Stop/Resume picks are live-only, never saved.
     if (inputPort == switchStopPortId || inputPort == switchResumeSequencePortId)
         it->second.midiSwitchQueuedInput.reset();
     else
@@ -497,7 +446,7 @@ void GraphModel::queueAudioSwitchInput (NodeId id, PortId inputPort)
     if (it == descriptors.end() || ! nodeKindUsesAudioSwitchEngine (it->second.kind))
         return;
 
-    if (inputPort == switchStopPortId || inputPort == switchResumeSequencePortId)   // live-only, see queueMidiSwitchInput
+    if (inputPort == switchStopPortId || inputPort == switchResumeSequencePortId)   // live-only, see queueMidiSwitchInput.
         it->second.audioSwitchQueuedInput.reset();
     else
         it->second.audioSwitchQueuedInput = inputPort;

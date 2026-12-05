@@ -1,20 +1,9 @@
 /**
- * Tunnel In / Tunnel Out: a cable-free link between two points of the graph
- * (see Source/Graph/GraphTypes.h's NodeKind::TunnelIn). One renderer for
- * both kinds, parameterized on data.kind, like GroupIONode.
- *
- * Every tunnel naming the same channel (data.tunnelChannel) is linked.
- * The channel carries one signal kind, the node's single port's own kind:
- * the Tunnel In's Type chips retype the whole channel (cables on the old
- * kind are dropped), a Tunnel Out just follows. Several Ins on one channel
- * are summed.
- *
- * Channel row: the dropdown moves this one tunnel onto another channel
- * (or a fresh one); the pencil renames the channel for every member, so
- * the links survive. Both can be refused by the backend: a move that
- * would close an audio/MIDI loop, a rename onto a name already used.
- *
- * Selecting a tunnel outlines its partners on the canvas.
+ * Tunnel In and Out: cable-free links by channel.
+ * A channel carries one kind, set by Tunnel In.
+ * Retyping drops old-kind cables. Several Ins are summed.
+ * The pencil renames for all members.
+ * The backend may refuse moves or renames.
  */
 import { memo, useMemo, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -36,8 +25,7 @@ function isTunnelKind(kind: string): boolean {
   return kind === "tunnelIn" || kind === "tunnelOut";
 }
 
-// The first "Tunnel N" no tunnel uses yet, same rule as the backend's own
-// default for a new Tunnel In (ProjectController::addNode).
+// Same default naming as ProjectController::addNode.
 function freshChannelName(used: readonly string[]): string {
   for (let n = 1; ; ++n) {
     const candidate = `Tunnel ${n}`;
@@ -56,8 +44,7 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const renameTunnelChannel = useGraphStore((s) => s.renameTunnelChannel);
   const setTunnelKind = useGraphStore((s) => s.setTunnelKind);
 
-  // Primitives only, so these selectors stay stable between renders (see
-  // conventions.md's "selectors must return a stable reference").
+  // Primitives keep selectors stable between renders.
   const channelsKey = useGraphStore((s) => {
     const names = new Set<string>();
     for (const n of s.nodes)

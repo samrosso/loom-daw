@@ -6,25 +6,20 @@ namespace loom
 {
 
 /**
-    A plugin identifier is the string Loom stores for a plugin everywhere:
-    NodeDescriptor::pluginIdentifier, the picker catalogue, project files,
-    preset folder keys. It is normally the plugin's file path.
+    The string Loom stores for a plugin everywhere.
+    Normally the file path.
 
-    DESIGN NOTE: one .clap file can export several plugins. Those get
-    "<path>|<clap plugin id>", e.g. "C:\Plugins\Bundle.clap|com.vendor.synth".
-    The pipe can never appear in a Windows path, so splitting is unambiguous.
-    The CLAP id string, not the factory index, is used so a vendor reordering
-    plugins in an update doesn't swap them in saved projects. A file that
-    exports only one plugin keeps its bare path, and a bare path always means
-    the file's first plugin, so every identifier saved before this existed
-    still loads the same plugin.
+    DESIGN NOTE: multi-plugin .clap files use "<path>|<clap id>".
+    Windows paths can't contain a pipe.
+    Ids, not indexes, survive vendor reordering.
+    A bare path means the first plugin, keeping old saves.
 */
 struct PluginIdentifier
 {
     static constexpr juce::juce_wchar separator = '|';
 
     juce::String path;
-    juce::String subId;   // empty: the file's first (or only) plugin
+    juce::String subId;   // empty: the file's first plugin
 
     static PluginIdentifier parse (const juce::String& identifier)
     {
@@ -39,8 +34,7 @@ struct PluginIdentifier
         return subId.isEmpty() ? path : path + juce::String::charToString (separator) + subId;
     }
 
-    // Same plugin: same file (compared as files, so separators and case
-    // don't matter) and the same sub-plugin.
+    // Same file, compared as files, and same sub-plugin.
     static bool same (const juce::String& a, const juce::String& b)
     {
         const auto pa = parse (a), pb = parse (b);

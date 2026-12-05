@@ -8,26 +8,17 @@ using namespace bridge;
 
 namespace
 {
-    // Payload precision for the biggest 30Hz events. A float widened to
-    // double prints as up to 17 digits ("0.123456791043282"), none of which
-    // the UI can show, and every byte of it is pasted into a script string
-    // the renderer compiles (see PushEventBatch.h). Rounding also makes the
-    // batch's identical-payload skip fire for a value that is only wobbling
-    // in the digits nobody sees.
+    // Rounding for the biggest 30Hz payloads. Smaller script strings.
+    // It also lets the identical-payload skip fire.
     //
-    // levelValue: 4 significant digits, for linear levels the UI turns into
-    // dB. Relative precision rather than fixed decimals, so a -60dB reading
-    // (0.001) still resolves to ~0.004dB instead of stepping in 6dB jumps.
-    // unitValue: 3 decimals, for values the UI draws against a normalised or
-    // bounded axis (0..1 bands, phases, +-1 scope and goniometer points),
-    // where 0.001 is far below a pixel.
-    // Both pass zero, NaN and infinities through untouched.
+    // levelValue: 4 significant digits, so -60dB stays smooth.
+    // unitValue: 3 decimals, for bounded values drawn on screen.
+    // Zero, NaN and infinities pass through.
     double levelValue (double v)
     {
         if (v == 0.0 || ! std::isfinite (v))
             return v;
-        // Below ~1e-305 the scale overflows to infinity and v * inf / inf is
-        // NaN, which reaches the UI as null. Far below anything audible.
+        // Tiny values overflow the scale into NaN.
         if (std::abs (v) < 1.0e-30)
             return 0.0;
         const auto scale = std::pow (10.0, 3.0 - std::floor (std::log10 (std::abs (v))));
@@ -104,14 +95,9 @@ void LiveStateBridge::tick (BridgeTick& tick)
     pushCompressorGainReductionEvent (nodeState.compressorGainReductionChanges);
     tick.mark ("compressorGr");
 
-    // The Filter node's analyzer overlay is the one big payload that is a
-    // smoothed picture rather than a meter or a playhead: the audio side
-    // already applies fall-off ballistics, so drawing it every other tick
-    // reads the same. Half rate halves its serialisation and script size.
-    // Parity of the resync counter, so the once-a-second full resync (counter
-    // 0) always includes it.
-    // A view change also forces it, so a Filter that just scrolled into view
-    // does not wait out a skipped tick.
+    // The Filter spectrum is large and already smoothed.
+    // Sent every other tick, always on full resync ticks.
+    // A view change forces it.
     if ((tick.ticksSinceBatchResync & 1) == 0 || forceFilterSpectrumNextTick)
     {
         pushFilterSpectrumEvent (nodeState.filterSpectrumChanges);
@@ -163,7 +149,7 @@ void LiveStateBridge::tick (BridgeTick& tick)
 
 void LiveStateBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
-    // Reported by the canvas as the view moves - see handleSetLiveVisibility.
+    // Reported by the canvas as the view moves.
     r.add ("setLiveVisibility", this, &LiveStateBridge::handleSetLiveVisibility);
 }
 
@@ -192,9 +178,7 @@ juce::var LiveStateBridge::handleSetLiveVisibility (const juce::Array<juce::var>
 
     liveVisibility = std::move (next);
 
-    // Forget what was already sent so a node or wire that just came into view
-    // gets its current value on the next tick instead of waiting for it to
-    // change, and let the half-rate Filter spectrum through that tick.
+    // Forget sent payloads, so newly visible items arrive now.
     ctx.events.forgetSent();
     forceFilterSpectrumNextTick = true;
     return juce::var (true);
@@ -202,13 +186,8 @@ juce::var LiveStateBridge::handleSetLiveVisibility (const juce::Array<juce::var>
 
 void LiveStateBridge::pushMeterUpdateEvent()
 {
-    // Parallel arrays, one per field, rather than one object per edge. The
-    // bridge pastes this payload into a JavaScript source string the renderer
-    // then parses (see PushEventBatch.h), so every repeated key name is real
-    // bytes on the hot path: the per-edge-object shape this replaced sent
-    // thirteen key strings for every wire, thirty times a second, which on a
-    // 54-edge project was ~700 keys per tick carrying twelve numbers each.
-    // Index i of every array below describes the same edge, ids[i].
+    // Parallel arrays: repeated key names cost bytes on this path.
+    // Index i of every array is edge ids[i].
     const auto meters = controller.pollEdgeMeters();
 
     juce::Array<juce::var> ids, level, rms, rmsL, rmsR, ctl, tone;
@@ -216,8 +195,7 @@ void LiveStateBridge::pushMeterUpdateEvent()
 
     for (const auto& meter : meters)
     {
-        // Skipped before any of the rounding or var construction below, so an
-        // edge nobody can see costs nothing past the poll itself.
+        // Skip before any building. Unseen edges cost nothing.
         if (! isEdgeLive (meter.edgeId))
             continue;
 
@@ -227,19 +205,14 @@ void LiveStateBridge::pushMeterUpdateEvent()
         rmsL.add  (levelValue (static_cast<double> (meter.rmsLeft)));
         rmsR.add  (levelValue (static_cast<double> (meter.rmsRight)));
         ctl.add   (levelValue (static_cast<double> (meter.controlValue)));
-        // Always sent: a meaningful 0 for every non-audio edge, where the tap
-        // reports 0.
+        // Always sent: 0 on non-audio edges.
         tone.add  (levelValue (static_cast<double> (meter.dominantTone)));
         peakL.add (levelValue (static_cast<double> (meter.peakLeft)));
         peakR.add (levelValue (static_cast<double> (meter.peakRight)));
         tpL.add   (levelValue (static_cast<double> (meter.truePeakLeft)));
         tpR.add   (levelValue (static_cast<double> (meter.truePeakRight)));
         clip.add  (static_cast<int64_t> (meter.clipCount));
-        // -1 where no note has fired yet. The old per-edge-object shape could
-        // omit the key entirely; a parallel array has to stay index-aligned,
-        // so the sentinel is explicit here and the frontend drops it - see
-        // GraphModel::getEdgeMidiNote's own comment on why -1 isn't itself a
-        // meaningful note number.
+        // -1 means no note yet. Arrays must stay index-aligned.
         note.add  (meter.note);
     }
 
@@ -470,8 +443,8 @@ void LiveStateBridge::pushMidiNoteActivityEvent (const std::vector<MidiNoteActiv
 
         const auto& s = change.state;
 
-        // Flat, four ints per Note On, oldest first: in note, in velocity,
-        // out note, out velocity. At most 32 Note Ons a tick.
+        // Four ints per Note On, oldest first, max 32:
+        // in note, in velocity, out note, out velocity.
         juce::Array<juce::var> events;
         events.ensureStorageAllocated (s.eventCount * 4);
         for (int i = 0; i < s.eventCount; ++i)
@@ -485,8 +458,7 @@ void LiveStateBridge::pushMidiNoteActivityEvent (const std::vector<MidiNoteActiv
 
         auto* valueObj = new juce::DynamicObject();
         valueObj->setProperty ("nodeId", static_cast<int64_t> (change.nodeId));
-        // Every tick with new Note Ons differs, so a repeated note still
-        // marks; an idle node's payload repeats and PushEventBatch drops it.
+        // Makes a repeated note still differ and mark.
         valueObj->setProperty ("seq", static_cast<int64_t> (s.eventsTotal));
         valueObj->setProperty ("events", events);
         values.add (juce::var (valueObj));
@@ -713,8 +685,7 @@ void LiveStateBridge::pushGranularStateEvent (const std::vector<ProjectControlle
         if (! isNodeLive (change.nodeId))
             continue;
 
-        // Flat [position, level, position, level, ...]: one array per tick,
-        // not an object per grain.
+        // Flat [position, level, ...], not one object per grain.
         juce::Array<juce::var> grains;
         for (int i = 0; i < change.state.count; ++i)
         {
@@ -754,8 +725,8 @@ void LiveStateBridge::pushPitchTrackerStateEvent (const std::vector<ProjectContr
 
         const auto& s = change.state;
 
-        // Flat per-hop arrays, oldest first: one fractional note (-1
-        // unvoiced) and one sounding MIDI note (-1 none) per hop.
+        // Per hop, oldest first: fractional note and MIDI note.
+        // -1 means none.
         juce::Array<juce::var> pitches;
         juce::Array<juce::var> notes;
         for (int i = 0; i < s.frameCount; ++i)
@@ -771,8 +742,7 @@ void LiveStateBridge::pushPitchTrackerStateEvent (const std::vector<ProjectContr
         valueObj->setProperty ("level", s.levelDb);
         valueObj->setProperty ("sounding", s.sounding);
         valueObj->setProperty ("fps", s.framesPerSecond);
-        // Makes every tick with new hops differ, so the live store's
-        // content-equality check never drops a run of identical silent hops.
+        // Keeps identical silent hops from being deduped.
         valueObj->setProperty ("seq", static_cast<int64_t> (s.framesTotal));
         valueObj->setProperty ("pitches", pitches);
         valueObj->setProperty ("notes", notes);
@@ -794,9 +764,8 @@ void LiveStateBridge::pushEnvelopeFollowerEvent (const std::vector<EnvelopeFollo
 
         const auto& s = change.state;
 
-        // Flat per-hop arrays, oldest first. The input goes as dB at 0.1 dB,
-        // floored at -120 dB: shorter on the wire than a linear level, and
-        // the view's axis is dB anyway. The output is a [0, 1] value.
+        // Per hop, oldest first. Input in dB, floor -120.
+        // Output in [0, 1].
         juce::Array<juce::var> input;
         juce::Array<juce::var> output;
         input.ensureStorageAllocated (s.frameCount);
@@ -812,8 +781,7 @@ void LiveStateBridge::pushEnvelopeFollowerEvent (const std::vector<EnvelopeFollo
         auto* valueObj = new juce::DynamicObject();
         valueObj->setProperty ("nodeId", static_cast<int64_t> (change.nodeId));
         valueObj->setProperty ("fps", unitValue (static_cast<double> (s.framesPerSecond)));
-        // Makes every tick with new hops differ, so a run of identical
-        // silent hops still scrolls the view (pitch tracker's "seq").
+        // Keeps silent hops scrolling the view.
         valueObj->setProperty ("seq", static_cast<int64_t> (s.framesTotal));
         valueObj->setProperty ("input", input);
         valueObj->setProperty ("output", output);
@@ -827,12 +795,9 @@ void LiveStateBridge::pushEnvelopeFollowerEvent (const std::vector<EnvelopeFollo
 
 void LiveStateBridge::pushStereoUtilityEvent (const std::vector<StereoUtilityChange>& changes)
 {
-    // DESIGN NOTE: half the analyzer's 192 goniometer points, at 0.01. The
-    // node's plot is about 70 px square with a unit radius near 25 px, so
-    // 0.01 is under half a pixel, and 96 points still trace the figure. That
-    // is about 1.2 KB a node a tick against the Meter's 2.5 KB. Correlation
-    // and width are rounded too, so a stopped device repeats its payload and
-    // PushEventBatch drops it.
+    // DESIGN NOTE: half the 192 goniometer points, at 0.01.
+    // The plot is tiny, so nothing visible is lost.
+    // Rounding lets a stopped device's payload dedupe.
     constexpr int stride = 2;
     const auto hundredths = [] (float v) { return std::round (static_cast<double> (v) * 100.0) / 100.0; };
 
@@ -933,9 +898,7 @@ void LiveStateBridge::pushMeterNodeUpdateEvent (const std::vector<ProjectControl
         valueObj->setProperty ("levelL", levelValue (static_cast<double> (change.levelLeft)));
         valueObj->setProperty ("levelR", levelValue (static_cast<double> (change.levelRight)));
         valueObj->setProperty ("clipCount", static_cast<int64_t> (change.clipCount));
-        // Loudness and stereo readings stay full precision: six scalars a node,
-        // too few bytes to matter, and the Loudness/Correlation views draw a
-        // slow trail where a steady signal should still show its true jitter.
+        // Full precision: tiny payload, and slow trails show jitter.
         valueObj->setProperty ("lufsM", static_cast<double> (change.lufsMomentary));
         valueObj->setProperty ("lufsS", static_cast<double> (change.lufsShortTerm));
         valueObj->setProperty ("lufsI", static_cast<double> (change.lufsIntegrated));
@@ -943,10 +906,7 @@ void LiveStateBridge::pushMeterNodeUpdateEvent (const std::vector<ProjectControl
         valueObj->setProperty ("correlation", static_cast<double> (change.correlation));
         valueObj->setProperty ("width", static_cast<double> (change.width));
 
-        // Each of the four below is present only while its own view is the
-        // active one - see ProjectController::MeterNodeChange's own comment
-        // for why each is omitted rather than sent as a stale/zeroed array
-        // the rest of the time.
+        // Each is present only while its view is active.
         const auto addFloatArray = [&valueObj] (const char* key, const float* data, int count)
         {
             juce::Array<juce::var> arr;

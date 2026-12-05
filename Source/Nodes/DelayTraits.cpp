@@ -6,16 +6,8 @@ namespace loom
 
 namespace
 {
-// An Ableton-Delay-style stereo delay — see DelayProcessor.h. Plain
-// Audio In -> Audio Out, same 2-port shape as Filter/Chorus/
-// etc. Every param is an ordinary stepped/continuous ParamDescriptor
-// (no structured NodeDescriptor fields, no ProjectState.cpp changes
-// needed — same "plain params only" precedent Filter/Compressor/
-// Reverb already set). Sync/Link/Ping Pong/Filter/Freeze are all
-// 2-choice stepped params (single-step range → DeviceNode.tsx's
-// ParamKnob auto-renders these as checkboxes, no option-label list
-// needed); L/R Division and L/R Mod need one each — see
-// ui/src/nodes/DeviceNode.tsx's STEPPED_OPTION_LABELS["delay"].
+// Stereo delay, plain params only.
+// L/R Division and Mod need STEPPED_OPTION_LABELS in DeviceNode.tsx.
 void buildDelay (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

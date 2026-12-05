@@ -1,13 +1,11 @@
 <#
 .SYNOPSIS
-    Builds Loom, then runs its juce::UnitTest suite headlessly.
+    Builds Loom and runs unit tests headlessly.
 
 .DESCRIPTION
-    Runs `Loom.exe --run-tests`, which drives juce::UnitTestRunner and exits
-    non-zero if any test fails. Runs a snapshot copy of Loom.exe in
-    %TEMP%\LoomRuns\test-<id>, so other agents can build and test meanwhile.
-    Prints the "Unit tests:" summary and every "!!!" failure line itself.
-    The run folder keeps stdout.txt and this run's own loom.log.
+    Runs a snapshot copy with --run-tests in %TEMP%\LoomRuns.
+    Prints the summary and every "!!!" failure line.
+    The run folder keeps stdout.txt and loom.log.
 
 .PARAMETER Config
     Debug or Release. Default Release.
@@ -25,25 +23,22 @@ param(
     [switch] $SkipBuild,
     # Comma-separated juce::UnitTest names to run instead of the whole suite.
     [string] $Filter = '',
-    # Render every test graph through this many threads ("auto" or N), forced parallel.
+    # Force parallel rendering with N threads or "auto".
     [string] $RenderThreads = ''
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\LoomRun.ps1')
 
-# Build and snapshot Loom.exe under one hold of the build lock, then run the
-# copy. Other agents can relink build\ while this suite runs, and a Loom GUI
-# left open no longer swallows the launch (scripts/lib/LoomRun.ps1).
+# Build and snapshot under one lock hold, then run.
+# Others can relink build\ while tests run.
 $run = Invoke-LoomBuildAndSnapshot -Config $Config -Generator $Generator -SkipBuild:$SkipBuild -Tag 'test'
 
 Write-Host "`n=== Running unit tests ===" -ForegroundColor Cyan
 Write-Host "    $($run.Exe)`n" -ForegroundColor DarkGray
 
-# Loom.exe is a GUI-subsystem binary (juce_add_gui_app links /SUBSYSTEM:WINDOWS),
-# so PowerShell does not wait on it and $LASTEXITCODE is never populated.
-# Start-Process -Wait -PassThru waits and hands back the real exit code.
-# stdout goes to the run folder: it carries the summary and every failure.
+# GUI-subsystem exe: needs Start-Process -Wait for exit code.
+# stdout carries the summary and failures.
 $testArg = if ($Filter) { "--run-tests=$Filter" } else { '--run-tests' }
 if ($RenderThreads) { $testArg = "$testArg --render-threads=$RenderThreads" }
 $stdout = Join-Path $run.Dir 'stdout.txt'
@@ -58,7 +53,7 @@ finally { Clear-LoomRunEnv }
 $out = if (Test-Path $stdout) { Get-Content $stdout } else { @() }
 $out | Where-Object { $_ -match '^(Unit tests:|!!! |Rendering with )' } | ForEach-Object { Write-Host $_ }
 
-# No summary line means nothing ran (crash, or a filter matching no suite).
+# No summary means nothing ran: crash or bad filter.
 $summary = $out | Where-Object { $_ -match '^Unit tests:' } | Select-Object -Last 1
 if (-not $summary -and $code -eq 0) { $code = 2 }
 

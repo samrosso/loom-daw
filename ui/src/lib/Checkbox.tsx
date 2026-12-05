@@ -1,11 +1,6 @@
 /**
- * A small, dependency-free checkbox primitive — same "custom control, no
- * extra package" precedent as lib/knob/Knob.tsx and lib/SearchableSelect.tsx.
- * For a stepped param whose range spans exactly one step (e.g. Sampler's
- * Loop/One-Shot, StereoUtility's Invert L/R, LFO's Sync) — a 0/1 toggle has
- * no business being a knob a user has to drag-and-guess at; see
- * ParamKnob (ui/src/nodes/DeviceNode.tsx) for the DAW-parameter-specific
- * wrapper that decides when to reach for this instead of the knob.
+ * For stepped params spanning exactly one step.
+ * ParamKnob in DeviceNode.tsx decides when to use it.
  */
 export interface CheckboxProps {
   checked: boolean;

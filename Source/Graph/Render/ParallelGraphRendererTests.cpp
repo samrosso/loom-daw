@@ -18,9 +18,7 @@ namespace
     constexpr int fuzzMaxBlock = 512;
     constexpr int fuzzPasses = 200;
 
-    // Every native kind whose output is deterministic for a given input.
-    // Left out: NoiseModulator (seeds itself from the clock), Recorder,
-    // MidiRecorder and AudioLoop (file I/O), Note and Group (no audio).
+    // Deterministic kinds only. Excludes clock seeded and file kinds.
     constexpr NodeKind fuzzKinds[] = {
         NodeKind::Gain, NodeKind::Pan, NodeKind::Mixer, NodeKind::Lfo, NodeKind::Envelope, NodeKind::CurveLfo,
         NodeKind::PianoRoll, NodeKind::Sequencer, NodeKind::Sampler, NodeKind::Oscillator, NodeKind::Filter,
@@ -54,11 +52,8 @@ namespace
         return best;
     }
 
-    /** A seeded random graph. Same seed, same API calls, same graph, so two
-        controllers built from one seed hold identical graphs and identical
-        node state, which is what lets two renderers be compared. Edges only
-        run from an earlier node to a later one, plus explicit FeedbackDelay
-        loops, so every graph is legal. */
+    /** Same seed gives identical graphs, so renderers compare.
+        Edges run forward, plus FeedbackDelay loops. */
     void buildFuzzGraph (ProjectController& controller, int seed, bool withPlugins)
     {
         juce::Random rng (seed);
@@ -84,8 +79,7 @@ namespace
 
             if (withPlugins && rng.nextInt (8) == 0)
             {
-                // LoomTestPlugin reports 128 samples of latency, so plugin
-                // graphs exercise the compensation delay lines.
+                // LoomTestPlugin's 128 samples latency exercises compensation.
                 auto loaded = controller.loadPlugin (LOOM_TEST_PLUGIN_VST3_PATH, fuzzSampleRate, fuzzMaxBlock, {});
                 id = loaded.id;
             }
@@ -95,8 +89,7 @@ namespace
             if (id == invalidNodeId)
                 continue;
 
-            // One to three inputs from earlier nodes: fan-in, Mixer sums,
-            // shared sources.
+            // Fan-in, Mixer sums and shared sources.
             const int inputs = 1 + rng.nextInt (3);
             for (int k = 0; k < inputs; ++k)
             {
@@ -116,11 +109,11 @@ namespace
             }
         }
 
-        // A group around two nodes adds GroupInput/GroupOutput passthroughs.
+        // Groups add GroupInput and GroupOutput passthroughs.
         if (nodes.size() > 3 && rng.nextBool())
             controller.createGroup ({ nodes[nodes.size() - 1], nodes[nodes.size() - 2] }, "Fuzz");
 
-        // Several nodes into the Output (fan-in of three or more on its pins).
+        // Fan-in into the Output.
         const auto output = findKind (controller, NodeKind::Output);
         const int sinks = 2 + rng.nextInt (4);
         for (int k = 0; k < sinks; ++k)
@@ -144,11 +137,8 @@ namespace
         int threads = 1;
         bool shuffle = false;
 
-        // Phased rendering on. Off for every comparison with JUCE, whose
-        // renderer cuts every node at every pass: a FeedbackDelay (a
-        // sub-block node) would render the rest of the graph in whole
-        // segments, which is the point, and differs from JUCE for any node
-        // whose output depends on its block size.
+        // Off against JUCE, which cuts every node every pass.
+        // Block-size dependent nodes would differ.
         bool phased = false;
     };
 
@@ -157,9 +147,7 @@ namespace
         ProjectController controller;
         auto& graph = controller.getAudioProcessorGraph();
 
-        // Before the build: an Input node's channel count follows the
-        // graph's, and a connection to a channel that does not exist yet
-        // is silently refused.
+        // Set first: connections to missing channels are silently refused.
         graph.setPlayConfigDetails (2, 2, fuzzSampleRate, fuzzMaxBlock);
         buildFuzzGraph (controller, seed, withPlugins);
 
@@ -218,8 +206,7 @@ namespace
         return result;
     }
 
-    // Records which thread destroys it. The plan must only ever drop the
-    // last reference to a processor on the message thread.
+    // The plan must drop processors on the message thread only.
     std::atomic<int> probesDestroyedOffMessageThread { 0 };
 
     class DestructorProbe final : public juce::AudioProcessor
@@ -253,8 +240,7 @@ namespace
         void setStateInformation (const void*, int) override {}
     };
 
-    // Records every thread it renders on. Heavy enough that idle workers
-    // would always grab some of them if they were allowed to.
+    // Heavy enough that idle workers would grab it.
     class ThreadRecorder final : public juce::AudioProcessor
     {
     public:
@@ -290,7 +276,7 @@ namespace
         static inline std::atomic<int> offThreadBlocks { 0 };
     };
 
-    // Renders passes back to back on its own thread, like a device callback.
+    // Renders back to back, like a device callback.
     class RenderThread final : public juce::Thread
     {
     public:
@@ -315,8 +301,7 @@ namespace
         std::atomic<bool> lastPassAudible { false };
     };
 
-    // A bare processor with no editor, programs or state, for the MIDI
-    // latency tests below.
+    // Bare processor for the MIDI latency tests.
     class TestProcessor : public juce::AudioProcessor
     {
     public:
@@ -336,8 +321,7 @@ namespace
         void setStateInformation (const void*, int) override {}
     };
 
-    // Sends one Note On and, `gap` samples later, its Note Off, from
-    // absolute sample `at`.
+    // Note On at `at`, Note Off `gap` samples later.
     class NoteSource final : public TestProcessor
     {
     public:
@@ -411,10 +395,7 @@ namespace
     }
 }
 
-/**
-    Parallel audio graph rendering (the removed spec 2026-11-09-parallel-audio-graph-design (git history)): the Loom renderer against
-    JUCE's own, bit for bit, on seeded random graphs.
-*/
+/** Loom renderer against JUCE's, bit for bit, fuzzed graphs. */
 class ParallelGraphRendererTests final : public juce::UnitTest
 {
 public:
@@ -500,11 +481,8 @@ private:
         expect (workerTicks > 0, "workers should have rendered some tasks");
     }
 
-    // Phased rendering (ParallelGraphRenderer's DESIGN NOTE). Every
-    // FeedbackDelay in a fuzz graph is a sub-block node, so most graphs
-    // here render in phases: the per-phase task runs, the offset buffers
-    // and the cross-phase MIDI, on any thread count, must give the serial
-    // phased render's samples exactly.
+    // Fuzz FeedbackDelays make most graphs phased here.
+    // Any thread count must match serial exactly.
     void runPhasedThreadEquivalence()
     {
         int phasedGraphs = 0;
@@ -599,7 +577,7 @@ private:
 
                     case 4:
                     {
-                        // Channel-count change under suspendProcessing: an AudioLoop track.
+                        // AudioLoop track changes channel count under suspend.
                         const auto loop = controller.addNode (NodeKind::AudioLoop, {});
                         if (loop != invalidNodeId)
                         {
@@ -611,7 +589,7 @@ private:
 
                     case 5:
                     {
-                        // Raw processors whose destructor checks its thread.
+                        // Destructors check their thread.
                         if (! probes.empty() && rng.nextBool())
                         {
                             graph.removeNode (probes.back());
@@ -631,7 +609,7 @@ private:
                     juce::MessageManager::getInstance()->runDispatchLoopUntil (2);
             }
 
-            // Let the renderer settle on the final plan, then check sound.
+            // Settle on the final plan, then check sound.
             const int passesBefore = thread.passes.load();
             const auto deadline = juce::Time::getMillisecondCounter() + 2000;
             while (thread.passes.load() < passesBefore + 50 && juce::Time::getMillisecondCounter() < deadline)
@@ -687,7 +665,7 @@ private:
 
         expectEquals (ThreadRecorder::offThreadBlocks.load(), 0, "a flagged node rendered on a worker");
 
-        // Control: unflagged, the workers do pick some of them up.
+        // Control: unflagged, workers do pick some up.
         for (const auto uid : recorders)
             renderer.setAudioThreadOnly (uid, false);
         for (int pass = 0; pass < 100; ++pass)
@@ -723,8 +701,7 @@ private:
             const int lengths[] = { 64, 17, 200, 33, 128, 256 };
             for (int pass = 0; pass < 6; ++pass)
             {
-                // The Note On is in flight (due at 110) after pass 1 (81
-                // samples rendered): an unrelated node forces a new plan.
+                // Note On in flight after pass 1: force a rebuild.
                 if (rebuildMidFlight && pass == 2)
                     graph.addNode (std::make_unique<LatentSource> (0));
 
@@ -747,12 +724,9 @@ private:
         }
     }
 
-    // GraphModel's cycle check should keep cycles out of the live graph, and
-    // juce::AudioProcessorGraph accepts one without complaint. If one slips
-    // through, a dependency against serial order would leave a counter that
-    // never reaches zero, and a parallel pass would spin forever on the
-    // audio thread. Checked on the plan's structure first, so a regression
-    // fails here instead of hanging the test run.
+    // AudioProcessorGraph accepts cycles silently.
+    // A backward dependency would hang parallel passes forever.
+    // Check structure first, so regressions fail without hanging.
     void runCycleHasNoBackwardDependencyTest()
     {
         LoomProcessorGraph graph;

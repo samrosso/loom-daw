@@ -1,15 +1,12 @@
 /**
- * The Arrangement ruler's marks: bar numbers on top, minutes:seconds below,
- * and one time grid layer per run of equal bars. Shared by the Arrangement
- * timeline and the docked Audio Loop editor, so both read the same time.
- * The caller owns the .arrangement-ruler element and its gestures.
+ * Ruler marks and time grid. Audio Loop editor shares them.
+ * The caller owns .arrangement-ruler and its gestures.
  */
 import { beatOfBar, clockStepSeconds, formatClock, meterSegments, type MeterSource, type TempoMap } from "@/arrangement/arrangementMath";
 import { arrangementGridStyle } from "@/arrangement/gridStyle";
 
-// Label every N bars so labels stay legible, and thin the minor ticks too
-// so a far zoom-out isn't a solid block of lines. Spacing is set by the
-// song's shortest bar, so no stretch crowds.
+// Labels and minor ticks thin out when zoomed far out.
+// The shortest bar sets spacing, so nothing crowds.
 export function RulerTicks({
   meter,
   tempoMap,
@@ -41,8 +38,7 @@ export function RulerTicks({
     );
   }
 
-  // Minutes:seconds on their own round steps, placed through the tempo map.
-  // The step is picked at the slowest tempo, where labels sit closest.
+  // The clock step uses the slowest tempo: labels sit closest.
   const clockStep = clockStepSeconds(pxPerBeat, tempoMap.minBpm, 44);
   const contentSeconds = tempoMap.secondsAt(contentBeats);
   for (let i = 0; clockStep > 0 && i * clockStep <= contentSeconds; i++) {
@@ -56,9 +52,9 @@ export function RulerTicks({
   return <>{ticks}</>;
 }
 
-// First in the DOM of .arrangement-timeline__inner: every lane paints over
-// it. One layer per run of equal bars, so each repeats its own bar length
-// from its own start. `left` is the label column's width.
+// Keep first in the DOM. Every lane paints over it.
+// One layer per run of equal bars.
+// `left` is the label column's width.
 export function TimeGrid({
   meter,
   pxPerBeat,

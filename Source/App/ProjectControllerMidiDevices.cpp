@@ -1,5 +1,5 @@
-// Piano Input and MIDI Output nodes: device selection, hot-plug
-// refresh and reopening devices after undo or project load.
+// Piano Input and MIDI Output device selection.
+// Also hot-plug refresh, and reopening after undo/load.
 
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -25,16 +25,11 @@ ProjectController::PianoInputDeviceResult ProjectController::setPianoInputDevice
     if (p == nullptr)
         return { false, "Piano Input node has no live processor" };
 
-    // A failed OPEN must not mirror the broken id — leave the descriptor as
-    // it was (same "don't persist what didn't work" contract loadSample's
-    // own file-decode failure follows). An empty identifier is the explicit
-    // "None" choice and always succeeds.
+    // Failed opens aren't persisted. Empty means "None".
     if (! p->setDevice (identifier))
         return { false, "Could not open the selected MIDI input device." };
 
-    // Resolve a friendly display name from the same catalogue the frontend's
-    // dropdown lists from (juce::MidiInput's own static list, via
-    // MidiControllerHub) — empty for "None" or a since-vanished id.
+    // Display name from the same list the dropdown uses.
     juce::String deviceName;
     for (const auto& info : MidiControllerHub::getAvailableDevices())
     {
@@ -52,9 +47,7 @@ ProjectController::PianoInputDeviceResult ProjectController::setPianoInputDevice
 
 void ProjectController::refreshPianoInputDevices()
 {
-    // Snapshot first, same rationale as reloadLivePianoInputNodes() /
-    // reloadLivePluginNodes() — this loop only reads graphModel, but keeping
-    // the shape parallel to those makes the three obviously alike.
+    // Snapshot first, like reloadLivePianoInputNodes().
     std::vector<NodeId> pianoInputIds;
     for (const auto& [nodeId, desc] : graphModel.getAllNodes())
         if (desc.kind == NodeKind::PianoInput)
@@ -68,11 +61,7 @@ void ProjectController::refreshPianoInputDevices()
 
         if (auto* p = dynamic_cast<PianoInputProcessor*> (graphModel.getLiveProcessor (nodeId)))
         {
-            // Idempotent when desc->midiInputDeviceId is already open; closes
-            // the live input (keeping it desired) when that id is no longer
-            // listed and reopens it when it returns — one call covers unplug
-            // and replug alike. No descriptor/ProjectState mutation: a
-            // hot-plug is not a user edit.
+            // Idempotent: covers unplug and replug. Not an edit.
             p->setDevice (desc->midiInputDeviceId);
         }
     }
@@ -89,9 +78,7 @@ void ProjectController::setMidiOutputDevice (NodeId id, const juce::String& iden
     if (p == nullptr)
         return done ({ false, "MIDI Output node has no live processor" });
 
-    // Same "don't persist what didn't open" contract as setPianoInputDevice.
-    // setDevice already closed the previous device, so a failed open puts it
-    // back: the descriptor still names it and the UI still shows it.
+    // setDevice closed the old one, so restore on failure.
     const auto previous = desc->midiOutputDeviceId;
     p->setDevice (identifier, [this, id, identifier, previous, done] (MidiOutputProcessor::OpenOutcome outcome)
     {
@@ -138,7 +125,7 @@ void ProjectController::refreshMidiOutputDevices()
 
 void ProjectController::reloadLivePianoInputNodes (const std::unordered_set<NodeId>* only)
 {
-    // Snapshot first, same rationale as reloadLiveSamplerNodes() just above.
+    // Snapshot first.
     std::vector<NodeDescriptor> pianoInputDescriptors;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         if (desc.kind == NodeKind::PianoInput && desc.midiInputDeviceId.isNotEmpty() && (only == nullptr || only->count (id) != 0))
@@ -150,18 +137,14 @@ void ProjectController::reloadLivePianoInputNodes (const std::unordered_set<Node
         if (p == nullptr)
             continue;
 
-        // A vanished device leaves setDevice() returning false — the input
-        // stays closed but still desired, so it auto-reopens via
-        // refreshPianoInputDevices() if the hardware comes back. Same
-        // "unusable, not fatal" precedent reloadLiveSamplerNodes() uses.
+        // Vanished devices stay closed but desired.
         p->setDevice (desc.midiInputDeviceId);
     }
 }
 
 void ProjectController::reloadLiveMidiOutputNodes (const std::unordered_set<NodeId>* only)
 {
-    // Same shape as reloadLivePianoInputNodes() just above. A missing device
-    // stays desired and reopens via refreshMidiOutputDevices().
+    // Missing devices stay desired until hot-plug.
     std::vector<std::pair<NodeId, juce::String>> wanted;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         if (desc.kind == NodeKind::MidiOutput && desc.midiOutputDeviceId.isNotEmpty() && (only == nullptr || only->count (id) != 0))

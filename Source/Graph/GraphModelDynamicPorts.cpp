@@ -1,6 +1,5 @@
-// Nodes whose port count changes at runtime: Mixer inputs, Macro
-// knobs, Math inputs, Button Macro buttons, Audio Loop tracks and MIDI
-// Splitter outputs.
+// Nodes with runtime port counts: Mixer, Macro, Math,
+// Button Macro, Audio Loop and MIDI Splitter.
 
 #include "GraphModelInternal.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -45,43 +44,25 @@ std::optional<GraphModel::MixerInputGrowth> GraphModel::addMixerInput (NodeId id
         return std::nullopt;
     }
 
-    // Ids are dense and positional here (input N is port id 2N-1, Level id
-    // N, Mute id muteParamBase+N — see MixerProcessor.h's own comment), the
-    // same "no gaps, ever" contract Macro's knobs use and MidiSwitch's
-    // inputs deliberately don't — removeMixerInput below renumbers on any
-    // removal specifically so this always-append id scheme stays valid,
-    // unlike MidiSwitch's own lowest-free-id reuse (which that node needs
-    // instead, since its ids are baked into a live per-input graph node - a
-    // Mixer input has no such live node of its own, see MixerProcessor's
-    // class comment on why its bus is always pre-allocated at max width).
+    // Dense positional ids: input N is port 2N-1.
+    // removeMixerInput renumbers, so appending stays valid.
     const int newIndex = inputCount + 1;
     const PortDescriptor newPort { (PortId) (2 * newIndex - 1), "Audio In " + juce::String (newIndex),
                                     PortKind::Audio, PortDirection::In, 2 };
-    // dB fader pass: 0dB (unity) default, MixerProcessor::minLevelDb/
-    // maxLevelDb range — matches ProjectController::buildDescriptor's
-    // initial two inputs exactly, see MixerProcessor.h's own comment.
+    // Matches buildDescriptor's initial inputs: 0 dB default.
     ParamDescriptor newParam { (uint32_t) newIndex, "Level " + juce::String (newIndex),
                                0.0f, { MixerProcessor::minLevelDb, MixerProcessor::maxLevelDb }, true };
-    newParam.resetValue = newParam.defaultValue;   // see ParamDescriptor::resetValue's own comment
-    // A grown input's "Level N" should feel identical to the initial two
-    // inputs' own "Level 1"/"Level 2" (set via this same helper by
-    // ProjectController::buildDescriptor) - not left defaulted false just
-    // because this param is minted here instead.
+    newParam.resetValue = newParam.defaultValue;   // see ParamDescriptor::resetValue.
+    // Same log setting as the initial inputs.
     newParam.logarithmic = isLogarithmicParamName (newParam.name, newParam.range.getStart());
 
-    // Mute buttons (ui/src/nodes/MixerNode.tsx) — grown in lockstep with
-    // the Level param above, same id scheme ProjectController::
-    // buildDescriptor's initial two inputs already use (MixerProcessor::
-    // muteParamBase+N). `exposed = false`, unlike newParam above: Mute
-    // isn't meant to show up as a generic auto-knob (DeviceNode.tsx's
-    // `params.filter(p => p.exposed)` list) — MixerNode.tsx renders it
-    // itself as a dedicated button instead.
+    // Mute grows with Level. Not exposed:
+    // MixerNode.tsx renders its own button.
     ParamDescriptor newMuteParam { MixerProcessor::muteParamBase + (uint32_t) newIndex,
                                    "Mute " + juce::String (newIndex), 0.0f, { 0.0f, 1.0f }, false };
     newMuteParam.stepped = true;
 
-    // Record button, grown in lockstep the same way (MixerProcessor::
-    // recordArmParamBase+N).
+    // Record button grows the same way.
     ParamDescriptor newRecordParam { MixerProcessor::recordArmParamBase + (uint32_t) newIndex,
                                      "Rec " + juce::String (newIndex), 0.0f, { 0.0f, 1.0f }, false };
     newRecordParam.stepped = true;
@@ -91,9 +72,7 @@ std::optional<GraphModel::MixerInputGrowth> GraphModel::addMixerInput (NodeId id
     desc.params.push_back (newMuteParam);
     desc.params.push_back (newRecordParam);
 
-    // The live bus already has all maxInputs pairs — see MixerProcessor's
-    // class comment — so growth here only needs to sync the new params'
-    // defaults onto the already-live processor, not touch its bus.
+    // Live bus is already max width; just sync defaults.
     if (auto* node = graph.getNodeForId (toGraphNodeId (id)))
     {
         if (auto* parameterized = dynamic_cast<ParameterizedNode*> (node->getProcessor()))
@@ -115,13 +94,7 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
 
     auto& desc = it->second;
 
-    // Ordered list of the node's current audio input ports, in the SAME
-    // array order MixerProcessor's live channel assignment and this node's
-    // own Level/Mute param ids already implicitly depend on (see
-    // audioChannelRangeForPort's cumulative-sum walk over desc.ports, and
-    // MixerProcessor.h's own class comment: "channels 4/5, 6/7 ... in
-    // port-array order"). `removedIndex` (0-based) is where in that order
-    // the requested port sits.
+    // Inputs in array order; live channels depend on it.
     std::vector<PortDescriptor> oldInputs;
     for (const auto& p : desc.ports)
         if (p.kind == PortKind::Audio && p.direction == PortDirection::In)
@@ -146,23 +119,9 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         return false;
     }
 
-    // Unlike MidiSwitch's own removal (ids are permanent, only display
-    // names shift), a Mixer input's port id/Level id/Mute id AND its live
-    // channel pair are all derived from cumulative ARRAY POSITION, not the
-    // port's own id (audioChannelRangeForPort) - so removing anything but
-    // the last input must renumber every survivor after it, or the
-    // survivors would silently point at the wrong live channels the moment
-    // their position in the array shifts down by one. Confirmed with the
-    // user before implementing (the simpler "only the last input can be
-    // removed" alternative was the other option on the table).
-    //
-    // Every currently-wired edge into ANY input on this node — audio edges
-    // into "Audio In N" itself, and Control edges into that input's own
-    // Level's modulation port ("Level N Mod", if the "mod" toggle is on for
-    // it) — is unwired live first (their channel/route resolution is about
-    // to become stale the instant the descriptor's port/param arrays are
-    // rewritten below), then re-wired afterward at each survivor's NEW id.
-    // The removed input's own edge(s) are simply dropped, not re-wired.
+    // Mixer ids and channels are positional, so renumber.
+    // Unwire all input edges, including Level mod edges.
+    // Rewire survivors under new ids; drop removed ones.
     struct AffectedEdge { EdgeId edgeId; int oldIndex; bool isControlEdge; };
     std::vector<AffectedEdge> affected;
     for (const auto& [edgeId, edge] : edges)
@@ -179,12 +138,7 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
             }
         }
 
-        // A Level param's own mod port isn't in oldInputs (PortKind::Control,
-        // not Audio) - cross-referenced the same way republishModulationRoutes
-        // does, by finding which param currently claims this edge's toPort
-        // as its mappedControlPort, then mapping that param's id (1-based,
-        // matching its own input's index+1 - see MixerProcessor.h) back to
-        // an input index.
+        // Level mod ports map back via mappedControlPort.
         for (const auto& p : desc.params)
         {
             if (p.mappedControlPort.has_value() && *p.mappedControlPort == edge.toPort
@@ -199,20 +153,13 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
     for (const auto& a : affected)
         unwireLiveConnection (edges.at (a.edgeId));
 
-    // Rebuild ports/params from oldInputs with the removed index dropped -
-    // everything after it shifts down by one position, minting fresh
-    // sequential ids exactly like addMixerInput above does for a freshly
-    // appended input (2*newIndex-1 for the port, newIndex for Level,
-    // muteParamBase+newIndex for Mute). oldIndexToNewPortId lets the
-    // edge-remap pass below translate each survivor's old (pre-removal)
-    // index into its new port id without re-deriving this same arithmetic
-    // twice.
+    // Rebuild with the removed index dropped.
+    // oldIndexToNewPortId serves the edge remap below.
     std::vector<PortDescriptor> newPorts;
     std::vector<ParamDescriptor> newParams;
     std::unordered_map<int, PortId> oldIndexToNewPortId;
 
-    // Non-input ports/params (Audio Out, and any Level's own mod Control
-    // port, handled separately below) pass through untouched here.
+    // Non-input ports and params pass through.
     for (const auto& p : desc.ports)
         if (! (p.kind == PortKind::Audio && p.direction == PortDirection::In))
             newPorts.push_back (p);
@@ -244,10 +191,7 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
 
         oldIndexToNewPortId[oldIndex] = renumberedPort.id;
 
-        // Level/Mute themselves keep whatever the user last set (value,
-        // mappedControlPort, exposedToGroup, ...) - only the id and the
-        // display name shift, found by their OLD id since desc.params
-        // hasn't been touched yet.
+        // Keep user settings; only id and name shift.
         for (const auto& p : desc.params)
         {
             if (p.id == oldLevelId)
@@ -276,13 +220,7 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         ++newIndex;
     }
 
-    // A survivor's own Level mod port ("Level N Mod") isn't renumbered
-    // above (it lives in desc.ports, found by matching mappedControlPort,
-    // not by the Audio-In id scheme) - its id stays exactly as it was, only
-    // the param.mappedControlPort field that references it moves onto the
-    // renumbered Level param above (already carried over verbatim by
-    // `renumbered = p` before the id/name overwrite). Nothing further to do
-    // for it here.
+    // Level mod ports keep their ids. Nothing to do.
     for (const auto& p : desc.ports)
         if (p.kind == PortKind::Control && p.direction == PortDirection::In)
             newPorts.push_back (p);
@@ -290,16 +228,11 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
     desc.ports = std::move (newPorts);
     desc.params = std::move (newParams);
 
-    // Re-point each surviving edge at its input's new port id (audio) or
-    // leave its toPort untouched (a mod-Control edge always targets its own
-    // fixed "Level N Mod" port, which never moved above), then re-wire it
-    // live against the now-current descriptor - wireLiveConnection
-    // re-resolves audioChannelRangeForPort fresh every call, so this alone
-    // is what makes a survivor's live channel pair correct again.
+    // Re-point survivors and rewire, which re-resolves channels.
     for (const auto& a : affected)
     {
         if (a.oldIndex == removedIndex)
-            continue;   // the removed input's own edge - dropped, not re-wired
+            continue;   // removed input's edge, not re-wired.
 
         auto edgeIt = edges.find (a.edgeId);
         if (edgeIt == edges.end())
@@ -311,23 +244,13 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         wireLiveConnection (edgeIt->second);
     }
 
-    // The removed input's own edge(s) (audio and/or a mod-Control edge)
-    // never got re-wired above - drop them from the edge map entirely, same
-    // "don't leave dangling metadata" precedent removeNode()/setNodePorts()
-    // both already establish for an edge whose endpoint just vanished.
+    // Erase the removed input's dangling edges.
     for (const auto& a : affected)
         if (a.oldIndex == removedIndex)
             edges.erase (a.edgeId);
 
-    // The live bus is always pre-allocated at max width (MixerProcessor's
-    // own class comment) - nothing to release there - but every surviving
-    // Level/Mute's value must be re-pushed at its NEW id so the live
-    // processor's per-pair state (levels[]/storedLevel[]/muted[], all
-    // indexed by param id - 1) lines up with the just-renumbered descriptor.
-    // `newIndex - 1` (the renumbering loop's own final count, one fewer than
-    // oldInputs.size() since exactly one input was just removed) is the new
-    // input count - Level ids [1, count], Mute ids [muteParamBase+1,
-    // muteParamBase+count].
+    // Re-push survivors' values at their new ids.
+    // The processor indexes its state by param id.
     const auto newInputCount = (uint32_t) (newIndex - 1);
     if (auto* node = graph.getNodeForId (toGraphNodeId (id)))
     {
@@ -339,7 +262,7 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
                     || (p.id > MixerProcessor::recordArmParamBase && p.id <= MixerProcessor::recordArmParamBase + newInputCount))
                     parameterized->setParamValue (p.id, p.defaultValue);
 
-            // The pair that dropped off the end keeps no stale record arm.
+            // Clear the dropped pair's stale record arm.
             parameterized->setParamValue (MixerProcessor::recordArmParamBase + newInputCount + 1, 0.0f);
         }
     }
@@ -357,10 +280,7 @@ std::optional<GraphModel::MacroKnobGrowth> GraphModel::addMacroKnob (NodeId id)
 
     auto& desc = it->second;
 
-    // Knob N is port id N AND param id N (see MacroProcessor.h), so the
-    // count of existing Control Out ports is the only thing that decides the
-    // next index — no separate max-id scan needed the way maybeGrowMixerInput
-    // does, since these ids are never sparse: removeMacroKnob renumbers.
+    // Knob ids are dense, so count decides the index.
     int knobCount = 0;
     for (const auto& p : desc.ports)
         if (p.kind == PortKind::Control && p.direction == PortDirection::Out)
@@ -371,11 +291,7 @@ std::optional<GraphModel::MacroKnobGrowth> GraphModel::addMacroKnob (NodeId id)
 
     const int newIndex = knobCount + 1;
     const auto knobRange = controlSourceRange (NodeKind::Macro);
-    // false = sumsWiderSources: irrelevant for a Control port (meaningful
-    // only for PortKind::Audio + In - see its own comment), spelled out
-    // explicitly since it now sits between `channels` and controlRangeMin/
-    // Max in PortDescriptor's field order and this positional init sets
-    // both of those.
+    // false is sumsWiderSources, meaningless for Control.
     const PortDescriptor newPort { MacroProcessor::portIdForKnob (newIndex),
                                     "Macro " + juce::String (newIndex),
                                     PortKind::Control, PortDirection::Out, 0,
@@ -384,14 +300,12 @@ std::optional<GraphModel::MacroKnobGrowth> GraphModel::addMacroKnob (NodeId id)
     ParamDescriptor newParam { MacroProcessor::paramIdForKnob (newIndex),
                                "Macro " + juce::String (newIndex),
                                0.0f, knobRange, true };
-    newParam.resetValue = newParam.defaultValue;   // see ParamDescriptor::resetValue's own comment
+    newParam.resetValue = newParam.defaultValue;   // see ParamDescriptor::resetValue.
 
     desc.ports.push_back (newPort);
     desc.params.push_back (newParam);
 
-    // Hand the new knob its own router-owned output cell and push its
-    // initial value, same post-construction wiring addLiveNode does for
-    // every knob a node is created/reloaded with.
+    // Give the new knob its output cell and value.
     if (auto* node = graph.getNodeForId (toGraphNodeId (id)))
     {
         if (auto* macro = dynamic_cast<MacroProcessor*> (node->getProcessor()))
@@ -431,13 +345,8 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
         return false;
     }
 
-    // The knob being removed may itself be a modulation TARGET (a mod-in
-    // port minted by setControlTarget onto this knob's own param), not just
-    // a source — that port is Control/In, so the Control-Out renumbering
-    // loop below never recognises it as "belonging" to this knob. Found here
-    // so it can be excluded from newPorts and its edge dropped below, same
-    // cleanup setControlTarget's own disable path already does when a
-    // target is turned off directly.
+    // The knob may also be a modulation target.
+    // Find its mod port, so it's dropped too.
     std::optional<PortId> removedKnobModPort;
     bool removedKnobExposedToGroup = false;
     for (const auto& param : desc.params)
@@ -450,19 +359,12 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
         }
     }
 
-    // A removed knob mirrored on its parent Group takes the mirror with it.
-    // ProjectController::removeMacroKnob un-exposes it first (it has to
-    // persist the cascade), so this only catches a direct GraphModel caller.
+    // Drop any Group mirror. Catches direct GraphModel callers.
     if (removedKnobExposedToGroup)
         (void) setGroupParamExposed (id, MacroProcessor::paramIdForKnob (knobIndex), false);
 
-    // Knob ids are dense and positional (knob N == port/param id N), so
-    // removing one in the middle renumbers everything above it rather than
-    // leaving a hole — otherwise the next addMacroKnob (which derives its
-    // index from the count) would collide with a surviving higher id. A
-    // knob's user-given NAME travels with it through the renumber, so
-    // removing "Macro 2" leaves a knob the user named "Cutoff" still called
-    // "Cutoff" even though its id shifted.
+    // Knob ids are dense, so later knobs renumber.
+    // Else addMacroKnob would collide. Names travel along.
     std::vector<PortDescriptor> newPorts;
     std::vector<ParamDescriptor> newParams;
     int nextIndex = 1;
@@ -471,15 +373,11 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
     {
         if (p.kind != PortKind::Control || p.direction != PortDirection::Out)
         {
-            // Drop the removed knob's own mod-in port along with it, rather
-            // than letting it survive as an orphan with no backing param.
-            // A surviving knob's mod-in port is untouched: unlike a
-            // Control-Out port, it isn't id'd by knob index, so nothing
-            // above renumbers it out from under its param.
+            // Drop the removed knob's mod port too.
             if (removedKnobModPort.has_value() && p.id == *removedKnobModPort)
                 continue;
 
-            newPorts.push_back (p);   // a Macro has no other ports today, but don't assume it never will
+            newPorts.push_back (p);   // don't assume Macro never gains other ports.
             continue;
         }
 
@@ -491,8 +389,7 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
         moved.id = MacroProcessor::portIdForKnob (nextIndex);
         newPorts.push_back (moved);
 
-        // The matching param rides along with its port, keeping the two ids
-        // in lockstep (they're the same number by construction).
+        // Params renumber in lockstep with ports.
         for (const auto& param : desc.params)
         {
             if (param.id != MacroProcessor::paramIdForKnob (oldIndex))
@@ -507,31 +404,16 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
         ++nextIndex;
     }
 
-    // Capture the surviving knobs' live values BEFORE setNodePorts swaps the
-    // port list — renumbering means knob K's value has to be re-pushed into
-    // the live processor under its NEW id, or every knob above the removed
-    // one would silently inherit its neighbour's value.
+    // Capture values before setNodePorts; ids shift after.
     std::vector<float> survivingValues;
     survivingValues.reserve (newParams.size());
     for (const auto& param : newParams)
         survivingValues.push_back (param.defaultValue);
 
-    // Drop EVERY modulation edge out of this node, not just the removed
-    // knob's own. setNodePorts's usual "orphaned port => drop the edge"
-    // rule is not enough here and would be actively wrong: renumbering
-    // means the surviving ids overlap the old ones (removing knob 1 of 2
-    // renames knob 2 to knob 1), so an edge that pointed at the removed
-    // knob still finds a port with that id in the new list and would
-    // silently survive, now driving a DIFFERENT knob's target than the user
-    // wired it to. Dropping them all is the honest option: a knob removal
-    // is a deliberate, undoable structural edit, and a silently re-pointed
-    // modulation cable is far harder to notice than a missing one.
-    //
-    // Also drops the one edge feeding removedKnobModPort, if any — that
-    // port is being deleted above, so setNodePorts's orphaned-port rule
-    // WOULD catch it on its own, but doing it here keeps every edge this
-    // removal invalidates in one place rather than split across two
-    // different cleanup mechanisms.
+    // Drop every modulation edge out of this node.
+    // Ids overlap after renumbering, so orphan cleanup misses.
+    // Edges would silently drive a different target.
+    // Also drops the edge into removedKnobModPort.
     std::vector<EdgeId> outgoing;
     for (const auto& [edgeId, edge] : edges)
     {
@@ -547,24 +429,19 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
     setNodePorts (id, newPorts, desc.pluginInputBuses);
     it->second.params = std::move (newParams);
 
-    // Every knob above the removed one moved down one id, so a Group mirror
-    // of one must follow it or it would drive its neighbour instead.
+    // Group mirrors must follow the renumbering.
     if (const auto groupIt = descriptors.find (it->second.parentGroupId); groupIt != descriptors.end())
         for (auto& mirror : groupIt->second.params)
             if (mirror.groupExposedFromNode == id && mirror.groupExposedFromParam.has_value()
                 && *mirror.groupExposedFromParam > MacroProcessor::paramIdForKnob (knobIndex))
                 mirror.groupExposedFromParam = *mirror.groupExposedFromParam - 1;
 
-    // Re-wire every surviving knob's output cell under its new id and
-    // re-push its value — the cells are keyed by (node, port), so a
-    // renumbered knob genuinely needs a different cell than it had before.
+    // Cells are keyed by port, so rewire every knob.
     if (auto* node = graph.getNodeForId (toGraphNodeId (id)))
     {
         if (auto* macro = dynamic_cast<MacroProcessor*> (node->getProcessor()))
         {
-            // Clear every slot first: the node just lost a knob, so the
-            // highest slot must stop publishing rather than keep the stale
-            // cell it was handed when it still existed.
+            // Clear all slots; the top one is stale.
             for (int knob = 1; knob <= MacroProcessor::maxKnobs; ++knob)
                 macro->setOutputCell (knob, nullptr);
 
@@ -577,9 +454,7 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
         }
     }
 
-    // A Control port just disappeared and others were renumbered, so any
-    // route built against the old ids is stale — same republish every other
-    // Control-affecting mutator in this class ends with.
+    // Ports changed, so routes are stale.
     republishModulationRoutes();
     return true;
 }
@@ -609,8 +484,7 @@ bool GraphModel::renameMacroKnob (NodeId id, int knobIndex, juce::String name)
     if (! found)
         return false;
 
-    // Port and param names are kept in lockstep — see this method's own
-    // doc comment in GraphModel.h.
+    // Port and param names stay in lockstep.
     for (auto& param : desc.params)
     {
         if (param.id == paramId)
@@ -620,9 +494,7 @@ bool GraphModel::renameMacroKnob (NodeId id, int knobIndex, juce::String name)
         }
     }
 
-    // A Group mirror is a copy of its source's name, and a Macro knob is the
-    // one source whose name the user edits. Follow it up through every
-    // Group that re-exposes it.
+    // Group mirrors follow the rename, however deep.
     NodeId sourceNode = id;
     uint32_t sourceParam = paramId;
     for (int depth = 0; depth < 32; ++depth)
@@ -725,8 +597,7 @@ bool GraphModel::removeMathInput (NodeId id)
     const auto paramId = MathProcessor::paramIdForInput (count);
     const auto portId = MathProcessor::portIdForInput (count);
 
-    // Tell the live processor first, so the audio thread stops reading the
-    // input before its route disappears.
+    // Stop the audio thread reading the input first.
     if (auto* node = graph.getNodeForId (toGraphNodeId (id)))
         if (auto* math = dynamic_cast<MathProcessor*> (node->getProcessor()))
             math->setInputCount (count - 1);
@@ -771,12 +642,8 @@ std::optional<GraphModel::ButtonMacroButtonGrowth> GraphModel::addButtonMacroBut
         return std::nullopt;
     }
 
-    // Lowest free id, same "ids are permanent for their own lifetime, reuse
-    // the lowest currently-unused one" contract addMidiSwitchInput's own
-    // doc comment establishes — see ButtonMacroButtonGrowth's own comment
-    // in GraphModel.h for why (unlike a Macro knob) there's nothing dense
-    // to keep tidy here.
-    std::array<bool, ButtonMacroButtonProcessor::maxButtons + 1> used {};   // 1-based, [0] unused
+    // Lowest free id; button ids are permanent.
+    std::array<bool, ButtonMacroButtonProcessor::maxButtons + 1> used {};   // 1-based, [0] unused.
     for (const auto& b : desc.buttonMacroButtons)
         if (b.id >= 1 && b.id <= (uint32_t) ButtonMacroButtonProcessor::maxButtons)
             used[(size_t) b.id] = true;
@@ -792,21 +659,17 @@ std::optional<GraphModel::ButtonMacroButtonGrowth> GraphModel::addButtonMacroBut
     }
 
     if (newId == 0)
-        return std::nullopt;   // defensive only - the cap check above already guarantees a free id exists
+        return std::nullopt;   // defensive: the cap check guarantees a free id.
 
     const ButtonMacroButton newButton { newId, "Button " + juce::String (newId) };
     desc.buttonMacroButtons.push_back (newButton);
 
     const auto controlRange = controlSourceRange (NodeKind::ButtonMacro);
-    // false = sumsWiderSources - see the matching comment on
-    // GraphModel::addMacroKnob's own Control port just above.
+    // false is sumsWiderSources, as in addMacroKnob.
     const PortDescriptor controlPort { ButtonMacroButtonProcessor::controlOutPortId (newId), newButton.name,
                                         PortKind::Control, PortDirection::Out, 0,
                                         false, controlRange.getStart(), controlRange.getEnd() };
-    // The Midi Out port gets its own distinct "(MIDI)"-suffixed name so a
-    // generic edge/port list (e.g. a delete-connection tooltip) can tell a
-    // button's two ports apart at a glance rather than showing the same
-    // label twice — see renameButtonMacroButton's own matching comment.
+    // "(MIDI)" suffix tells the two ports apart.
     const PortDescriptor midiPort { ButtonMacroButtonProcessor::midiOutPortId (newId), newButton.name + " (MIDI)",
                                     PortKind::Midi, PortDirection::Out, 0 };
 
@@ -855,16 +718,12 @@ bool GraphModel::removeButtonMacroButton (NodeId id, uint32_t buttonId)
         if (p.id != controlPortId && p.id != midiPortId)
             newPorts.push_back (p);
 
-    setNodePorts (id, newPorts, desc.pluginInputBuses);   // unwires/drops any edge on either removed port
+    setNodePorts (id, newPorts, desc.pluginInputBuses);   // drops edges on removed ports.
 
-    // The hidden per-button live node is its own separate graph node
-    // (toButtonMacroButtonGraphNodeId), not touched by setNodePorts above —
-    // same "would otherwise leak as an orphaned node" hazard
-    // removeMidiSwitchInput's own cleanup already guards against.
+    // The hidden button node would otherwise leak.
     graph.removeNode (toButtonMacroButtonGraphNodeId (id, buttonId));
 
-    // A Control Out port just disappeared, so any route built against it is
-    // stale — same republish removeMacroKnob ends with.
+    // A Control Out vanished, so routes are stale.
     republishModulationRoutes();
     return true;
 }
@@ -891,10 +750,7 @@ bool GraphModel::renameButtonMacroButton (NodeId id, uint32_t buttonId, juce::St
     if (! found)
         return false;
 
-    // Port and button names are kept in lockstep — see this method's own
-    // doc comment in GraphModel.h. The Midi Out port keeps its own distinct
-    // "(MIDI)"-suffixed name (see addButtonMacroButton's own port-naming
-    // choice), mirrored here so both ports agree the button was renamed.
+    // Port names follow; Midi Out keeps its suffix.
     const auto controlPortId = ButtonMacroButtonProcessor::controlOutPortId (buttonId);
     const auto midiPortId = ButtonMacroButtonProcessor::midiOutPortId (buttonId);
 
@@ -946,7 +802,7 @@ void GraphModel::reconcileAudioLoopTrackBuses (NodeId id)
 
     audioLoop->prepareToPlay (audioLoop->getSampleRate(), audioLoop->getBlockSize());
     graph.rebuild();
-    applyFrozenSuspension (id);   // resumes unless frozen
+    applyFrozenSuspension (id);   // resumes unless frozen.
 }
 
 std::optional<PortDescriptor> GraphModel::addAudioLoopTrack (NodeId id)
@@ -969,10 +825,7 @@ std::optional<PortDescriptor> GraphModel::addAudioLoopTrack (NodeId id)
     if (audioLoop == nullptr)
         return std::nullopt;
 
-    // Same suspend/release/mutate/prepare/rebuild/resume dance as
-    // setPluginBusEnabled just above - see AudioLoopProcessor.h's own
-    // "dynamic buses" DESIGN NOTE for why that's the right precedent to
-    // reuse here even though this adds a bus rather than toggling one.
+    // Same suspend and rebuild dance as setPluginBusEnabled.
     audioLoop->suspendProcessing (true);
     audioLoop->releaseResources();
     const bool ok = audioLoop->addBus (false);
@@ -982,7 +835,7 @@ std::optional<PortDescriptor> GraphModel::addAudioLoopTrack (NodeId id)
         audioLoop->prepareToPlay (audioLoop->getSampleRate(), audioLoop->getBlockSize());
     }
     graph.rebuild();
-    applyFrozenSuspension (id);   // resumes unless frozen
+    applyFrozenSuspension (id);   // resumes unless frozen.
 
     if (! ok)
     {
@@ -1007,11 +860,8 @@ bool GraphModel::removeAudioLoopTrack (NodeId id, PortId trackPortId)
 
     auto& desc = it->second;
 
-    // Ordered list of the node's current track output ports (id >= 100
-    // distinguishes them from the fixed "Audio Out" master port at id 2) -
-    // the same array order this node's own live bus index (trackIndex + 1,
-    // bus 0 is always the master) and audioChannelRangeForPort both depend
-    // on. `removedIndex` (0-based) is where the requested port sits.
+    // Track ports in array order. Ids start at 100.
+    // Bus index is trackIndex + 1; bus 0 is master.
     std::vector<PortDescriptor> oldTracks;
     for (const auto& p : desc.ports)
         if (p.kind == PortKind::Audio && p.direction == PortDirection::Out && p.id >= 100)
@@ -1040,14 +890,8 @@ bool GraphModel::removeAudioLoopTrack (NodeId id, PortId trackPortId)
     if (audioLoop == nullptr)
         return false;
 
-    // Track ports are OUTPUTS - an edge off one has this node as fromNode,
-    // not toNode, unlike removeMixerInput's own affected-edge scan (Mixer's
-    // growable ports are inputs). Every edge off the removed track's port,
-    // or off a SURVIVING track port that's about to be renumbered, is
-    // unwired first (its channel resolution is about to become stale the
-    // instant the descriptor's port array is rewritten below), then
-    // re-wired afterward at each survivor's new id - same dance
-    // removeMixerInput uses for its own affected edges.
+    // Unwire edges off removed or renumbered track outputs.
+    // Survivors are rewired under new ids.
     struct AffectedEdge { EdgeId edgeId; int oldIndex; };
     std::vector<AffectedEdge> affected;
     for (const auto& [edgeId, edge] : edges)
@@ -1068,11 +912,7 @@ bool GraphModel::removeAudioLoopTrack (NodeId id, PortId trackPortId)
     for (const auto& a : affected)
         unwireLiveConnection (edges.at (a.edgeId));
 
-    // Rebuild ports with the removed track dropped - everything after it
-    // shifts down by one position, minting a fresh contiguous "Track N Out"
-    // id/name exactly like addAudioLoopTrack does for a freshly appended
-    // track. oldIndexToNewPortId lets the edge-remap pass below translate
-    // each survivor's old (pre-removal) index into its new port id.
+    // Rebuild ports with contiguous ids.
     std::vector<PortDescriptor> newPorts;
     std::unordered_map<int, PortId> oldIndexToNewPortId;
 
@@ -1096,15 +936,10 @@ bool GraphModel::removeAudioLoopTrack (NodeId id, PortId trackPortId)
 
     desc.ports = std::move (newPorts);
 
-    // Track identity is array order (see AudioLoopTrackDescriptor's own
-    // comment) - the clip-data array shifts in lockstep with the port
-    // renumbering just above.
+    // Clip data is in array order, shift likewise.
     desc.audioLoopTracks.erase (desc.audioLoopTracks.begin() + removedIndex);
 
-    // Re-point each surviving edge at its track's new port id, then re-wire
-    // it live (wireLiveConnection re-resolves audioChannelRangeForPort
-    // fresh, so this alone makes a survivor's live channel pair correct
-    // again). The removed track's own edge(s), if any, are simply dropped.
+    // Re-point survivors and rewire.
     for (const auto& a : affected)
     {
         if (a.oldIndex == removedIndex)
@@ -1121,27 +956,22 @@ bool GraphModel::removeAudioLoopTrack (NodeId id, PortId trackPortId)
         wireLiveConnection (edgeIt->second);
     }
 
-    // A JUCE bus carries no identity beyond its position - removeBus()
-    // always drops the TRAILING bus regardless of which logical track was
-    // conceptually removed (see AudioLoopProcessor.h's own "dynamic buses"
-    // DESIGN NOTE), so the live bus-count shrink and the snapshot's own
-    // removeTrackSlot(removedIndex) are two separate calls here, not one:
-    // the bus mutation always targets the end, the snapshot mutation
-    // targets the actual logical index that moved.
+    // removeBus() always drops the trailing bus.
+    // The snapshot removes the actual logical index.
     audioLoop->suspendProcessing (true);
     audioLoop->releaseResources();
     audioLoop->removeTrackSlot (removedIndex);
     if (audioLoop->removeBus (false))
         audioLoop->prepareToPlay (audioLoop->getSampleRate(), audioLoop->getBlockSize());
     graph.rebuild();
-    applyFrozenSuspension (id);   // resumes unless frozen
+    applyFrozenSuspension (id);   // resumes unless frozen.
 
     return true;
 }
 
 namespace
 {
-// A MIDI Splitter's output ports in port-array order, which is output order.
+// Output ports in array order, which is output order.
 std::vector<PortDescriptor> midiSplitterOutputPorts (const NodeDescriptor& desc)
 {
     std::vector<PortDescriptor> out;
@@ -1177,9 +1007,8 @@ bool GraphModel::addMidiSplitterOutput (NodeId id)
         return false;
     }
 
-    // The new output continues the split upward from the current last one:
-    // an octave above its key, halfway from its velocity to the top. Its
-    // channel is its own number.
+    // Split continues upward: octave above, velocity halfway up.
+    // Channel equals the output number.
     const int newNumber = count + 1;
     const int lastKey = (int) std::lround (paramValueOr (desc, P::keyParamBase + (uint32_t) count, 0.0f));
     const int lastVelocity = (int) std::lround (paramValueOr (desc, P::velocityParamBase + (uint32_t) count, 1.0f));
@@ -1233,13 +1062,11 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
         return false;
     }
 
-    const auto renderBatch = batchLiveGraphChanges();   // one plan rebuild for every graph call below
+    const auto renderBatch = batchLiveGraphChanges();   // one plan rebuild for all calls below.
 
-    // Every output edge is unwired, not only the shifted ones: unwiring a
-    // MIDI edge releases what it held at its receiver (MidiReleaseProcessor),
-    // and the splitter forgets its note owners on a shrink, so every
-    // downstream note must be released. Same unwire/renumber/rewire shape as
-    // removeAudioLoopTrack.
+    // Unwire every output, not just shifted ones.
+    // The splitter forgets note owners on shrink.
+    // So all downstream notes must be released.
     struct AffectedEdge { EdgeId edgeId; int oldIndex; };
     std::vector<AffectedEdge> affected;
     for (const auto& [edgeId, edge] : edges)
@@ -1255,8 +1082,7 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
             }
     }
 
-    // The removed output's own params may carry a "mod" Control In port.
-    // It goes with them, and so does any cable into it.
+    // The removed output's mod ports and cables go too.
     std::unordered_set<PortId> droppedModPorts;
     for (const auto& p : desc.params)
         if (const auto decoded = P::decodeOutputParam (p.id);
@@ -1277,9 +1103,7 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
         edges.erase (edgeId);
     }
 
-    // Rebuild ports and the per-output params, shifting every output after
-    // the removed one down by one. Values, modulation ports and the rest
-    // ride along; only ids and names move.
+    // Later outputs shift down; only ids and names move.
     std::vector<PortDescriptor> newPorts;
     for (const auto& p : desc.ports)
         if (! P::isOutputPort (p)
@@ -1322,8 +1146,7 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
         ++newNumber;
     }
 
-    // A shifted param's "mod" port is named after the param ("Out 3 Key
-    // Mod"), so it follows the param's new name.
+    // Mod port names follow their param's new name.
     for (const auto& param : newParams)
         if (param.mappedControlPort.has_value() && P::decodeOutputParam (param.id).has_value())
             for (auto& port : newPorts)
@@ -1334,7 +1157,7 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
     desc.ports = std::move (newPorts);
     desc.params = std::move (newParams);
 
-    // The trailing hidden node goes; port N still reads buffer N - 1.
+    // Drop the trailing node; port N reads buffer N-1.
     graph.removeNode (toMidiSplitterOutputGraphNodeId (id, (PortId) oldOutputs.size()));
 
     if (auto* splitter = dynamic_cast<P*> (getLiveProcessor (id)))

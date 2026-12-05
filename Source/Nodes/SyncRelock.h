@@ -8,42 +8,24 @@ namespace loom
 {
 
 /**
-    Tells a tempo-synced Control source (Lfo, CurveLfo, NoiseModulator) that
-    the user edited its synced Rate or its Sync toggle, so it re-locks its
-    phase onto the bar grid during playback instead of carrying the old
-    phase over to the new length.
+    Detects user edits of synced Rate or Sync.
+    so the source re-locks to bars.
 
-    DESIGN NOTE, user edit versus modulation: both reach the processor
-    through setParamValue, the knob from the message thread and the
-    ModulationRouter from the audio thread, so the value alone cannot tell
-    them apart. What can is GraphModel's own bookkeeping:
-      - setParamModulated reports whether any route (Control edge, MIDI
-        mapping, automation curve) drives the Rate. While none does, every
-        change of the length is a user edit (knob, undo, preset).
-      - While one does, the length moves every block, but a knob edit also
-        writes the router's base-value cell for that param (GraphModel::
-        setParam). A change of that cell is the user edit; a change of the
-        delivered length alone is modulation and never re-locks.
-    A change of the modulated mode itself only resyncs, so attaching or
-    removing a route never re-locks on its own. The Sync toggle is stepped,
-    never a modulation target, so any change of it is an edit.
+    DESIGN NOTE, user edit versus modulation:
+    modulated, only base-value changes are edits.
 
-    Audio-thread state, plus two message-thread-written atomics. Never
-    allocates.
+    Audio state plus two message-written atomics.
 */
 class SyncRelockDetector
 {
 public:
-    // Message thread: the router's base-value cell for the synced Rate
-    // param. Router-owned and never freed, see LfoProcessor.h's output cell
-    // DESIGN NOTE.
+    // Message thread. The router's cell is never freed.
     void setRateBaseCell (const std::atomic<float>* cell) noexcept { baseCell.store (cell, std::memory_order_release); }
 
     // Message thread, from ParameterizedNode::setParamModulated.
     void setRateModulated (int mode) noexcept { modMode.store (mode, std::memory_order_relaxed); }
 
-    // Audio thread, once per block, before any phase lock. True when the
-    // user edited the synced Rate or flipped Sync since the last block.
+    // Audio thread, once per block, before phase lock.
     bool update (bool synced, double lengthBeats) noexcept
     {
         const int mode = modMode.load (std::memory_order_relaxed);
@@ -82,12 +64,8 @@ private:
 };
 
 /**
-    Declicks an edit re-lock (SyncRelockDetector): the output crossfades
-    from the last value before the jump to the new phase's output over
-    fadeSeconds, a convex mix, so it never leaves the range both ends are in.
-    Only the edit re-lock uses it; Play and transport jumps re-lock as they
-    always did. process() runs every sample, so `held` is always the
-    previous output.
+    Crossfades an edit re-lock to avoid clicks.
+    process() must run every sample.
 */
 class RelockDeclick
 {
@@ -102,7 +80,7 @@ public:
         primed = false;
     }
 
-    // Audio thread: the next process() call starts a fade from the last output.
+    // Audio thread: the next process() call fades from the last output.
     void trigger() noexcept { pending = primed; }
 
     float process (float value) noexcept

@@ -1,11 +1,6 @@
 /**
- * The small header badge a MidiSwitch/AudioSwitch or a Piano Roll shows
- * while it has an Arrangement lane: "Arrangement" in the shared green
- * "selected" look, "LIVE" while a live manual pick has detached a switch's
- * lane. Renders nothing for a node outside the arrangement.
- *
- * Both selectors return a primitive (a boolean), so they are reference
- * stable, per conventions.md's selector rule.
+ * Header badge on switches and Piano Rolls with lanes.
+ * "LIVE" means a manual pick detached the lane.
  */
 import { useGraphStore } from "@/store";
 

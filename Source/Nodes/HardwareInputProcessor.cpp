@@ -7,9 +7,7 @@ namespace loom
 
 namespace
 {
-    // RecorderProcessor's meter ballistics: instant-attack peak with a
-    // ~300 ms decay, ~300 ms RMS smoothing. Coefficients follow each pass's
-    // own length, since the engine may render sub-blocks.
+    // RecorderProcessor's meter ballistics, per pass length.
     constexpr float meterReleaseSeconds = 0.3f;
     constexpr float meterRmsSmoothingSeconds = 0.3f;
 
@@ -66,7 +64,7 @@ void HardwareInputProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     for (int ch = numChannels; ch < buffer.getNumChannels(); ++ch)
         buffer.clear (ch, 0, numSamples);
 
-    // Per sample, so a knob move or a modulation ramp never zippers.
+    // Per sample, so ramps never zipper.
     gain.beginBlock();
     auto* const* data = buffer.getArrayOfWritePointers();
     for (int i = 0; i < numSamples; ++i)

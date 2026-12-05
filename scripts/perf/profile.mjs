@@ -1,5 +1,4 @@
-// CDP profiler for Loom's WebView2. Launch Loom with
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 first.
+// CDP profiler for Loom's WebView2 on port 9222.
 // Usage: node profile.mjs <chains> <outDir>
 import fs from "node:fs";
 import path from "node:path";
@@ -7,12 +6,9 @@ import { REACT_HOOK, reactSnapshotExpr } from "./reactHook.mjs";
 
 const CHAINS = Number(process.argv[2] ?? 12);
 const OUT = process.argv[3] ?? ".";
-// "light" keeps the same node, edge and signal counts but swaps the costly DSP
-// (saturation, chorus, reverb) for cheap nodes, so audio CPU stays low and the
-// numbers measure the UI rather than a machine starved by the audio thread.
+// "light" swaps costly DSP, so numbers measure the UI.
 const RECIPE = process.argv[4] ?? "light";
-// Optional comma-separated scenario number prefixes to run (e.g. "03,06"); the
-// graph is always built and played. Empty runs everything.
+// Scenario prefixes to run, e.g. "03,06". Empty runs all.
 const ONLY = (process.argv[5] ?? "").split(",").filter(Boolean);
 const wanted = (name) => ONLY.length === 0 || ONLY.some((p) => name.startsWith(p));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,8 +25,7 @@ async function target() {
   throw new Error("no CDP target");
 }
 
-// A WebView2 process from a previous run can still answer /json briefly
-// after Loom exits, so retry until a socket actually opens.
+// Stale WebView2 may answer /json. Retry until connected.
 async function connect() {
   for (let i = 0; i < 30; i++) {
     const sock = new WebSocket(await target());
@@ -56,8 +51,7 @@ ws.addEventListener("message", (m) => {
     msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result);
   } else if (msg.method) events.push(msg);
 });
-// A starved page can stall CDP replies; never wait forever, and fail fast
-// with partial results saved if the socket drops.
+// Never wait forever. Save partial results on drop.
 ws.addEventListener("close", () => {
   for (const { rej } of pending.values()) rej(new Error("CDP socket closed"));
   pending.clear();
@@ -75,7 +69,7 @@ async function evaluate(expr) {
   return r.result.value;
 }
 
-// Calls a JUCE native function directly, with promise ids far above the app's own.
+// Calls native functions with ids above the app's.
 const NATIVE_HELPER = `
 window.__prof ??= (() => {
   let next = 1e9; const waiting = new Map();
@@ -204,9 +198,8 @@ async function buildHeavyGraph(chains) {
       const a = port(ids[k], "out", "audio"), b = port(ids[k + 1], "in", "audio");
       if (a && b) await call("connectEdge", ids[k], a.id, ids[k + 1], b.id);
     }
-    // Always On (OscillatorProcessor alwaysOnParamId) makes every chain carry
-    // real audio without MIDI. Chains deliberately stop at the Meter and are
-    // never wired to Output, so the test makes no sound on the speakers.
+    // Always On gives audio without MIDI.
+    // Chains stop before Output, so the test is silent.
     await call("setParam", ids[0], 16, 1);
     // LFO onto the filter's first param-backed control input, if any.
     const lo = port(lfoId, "out", "control"), fi = port(ids[1], "in", "control");
@@ -248,7 +241,7 @@ await send("Profiler.setSamplingInterval", { interval: 1000 });
 await send("Runtime.enable");
 await send("Page.enable");
 await send("Page.addScriptToEvaluateOnNewDocument", { source: REACT_HOOK });
-// The hook only exists for documents loaded after it was registered.
+// The hook needs documents loaded after registration.
 await evaluate(`location.reload()`);
 await sleep(1500);
 await waitForApp();
@@ -278,13 +271,12 @@ await sleep(1500);
 // Same framing before every scenario: all nodes fitted on screen.
 const fit = async () => { await evaluate(`document.querySelector('.react-flow__controls-fitview')?.click()`); await sleep(700); };
 await fit();
-// LOOM_DPR_CAP (env) caps the live overlay's and wire layer's device pixel ratio, for the comparison run.
+// LOOM_DPR_CAP caps overlay and wire device pixel ratio.
 if (process.env.LOOM_DPR_CAP) {
   await evaluate(`__loomLiveOverlay.setDprCap(${Number(process.env.LOOM_DPR_CAP)}); __loomLiveOverlay.setWireDprCap(${Number(process.env.LOOM_DPR_CAP)})`);
   console.log("dpr cap", process.env.LOOM_DPR_CAP);
 }
-// LOOM_FIELD_INTERVAL_MS (env) overrides the signal field's still-view frame cap (0 = every frame), and
-// LOOM_FIELD_SCALE its resolution scale, for comparison runs.
+// LOOM_FIELD_INTERVAL_MS and LOOM_FIELD_SCALE override field settings.
 if (process.env.LOOM_FIELD_INTERVAL_MS || process.env.LOOM_FIELD_SCALE) {
   const opts = {};
   if (process.env.LOOM_FIELD_INTERVAL_MS) opts.minIntervalMs = Number(process.env.LOOM_FIELD_INTERVAL_MS);
@@ -296,7 +288,7 @@ results.push({ graph: size });
 save(); results.push(await scenario("02-heavy-stopped", 5));
 await call("play");
 await sleep(1500);
-// Proves the graph is actually carrying signal, so runs are comparable.
+// Proves signal flows, so runs are comparable.
 const signal = await evaluate(`new Promise((r) => {
   let live = 0;
   const tok = window.__JUCE__.backend.addEventListener("tick-batch", (batch) => {
@@ -316,15 +308,11 @@ await fit();
 save(); results.push(await scenario("04-heavy-playing-pan", 6, () => panDrag(5)));
 await fit();
 save(); results.push(await scenario("05-heavy-playing-zoom", 6, () => wheelZoom(5)));
-// Same playing graph with the field canvas and the whole React Flow renderer
-// hidden: what is left is the cost of the tick handlers plus React work.
+// Field and React Flow hidden: leaves tick and React cost.
 //
-// display:none alone does NOT stop the signal field's WebGL context: its rAF
-// loop keeps issuing the full-screen shader draw into the hidden canvas, which
-// keeps the GPU saturated and starves frame production (measured: hiding with
-// CSS only gave 16 fps; hiding and making drawArrays a no-op gave 60). So 06
-// also makes drawArrays a no-op; 07 is the CSS-only variant kept for
-// comparison.
+// display:none does not stop the WebGL draw loop.
+// That starved frames at 16 fps. No-op drawArrays too.
+// 07 keeps the CSS-only variant for comparison.
 await fit();
 const HIDE_CSS = `(() => { const s = document.createElement("style"); s.id = "__perf_hide"; s.textContent = "canvas, .react-flow__renderer { display: none !important; }"; document.head.appendChild(s); })()`;
 const UNHIDE_CSS = `document.getElementById("__perf_hide")?.remove()`;
@@ -338,14 +326,12 @@ await evaluate(GL_DRAW);
 await sleep(500);
 save(); results.push(await scenario("07-hidden-css-only-gl-drawing", 8));
 await evaluate(UNHIDE_CSS);
-// Visible graph, but the field's shader draw is a no-op: separates the GPU
-// cost of the field from the paint cost of the graph itself.
+// Field draw off: separates GPU field cost from paint.
 await fit();
 await evaluate(NO_GL_DRAW);
 await sleep(500);
 save(); results.push(await scenario("08-playing-field-draw-off", 8));
-// DOM stillness: mutations inside .react-flow__nodes over 2s of steady playback.
-// Wires (.react-flow__edges) and the toolbar are outside that subtree.
+// DOM mutations in .react-flow__nodes over 2s of playback.
 if (wanted("08")) {
   const still = await evaluate(`new Promise((r) => {
     const root = document.querySelector('.react-flow__nodes');
@@ -363,12 +349,12 @@ if (wanted("08")) {
   console.log("dom stillness", JSON.stringify(still));
   results.push({ stillness: still });
 }
-// Same isolation (field draw off, graph visible) while panning and zooming.
+// Same isolation while panning and zooming.
 await fit();
 save(); results.push(await scenario("09-pan-field-off", 6, () => panDrag(5)));
 await fit();
 save(); results.push(await scenario("10-zoom-field-off", 6, () => wheelZoom(5)));
-// Wires hidden: what the SVG wires still cost once the node visuals are static.
+// Wires hidden: SVG wire cost with static nodes.
 await fit();
 await evaluate(`(() => { const s = document.createElement("style"); s.id = "__perf_hide_wires"; s.textContent = ".react-flow__edges { display: none !important; }"; document.head.appendChild(s); })()`);
 await sleep(500);

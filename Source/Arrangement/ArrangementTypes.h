@@ -13,53 +13,20 @@ namespace loom
 {
 
 /**
-    The project-level song arrangement edited in the Arrangement panel
-    (the removed spec 2026-11-05-arrangement-panel-design (git history)).
+    Project-level song arrangement. Message-thread data only.
 
-    Three kinds of lane, in one ordered list (`lanes`):
+    Switch lanes: clips pick an input, Off or Auto.
+    Automation lanes: curve clips. Gaps keep the knob value.
+    Audio Loop and Piano Roll lanes: no clips.
+    Those last two put the node in arrangement mode.
+    Content stays on the node and plays once, unlooped.
 
-    - A switch lane, one per MidiSwitch/AudioSwitch in the arrangement.
-      Each clip says what its switch does over its span: an input, Off, or
-      Auto (the node runs its own Mode). Between clips the switch is Off.
-    - An automation lane, one per automated knob (a node's continuous
-      param). Each clip carries a curve of points with tension, drawn in
-      fractions of the knob's sweep. Between clips the param keeps its own
-      knob value. See the removed spec 2026-11-05-arrangement-automation-design (git history).
-    - An Audio Loop lane, one per AudioLoop node in the arrangement. It
-      holds no clips of its own: the node's tracks and clips stay on the
-      node (NodeDescriptor::audioLoopTracks), so the panel and the node's
-      editor edit the same data. Having the lane is what puts the node in
-      arrangement mode: its clips play once on the song timeline, no loop
-      wrap, no MIDI trigger (AudioLoopProcessor::setArrangementMode).
-    - A Piano Roll lane, one per PianoRoll node in the arrangement. The
-      same shape as an Audio Loop lane: no clips, the notes stay on the
-      node (NodeDescriptor::midiNotes), and the lane puts the node in
-      arrangement mode: every note plays once at its own beat on the song
-      timeline, no pattern loop (PianoRollProcessor::setArrangementMode).
-
-    Switch and automation lanes share the clip shape: a start, a length, a name and a color.
-
-    `songEndBeats` is the explicit end of song marker. Zero means no song:
-    no auto-stop, no lane following, Loop disabled, exactly like a project
-    that never used the panel. Clips past the end are kept but never play.
-
-    `markers` are named, colored song landmarks (Intro, Chorus). Purely
-    visual: they change nothing on the audio side.
-
-    The tempo lane and the time signature row (the removed spec 2026-11-09-tempo-map-time-signature-design (git history)): `tempoPoints` change
-    the tempo from the project tempo at beat 0 onward, `beatsPerBar` /
-    `beatUnit` is bar 1's meter and `meterChanges` change it at later bars.
-    Beats stay quarter notes in every meter (TempoMap's DESIGN NOTE). The meter
-    always applies; the tempo points only while the song plays its
-    arrangement (a song exists and Live is off), like automation lanes.
-
-    Message-thread data only. ProjectController owns the live copy, mirrors
-    it into ProjectState and runs normalizeArrangement() on every write;
-    ArrangementFlatten turns it into what the audio side consumes.
+    songEndBeats 0 means no song: no stop, following or Loop.
+    Beats are quarter notes. Meter always applies.
+    Tempo points apply only while the arrangement plays.
 */
 
-// Stable within a project, never reused: ArrangementState::nextId only
-// ever grows. Clips and markers share the one counter. 0 is never a live id.
+// Never reused: nextId only grows. 0 is never live.
 using ArrangementItemId = uint32_t;
 
 enum class ArrangementSegmentKind : int
@@ -77,8 +44,7 @@ enum class ArrangementLaneKind : int
     PianoRoll = 3
 };
 
-// One point of an automation clip's curve. Offsets are clip-relative, so
-// moving or duplicating a clip carries its curve along.
+// Offsets are clip-relative, so moved clips keep curves.
 struct ArrangementAutomationPoint
 {
     double offsetBeats = 0.0;   // [0, clip length]
@@ -91,11 +57,8 @@ struct ArrangementClip
     ArrangementItemId id = 0;
     juce::String name;          // may be empty: the panel then shows the value alone
 
-    // DESIGN NOTE, a "#rrggbb" hex string like a node's own nodeColor:
-    // the panel offers the node color menu's palette plus a free custom
-    // pick, so an index into a fixed table no longer covers every value.
-    // Projects saved before stored an index; arrangementColourFromVar()
-    // maps it onto this palette on load.
+    // DESIGN NOTE: a "#rrggbb" string, since custom colors exist.
+    // Old stored indices map via arrangementColourFromVar().
     juce::String colour { "#3b82f6" };
 
     double startBeats = 0.0;    // >= 0
@@ -103,8 +66,7 @@ struct ArrangementClip
     ArrangementSegmentKind kind = ArrangementSegmentKind::Auto;   // switch lanes only
     PortId inputPort = 0;       // only meaningful for Input
 
-    // Automation lanes only: sorted by offset, at least one. Empty on a
-    // switch lane.
+    // Automation lanes only: sorted, at least one.
     std::vector<ArrangementAutomationPoint> points;
 
     [[nodiscard]] double endBeats() const noexcept { return startBeats + lengthBeats; }
@@ -112,29 +74,25 @@ struct ArrangementClip
 
 struct ArrangementLane
 {
-    // nodeId and clips first, so `{ nodeId, { clips } }` still builds a
-    // switch lane, as it did before automation lanes.
+    // nodeId and clips first: `{ nodeId, { clips } }` stays valid.
     NodeId nodeId = invalidNodeId;
     std::vector<ArrangementClip> clips;    // sorted by start, never overlapping
     ArrangementLaneKind kind = ArrangementLaneKind::Switch;
     uint32_t paramId = 0;                  // automation lanes only
 
-    // Panel display only, no effect on playback. heightPx 0 means the
-    // default height for the lane's kind. Collapsing keeps heightPx, so
-    // expanding returns the lane to the height it had before.
+    // Display only. heightPx 0 means the kind's default.
+    // Collapsing keeps heightPx.
     int heightPx = 0;
     bool collapsed = false;
 
-    // "#rrggbb", drawn at random from the palette when the lane is added.
-    // Shown in the lane's label, and every new clip on the lane starts
-    // with it. A clip can still be recolored on its own afterwards.
+    // Random palette color. New clips inherit it.
     juce::String colour { "#3b82f6" };
 
     [[nodiscard]] bool isAutomation() const noexcept { return kind == ArrangementLaneKind::Automation; }
     [[nodiscard]] bool isSwitch() const noexcept { return kind == ArrangementLaneKind::Switch; }
     [[nodiscard]] bool isAudioLoop() const noexcept { return kind == ArrangementLaneKind::AudioLoop; }
     [[nodiscard]] bool isPianoRoll() const noexcept { return kind == ArrangementLaneKind::PianoRoll; }
-    // A lane that only places its node on the timeline, holding no clips.
+    // Places its node on the timeline. Holds no clips.
     [[nodiscard]] bool isNodePlacement() const noexcept { return isAudioLoop() || isPianoRoll(); }
 };
 
@@ -155,7 +113,7 @@ struct ArrangementTempoPoint
     bool ramp = false;          // glide from the previous point instead of jumping here
 };
 
-// A time signature change at the start of bar `bar` (0-based, > 0).
+// Time signature change at the start of 0-based `bar`.
 struct ArrangementMeterChange
 {
     ArrangementItemId id = 0;
@@ -173,10 +131,8 @@ struct ArrangementState
     int beatUnit = 4;                                  // bar 1's denominator: 2, 4, 8 or 16
     std::vector<ArrangementMeterChange> meterChanges;  // sorted by bar, unique bars
 
-    // Panel display only: the tempo lane and the time signature row are
-    // hidden until the toolbar's BPM or Sig field adds them ("Add to
-    // Arrangement"). normalizeArrangement() forces a row shown while it
-    // holds points or changes, so nothing ever plays out of sight.
+    // Display only: rows hidden until added from toolbar.
+    // normalizeArrangement() shows any row holding data.
     bool tempoLaneShown = false;
     bool meterRowShown = false;
 
@@ -184,21 +140,18 @@ struct ArrangementState
     bool loopEnabled = false;
     double loopStartBeats = 0.0;
     double loopEndBeats = 0.0;                   // 0 = whole song
-    int snap = 0;                                // 0 = 1 bar, 1 = 1/2 bar, 2 = 1 beat, 3 = 1/2 beat, 4 = 1/4 beat, 5 = 1/8 beat, 6 = 1/16 beat
+    int snap = 0;                                // index, see arrangementSnapBeats()
     ArrangementItemId nextId = 1;
 };
 
-// Limits, so the audio side can use fixed-size snapshots. The UI refuses
-// edits past them; normalizeArrangement() truncates anything that still
-// arrives past them. 256 clips flatten to at most 513 segments (a gap
-// before each clip plus one after), safely under maxFlatSegments.
+// Fixed limits for audio-side snapshots.
+// 256 clips flatten to at most 513 segments.
 namespace arrangementLimits
 {
     constexpr int maxLanes = 64;                 // every lane kind together
     constexpr int maxAutomationLanes = 32;       // ModulationSnapshot::maxAutomations
-    // A painted step costs two points: 512 is 256 steps, 16 bars of
-    // sixteenths. AutomationCurve's lookup is a binary search, so the
-    // count does not cost the audio thread a linear scan.
+    // 512 points is 256 painted steps.
+    // Lookup is binary search, so audio cost stays low.
     constexpr int maxPointsPerClip = 512;
     constexpr int maxClipsPerLane = 256;
     constexpr int maxMarkers = 128;
@@ -210,9 +163,7 @@ namespace arrangementLimits
     constexpr int maxLaneHeightPx = 320;
 }
 
-// The color palette a clip, lane or marker picks from. The same 14 hexes
-// as the node color menu: keep in step with NODE_COLOR_PALETTE in
-// ui/src/lib/nodeColor.ts.
+// Keep in step with NODE_COLOR_PALETTE in ui/src/lib/nodeColor.ts.
 namespace arrangementColours
 {
     inline constexpr const char* palette[] = {
@@ -221,19 +172,17 @@ namespace arrangementColours
     };
     constexpr int paletteSize = (int) (sizeof (palette) / sizeof (palette[0]));
 
-    // Violet is reserved for modulation: a random lane color never lands
-    // on it. The user can still pick it by hand.
+    // Violet is reserved for modulation, never picked randomly.
     inline constexpr const char* reservedForModulation = "#8b5cf6";
 
-    // Projects saved before hex colors stored an index into an 8-hue
-    // palette. Each old hue maps to its nearest entry above.
+    // Old 8-hue indices mapped to the nearest hex.
     inline constexpr const char* legacyPalette[] = {
         "#3b82f6", "#06b6d4", "#22c55e", "#84cc16", "#f59e0b", "#f97316", "#ef4444", "#ec4899",
     };
     constexpr int legacyPaletteSize = (int) (sizeof (legacyPalette) / sizeof (legacyPalette[0]));
 }
 
-// `text` as lowercase "#rrggbb", or `fallback` when it is not a 6-digit hex.
+// Lowercase "#rrggbb", or `fallback` if not 6-digit hex.
 [[nodiscard]] inline juce::String normalizeArrangementColour (const juce::String& text, const juce::String& fallback)
 {
     auto hex = text.trim().toLowerCase();
@@ -244,8 +193,7 @@ namespace arrangementColours
     return "#" + hex;
 }
 
-// A stored color: a hex string, or a pre-hex palette index. An index read
-// back from XML arrives as a numeric string, so both forms are checked.
+// Hex string or legacy index. XML returns indices as strings.
 [[nodiscard]] inline juce::String arrangementColourFromVar (const juce::var& value, const juce::String& fallback)
 {
     const auto text = value.toString().trim();
@@ -260,8 +208,7 @@ namespace arrangementColours
     return normalizeArrangementColour (text, fallback);
 }
 
-// A random palette color for a new lane: one no lane uses yet when one is
-// left, else any color but the last lane's, so neighbours never match.
+// Prefers an unused color. Neighbors never match.
 [[nodiscard]] inline juce::String pickArrangementLaneColour (const ArrangementState& state, juce::Random& random)
 {
     auto usable = [] (const char* hex) { return juce::String (hex) != arrangementColours::reservedForModulation; };
@@ -288,21 +235,18 @@ namespace arrangementColours
     return choices[(size_t) random.nextInt ((int) choices.size())];
 }
 
-// The song end a project with no song gets when its first lane is added.
+// Song end given when the first lane creates a song.
 constexpr int defaultArrangementSongBars = 8;
 
-// Shortest clip normalization keeps: one 64th of a beat. The UI's own
-// gestures never go below one snap step.
+// Shortest clip kept. UI gestures never go below snap.
 constexpr double arrangementMinClipBeats = 1.0 / 64.0;
 
 // Bar 1's meter in a project that never set one.
 constexpr int arrangementDefaultBeatsPerBar = 4;
 
 // --- Meter map helpers --------------------------------------------------
-// The same bar math TempoMap does, straight over the state, for the
-// message-thread code that has an ArrangementState and no TempoMap. They
-// walk meterChanges in order and skip any change at or before the bar
-// they've reached, so they are safe on an unnormalized state too.
+// TempoMap's bar math, for message-thread code.
+// Safe on unnormalized state.
 
 struct ArrangementBar
 {
@@ -325,7 +269,7 @@ struct ArrangementBar
     return tempoMapLimits::clampDenominator (d);
 }
 
-// Where bar `bar` (0-based) starts, in beats.
+// Start of 0-based bar `bar`, in beats.
 [[nodiscard]] inline double arrangementBeatOfBar (const ArrangementState& state, int bar) noexcept
 {
     int fromBar = 0;
@@ -344,8 +288,7 @@ struct ArrangementBar
     return fromBeat + (double) (juce::jmax (0, bar) - fromBar) * length;
 }
 
-// The bar `beats` lies in. A position within 1e-6 of a bar line counts as
-// that bar, matching every other beat comparison in the arrangement.
+// Within 1e-6 of a bar line counts as that bar.
 [[nodiscard]] inline ArrangementBar arrangementBarAt (const ArrangementState& state, double beats) noexcept
 {
     const double b = juce::jmax (0.0, beats);
@@ -376,9 +319,7 @@ struct ArrangementBar
     return bar.startBeats >= beats - 1.0e-6 ? bar.startBeats : bar.startBeats + bar.beats;
 }
 
-// Snap step in beats for ArrangementState::snap, for the bar at `atBeats`:
-// one bar, half of it, one count of the meter (an eighth in 7/8), then
-// halves of a count down to a 16th of one.
+// Snap step: bar, half bar, meter count, then halves.
 [[nodiscard]] inline double arrangementSnapBeats (const ArrangementState& state, double atBeats) noexcept
 {
     const auto at = arrangementBarAt (state, atBeats);

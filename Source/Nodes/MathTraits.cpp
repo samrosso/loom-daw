@@ -9,12 +9,8 @@ namespace loom
 
 namespace
 {
-// Control-in, Control-out math — see MathProcessor.h. Starts with
-// two inputs; each "In N" param is born with its Control In port
-// already mapped (id N for both), so a cable can land on it without
-// the "mod" toggle. GraphModel::addMathInput/removeMathInput grow
-// and shrink the set. Op labels live in ui/src/nodes/DeviceNode.tsx's
-// STEPPED_OPTION_LABELS["math"], in MathProcessor::Op order.
+// "In N" params are born with mapped Control In ports.
+// Op labels in DeviceNode.tsx follow MathProcessor::Op order.
 void buildMath (NodeDescriptor& d)
 {
     using M = MathProcessor;
@@ -34,8 +30,7 @@ void buildMath (NodeDescriptor& d)
     d.params.push_back (makeControlQualityParam());
 }
 
-// One Control Out cell, same wiring as Lfo, plus how many In params the
-// descriptor declares (MathProcessor.h).
+// Output cell, plus the declared input count.
 void restoreMath (juce::AudioProcessor& processor, const NodeDescriptor& d, ModulationRouter& router)
 {
     auto* math = dynamic_cast<MathProcessor*> (&processor);

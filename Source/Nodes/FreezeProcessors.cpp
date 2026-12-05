@@ -33,7 +33,7 @@ namespace
     }
 }
 
-//==============================================================================
+//==
 void FreezeLoopStretcher::prepare (int numChannels)
 {
     ring.setSize (juce::jmax (1, numChannels), ringSize);
@@ -46,7 +46,7 @@ void FreezeLoopStretcher::reset() noexcept
 {
     ring.clear();
     outPos = 0;
-    nextGrainOut = -hop;   // its second half and the next grain's first sum to 1 from sample 0
+    nextGrainOut = -hop;   // halves sum to 1 from sample 0.
     hasPrevious = false;
 }
 
@@ -66,9 +66,8 @@ void FreezeLoopStretcher::addGrain (const juce::AudioBuffer<float>& source, int6
     const int length = source.getNumSamples();
     const double ideal = idealStart + (double) (grainStart - outPos) * step;
 
-    // The search: of the reads within searchRadius of the ideal one, take
-    // the one that best continues what the previous grain was playing, so
-    // the overlap adds in phase. Ties keep the ideal read.
+    // Pick the read near ideal that continues in phase.
+    // Ties keep the ideal.
     int offset = 0;
     if (hasPrevious)
     {
@@ -141,7 +140,7 @@ void FreezeLoopStretcher::render (const juce::AudioBuffer<float>& source, double
         return;
     }
 
-    // Chunks keep a grain's lookahead inside the ring at any block size.
+    // Chunks keep a grain's lookahead inside the ring.
     constexpr int maxChunk = ringSize - 2 * grainLength;
 
     for (int done = 0; done < numSamples;)
@@ -150,8 +149,7 @@ void FreezeLoopStretcher::render (const juce::AudioBuffer<float>& source, double
         const double chunkIdeal = idealStart + (double) done * step;
         const int64_t end = outPos + n;
 
-        // Sample x is final once no later grain can reach it: every grain
-        // starting at or before it has been added.
+        // x is final once all earlier grains landed.
         while (nextGrainOut <= end - 1)
         {
             addGrain (source, nextGrainOut, chunkIdeal, step, natural);
@@ -175,7 +173,7 @@ void FreezeLoopStretcher::render (const juce::AudioBuffer<float>& source, double
     }
 }
 
-//==============================================================================
+//==
 FreezePlayerProcessor::FreezePlayerProcessor (FreezeLoop loopIn)
     : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (
                                                                juce::jmax (1, loopIn.audio.getNumChannels())))),
@@ -235,7 +233,7 @@ void FreezePlayerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const double beatsPerSample = juce::jmax (1.0, bpm) / 60.0 / deviceRate;
     const double loopBeat = lengthBeats > 0.0 ? wrapPosition (ppq - loop.startBeats, lengthBeats) : 0.0;
 
-    // A seek or a loop wrap of the song, not the loop's own wrap.
+    // A song seek or wrap, not the loop's.
     const bool jumped = playing && wasPlaying && lengthBeats > 0.0
                         && loopDistance (loopBeat, expectedLoopBeat, lengthBeats) > 2.0 * beatsPerSample + 1.0e-9;
 
@@ -265,10 +263,8 @@ void FreezePlayerProcessor::renderAudio (juce::AudioBuffer<float>& buffer, bool 
         return;
     }
 
-    // Source samples per beat over device samples per beat. At the render's
-    // own tempo and rate this is 1 up to the loop length's rounding to whole
-    // samples (up to half a sample per loop). Snapped, so that case copies
-    // whole samples, unchanged, from a whole-sample read position.
+    // Source over device samples per beat.
+    // Snapped to 1 so render tempo copies exactly.
     const double sourcePerBeat = (double) length / lengthBeats;
     const double devicePerBeat = deviceRate * 60.0 / juce::jmax (1.0, bpm);
     double step = sourcePerBeat / devicePerBeat;
@@ -276,8 +272,7 @@ void FreezePlayerProcessor::renderAudio (juce::AudioBuffer<float>& buffer, bool 
     if (exact)
         step = 1.0;
 
-    // The source rate over the device rate reads at the original pitch.
-    // Only a tempo other than the render's needs the stretch.
+    // Only a different tempo needs stretching.
     const double natural = audioRate / deviceRate;
     const bool stretch = ! exact && std::abs (step / natural - 1.0) > exactStepTolerance;
 
@@ -303,9 +298,7 @@ void FreezePlayerProcessor::renderAudio (juce::AudioBuffer<float>& buffer, bool 
             double drift = std::abs (ideal - readPos);
             drift = juce::jmin (drift, (double) length - drift);
 
-            // The loop phase went back to its start (a wrap or a seek). With a
-            // snapped step the read position drifts by the rounding above, so
-            // it re-snaps here once per pass instead of piling up.
+            // Re-snap once per pass so rounding can't pile up.
             const bool wrapped = haveReadPos && ideal + 0.5 * (double) length < lastIdeal;
 
             if (! haveReadPos || drift > resyncToleranceSamples * juce::jmax (1.0, step) || (exact && wrapped))
@@ -336,9 +329,7 @@ void FreezePlayerProcessor::renderAudio (juce::AudioBuffer<float>& buffer, bool 
         }
     }
 
-    // Playing starts at full level, as the live nodes it stands in for
-    // would: a fade-in would soften a transient on the start bar. Only a
-    // stop ramps, since live nodes release rather than cut.
+    // No fade-in, preserving start transients. Stops ramp.
     if (playing)
     {
         gain = 1.0f;
@@ -404,11 +395,8 @@ void FreezePlayerProcessor::renderMidi (juce::MidiBuffer& midi, bool playing, bo
                 bits &= (uint16_t) ~bit;
     };
 
-    // The block covers [loopBeat, blockEnd) of the loop, wrapping as often
-    // as it must. Pass w reads the loop shifted by w lengths, so `shift`
-    // places a wrapped event after the block's own start. Bounds come from
-    // blockEnd directly: a running remainder leaves a float crumb that
-    // would replay the loop's first events every block.
+    // Cover the block, wrapping as needed.
+    // Bounds come from blockEnd: a running remainder replays events.
     const double blockEnd = loopBeat + (double) numSamples * beatsPerSample;
 
     for (int w = 0; w < 64; ++w)
@@ -441,8 +429,7 @@ void FreezePlayerProcessor::renderControl (bool playing, double loopBeat, double
     const int count = juce::jlimit (0, SourceValueBlock::maxSamples, numSamples);
     const int cells = juce::jmin ((int) loop.controlCells.size(), control.getNumChannels());
 
-    // Stopped, a Control source holds where it is, as a stopped LFO locked
-    // to the transport would.
+    // Stopped, Control holds its value.
     const double beatStep = playing ? beatsPerSample : 0.0;
 
     for (int c = 0; c < cells; ++c)
@@ -461,7 +448,7 @@ void FreezePlayerProcessor::renderControl (bool playing, double loopBeat, double
     }
 }
 
-//==============================================================================
+//==
 FreezeCaptureProcessor::FreezeCaptureProcessor (int numChannels, int64_t skipSamples, int lengthSamples,
                                                 int64_t midiSkipSamples, int midiLengthSamples)
     : AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::discreteChannels (juce::jmax (1, numChannels)))),

@@ -1,13 +1,7 @@
 /**
- * A dropdown list anchored under a trigger, portaled to document.body at
- * fixed client coordinates so no node, panel or overflow clip can cut it
- * off (same approach as arrangement/ArrangementMenu.tsx). At least as wide
- * as the anchor, flipped above it when there is more room there, nudged in
- * from the window edges.
- *
- * Closes on a pointer press outside both the anchor and the popup, on
- * Escape, on a wheel outside the popup and on window resize: a canvas zoom
- * or pan would otherwise leave it floating away from its trigger.
+ * Dropdown anchored under a trigger, portaled to escape clipping.
+ * Closes on outside press, Escape, outside wheel or resize.
+ * Otherwise canvas zoom or pan leaves it floating.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -32,7 +26,7 @@ export function AnchoredPopup({ anchorRef, onClose, className = "", children }: 
     if (!anchor || !el) return;
     const a = anchor.getBoundingClientRect();
     const minWidth = a.width;
-    // Measure at the final min-width so the height and width are real.
+    // Measure at the final min-width for real sizes.
     el.style.minWidth = `${minWidth}px`;
     const r = el.getBoundingClientRect();
     const below = window.innerHeight - a.bottom - GAP - EDGE;
@@ -40,12 +34,12 @@ export function AnchoredPopup({ anchorRef, onClose, className = "", children }: 
     const flip = r.height > below && above > below;
     const maxHeight = Math.max(0, flip ? above : below);
     const left = Math.max(EDGE, Math.min(a.left, window.innerWidth - r.width - EDGE));
-    // Flipped, pin the bottom edge so a list that shrinks (a search filter) stays against the anchor.
+    // Flipped pins the bottom, so shrinking lists stay anchored.
     const vertical = flip ? { bottom: window.innerHeight - a.top + GAP } : { top: a.bottom + GAP };
     setStyle({ left, ...vertical, minWidth, maxHeight: r.height > maxHeight ? maxHeight : undefined });
   }, [anchorRef]);
 
-  // Scroll the selected option into view on open.
+  // Reveal the selected option on open.
   useLayoutEffect(() => {
     if (style.visibility === "hidden") return;
     ref.current?.querySelector<HTMLElement>("[data-selected='true']")?.scrollIntoView({ block: "nearest" });

@@ -11,16 +11,14 @@ namespace loom
 
 namespace
 {
-    // Every field carries the same sequence number, so a torn read (part of
-    // one snapshot, part of another) shows up as a mismatch.
+    // Same stamp everywhere, so torn reads mismatch.
     struct Stamped
     {
         std::array<int64_t, 256> values {};
     };
 
-    // Plays `processor` on this thread while `edit` runs on a second thread
-    // as fast as it can, for `blocks` blocks. A lapped hand-off shows up as
-    // a crash or an ASan report here, not as an expect failure.
+    // Processes while a second thread edits flat out.
+    // Lapping shows as a crash or ASan report.
     template <typename Processor, typename Edit>
     void hammer (Processor& processor, Edit edit, int blocks)
     {
@@ -41,7 +39,7 @@ namespace
         writer.join();
     }
 
-    // A playhead that is always playing at 120 BPM, moving one block a call.
+    // Always playing at 120 BPM, one block per call.
     struct RunningPlayHead final : juce::AudioPlayHead
     {
         juce::Optional<PositionInfo> getPosition() const override

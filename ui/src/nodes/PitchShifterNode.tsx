@@ -1,22 +1,8 @@
 /**
- * The Pitch Shifter node: bespoke rather than DeviceNode's generic path, for
- * a Live/HQ switch, a pitch readout and an interval ruler. Audio In, Audio
- * Out, see Source/Nodes/PitchShifterProcessor.h.
- *
- * Mode is a segmented switch (SamplerNode.tsx's ParamSwitch, the Granular
- * node's Source precedent). Window only drives the Live engine, so it shows
- * only in Live; HQ shows the latency it reports instead (fftSize samples at
- * the device rate).
- *
- * The readout and the ruler are param-driven, no live data: the shift is
- * Semitones + Fine / 100 and the ratio 2^(shift / 12), exactly what
- * processBlock computes per sample. The ruler runs -25..+25 st (the param
- * range plus a full Fine) with octave lines, a bar from 0 to the shift, and
- * the Feedback cascade: each pass through the loop shifts again, so faded
- * steps continue at 2x, 3x... the shift, each Feedback times weaker.
- *
- * Param ids are PitchShifterProcessor.h's constexpr ids, hand-synced (no
- * shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * Pitch Shifter node: Live/HQ switch, readout, interval ruler.
+ * Readouts are param-driven, matching processBlock's math.
+ * Feedback steps repeat at multiples of the shift.
+ * Param ids are hand-synced with PitchShifterProcessor.h.
  */
 import { memo, useEffect } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -36,7 +22,7 @@ const WINDOW_PARAM_ID = 4;
 const FEEDBACK_PARAM_ID = 5;
 const MIX_PARAM_ID = 6;
 
-// PitchShifterProcessor::Mode and fftSize, the HQ latency in samples.
+// fftSize is the HQ latency in samples.
 const MODE_LIVE = 0;
 const HQ_LATENCY_SAMPLES = 2048;
 
@@ -90,8 +76,7 @@ function drawRuler(ctx: CanvasRenderingContext2D, box: VizBox, shiftSt: number, 
   for (const st of OCTAVE_LINES) vizVLine(ctx, box, x(st));
   vizVLine(ctx, box, x0, vizPalette().zero);
 
-  // One step per pass: the first is the shift itself, then the feedback
-  // cascade at multiples of it, each Feedback times weaker.
+  // One step per pass, each Feedback times weaker.
   if (Math.abs(shiftSt) >= 0.005) {
     for (let k = 1; ; k++) {
       const end = k * shiftSt;
@@ -101,7 +86,7 @@ function drawRuler(ctx: CanvasRenderingContext2D, box: VizBox, shiftSt: number, 
       const xb = x(end);
       ctx.fillStyle = vizColor("audio", VIZ_FILL_ALPHA * strength);
       ctx.fillRect(Math.min(xa, xb), box.y, Math.abs(xb - xa), box.h);
-      // The lighter edge on the leading side, where the pitch lands.
+      // Lighter edge where the pitch lands.
       ctx.save();
       ctx.globalAlpha = strength;
       ctx.fillStyle = vizEdgeColor("audio");
@@ -130,9 +115,8 @@ function PitchRuler({ shiftSt, feedback }: { shiftSt: number; feedback: number }
   );
 }
 
-// DESIGN NOTE: the latency is computed here (fftSize over the device rate)
-// rather than pushed: it is a constant of the HQ engine, and the device
-// rate is already in the store. Nothing is shown before the rate is known.
+// DESIGN NOTE: latency is computed here, not pushed.
+// It is constant and the rate is known.
 function LatencyBadge() {
   const sampleRate = useGraphStore((s) => s.audioDeviceSettings?.sampleRate ?? 0);
   const known = useGraphStore((s) => s.audioDeviceSettings !== null);
@@ -218,17 +202,14 @@ function PitchShifterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="pitch-shifter-node__params node-box__params">
-        {/* Shift: whole semitones plus Fine cents. Window is the Live
-            engine's grain: short warbles less on transients, long less on
-            low notes. HQ has no such knob. */}
+        {/* Window is Live only: grain size. */}
         <ParamGroup title="Pitch">
           {knob(byId(SEMITONES_PARAM_ID))}
           {knob(byId(FINE_PARAM_ID))}
           {live && knob(byId(WINDOW_PARAM_ID))}
         </ParamGroup>
 
-        {/* Feedback re-shifts the output on every pass, Mix is dry/wet
-            (HQ delays the dry side by the same latency). */}
+        {/* HQ delays the dry side to match. */}
         <ParamGroup title="Output">
           {knob(byId(FEEDBACK_PARAM_ID))}
           {knob(byId(MIX_PARAM_ID))}

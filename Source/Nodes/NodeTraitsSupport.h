@@ -5,24 +5,17 @@
 
 #include <vector>
 
-/*  Helpers shared by more than one <Kind>Traits.cpp: params two kinds both
-    declare, and the save/load/bridge shapes a family of kinds shares
-    (MIDI patterns, drawn curves, sample paths, switch schedules, tunnels). */
+// Helpers shared by several <Kind>Traits.cpp files.
 
 namespace loom
 {
 
 // --- Shared params -------------------------------------------------------
 
-// The shared "Quality" (Low / High) stepped param every Control-rate
-// modulation source carries, see kControlSourceQualityParamId. Low (0,
-// default) keeps the router's auto delivery; High (1) forces per-sample
-// delivery into the target and bypasses its smoothing.
+// Shared Control-rate Quality param. High forces per-sample.
 [[nodiscard]] ParamDescriptor makeControlQualityParam();
 
-// The Meter and Output nodes' shared AdvancedDbMeter widget params
-// (ui/src/nodes/meterShared.tsx). See kMeterScaleParamId (GraphTypes.h) for
-// why these ids are shared rather than declared per kind.
+// Shared Meter and Output widget params.
 [[nodiscard]] ParamDescriptor makeMeterScaleParam();
 [[nodiscard]] ParamDescriptor makeMeterBallisticsParam();
 [[nodiscard]] ParamDescriptor makeMeterTargetParam();
@@ -42,18 +35,14 @@ namespace loom
 [[nodiscard]] ParamDescriptor makeMeterSpectrumSpeedParam();
 [[nodiscard]] ParamDescriptor makeMeterSpectrumRangeParam();
 
-// --- MIDI pattern (PianoRoll, Sequencer, MidiRecorder) -------------------
-// See NodeDescriptor::midiNotes: all three kinds share the field.
+// --- MIDI pattern, see NodeDescriptor::midiNotes -------------------------
 
 void savePatternState (const NodeDescriptor& d, juce::ValueTree& vt);
 
-// `missingVelocity` is what a note saved without a velocity reads back as.
+// `missingVelocity` is the default for unsaved velocity.
 void loadPatternState (NodeDescriptor& d, const juce::ValueTree& vt, double missingVelocity);
 
-// Piano Roll v2 lanes (GraphTypes.h PianoRollLane): ValueTree and bridge
-// shapes. Every reader goes through sanitizePianoRollLanes, which keeps at
-// most maxPianoRollLanes lanes with unique ids 1..max, sorted points
-// clamped to range.
+// Piano Roll lanes. Readers use sanitizePianoRollLanes.
 [[nodiscard]] juce::ValueTree pianoRollLaneToVT (const PianoRollLane& lane);
 [[nodiscard]] std::vector<PianoRollLane> loadPianoRollLanes (const juce::ValueTree& vt);
 [[nodiscard]] std::vector<PianoRollLane> sanitizePianoRollLanes (std::vector<PianoRollLane> lanes);
@@ -62,47 +51,39 @@ void loadPatternState (NodeDescriptor& d, const juce::ValueTree& vt, double miss
 
 void writePatternBridgeState (const NodeDescriptor& d, juce::DynamicObject& obj);
 
-// --- Drawn curve points (CurveLfo, Oscillator's custom waveform) ---------
+// --- Drawn curve points ---
 
 void saveCurvePoints (juce::ValueTree& vt, const juce::Identifier& elementType,
                       const std::vector<CurveLfoPoint>& points);
 
-// Reads every `elementType` child. A point saved before curvePointTension
-// existed carries the old Bezier bend; the whole curve converts once every
-// point is read, since a segment's conversion needs its end point too.
+// Legacy Bezier curves convert after reading all points.
 [[nodiscard]] std::vector<CurveLfoPoint> loadCurvePoints (const juce::ValueTree& vt, const juce::Identifier& elementType);
 
 [[nodiscard]] juce::var curvePointsToVar (const std::vector<CurveLfoPoint>& points);
 
-// --- Sample path (every NodeKindTraits::holdsSample kind) ------------------
-// See NodeDescriptor::samplePath: only the path persists, never the audio.
+// --- Sample path ---
+// Only the path persists, never audio.
 
 void saveSampleState (const NodeDescriptor& d, juce::ValueTree& vt);
 void loadSampleState (NodeDescriptor& d, const juce::ValueTree& vt);
 void writeSampleBridgeState (const NodeDescriptor& d, juce::DynamicObject& obj);
 
-// --- Tunnel channel (TunnelIn, TunnelOut) ----------------------------------
+// --- Tunnel channel ---
 
 void saveTunnelState (const NodeDescriptor& d, juce::ValueTree& vt);
 void loadTunnelState (NodeDescriptor& d, const juce::ValueTree& vt);
 
-// Always sent for a tunnel, empty included, so the UI can tell an unlinked
-// tunnel from one whose field it has not heard about.
+// Sent even when empty, marking it unlinked.
 void writeTunnelBridgeState (const NodeDescriptor& d, juce::DynamicObject& obj);
 
 // --- AudioLoop tracks ------------------------------------------------------
 
-// One AudioLoopTrack child with its AudioLoopClip children. Shared by
-// AudioLoop's saveState and ProjectState::setAudioLoopTracks(), so the two
-// can never write different shapes. Names and colours are written only when
-// set, so a project that never uses them reads as before.
+// Shared by saveState and setAudioLoopTracks().
+// Names and colours are written only when set.
 [[nodiscard]] juce::ValueTree audioLoopTrackToVT (const AudioLoopTrackDescriptor& track);
 [[nodiscard]] AudioLoopTrackDescriptor audioLoopTrackFromVT (const juce::ValueTree& trackVt);
 
-// --- Switch schedule (MidiSwitch, AudioSwitch) ------------------------------
-// Mode/Grid ride as ordinary Param children; these are the structured
-// per-input fields a knob can't represent. Both kinds share the leaf
-// property names and differ only in element types and descriptor fields.
+// --- Switch schedule, both switches ---
 
 template <typename Step, typename Weight>
 void saveSwitchSchedule (juce::ValueTree& vt,
@@ -133,10 +114,8 @@ void saveSwitchSchedule (juce::ValueTree& vt,
     }
 }
 
-// Returns true when a step was saved before free lengths (whole Grid units,
-// rotationStepLengthBars): its lengthBeats then holds that unit COUNT, and the
-// caller multiplies by the node's Grid once its params are reconciled
-// (convertLegacySwitchStepLengths).
+// Returns true for legacy step lengths in Grid units.
+// Caller converts with convertLegacySwitchStepLengths.
 template <typename Step, typename Weight>
 [[nodiscard]] bool loadSwitchSchedule (const juce::ValueTree& vt,
                          const juce::Identifier& activeProperty, std::optional<PortId>& active,
@@ -180,7 +159,7 @@ template <typename Step, typename Weight>
     return legacyLengths;
 }
 
-// The second half of loadSwitchSchedule's legacy path: Grid units to beats.
+// Legacy Grid units to beats.
 template <typename Step>
 void convertLegacySwitchStepLengths (std::vector<Step>& steps, const NodeDescriptor& d, uint32_t gridParamId)
 {
@@ -193,11 +172,7 @@ void convertLegacySwitchStepLengths (std::vector<Step>& steps, const NodeDescrip
         step.lengthBeats = snapSequenceStepBeats (step.lengthBeats * gridBeats);
 }
 
-// Persisted "last known" values, not live state. The live-resolved
-// active/pending input reaches the frontend via the midi-switch-update /
-// audio-switch-update push events. Both kinds use the same generic wire keys
-// ("activeInput"/"queuedInput"/"rotation"/"weights"), so the frontend reuses
-// one set of NodeDescriptor fields.
+// Persisted last values; live ones arrive by push events.
 template <typename Step, typename Weight>
 void writeSwitchBridgeState (juce::DynamicObject& obj, const std::optional<PortId>& active,
                              const std::optional<PortId>& queued, const std::vector<Step>& steps,
@@ -229,19 +204,12 @@ void writeSwitchBridgeState (juce::DynamicObject& obj, const std::optional<PortI
     obj.setProperty ("weights", weightArray);
 }
 
-// Appends a param with the given id at the given defaults when a project
-// saved before that param existed carries no child for it. Reconciles to
-// current code on load, self-heals on the next save.
+// Backfills params older projects lack.
 void addParamIfMissing (NodeDescriptor& d, uint32_t id, const juce::String& name, float defaultValue,
                         juce::Range<float> range, bool stepped = false);
 
-// A synced length param that used to be a stepped fixed-division index and
-// is now a direct beat count (MidiSwitch/AudioSwitch Grid, Lfo's synced
-// Rate). range/stepped are persisted, so a project saved before that
-// migration still carries the old {0,3}/{0,9} stepped range, which would
-// clamp every later edit. Reconciled to {0.25, 64} continuous on every
-// load. The raw value is deliberately left as-is: an old index now reads as
-// that many beats, a one-time cost the migration accepted.
+// Resets the old stepped range, which would clamp edits.
+// Old index values now read as beats.
 void reconcileBeatLengthParam (NodeDescriptor& d, uint32_t paramId);
 
 // The port with this id and direction, or nullptr.

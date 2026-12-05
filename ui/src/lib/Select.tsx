@@ -1,12 +1,6 @@
 /**
- * A small, dependency-free dropdown — the same "custom control, no extra
- * package" approach as lib/knob/Knob.tsx and lib/Checkbox.tsx. Deliberately
- * lighter than lib/SearchableSelect.tsx: that one exists for a long,
- * filterable catalogue (the plugin picker's "Map Parameter" list); this one
- * is for a stepped param's handful of discrete choices (e.g. Filter's Mode,
- * LFO's Waveform/Division — see ParamKnob in ui/src/nodes/DeviceNode.tsx for
- * where the choice between a select/checkbox/knob gets made), so a plain
- * click-to-open list with no search box is enough.
+ * Plain dropdown for a few discrete choices.
+ * Use SearchableSelect for long catalogues.
  */
 import { useRef, useState } from "react";
 import { AnchoredPopup } from "./AnchoredPopup";
@@ -14,8 +8,7 @@ import { AnchoredPopup } from "./AnchoredPopup";
 export interface SelectOption<T extends string | number = number> {
   value: T;
   label: string;
-  // Shown on the closed trigger instead of `label` when set, for a narrow
-  // grid cell ("12 dB" for "12 dB/oct"). The open list keeps `label`.
+  // Shown on the closed trigger, for narrow cells.
   short?: string;
 }
 
@@ -26,12 +19,11 @@ interface SelectProps<T extends string | number> {
   disabled?: boolean;
   className?: string;
   title?: string;
-  /** Shown when no option matches `value` (a mixed multi-selection). */
+  /** Shown when `value` matches nothing, as in mixed selections. */
   placeholder?: string;
 }
 
-// Every dropdown in the app is this one, in a node, a panel or a dialog:
-// never a native <select>, which WebView2 draws with the OS's own popup.
+// Never use a native <select>: WebView2 draws OS popups.
 export function Select<T extends string | number = number>({
   options,
   value,
@@ -46,7 +38,7 @@ export function Select<T extends string | number = number>({
   const selected = options.find((o) => o.value === value);
 
   return (
-    // The list is portaled (AnchoredPopup), so it escapes node bounds and the live overlay.
+    // The portaled list escapes node bounds and the live overlay.
     <div ref={rootRef} className={`nodrag nowheel select ${className}`}>
       <button
         type="button"

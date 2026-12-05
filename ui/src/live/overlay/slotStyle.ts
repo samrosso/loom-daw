@@ -1,26 +1,20 @@
-/**
- * Style helpers for slot draw functions: design tokens and text style, read
- * from the CSS once instead of duplicated as constants, so a slot paints with
- * the same colors, fonts and radii the DOM version used.
- */
+/** Reads design tokens and text style from CSS, once. */
 import type { PartRect } from "@/live/overlay/LiveOverlay";
 
-/** Experiment switches (set through window.__loomLiveOverlay.tune). */
+/** Experiment switches, set through window.__loomLiveOverlay.tune. */
 export const perfFlags = {
   noText: false,
   noRoundClip: false,
-  /** Run pan and zoom gestures as a compositor animation (lib/compositedViewport.ts). */
+  /** Compositor pan and zoom, see lib/compositedViewport.ts. */
   panAnimation: true,
-  /** Repaint only around moved nodes on a node drag (LiveOverlay's move-only frames). */
+  /** Node drags repaint only around moved nodes. */
   movePartial: true,
 };
 
 const colorCache = new Map<string, string>();
 
-// "82.8% .189 84.429" (a token's L C H triple) as an sRGB `rgb()` string, with
-// out-of-gamut channels clipped. Canvas would take the oklch() string directly
-// but maps out-of-gamut colors by reducing chroma, which draws a visibly paler
-// amber than the DOM does; the DOM clips, so this does too.
+// Canvas gamut-maps oklch() by reducing chroma, looking paler.
+// The DOM clips instead, so convert and clip here.
 function oklchToRgb(raw: string, alpha: number | undefined): string {
   const [lRaw, cRaw, hRaw] = raw.split(/\s+/);
   const L = lRaw.endsWith("%") ? parseFloat(lRaw) / 100 : parseFloat(lRaw);
@@ -43,16 +37,12 @@ function oklchToRgb(raw: string, alpha: number | undefined): string {
   return alpha === undefined ? `rgb(${enc[0]} ${enc[1]} ${enc[2]})` : `rgb(${enc[0]} ${enc[1]} ${enc[2]} / ${alpha})`;
 }
 
-/** Forgets resolved colors after a token changes (the accent hue). */
+/** Forgets resolved colors after tokens change. */
 export function invalidateTokenColors(): void {
   colorCache.clear();
 }
 
-/**
- * A `--loom-color-*` token as a canvas color string. `name` is the token's
- * suffix ("sky-300", "neutral-800"), alpha optional. The tokens are the raw
- * `L% C H` triples the stylesheets wrap in `oklch(...)`.
- */
+/** `--loom-color-<name>` as a canvas color. Tokens are L% C H. */
 export function tokenColor(name: string, alpha?: number): string {
   const key = alpha === undefined ? name : `${name}/${alpha}`;
   let value = colorCache.get(key);
@@ -66,7 +56,7 @@ export function tokenColor(name: string, alpha?: number): string {
 
 let rootFontPx = 0;
 
-/** A `--loom-*` length token ("radius", "font-size-xs") in px. */
+/** A `--loom-*` length token in px. */
 export function tokenPx(name: string): number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(`--loom-${name}`).trim();
   const n = parseFloat(raw);
@@ -82,7 +72,7 @@ export interface TextStyle {
   color: string;
   align: CanvasTextAlign;
   letterSpacing: string;
-  /** Font ascent and descent in px, to place the baseline where the DOM's line box does. */
+  /** Font metrics in px, matching the DOM baseline. */
   ascent: number;
   descent: number;
 }
@@ -90,7 +80,7 @@ export interface TextStyle {
 const textCache = new WeakMap<Element, TextStyle>();
 let measureCtx: CanvasRenderingContext2D | null = null;
 
-/** Computed text style of a placeholder element, read once per element. */
+/** Computed text style, read once per element. */
 export function textStyleOf(el: Element): TextStyle {
   let st = textCache.get(el);
   if (st === undefined) {
@@ -119,12 +109,7 @@ export function textStyleOf(el: Element): TextStyle {
   return st;
 }
 
-/**
- * Draws `text` inside a part's box with that element's own computed font,
- * color and alignment, vertically centered the way a CSS line box centers it.
- * Pass `color` to override (a readout that changes color with its value), and
- * `padLeft` for a left-aligned span that has horizontal padding.
- */
+/** Draws text with the element's own CSS style and centering. */
 export function drawTextIn(ctx: CanvasRenderingContext2D, part: PartRect, text: string, color?: string, padLeft = 0): void {
   if (part.el === null || part.w <= 0 || perfFlags.noText) return;
   const st = textStyleOf(part.el);
@@ -137,7 +122,7 @@ export function drawTextIn(ctx: CanvasRenderingContext2D, part: PartRect, text: 
   ctx.fillText(text, x, part.y + part.h / 2 + (st.ascent - st.descent) / 2);
 }
 
-/** A rounded-rect path (the DOM's border-radius clip for `overflow: hidden` tracks). */
+/** Rounded-rect path, like the DOM's border-radius clip. */
 export function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   if (perfFlags.noRoundClip) ctx.rect(x, y, w, h);
@@ -145,9 +130,8 @@ export function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: numbe
 }
 
 /**
- * Turns on a drop-shadow glow of `blur` layout px. Canvas shadow blur is in
- * device pixels and ignores the transform, so it is scaled here to match what
- * a CSS `box-shadow` blur of the same size looks like at this zoom.
+ * Drop-shadow glow in layout px. Canvas blur ignores transforms,
+ * so scale to match CSS box-shadow.
  */
 export function glow(ctx: CanvasRenderingContext2D, color: string, blur: number): void {
   ctx.shadowColor = color;
@@ -161,7 +145,7 @@ export function noGlow(ctx: CanvasRenderingContext2D): void {
 
 const borderCache = new WeakMap<Element, { l: number; t: number; r: number; b: number }>();
 
-/** A part's rect inside its CSS border, for parts that are bordered boxes (a visualizer svg). */
+/** A bordered part's rect inside its CSS border. */
 export function insideBorder(part: PartRect): { x: number; y: number; w: number; h: number } {
   if (part.el === null) return { x: part.x, y: part.y, w: part.w, h: part.h };
   let b = borderCache.get(part.el);

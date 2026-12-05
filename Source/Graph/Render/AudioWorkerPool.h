@@ -13,29 +13,19 @@ namespace loom::render
 {
 
 /**
-    Real-time worker threads that help the calling (audio) thread run one
-    pass's task graph (the removed spec 2026-11-09-parallel-audio-graph-design (git history),
-    "Worker pool").
+    Real-time workers helping the audio thread run a task graph.
 
-    Steady state never allocates, locks or makes a syscall: tasks move
-    through two fixed arrays of epoch-tagged slots, dependency counters are
-    the plan's own atomics, and a worker only blocks (std::atomic::wait,
-    WaitOnAddress underneath) after a short spin window with no pass to run.
+    Steady state never allocates, locks or makes syscalls.
+    Workers block only after a short idle spin.
 
-    DESIGN NOTE, why nothing stale is ever touched: every queue cursor and
-    slot carries the pass epoch in its high 32 bits. A worker reads the
-    pass description (the plan) only after it has claimed a task of the
-    current epoch, and the pass cannot end while that task is unfinished, so
-    the plan it reads is always alive. A worker that wakes late finds every
-    claim failing on the epoch and simply waits for the next pass.
+    DESIGN NOTE: cursors and slots carry the pass epoch.
+    Workers read the plan only after claiming a task.
+    So it is alive. Late workers just fail claims.
 
-    DESIGN NOTE, happens-before: a finishing task decrements each
-    successor's pending count with acq_rel, and the thread that drops it to
-    zero is the one that runs or queues it. That chain is what makes the
-    FeedbackDelay and MidiSwitch shared-state hand-offs safe across threads.
-    The pass barrier (the caller waiting for `remaining` to reach zero with
-    acquire) orders consecutive passes, so a node running on a different
-    thread each pass still sees its own previous state.
+    DESIGN NOTE: dependency counters decrement with acq_rel.
+    The zeroing thread runs or queues the successor.
+    This makes FeedbackDelay and MidiSwitch hand-offs safe.
+    The pass barrier orders consecutive passes.
 */
 class AudioWorkerPool
 {
@@ -47,8 +37,7 @@ public:
     {
         const RenderPlan* plan = nullptr;
 
-        // Runs one task; `thread` is 0 for the caller, 1.. for workers.
-        // Returns the task's render time in high-resolution ticks.
+        // `thread` is 0 for the caller. Returns render ticks.
         std::int64_t (*run) (void* context, int task, int thread) noexcept = nullptr;
         void* context = nullptr;
     };
@@ -56,25 +45,21 @@ public:
     AudioWorkerPool();
     ~AudioWorkerPool();
 
-    // Message thread. Threads besides the caller; clamped to
-    // [0, maxThreads - 1]. Safe while passes run: a stopping worker finishes
-    // the task it holds first, and a new one joins at its next claim.
+    // Message thread. Workers besides the caller, clamped.
+    // Safe during passes: stopping workers finish their task.
     void setNumWorkers (int numWorkers);
     [[nodiscard]] int getNumWorkers() const noexcept { return activeWorkers.load (std::memory_order_relaxed); }
 
-    // How long an idle worker keeps spinning after a pass before it sleeps.
+    // Idle spin time before sleeping.
     void setSpinWindowMicroseconds (double us) noexcept;
 
-    // Calling thread (the audio thread). Returns once every task has run.
-    // The plan's pending counters are reset here.
+    // Audio thread. Returns when all tasks ran. Resets counters.
     void runPass (const PassJob& job) noexcept;
 
-    // Test-only scheduling shuffle: randomised queue order, no direct
-    // successor hand-off, and a random spin of up to maxDelayUs before each
-    // task. Output must not change.
+    // Test-only random scheduling and delays. Output must match.
     void setShuffle (bool enabled, double maxDelayUs = 50.0) noexcept;
 
-    // Per-thread busy time in high-resolution ticks, monotonic. 0 = caller.
+    // Monotonic busy ticks. 0 is the caller.
     [[nodiscard]] std::int64_t getBusyTicks (int thread) const noexcept
     {
         return thread >= 0 && thread < maxThreads ? busy[(size_t) thread].ticks.load (std::memory_order_relaxed) : 0;

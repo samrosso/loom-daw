@@ -8,10 +8,8 @@ namespace loom
 
 void LoudnessMeter::prepare (double sampleRate)
 {
-    // K-weighting stage 1: high shelf (~+4dB above ~1.7kHz). Coefficients
-    // re-derived from `sampleRate` via the standard pre-warped-bilinear-
-    // transform formulas (see this class's own header comment), not the
-    // fixed 48kHz-only table ITU-R BS.1770-4 Annex 1 prints directly.
+    // K-weighting stage 1: high shelf, about +4 dB above 1.7 kHz.
+    // Derived per sample rate, not BS.1770's 48 kHz table.
     {
         const double f0 = 1681.9744509555319;
         const double G = 3.99984385397;
@@ -31,7 +29,7 @@ void LoudnessMeter::prepare (double sampleRate)
         shelfR = shelf;
     }
 
-    // K-weighting stage 2: high pass (~38Hz).
+    // K-weighting stage 2: high pass near 38 Hz.
     {
         const double f0 = 38.13547087602444;
         const double Q = 0.5003270373238773;
@@ -126,10 +124,8 @@ void LoudnessMeter::process (const juce::AudioBuffer<float>& buffer)
         ringWrite = (ringWrite + 1) % shortTermSubBlockCount;
         ringFilled = juce::jmin (ringFilled + 1, shortTermSubBlockCount);
 
-        // Momentary: last 4 sub-blocks (400ms) - unconditional, no gate.
-        // The same 400ms window IS a BS.1770 "gating block", so once a full
-        // 400ms has actually accumulated (n >= 4, not just at session start)
-        // its value also feeds the Integrated histogram.
+        // Momentary: last 400 ms, ungated.
+        // A full window also feeds the Integrated histogram.
         {
             const int n = juce::jmin (ringFilled, 4);
             double sum = 0.0;
@@ -150,9 +146,7 @@ void LoudnessMeter::process (const juce::AudioBuffer<float>& buffer)
             }
         }
 
-        // Short-term: last 30 sub-blocks (3s) - unconditional, no gate; a
-        // full 3s window (n >= shortTermSubBlockCount) also feeds the LRA
-        // histogram.
+        // Short-term: last 3 s. Full windows feed LRA.
         {
             const int n = ringFilled;
             double sum = 0.0;
@@ -179,11 +173,8 @@ void LoudnessMeter::process (const juce::AudioBuffer<float>& buffer)
 
 void LoudnessMeter::recomputeIntegratedAndLra()
 {
-    // --- Integrated: absolute gate (-70 LUFS) then relative gate (-10 LU
-    // below the ungated mean of the surviving blocks) - design spec's own
-    // "Integrated loudness" paragraph, ITU-R BS.1770-4's own two-stage
-    // gate, computed from the histogram rather than raw block values (see
-    // this class's own header comment).
+    // --- Integrated: -70 LUFS gate, then -10 LU relative.
+    // Computed from the histogram.
     {
         double sumZAbs = 0.0;
         uint64_t countAbs = 0;
@@ -228,12 +219,8 @@ void LoudnessMeter::recomputeIntegratedAndLra()
         }
     }
 
-    // --- LRA: same two-stage gate over the short-term (3s) histogram, but
-    // with a -20 LU relative gate rather than Integrated's -10 LU - the
-    // EBU Tech 3342 constant for loudness range specifically (deliberately
-    // different from Integrated's own -10 LU; the design spec's own
-    // "Loudness range" paragraph doesn't pin an exact relative-gate value,
-    // only that the distribution must be gated).
+    // --- LRA: same gates over 3 s histogram.
+    // Relative gate is -20 LU, per EBU Tech 3342.
     {
         double sumZAbs = 0.0;
         uint64_t countAbs = 0;

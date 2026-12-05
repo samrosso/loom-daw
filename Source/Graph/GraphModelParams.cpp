@@ -1,5 +1,4 @@
-// Parameters and modulation: setParam, exposure to Groups, Control
-// targets, edge amounts and the ModulationRouter route rebuild.
+// Parameters, Group exposure, Control targets and modulation routes.
 
 #include "GraphModelInternal.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -28,12 +27,8 @@ void GraphModel::setParam (NodeId id, uint32_t paramId, float value)
         if (param.id != paramId)
             continue;
 
-        // Node grouping: a Group's own params list contains only mirrored
-        // copies of an exposed member param (see setGroupParamExposed) —
-        // NodeKind::Group has no live processor of its own to push a value
-        // into, so redirect the write to the real source instead, then pull
-        // the resolved (clamped) value back onto this cosmetic copy so the
-        // Group's knob visually agrees with the source it just drove.
+        // Group params are mirrors: redirect to the source.
+        // Then copy the clamped value back.
         if (param.groupExposedFromNode.has_value())
         {
             setParam (*param.groupExposedFromNode, *param.groupExposedFromParam, value);
@@ -48,13 +43,8 @@ void GraphModel::setParam (NodeId id, uint32_t paramId, float value)
 
         param.defaultValue = juce::jlimit (param.range.getStart(), param.range.getEnd(), value);
 
-        // Envelope's "Log Sustain" toggle isn't a real processor param — it
-        // only decides whether the sibling Sustain knob (and any modulation
-        // routed onto it) uses the perceptual dB taper. Keep that Sustain
-        // param's own ParamDescriptor::logarithmic in step here so a later
-        // getGraphState() serialization and the republished mod routes both
-        // agree with the toggle. ProjectController::buildDescriptor /
-        // ProjectState re-derive the same thing on rebuild/load.
+        // Log Sustain isn't a processor param.
+        // It sets Sustain's taper; keep that flag synced.
         if (it->second.kind == NodeKind::Envelope && paramId == EnvelopeProcessor::sustainLogParamId)
         {
             const bool on = param.defaultValue >= 0.5f;
@@ -66,70 +56,33 @@ void GraphModel::setParam (NodeId id, uint32_t paramId, float value)
                 }
         }
 
-        // A Control source's "Quality" (Low/High) is not a live-processor
-        // param at all — it only changes how the router delivers this
-        // source's routes (per-sample + de-smooth at High). Re-resolve the
-        // route table so forcePerSample / the target's setParamModulated
-        // mode pick up the change immediately, the same way the Envelope
-        // Log Sustain toggle above does for its own sibling.
+        // Quality only changes how routes deliver. Republish.
         if (paramId == kControlSourceQualityParamId)
             republishModulationRoutes();
 
-        // PluginInstance nodes (in-process or sandboxed) don't implement
-        // ParameterizedNode - see this class's header DESIGN NOTE.
-        // resolveParamTarget/applyResolvedValue (ModulationRouter.h) are
-        // the same dispatch this branch used to inline directly, factored
-        // out so ModulationRouter's per-block route-building can share it
-        // rather than re-deriving it. Without this, the macro strip's knob
-        // (or an LFO's modulation) would move the cached descriptor value
-        // only - the live processor/plugin itself would never hear about
-        // it.
+        // Plugins aren't ParameterizedNode, so dispatch differs.
+        // Otherwise only the cached value would move.
         if (auto* node = graph.getNodeForId (toGraphNodeId (id)))
             applyResolvedValue (resolveParamTarget (*node->getProcessor(), paramId), param.defaultValue);
 
-        // A latency-deciding param (Limiter's Lookahead, Saturation's
-        // Oversampling/OS Filter): re-report the latency and rebuild so
-        // latency compensation follows. Only this message-thread path ever
-        // writes one (stepped, so never modulated or automated).
+        // Latency params: re-report and rebuild for compensation.
+        // Only this message-thread path writes them.
         if (const auto& traits = nodeKindTraits (it->second.kind);
             traits.paramAffectsLatency != nullptr && traits.paramAffectsLatency (paramId))
             syncNodeLatency (id);
 
-        // Resampler node design: toGraphNodeId(id) above only ever reaches
-        // the CAPTURE half (see ResamplerProcessor.h) - the PLAYBACK half
-        // needs the same push, since capture/playback param id ranges are
-        // disjoint and each processor's own setParamValue silently ignores
-        // an id it doesn't own (see that file's class comment).
+        // Resampler's playback half needs the same push.
+        // Each half ignores ids it doesn't own.
         if (it->second.kind == NodeKind::Resampler)
             if (auto* playbackNode = graph.getNodeForId (toResamplerPlaybackGraphNodeId (id)))
                 applyResolvedValue (resolveParamTarget (*playbackNode->getProcessor(), paramId), param.defaultValue);
 
-        // Modulation system: keeps ModulationRouter's cached base value in
-        // step with the knob's own live position, so a route's per-block
-        // "base + modulation" sum reflects an in-progress drag immediately
-        // - previewParam() already calls straight through to this method,
-        // so no separate hand-off is needed for the base value either.
+        // Keep the router's base value in step.
         //
-        // Node grouping: this param's OWN mappedControlPort isn't the only
-        // way its base cell can matter - a Group's mirror, one or several
-        // levels up through nested exposure, can have its OWN, independent
-        // mappedControlPort (setControlTarget called directly on the
-        // mirror's param id, minting a Control-In port on the GROUP, not
-        // this node - see setGroupParamExposed's own comment on why a
-        // mirror always starts un-mapped). republishModulationRoutes always
-        // resolves such a route's base cell against THIS real node's own
-        // (id, paramId), via resolveModulationTarget - so a write here must
-        // refresh that cell whenever the write reaches this node/param,
-        // regardless of which knob (this one, or any ancestor mirror) the
-        // user actually dragged, not just when this param's own
-        // mappedControlPort happens to be set. Walks the mirror chain with
-        // its own local (chaseNodeId, chaseParamId) pair, never touching
-        // this function's own id/paramId parameters - at each level, looks
-        // for a mirror in the current parent Group pointing back at
-        // (chaseNodeId, chaseParamId); a level with no such mirror means
-        // exposure stops there, so no further ancestor can be exposed
-        // either (exposing requires an unbroken chain, one level at a
-        // time - see setGroupParamExposed).
+        // Ancestor Group mirrors may be modulation targets.
+        // Their routes read this node's base cell.
+        // So walk the mirror chain using local ids.
+        // A level without a mirror ends the chain.
         bool anyMirrorIsModulationTarget = false;
         NodeId chaseNodeId = id;
         uint32_t chaseParamId = paramId;
@@ -163,24 +116,13 @@ void GraphModel::setParam (NodeId id, uint32_t paramId, float value)
             chaseGroupId = groupIt->second.parentGroupId;
         }
 
-        // M-MIDI.5: a MIDI-mapped continuous target has no mappedControlPort
-        // at all (it bypasses the port/edge layer entirely - see
-        // MidiModulationRoute's own comment), so it needs its OWN check
-        // here rather than relying on the mappedControlPort gate above -
-        // without this, dragging the knob via the UI (mouse) while a MIDI
-        // mapping targets the SAME param would never refresh the base cell,
-        // leaving the router summing the MIDI contribution on top of a
-        // stale base the instant the user's edit and the mapping's own
-        // additive delivery diverge. See isMidiModulationTarget's own
-        // comment for why this is a shared method, not a private scan.
+        // MIDI-mapped targets have no mappedControlPort; check separately.
+        // Else the router sums on a stale base.
         if (param.mappedControlPort.has_value() || anyMirrorIsModulationTarget || isMidiModulationTarget (id, paramId)
             || isAutomationTarget (id, paramId))
             router.getOrCreateBaseValueCell (id, paramId)->store (param.defaultValue, std::memory_order_release);
 
-        // Node grouping: forward-sync into the parent Group's own mirrored
-        // copy of THIS param, if the user has exposed it there — keeps the
-        // Group's box live when the user drags the original knob inside the
-        // group, not just when the mirror itself is dragged.
+        // Keep the parent Group's mirror knob live.
         if (param.exposedToGroup)
         {
             if (const auto groupIt = descriptors.find (it->second.parentGroupId); groupIt != descriptors.end())
@@ -254,20 +196,13 @@ std::optional<ParamDescriptor> GraphModel::setGroupParamExposed (NodeId id, uint
         for (const auto& p : groupParams)
             nextParamId = juce::jmax (nextParamId, p.id + 1);
 
-        ParamDescriptor mirror = *param;    // copies name/range/defaultValue/resetValue/stepped
+        ParamDescriptor mirror = *param;    // copies name/range/defaultValue/resetValue/stepped.
         mirror.id = nextParamId;
-        mirror.exposedToGroup = false;              // meaningless on the mirror itself
+        mirror.exposedToGroup = false;              // meaningless on the mirror itself.
 
-        // Always starts un-mapped even if the real source already has its
-        // own mappedControlPort set - the two are independent surfaces with
-        // independent Control-In ports (the source's own port lives on the
-        // source node; a mirror that's ALSO wanted as a modulation target
-        // needs its own separate port minted on the Group itself, via a
-        // later setControlTarget(groupId, mirror.id, true) call - the same
-        // "mod" button on the mirror's own knob). See setParam's Group-
-        // redirect branch and setControlTarget's own contract for how a
-        // Control edge landing on the mirror's port then resolves through
-        // to the real source - resolveModulationTarget.
+        // Mirrors start unmapped. Modulating one needs
+        // setControlTarget on the mirror's own id.
+        // resolveModulationTarget follows it to the source.
         mirror.mappedControlPort.reset();
         mirror.groupExposedFromNode = id;
         mirror.groupExposedFromParam = paramId;
@@ -281,12 +216,7 @@ std::optional<ParamDescriptor> GraphModel::setGroupParamExposed (NodeId id, uint
     {
         if (mIt->groupExposedFromNode == id && mIt->groupExposedFromParam == paramId)
         {
-            // If the mirror itself became a modulation target (its own
-            // "mod" button, separate from the source's), drop that Control-
-            // In port - and whatever edge was wired into it - first, via
-            // the exact same path a direct un-mod click would use, so
-            // un-exposing never leaves a dangling port/edge pointing at a
-            // param that's about to disappear from groupParams entirely.
+            // Un-mod the mirror first, leaving nothing dangling.
             if (mIt->mappedControlPort.has_value())
                 (void) setControlTarget (groupIt->second.id, mIt->id, false);
 
@@ -297,9 +227,7 @@ std::optional<ParamDescriptor> GraphModel::setGroupParamExposed (NodeId id, uint
         }
     }
 
-    // exposedToGroup was true but no matching mirror was found - shouldn't
-    // happen (the two are always set together), but fail safe rather than
-    // silently leaving a dangling flag with nothing to report back.
+    // Flag without mirror shouldn't happen. Fail safe.
     juce::Logger::writeToLog ("GraphModel::setGroupParamExposed: exposedToGroup was set but no mirror was found for param "
                               + juce::String (paramId) + " on node " + juce::String (id));
     return std::nullopt;
@@ -353,8 +281,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         for (const auto& p : desc.ports)
             maxPortId = juce::jmax (maxPortId, p.id);
 
-        // A Drum Kit reserves ids 100..115 for pad ports that appear later,
-        // so a minted Control In never takes one of them.
+        // DrumKit reserves ids 100..115 for pad ports.
         if (desc.kind == NodeKind::DrumKit)
             maxPortId = juce::jmax (maxPortId, DrumKitProcessor::padPortId (DrumKitProcessor::numPads - 1));
 
@@ -362,9 +289,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         desc.ports.push_back (newPort);
         param->mappedControlPort = newPort.id;
 
-        // Seeds the base cell immediately so a route built against this
-        // port (once a Control edge is wired into it) sums against the
-        // param's actual current value from the first block, not 0.
+        // Seed the base cell with the current value.
         router.getOrCreateBaseValueCell (id, paramId)->store (param->defaultValue, std::memory_order_release);
         republishModulationRoutes();
 
@@ -378,8 +303,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         return std::nullopt;
     }
 
-    // A Math node's inputs ARE its Control In ports (MathProcessor.h);
-    // removing one goes through removeMathInput, never this toggle.
+    // Math inputs are removed via removeMathInput only.
     if (desc.kind == NodeKind::Math && MathProcessor::isInputParamId (paramId))
     {
         juce::Logger::writeToLog ("GraphModel::setControlTarget: rejected - param " + juce::String (paramId)
@@ -387,8 +311,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         return std::nullopt;
     }
 
-    // Same for a Mod Clips input (AudioSwitchProcessor.h): removing one goes
-    // through removeAudioSwitchInput.
+    // Mod Clips inputs go through removeAudioSwitchInput.
     if (desc.kind == NodeKind::ModSwitch && AudioSwitchProcessor::isInputParamId (paramId))
     {
         juce::Logger::writeToLog ("GraphModel::setControlTarget: rejected - param " + juce::String (paramId)
@@ -396,7 +319,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         return std::nullopt;
     }
 
-    // Same for a Noise node's Sample In (NoiseModulatorProcessor.h).
+    // Same for a Noise node's Sample In.
     if (desc.kind == NodeKind::NoiseModulator && paramId == NoiseModulatorProcessor::sampleInParamId)
     {
         juce::Logger::writeToLog ("GraphModel::setControlTarget: rejected - param " + juce::String (paramId)
@@ -406,10 +329,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
 
     const PortId portId = *param->mappedControlPort;
 
-    // Drop any edge already wired into the port being removed, via the
-    // exact same disconnect() a user-initiated disconnect uses (a no-op on
-    // the live graph for a Control edge, which was never wired into
-    // AudioProcessorGraph to begin with - see wireLiveConnection).
+    // Disconnect the port's edges like a user disconnect.
     std::vector<EdgeId> toDisconnect;
     for (const auto& [edgeId, edge] : edges)
         if (edge.toNode == id && edge.toPort == portId)
@@ -497,7 +417,7 @@ void GraphModel::collectModulationSources (NodeId nodeId, PortId fromPort,
     if (desc.kind == NodeKind::TunnelOut)
     {
         if (std::find (visiting.begin(), visiting.end(), nodeId) != visiting.end())
-            return;   // tunnels feeding each other in a loop: nothing real at the end
+            return;   // tunnel loop with nothing real at the end.
 
         if (tunnelKindOf (desc) != PortKind::Control || desc.tunnelChannel.isEmpty())
             return;
@@ -522,8 +442,7 @@ void GraphModel::collectModulationSources (NodeId nodeId, PortId fromPort,
 
     if (desc.kind == NodeKind::Group)
     {
-        // Same chase as resolveModulationSource's Group case, recursing here
-        // so a Tunnel Out inside the group still expands.
+        // As resolveModulationSource's Group case, recursing for tunnels.
         for (const auto& [childId, childDesc] : descriptors)
         {
             if (childDesc.parentGroupId != nodeId || childDesc.kind != NodeKind::GroupOutput)
@@ -559,21 +478,16 @@ void GraphModel::setMidiModulationRoutes (std::vector<MidiModulationRoute> route
 
 bool GraphModel::isMidiModulationTarget (NodeId nodeId, uint32_t paramId) const
 {
-    // Linear scan is fine here - the same "cheap enough not to bother with
-    // a map" precedent every other small, hand-authored-session-sized list
-    // in this class already relies on (e.g. edges/midiModulationRoutes
-    // themselves).
+    // Linear scan is cheap at this size.
     return std::any_of (midiModulationRoutes.begin(), midiModulationRoutes.end(),
         [nodeId, paramId] (const MidiModulationRoute& r) { return r.targetNodeId == nodeId && r.targetParamId == paramId; });
 }
 
 void GraphModel::setAutomationRoutes (std::vector<AutomationRouteSpec> routes)
 {
-    // A param that loses its lane must go back to its knob value, but the
-    // audio thread may still render one block from the previous snapshot.
-    // So each dropped target stays one more round as an inert, detached
-    // route: deliverBlock() writes its knob value once it sees it, then
-    // skips it (the unchanged-value gate). Cleared on the next call.
+    // The audio thread may still use the old snapshot.
+    // Dropped targets get one inert route restoring knob values.
+    // Cleared on the next call.
     releasedAutomationTargets.clear();
     for (const auto& old : automationRoutes)
     {
@@ -597,23 +511,14 @@ void GraphModel::republishModulationRoutes()
 {
     ModulationSnapshot snapshot;
 
-    // Every node a route below touches, for phased rendering (see
-    // refreshSubBlockFamilies). Keys are plain graph uids: a node's own
-    // NodeId, which is also its helpers' family key.
+    // Route-touched nodes, for refreshSubBlockFamilies.
     std::unordered_set<std::uint32_t> subBlockNodes;
     const auto markSubBlock = [&subBlockNodes] (NodeId id) { subBlockNodes.insert (toGraphNodeId (id).uid); };
 
-    // Freshly resolved (nodeId, paramId) -> quality-mode set, diffed against
-    // `modulatedParams` after publish() so each affected native target is
-    // told how it is now modulated - see this method's tail and
-    // ParameterizedNode::setParamModulated.
+    // New modulation modes, diffed after publish().
     std::map<std::pair<NodeId, uint32_t>, int> newModulated;
 
-    // A Control SOURCE's own "Quality" stepped param (Low/High) decides
-    // whether routes fed by it get per-sample delivery + full de-smoothing
-    // (High, mode 2) or the router's existing auto behaviour + 10 ms
-    // smoothing (Low, mode 1). Absent (source has no Quality param yet, or a
-    // MIDI mapping) => Low.
+    // Source Quality: High is mode 2, else 1.
     const auto sourceQualityMode = [] (const NodeDescriptor* sd) -> int
     {
         if (sd != nullptr)
@@ -648,20 +553,9 @@ void GraphModel::republishModulationRoutes()
         if (fromPort == nullptr || fromPort->kind != PortKind::Control)
             continue;
 
-        // Node grouping: the edge's literal endpoints may themselves be a
-        // Group's own mirrored surfaces (an exposed-param mirror on the
-        // target side, or a Control-kind GroupInput/GroupOutput boundary
-        // port on either side) rather than a real node/param/port with its
-        // own live processor — chase both through to whatever's real before
-        // doing anything else. A plain, non-Group edge resolves to itself
-        // trivially (resolveModulationTarget/Source's own fallback), so
-        // this costs nothing for the common case.
-        // Tunnel: a Control Tunnel Out stands for every source feeding its
-        // channel's Tunnel Ins, so one edge out of it can mean several
-        // routes, one per real source, all at this edge's own depth. Every
-        // other edge resolves to at most one source, as it always did. An
-        // empty list is a boundary port or tunnel with nothing on its other
-        // side yet.
+        // Chase Group mirrors and boundary ports first.
+        // A Control Tunnel Out expands to every source.
+        // Empty means nothing is behind it yet.
         std::vector<ResolvedModulationSource> resolvedSources;
         std::vector<NodeId> visitingTunnels;
         collectModulationSources (edge.fromNode, edge.fromPort, resolvedSources, visitingTunnels);
@@ -670,20 +564,14 @@ void GraphModel::republishModulationRoutes()
 
         const auto resolvedTarget = resolveModulationTarget (edge.toNode, edge.toPort);
         if (! resolvedTarget.has_value())
-            continue;   // a mirror/boundary port with nothing real behind it yet
+            continue;   // nothing real behind the mirror or port yet.
 
         const auto* resolvedToDesc = getNodeDescriptor (resolvedTarget->nodeId);
         if (resolvedToDesc == nullptr)
             continue;
 
-        // Which param does this Control edge modulate? Cross-referenced by
-        // walking the RESOLVED target's params for the one whose id matches
-        // - not by mappedControlPort here, since the resolved node's own
-        // param may be reached via a Group-boundary port rather than its
-        // own mappedControlPort (that field only ever names a port on the
-        // node the caller wired the edge onto directly, i.e. edge.toNode,
-        // which for a boundary-port route is the Group, not this resolved
-        // node).
+        // Match by resolved param id, not mappedControlPort.
+        // That field names a port on edge.toNode.
         const ParamDescriptor* targetParam = nullptr;
         for (const auto& p : resolvedToDesc->params)
         {
@@ -699,7 +587,7 @@ void GraphModel::republishModulationRoutes()
 
         auto targetNode = graph.getNodeForId (toGraphNodeId (resolvedTarget->nodeId));
         if (targetNode == nullptr)
-            continue;   // no live processor to drive
+            continue;   // no live processor to drive.
 
         bool firstSourceOfEdge = true;
 
@@ -720,28 +608,15 @@ void GraphModel::republishModulationRoutes()
                 continue;
 
             ModulationRoute route;
-            route.targetNode = targetNode;   // keeps the target's processor alive - see ModulationRouter's class comment
+            route.targetNode = targetNode;   // keeps the target's processor alive, see ModulationRouter.
             route.target = resolveParamTarget (*targetNode->getProcessor(), targetParam->id);
             route.sourceValue = router.getOrCreateSourceValueCell (resolvedSource.nodeId, sourcePort->id);
             route.baseValue = router.getOrCreateBaseValueCell (resolvedTarget->nodeId, targetParam->id);
 
-            // Reseed the base cell from the resolved target param's own
-            // authoritative current value on every republish - the same thing
-            // the MIDI-mapping branch below already does, for the same reason.
-            // setControlTarget seeds this cell once, when it mints the
-            // Control-In port, and setParam keeps it in step with a live knob
-            // drag - but a Control-edge route can also be (re)built for a target
-            // that never saw either call on its own (nodeId, paramId):
-            // duplicateNodes() copies a param descriptor that ALREADY carries
-            // mappedControlPort and reconnects the Control edge between the
-            // copies, and a fresh-process project load restores the same shape.
-            // Both leave getOrCreateBaseValueCell() handing back a never-written
-            // 0, so the router summed the modulation on top of 0 and the copy's
-            // knob collapsed to the bottom of its range. targetParam->defaultValue
-            // is exactly what setParam keeps in sync regardless of which path
-            // (UI drag, MIDI, another route) last touched it, so this is always
-            // correct; republished only on a structural change, never per block,
-            // so it is cheap.
+            // Reseed the base cell on every republish.
+            // Duplicate or load can mint unwritten cells.
+            // Those read 0 and collapse the knob.
+            // defaultValue is always in step. Cheap.
             route.baseValue->store (targetParam->defaultValue, std::memory_order_release);
 
             route.liveValue = router.getOrCreateLiveValueCell (resolvedTarget->nodeId, targetParam->id);
@@ -749,8 +624,7 @@ void GraphModel::republishModulationRoutes()
             route.amountCell = router.getOrCreateEdgeAmountCell (edgeId);
             route.amountCell->store (edge.amount, std::memory_order_release);
 
-            // The edge's glow reads one cell, so only the first source of a
-            // summed tunnel writes it rather than each overwriting the last.
+            // Only the first summed source writes the glow.
             if (firstSourceOfEdge)
                 route.contributionCell = router.getOrCreateEdgeContributionCell (edgeId);
             firstSourceOfEdge = false;
@@ -771,18 +645,9 @@ void GraphModel::republishModulationRoutes()
         }
     }
 
-    // M-MIDI.5: fold in every MIDI Learn mapping's own route, exactly the
-    // same shape the edge loop above builds, minus the source-port/Group-
-    // boundary resolution steps (a mapping already directly names its
-    // target, no port or mirror chasing needed - see MidiModulationRoute's
-    // own comment). Silently skipped: an unknown target node/param (the
-    // mapping outlived a removed node - same "just don't corrupt state"
-    // contract every other silent-skip in this method already has) and a
-    // STEPPED target (continuously modulating a discrete choice is
-    // DSP-unstable - the exact rule setControlTarget already enforces for
-    // a real Control edge; ProjectController::syncMidiModulationRoutes
-    // never hands one of these in, but this is still checked here as the
-    // authoritative gate, not merely trusted from the caller).
+    // MIDI Learn routes, targets named directly.
+    // Unknown or stepped targets are skipped.
+    // This is the authoritative stepped-param gate.
     for (const auto& midiRoute : midiModulationRoutes)
     {
         if (snapshot.count >= ModulationSnapshot::maxRoutes)
@@ -811,7 +676,7 @@ void GraphModel::republishModulationRoutes()
 
         auto targetNode = graph.getNodeForId (toGraphNodeId (midiRoute.targetNodeId));
         if (targetNode == nullptr)
-            continue;   // no live processor to drive
+            continue;   // no live processor to drive.
 
         ModulationRoute route;
         route.targetNode = targetNode;
@@ -824,18 +689,7 @@ void GraphModel::republishModulationRoutes()
 
         route.baseValue = router.getOrCreateBaseValueCell (midiRoute.targetNodeId, targetParam->id);
 
-        // Reseed here, every republish, from this descriptor's own
-        // authoritative current value - identical to the Control-edge branch
-        // above and for the same reason: cheap (a handful of mappings,
-        // republished only on a capture/amount/unipolar edit, not per block)
-        // and always correct, since targetParam->defaultValue is exactly
-        // what setParam already keeps in sync regardless of which path (UI
-        // drag, MIDI jump-mode, another route) last touched it. A MIDI
-        // mapping in particular has no port-creation moment at all (it names
-        // its target directly, no setControlTarget call), so without this a
-        // target with no prior real Control edge would silently start its
-        // MIDI route summing against a never-written 0 instead of its real
-        // value.
+        // Reseed as above. MIDI mappings never seed cells.
         route.baseValue->store (targetParam->defaultValue, std::memory_order_release);
 
         route.liveValue = router.getOrCreateLiveValueCell (midiRoute.targetNodeId, targetParam->id);
@@ -844,25 +698,17 @@ void GraphModel::republishModulationRoutes()
         route.logarithmic = targetParam->logarithmic;
         route.unipolar = midiRoute.unipolar;
 
-        // A MIDI Learn mapping has no source node / Quality param — always
-        // Low (10 ms smoothing, no forced per-sample delivery).
+        // MIDI Learn has no Quality: always Low.
         if (route.target.nativeTarget != nullptr)
             recordModulated (midiRoute.targetNodeId, targetParam->id, 1);
-        // sourceRange left at ModulationRoute's own default [-1, 1] -
-        // MidiMappingManager's incoming value is already normalized to a
-        // plain [0, 1] fraction of the triggering message's own range;
-        // ProjectController::updateMidiMappingSourceValue remaps that to
-        // bipolar [-1, 1] (2*fraction - 1) before storing it, matching
-        // every other Control source's native published range exactly -
-        // see that method's own comment.
+        // sourceRange stays [-1, 1].
+        // updateMidiMappingSourceValue stores bipolar values.
 
         markSubBlock (midiRoute.targetNodeId);
         snapshot.routes[(size_t) snapshot.count++] = std::move (route);
     }
 
-    // Arrangement automation, then the inert routes of targets that just
-    // lost their lane (see setAutomationRoutes). Same target resolution as
-    // the MIDI branch above: the spec names its param directly.
+    // Automation routes, then inert released ones.
     static const auto emptyCurve = std::make_shared<const AutomationCurve>();
     const auto addAutomation = [&] (const AutomationRouteSpec& spec)
     {
@@ -896,16 +742,15 @@ void GraphModel::republishModulationRoutes()
         route.targetNode = targetNode;
         route.target = resolveParamTarget (*targetNode->getProcessor(), targetParam->id);
         route.baseValue = router.getOrCreateBaseValueCell (spec.targetNodeId, targetParam->id);
-        route.baseValue->store (targetParam->defaultValue, std::memory_order_release);   // same reseed as above
+        route.baseValue->store (targetParam->defaultValue, std::memory_order_release);   // same reseed as above.
         route.liveValue = router.getOrCreateLiveValueCell (spec.targetNodeId, targetParam->id);
         route.targetRange = targetParam->range;
         route.logarithmic = targetParam->logarithmic;
         route.attached = spec.attached && spec.curve != nullptr;
         route.curve = spec.curve != nullptr ? spec.curve : emptyCurve;
 
-        // Smoothed at Low quality: a curve is slow, and the 10 ms ramp
-        // softens the step where a clip starts or ends. A High source on
-        // the same param still wins via recordModulated's max.
+        // Low quality: 10 ms ramp softens clip edges.
+        // A High source on the param still wins.
         if (route.target.nativeTarget != nullptr && spec.curve != nullptr)
             recordModulated (spec.targetNodeId, targetParam->id, 1);
 
@@ -918,20 +763,15 @@ void GraphModel::republishModulationRoutes()
     for (const auto& spec : releasedAutomationTargets)
         addAutomation (spec);
 
-    // Before publishing, so a new target's plan is in place no later than
-    // its route. Either order leaves at most one callback where they
-    // disagree; a coarse target then holds the ramp's last value for the
-    // rest of that segment (ModulatableParam::pushRamp).
+    // Set before publish, so the plan isn't late.
+    // At worst one callback holds the ramp value.
     routeSubBlockNodes = std::move (subBlockNodes);
     refreshSubBlockFamilies();
 
     router.publish (std::move (snapshot));
 
-    // Diff the resolved modulated-param set against the previous publish and
-    // notify each affected native target. Message-thread only, same as the
-    // rest of this method. A node that has since been removed (clear(),
-    // removeNode()) simply resolves to null here and is skipped - it has no
-    // smoothing left to restore.
+    // Notify native targets whose modulation mode changed.
+    // Removed nodes resolve null and are skipped.
     const auto notify = [this] (NodeId nodeId, uint32_t paramId, int mode)
     {
         if (auto* pn = dynamic_cast<ParameterizedNode*> (getLiveProcessor (nodeId)))

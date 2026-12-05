@@ -7,17 +7,10 @@ namespace loom
 
 namespace
 {
-    // Same ~300ms integration time LevelTapProcessor::rmsLevel already uses
-    // for its own RMS smoothing - see that file's own doc comment for why
-    // this is a symmetric one-pole constant rather than a one-directional
-    // attack/release release.
+    // ~300ms, matching LevelTapProcessor's RMS smoothing.
     constexpr float rmsSmoothingSeconds = 0.3f;
 
-    // A per-sample one-pole coefficient that reaches ~0.1% of the starting
-    // error after `seconds` - same derivation LevelTapProcessor.cpp's
-    // decayCoeffFor uses per-block, just expressed per-sample here since
-    // both the RMS envelope and the gain smoother below run inside the
-    // sample loop.
+    // One-pole coefficient reaching ~0.1% error after `seconds`.
     float onePoleCoeff (double sampleRate, float seconds) noexcept
     {
         if (sampleRate <= 0.0 || seconds <= 0.0f)
@@ -26,11 +19,7 @@ namespace
         return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
     }
 
-    // The static compression curve: how many dB a detector reading of
-    // `levelDb` should be reduced by, given Threshold/Ratio. Standard
-    // hard-knee curve (the same shape juce::dsp::Compressor's own gain
-    // computer used internally) - 0 at/below threshold, softening toward
-    // 1/ratio slope above it.
+    // Hard-knee reduction in dB for `levelDb`.
     float staticCurveDb (float levelDb, float thresholdDbIn, float ratioIn) noexcept
     {
         if (levelDb <= thresholdDbIn)
@@ -74,8 +63,7 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const auto numSamples = mainBlock.getNumSamples();
     const auto mainChannels = mainBlock.getNumChannels();
 
-    // Sidechain: the detector whenever a cable is plugged into it, silent or
-    // not - see KeyInputNode's DESIGN NOTE. Unwired, the main input.
+    // Sidechain detects whenever wired, else main input.
     auto sidechainBlock = getBusBuffer (buffer, true, 1);
     const bool hasSidechain = isKeyInputWired() && sidechainBlock.getNumChannels() > 0;
     auto detectorBlock = hasSidechain ? sidechainBlock : mainBlock;
@@ -91,10 +79,7 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         for (int ch = 0; ch < detectorChannels; ++ch)
             detectorSample = juce::jmax (detectorSample, std::abs (detectorBlock.getSample (ch, i)));
 
-        // One Inf sample upstream used to latch NaN into the envelope and
-        // the gain smoother for the rest of the session: Peak mode then
-        // muted for good, RMS mode stopped compressing. The detector
-        // ignores a non-finite reading instead.
+        // A non-finite sample would latch NaN into the envelope.
         if (! std::isfinite (detectorSample))
             detectorSample = 0.0f;
 
@@ -112,9 +97,7 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const auto detectorDb = detectorLevel > 0.0f ? 20.0f * std::log10 (detectorLevel) : -100.0f;
         const auto targetGrDb = staticCurveDb (detectorDb, thresh, ratioValue);
 
-        // Attack when reducing further (moving toward more negative gain),
-        // release when recovering toward 0 - same asymmetric ballistics
-        // shape a hardware/plugin compressor's envelope follower uses.
+        // Attack when reducing further, release when recovering.
         const auto coeff = targetGrDb > smoothedGainDb ? attackCoeff : releaseCoeff;
         smoothedGainDb += (targetGrDb - smoothedGainDb) * coeff;
         peakGrDb = juce::jmax (peakGrDb, smoothedGainDb);

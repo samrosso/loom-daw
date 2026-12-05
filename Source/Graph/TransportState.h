@@ -15,55 +15,22 @@ namespace loom
 {
 
 /**
-    M10: the project's tempo/position source, and the mechanism a piano-roll
-    node uses to know "where" it is in beats.
+    Tempo and position source, as a juce::AudioPlayHead.
+    The graph hands it to every node and plugin.
+    RT-safe: atomics and fixed-size maps only.
 
-    Rather than inventing a bespoke side-channel for this, it's a real
-    juce::AudioPlayHead handed to the live AudioProcessorGraph via
-    GraphModel's constructor (graph.setPlayHead(&transport)). Confirmed by
-    reading juce_AudioProcessorGraph.cpp (NodeOp::process) that the graph
-    calls processor.setPlayHead(...) on every child node before each block —
-    so this one object is also what any host-tempo-aware hosted VST3/CLAP
-    synth sees via its own getPlayHead(), for free, not just PianoRollProcessor.
+    Defaults to playing; tests rely on that.
+    ProjectController stops it so projects open stopped.
+    stop() rewinds to zero. Stopped never advances.
 
-    RT-safe by construction for both directions: setTempo()/play()/stop()/
-    advance() (writer side, message thread and audio thread respectively) and
-    getPosition() (reader side, any node's processBlock) only ever touch
-    plain atomics and fixed-size tempo maps — no lock, no allocation,
-    matching §2.3.
-
-    Play/stop transport: playing starts true at the class level — plenty of
-    call sites (audio-selftest's standalone graph, and the many *Tests.cpp
-    files that bind a bare TransportState straight to a processor under
-    test, e.g. PianoRollProcessorTests.cpp/AudioLoopProcessorTests.cpp) rely
-    on that default so they can drive advance()/processBlock() without an
-    extra play() call. Product-level "project opens stopped" behavior is
-    layered on top instead, at the ProjectController level — its
-    constructor, newProject(), and loadProjectFromFile() each call stop()
-    explicitly, so a freshly launched, newly created, or freshly loaded
-    project always opens stopped and the user presses Play to start sound.
-    stop() also resets the sample clock to zero (a classic two-button
-    tape-transport model, not play/pause) so repeated Stop presses are
-    idempotent and Play always resumes from the top. advance() is a no-op
-    while stopped, so the position genuinely freezes rather than merely
-    being reported frozen — this is what makes it safe for a reader like
-    PianoRollProcessor to gate on getIsPlaying() and otherwise ignore
-    position while stopped, rather than having to notice "hasn't the
-    position stopped changing" itself.
-
-    Tempo and meter maps: the sample clock stays the one source of truth,
-    and a TempoMap (the project tempo at beat 0, the arrangement's tempo
-    points, its time signature changes) turns it into beats, bars and the
-    tempo of the moment. With no tempo points every conversion is bit for
-    bit the old single-tempo formula; see TempoMap's own DESIGN NOTE.
+    The sample clock is truth; TempoMap derives beats.
 */
 class TransportState final : public juce::AudioPlayHead
 {
 public:
     TransportState() : maps (std::make_unique<std::array<TempoMap, 3>>()) {}
 
-    // The project tempo: the tempo at beat 0, and everywhere when the song
-    // has no tempo points. Message thread.
+    // Tempo at beat 0. Message thread.
     void setTempo (double newBpm) noexcept
     {
         bpm.store (newBpm, std::memory_order_relaxed);
@@ -72,11 +39,9 @@ public:
 
     [[nodiscard]] double getTempo() const noexcept { return bpm.load (std::memory_order_relaxed); }
 
-    // Message thread. The arrangement's tempo points (sorted, beats > 0) and
-    // meter (bar 0's numerator and denominator plus later changes, sorted,
-    // bar > 0), built on top of the project tempo. Allocates only to keep
-    // its own copy; later setTempo() calls rebuild from that copy without
-    // allocating. The three-argument form puts bar 0 in N/4.
+    // Message thread. Points sorted, beats and bars > 0.
+    // Allocates only its own copy.
+    // Three-argument form: bar 0 in N/4.
     void setTempoMap (std::vector<TempoPoint> points, int baseNumerator, std::vector<MeterChange> meters)
     {
         setTempoMap (std::move (points), baseNumerator, 4, std::move (meters));
@@ -91,20 +56,16 @@ public:
         publishMap();
     }
 
-    // The map the audio thread plays against right now. Audio thread, or
-    // the message thread; see the hand-off DESIGN NOTE below.
+    // The map playing now. Audio or message thread.
     [[nodiscard]] const TempoMap& getActiveTempoMap() const noexcept
     {
         return (*maps)[(size_t) front.load (std::memory_order_acquire)];
     }
 
-    // DESIGN NOTE, who adopts a new map: while an audio device (or the song
-    // export) drives this transport, only that thread adopts a new map, at
-    // the top of a pass (applyPendingSeek), so a pass never sees two maps.
-    // With nothing driving it (no device yet, unit tests binding a bare
-    // TransportState) the writer adopts on the spot. LoomAudioEngine and
-    // SongExporter bracket their rendering with these calls; a counter, so
-    // a device restart overlapping an export can't strand either.
+    // DESIGN NOTE: while audio drives, it adopts maps.
+    // Passes then never see two maps.
+    // Otherwise the writer adopts immediately.
+    // A counter, so overlapping device and export work.
     void beginAudioThreadDriving() noexcept { audioDrivers.fetch_add (1, std::memory_order_acq_rel); }
 
     void endAudioThreadDriving() noexcept
@@ -112,18 +73,13 @@ public:
         if (audioDrivers.fetch_sub (1, std::memory_order_acq_rel) <= 1)
         {
             audioDrivers.store (0, std::memory_order_release);
-            adoptPublishedMap();   // anything published while it ran
+            adoptPublishedMap();   // anything published meanwhile.
         }
     }
 
-    // DESIGN NOTE, a rate change keeps the song position: the clock counts
-    // samples at the old rate, so storing the new rate alone moved the
-    // playhead (bar 50 at 48k read as bar ~54 at 44.1k), could skip past
-    // the loop end or the song end, and no jump was reported to recorders.
-    // The position, or a sample seek still waiting, is converted to beats
-    // at the old rate and parked as a beat seek; the next pass applies it
-    // at the new rate and counts it as a jump. Callers change the rate with
-    // the audio thread stopped (audioDeviceAboutToStart, offline render).
+    // DESIGN NOTE: rate changes keep the song position.
+    // It's parked as a beat seek, counting a jump.
+    // Call with the audio thread stopped.
     void setSampleRate (double newSampleRate) noexcept
     {
         const double oldRate = sampleRate.load (std::memory_order_relaxed);
@@ -150,15 +106,11 @@ public:
         sampleRate.store (newSampleRate, std::memory_order_relaxed);
     }
 
-    // At the top, the clock and the song agree: a rebase that raced a Stop
-    // can't leave the next Play starting anywhere but bar 1.
+    // Clock and song agree at the top.
     //
-    // DESIGN NOTE, the start gate: with Ableton Link on (ExternalSync), a
-    // Play must wait for the session's next bar line. play() then only
-    // parks a request (consumeStartRequest) and ExternalSync arms the start
-    // at the right moment (armStartAt). Every user-facing Play goes through
-    // ProjectController::play() into here, so all of them obey it. An
-    // offline render that owns the transport calls playNow() instead.
+    // DESIGN NOTE: with Link, play() only requests.
+    // ExternalSync arms the start on the bar line.
+    // Offline renders use playNow().
     void play() noexcept
     {
         if (startGate.load (std::memory_order_relaxed) && ! playing.load (std::memory_order_relaxed))
@@ -169,7 +121,7 @@ public:
         playNow();
     }
 
-    // Starts at once, past any start gate. Song export and freeze use it.
+    // Skips the start gate, for export and freeze.
     void playNow() noexcept
     {
         startRequested.store (false, std::memory_order_relaxed);
@@ -180,11 +132,7 @@ public:
         playing.store (true, std::memory_order_relaxed);
     }
 
-    // Resets position to the top rather than merely pausing - see this
-    // class's own comment for why (two-button transport, not play/pause).
-    // Also drops a seek still waiting for the audio thread: Stop always
-    // means bar 1, even right after a ruler click. Drops a gated or armed
-    // start too.
+    // Rewinds to bar 1. Drops pending seeks and starts.
     void stop() noexcept
     {
         startRequested.store (false, std::memory_order_relaxed);
@@ -199,12 +147,8 @@ public:
 
     [[nodiscard]] bool isPlaying() const noexcept { return playing.load (std::memory_order_relaxed); }
 
-    // Called once per audio callback, after the block that was just
-    // processed against the pre-advance position — see LoomAudioEngine's
-    // call site for why this runs after graph.processBlock(), not before.
-    // A no-op while stopped - see this class's own comment - except that it
-    // counts down an armed start, which samplesUntilBoundary already made
-    // land exactly on a pass edge.
+    // After each rendered block. No-op while stopped,
+    // except counting down an armed start.
     void advance (int numSamples) noexcept
     {
         if (playing.load (std::memory_order_relaxed))
@@ -217,7 +161,7 @@ public:
         if (remaining < 0)
             return;
 
-        // CAS, not a store: a Stop racing this must win, never be undone.
+        // CAS, not store: a racing Stop must win.
         const auto next = remaining - numSamples;
         if (next <= 0)
         {
@@ -230,13 +174,10 @@ public:
         }
     }
 
-    // --- External sync: Settings > Sync (Source/Sync/ExternalSync) --------
+    // --- External sync: Settings > Sync, see ExternalSync -------------
     //
-    // Message thread. > 0 plays the whole song at this tempo, ignoring the
-    // project tempo and every tempo point, while Ableton Link or an external
-    // MIDI clock leads. 0 hands the tempo back to the project. The project
-    // tempo (getTempo) and the tempo map's source are never touched, so
-    // switching sync off restores the song exactly. Meters still apply.
+    // Message thread. > 0 overrides all song tempo.
+    // 0 restores the project tempo. Meters still apply.
     void setTempoOverride (double overrideBpm) noexcept
     {
         const double next = overrideBpm > 0.0 ? overrideBpm : 0.0;
@@ -266,11 +207,8 @@ public:
             || armedStartCountdown.load (std::memory_order_relaxed) >= 0;
     }
 
-    // Message thread. Starts playback on the sample that becomes audible at
-    // `audibleHostSeconds` (Time::getMillisecondCounterHiRes() / 1000). The
-    // device callback turns it into a sample countdown, see
-    // serviceArmedStart. With no device running there is no audible time to
-    // aim at, so it plays at once.
+    // Message thread. Starts on the sample heard then.
+    // Without a device, plays at once.
     void armStartAt (double audibleHostSeconds) noexcept
     {
         if (playing.load (std::memory_order_relaxed))
@@ -284,10 +222,8 @@ public:
         armedStartHostSeconds.store (juce::jmax (0.0, audibleHostSeconds), std::memory_order_release);
     }
 
-    // Device callback thread, before rendering. `audibleHostSeconds` is
-    // when this callback's first sample will be heard. Arms the countdown
-    // once the start falls inside this callback; a start already in the
-    // past plays from the first sample.
+    // Device thread, before rendering. Arms the countdown.
+    // Past starts play from the first sample.
     void serviceArmedStart (double audibleHostSeconds, int numSamples) noexcept
     {
         auto target = armedStartHostSeconds.load (std::memory_order_acquire);
@@ -300,7 +236,7 @@ public:
             return;
 
         if (! armedStartHostSeconds.compare_exchange_strong (target, -1.0, std::memory_order_acq_rel))
-            return;   // a Stop got there first
+            return;   // a Stop got there first.
 
         if (playing.load (std::memory_order_relaxed))
             return;
@@ -312,25 +248,21 @@ public:
             armedStartCountdown.store (samples, std::memory_order_release);
     }
 
-    // Message thread (the 30Hz tick): true once after an armed start began
-    // playback, so the UI hears about a Play it did not just make.
+    // Message thread: true once after an armed start.
     [[nodiscard]] bool consumeAutoStarted() noexcept
     {
         return autoStarted.exchange (false, std::memory_order_acq_rel);
     }
 
-    // Message thread. While an external MIDI clock leads, the master owns
-    // the song position: the loop wrap and the song-end stop would only
-    // fight it, so both are skipped. The arrangement's own settings stay.
+    // Message thread. An external clock owns the position.
+    // So loop wrap and song-end stop are skipped.
     void setSongRegionSuspended (bool suspended) noexcept
     {
         songRegionSuspended.store (suspended, std::memory_order_relaxed);
     }
 
-    // Where the clock was when the last device callback ended, and when the
-    // sample after it becomes audible. ExternalSync measures Loom's beat at
-    // any moment from it. A seqlock over three atomics: the audio thread
-    // writes once per callback, the message thread retries a torn read.
+    // Last callback's end clock and audible time.
+    // A seqlock: audio writes, message retries.
     struct SyncAnchor
     {
         double hostSeconds = 0.0;
@@ -364,9 +296,8 @@ public:
         return false;
     }
 
-    // Message thread. The song beat heard at host time `hostSeconds`,
-    // extrapolated from the last anchor. False when no device has stamped
-    // one yet, or the transport was stopped at that callback.
+    // Message thread. Extrapolated heard beat at `hostSeconds`.
+    // False without an anchor or while stopped.
     [[nodiscard]] bool beatAtHostTime (double hostSeconds, double& beatOut) const noexcept
     {
         SyncAnchor a;
@@ -378,50 +309,40 @@ public:
         return true;
     }
 
-    // Audio thread, right before rendering a pass: its length in samples.
-    // getPosition() reports the pass's average tempo inside a ramp, so a
-    // processor extrapolating ppq + n * bpm lands on the next pass's start.
+    // Audio thread: pass length, for ramp average tempo.
     void setPassLength (int numSamples) noexcept { passLength.store (numSamples, std::memory_order_relaxed); }
 
-    // The longest pass the graph may render, 0 for no limit. A FeedbackDelay
-    // loop is FeedbackDelayState::loopDelaySamples long, and a pass longer
-    // than its own loop cannot be rendered causally, so GraphModel sets this
-    // while one exists. renderGraphPasses (device, export, freeze) obeys it.
-    // Message thread writes, audio thread reads.
+    // Pass length cap, 0 for none.
+    // Set while a FeedbackDelay exists, for causality.
+    // Message writes, audio reads.
     void setMaxPassLength (int numSamples) noexcept { maxPassLength.store (juce::jmax (0, numSamples), std::memory_order_relaxed); }
     [[nodiscard]] int getMaxPassLength() const noexcept { return maxPassLength.load (std::memory_order_relaxed); }
 
     // --- Arrangement panel: seek, loop region, end of song ---------------
     //
-    // DESIGN NOTE, seek is a request, not a store: the message thread only
-    // parks the target here. The audio thread applies it at the start of
-    // its next sub-block (applyPendingSeek, called by LoomAudioEngine), so
-    // advance()'s fetch_add and a seek never race on samplePosition, and a
-    // seek can never land in the middle of a block a node is rendering.
-    // Works while stopped too: it sets where the next Play starts.
+    // DESIGN NOTE: seek is a request.
+    // The audio thread applies it between sub-blocks.
+    // Works while stopped.
     void requestSeek (int64_t samples) noexcept
     {
         pendingSeekBeats.store (-1.0, std::memory_order_relaxed);
         pendingSeek.store (juce::jmax<int64_t> (0, samples), std::memory_order_release);
     }
 
-    // The bridge speaks beats. Held in beats until the audio thread applies
-    // it, so it converts with the very map that pass plays against.
+    // Held in beats, converted with the playing map.
     void requestSeekBeats (double beats) noexcept
     {
         pendingSeek.store (-1, std::memory_order_relaxed);
         pendingSeekBeats.store (juce::jmax (0.0, beats), std::memory_order_release);
     }
 
-    // Audio thread, once per sub-block before rendering it. Adopts a newly
-    // published tempo map first, then applies a pending seek. True if a
-    // seek was applied.
+    // Audio thread: adopts maps, then applies seeks.
+    // True if a seek applied.
     bool applyPendingSeek() noexcept
     {
         adoptPublishedMap();
 
-        // Targets are song samples. A seek is a jump anyway, so it also
-        // lines the clock back up with the song (originShift 0).
+        // A seek also realigns clock and song.
         const auto beats = pendingSeekBeats.exchange (-1.0, std::memory_order_acq_rel);
         auto target = pendingSeek.exchange (-1, std::memory_order_acq_rel);
         if (beats >= 0.0)
@@ -435,14 +356,10 @@ public:
         return true;
     }
 
-    // Message thread, whenever the arrangement or its loop settings change.
-    // Stored in beats and converted with the live tempo at read time, so a
-    // tempo change keeps the loop and the song end on the same bar.
+    // Message thread. Stored in beats, so tempo-proof.
     //
-    // DESIGN NOTE, five independent atomics, no lock: a reader that sees a
-    // half-updated set (new loop start, old loop end) mis-clamps exactly
-    // one sub-block, then sees the full set. Same "one harmless stale
-    // block" argument this class's play/stop pair already relies on.
+    // DESIGN NOTE: independent atomics, no lock.
+    // A torn read costs one sub-block.
     void setSongRegion (bool songEndOn, double songEndInBeats, bool loopOn,
                         double loopStartInBeats, double loopEndInBeats) noexcept
     {
@@ -456,19 +373,14 @@ public:
     [[nodiscard]] bool isSongEndEnabled() const noexcept { return songEndEnabled.load (std::memory_order_relaxed); }
     [[nodiscard]] bool isLoopEnabled() const noexcept { return loopEnabled.load (std::memory_order_relaxed); }
 
-    // Audio thread. How many samples, at most `maxSamples`, the next
-    // sub-block may render without crossing loop end, song end or a tempo
-    // point. Always at least 1. LoomAudioEngine clamps every pass with
-    // this, which is what makes the wrap and the stop sample-accurate with
-    // no change to any processor's own block handling, and keeps every
-    // pass inside one tempo segment: a held tempo, or a single ramp.
+    // Audio thread. Samples before loop end, song end
+    // or tempo point. At least 1.
     [[nodiscard]] int samplesUntilBoundary (int maxSamples) const noexcept
     {
         if (maxSamples <= 1)
             return juce::jmax (1, maxSamples);
 
-        // Stopped: only an armed start cuts the pass, so it begins on its
-        // own sample (see advance).
+        // Stopped: only armed starts cut the pass.
         if (! playing.load (std::memory_order_relaxed))
         {
             const auto countdown = armedStartCountdown.load (std::memory_order_relaxed);
@@ -494,12 +406,8 @@ public:
         return (int) juce::jmax<int64_t> (1, limit);
     }
 
-    // Audio thread, right after advance(n). `positionBeforeAdvance` is the
-    // sample position the pass just rendered started at. Wraps to loop
-    // start when the pass reached loop end, but only if it started before
-    // it: playback that starts past loop end plays on to song end. Stops
-    // exactly like stop() when the song end is reached with Loop off, or
-    // when an edit left the position past the new song end.
+    // Audio thread, after advance(). Wraps or stops.
+    // Wraps only if the pass started before loop end.
     void handleBoundaryAfterAdvance (int64_t positionBeforeAdvance) noexcept
     {
         if (! playing.load (std::memory_order_relaxed))
@@ -510,7 +418,7 @@ public:
 
         if (loopEnd > 0 && positionBeforeAdvance < loopEnd && pos >= loopEnd)
         {
-            // In song samples, like a seek, which lines the clock back up.
+            // In song samples, like a seek.
             const auto shift = originShift.load (std::memory_order_relaxed);
             const auto loopStart = songSampleAtBeat (loopStartBeats.load (std::memory_order_relaxed));
             originShift.store (0, std::memory_order_relaxed);
@@ -532,24 +440,15 @@ public:
         }
     }
 
-    // Bumped on every applied seek, loop wrap and end-of-song stop. A cheap
-    // "did the clock jump" signal for anything that can reach this object.
+    // Bumped on seeks, loop wraps and song-end stops.
     [[nodiscard]] uint32_t getJumpCount() const noexcept { return jumpCount.load (std::memory_order_relaxed); }
 
     // --- Phased rendering: the held segment view --------------------------
     //
-    // DESIGN NOTE: with the Modulation block on, a segment's post nodes
-    // render after its fine passes already moved the clock (and maybe
-    // wrapped the loop or stopped at song end). They must see the segment
-    // as a whole, from its start, as they would with the Modulation block
-    // off. LoomAudioEngine captures the view at the segment start and holds
-    // it while post renders. Held, the node-facing readers (getPosition,
-    // ppqAtSample, isPlainClock, getReaderView) answer from it; the clock,
-    // isPlaying/getJumpCount (the message thread's record logic reads
-    // those) and the writers are untouched, so a play or stop landing
-    // meanwhile is not lost. Audio thread holds and releases. A
-    // message-thread reader racing a hold sees the segment start: at most
-    // one callback stale, the same harmless staleness as everywhere here.
+    // DESIGN NOTE: post nodes render after the clock moved.
+    // The held view shows them the segment start.
+    // Writers and isPlaying/getJumpCount stay live.
+    // Message readers may see one callback stale.
     struct PassView
     {
         int64_t samplePosition = 0;
@@ -582,21 +481,17 @@ public:
 
     void releasePassView() noexcept { viewHeld.store (false, std::memory_order_release); }
 
-    // Audio thread: the held view while one is held, else the live state.
-    // What a pass renderer outside the graph (the Metronome) reads.
+    // Held view if any, else live. For Metronome.
     [[nodiscard]] PassView getReaderView() const noexcept { return readerView(); }
 
-    // Message thread (the 30Hz tick): true once after the song end stopped
-    // playback, so MainComponent can finalize takes and push the new
-    // transport state. Nothing else ever stops the transport from the audio
-    // thread, so no user action exists to trigger the usual refetch.
+    // Message thread: true once after song-end auto-stop.
+    // Lets takes finalize and the UI update.
     [[nodiscard]] bool consumeAutoStopped() noexcept
     {
         return autoStopped.exchange (false, std::memory_order_acq_rel);
     }
 
-    // The CLOCK sample (what getSamplePosition() counts) at which the song
-    // reaches `beats`. See originShift for how it can differ from the song.
+    // CLOCK sample where the song reaches `beats`.
     [[nodiscard]] int64_t beatsToSamples (double beats) const noexcept
     {
         const double bpmValue = bpm.load (std::memory_order_relaxed);
@@ -606,18 +501,14 @@ public:
         return songSampleAtBeat (beats) - originShift.load (std::memory_order_relaxed);
     }
 
-    // True while the clock is the plain single-tempo clock from the song
-    // start: one tempo throughout, and no rebase since the last seek or
-    // Stop. Processors keep their own samples * bpm formulas then.
+    // Single tempo and no rebase since seek.
     [[nodiscard]] bool isPlainClock() const noexcept
     {
         return getActiveTempoMap().hasConstantTempo() && readerView().originShift == 0;
     }
 
-    // The song position in beats at sample `samples`, through the live map.
-    // Exactly the ppq getPosition() reports for a pass starting there, so a
-    // processor that needs its block's END position gets the next pass's
-    // start, bit for bit (see BlockPpq.h).
+    // Song beat at `samples`, bit-exact with getPosition().
+    // See BlockPpq.h.
     [[nodiscard]] double ppqAtSample (int64_t samples) const noexcept
     {
         const double sr = sampleRate.load (std::memory_order_relaxed);
@@ -646,9 +537,7 @@ public:
 
         if (sr > 0.0)
         {
-            // Song time, not clock time: the same at every playthrough, and
-            // what the song export renders. timeInSamples stays the clock,
-            // so a rebase never reads as a jump.
+            // Song time, matching export. timeInSamples stays the clock.
             const double seconds = static_cast<double> (samples + view.originShift) / sr;
             info.setTimeInSeconds (seconds);
 
@@ -662,8 +551,7 @@ public:
             const double ppq = map.beatAtSeconds (seconds);
             info.setPpqPosition (ppq);
 
-            // A held tempo reports itself exactly. Inside a ramp, the
-            // pass's average: see setPassLength().
+            // Inside ramps, the pass average tempo.
             double tempoNow = map.bpmAtBeat (ppq);
             if (map.isRampAtBeat (ppq))
             {
@@ -686,7 +574,7 @@ public:
     }
 
 private:
-    // Loop end in samples when the loop is on and well formed, else 0.
+    // Loop end in samples, or 0 when loop is invalid.
     [[nodiscard]] int64_t activeLoopEndSamples() const noexcept
     {
         if (! loopEnabled.load (std::memory_order_relaxed) || songRegionSuspended.load (std::memory_order_relaxed))
@@ -714,7 +602,7 @@ private:
         autoStarted.store (true, std::memory_order_release);
     }
 
-    // The song sample (clock + originShift) at which the song reaches `beats`.
+    // Song sample, clock plus originShift, at `beats`.
     [[nodiscard]] int64_t songSampleAtBeat (double beats) const noexcept
     {
         const double sr = sampleRate.load (std::memory_order_relaxed);
@@ -723,7 +611,7 @@ private:
         return (int64_t) std::llround (getActiveTempoMap().secondsAtBeat (beats) * sr);
     }
 
-    // The clock sample of the first tempo point after `pos`, or -1 when none.
+    // First tempo point's clock sample after `pos`, or -1.
     [[nodiscard]] int64_t nextTempoPointSample (int64_t pos) const noexcept
     {
         const auto& map = getActiveTempoMap();
@@ -731,8 +619,7 @@ private:
             || bpm.load (std::memory_order_relaxed) <= 0.0)
             return -1;
 
-        // Sitting exactly on a point's sample can floor to just before it:
-        // then the one after is the boundary that matters.
+        // A point's own sample may floor just before it.
         double beat = ppqAtSample (pos);
         for (int attempt = 0; attempt < 2; ++attempt)
         {
@@ -747,16 +634,11 @@ private:
         return -1;
     }
 
-    // Message thread (or whoever writes the map). Builds the next map into
-    // the writer's own slot and publishes it.
+    // Writer: builds into its slot, then publishes.
     //
-    // DESIGN NOTE, a classic triple buffer, not PianoRollProcessor's
-    // rotating publish: the audio thread must hold the map it adopted for a
-    // whole pass and also read the old one once to rebase the clock, so it
-    // owns a slot outright (`front`) and the writer can never touch it. The
-    // message thread also reads `front` (the UI's play head, record
-    // stamps); that is safe because only the message thread ever writes a
-    // slot, and never the one it is reading.
+    // DESIGN NOTE: triple buffer; the reader owns `front`.
+    // It holds a map across a whole pass.
+    // The message thread may read `front` too.
     void publishMap() noexcept
     {
         auto& target = (*maps)[(size_t) back];
@@ -773,14 +655,9 @@ private:
             adoptPublishedMap();
     }
 
-    // DESIGN NOTE, the song keeps its BEAT when the map changes: an edit to
-    // the tempo before the play head (the project tempo, an earlier point)
-    // moves the current beat to a different song time. Playback carries on
-    // from the same beat, as in any DAW, instead of leaping to wherever the
-    // old time now falls. The sample clock itself is NOT moved: only
-    // originShift (song samples minus clock samples) is, so processors see
-    // a continuous clock and PlayheadJumpDetector never reads a tempo edit
-    // as a seek. The next seek, loop wrap or Stop lines the two up again.
+    // DESIGN NOTE: map edits keep the song BEAT.
+    // Only originShift moves; the clock stays continuous.
+    // So tempo edits never read as seeks.
     bool adoptPublishedMap() noexcept
     {
         if ((middle.load (std::memory_order_acquire) & dirtyFlag) == 0)
@@ -792,7 +669,7 @@ private:
         const int64_t shift = originShift.load (std::memory_order_relaxed);
         const bool rebase = (pos != 0 || shift != 0) && sr > 0.0 && bpm.load (std::memory_order_relaxed) > 0.0;
 
-        // Read off the old map while this thread still owns it.
+        // Read the old map while still owning it.
         const double beatBefore = rebase ? (*maps)[(size_t) oldFront].beatAtSeconds (static_cast<double> (pos + shift) / sr)
                                          : 0.0;
 
@@ -811,9 +688,9 @@ private:
     static constexpr int dirtyFlag = 4;
 
     std::unique_ptr<std::array<TempoMap, 3>> maps;
-    std::atomic<int> front { 0 };      // the reader's slot
-    std::atomic<int> middle { 1 };     // the hand-off slot, | dirtyFlag when fresh
-    int back = 2;                      // the writer's slot, message thread only
+    std::atomic<int> front { 0 };      // the reader's slot.
+    std::atomic<int> middle { 1 };     // hand-off slot, | dirtyFlag when fresh.
+    int back = 2;                      // writer's slot, message thread only.
     std::atomic<int> audioDrivers { 0 };
 
     // Message thread: what every rebuild starts from.
@@ -821,7 +698,7 @@ private:
     std::vector<MeterChange> sourceMeters;
     int sourceNumerator = 4;
     int sourceDenominator = 4;
-    double tempoOverride = 0.0;   // message thread, see setTempoOverride
+    double tempoOverride = 0.0;   // message thread, see setTempoOverride.
 
     // External sync, see play()'s start gate and armStartAt.
     std::atomic<bool> startGate { false };
@@ -837,13 +714,13 @@ private:
 
     std::atomic<double> bpm { 120.0 };
     std::atomic<double> sampleRate { 44100.0 };
-    std::atomic<int64_t> samplePosition { 0 };   // the clock
-    std::atomic<int64_t> originShift { 0 };      // song samples minus clock samples, see adoptPublishedMap
+    std::atomic<int64_t> samplePosition { 0 };   // the clock.
+    std::atomic<int64_t> originShift { 0 };      // song minus clock samples, see adoptPublishedMap.
     std::atomic<bool> playing { true };
     std::atomic<int> passLength { 0 };
     std::atomic<int> maxPassLength { 0 };
 
-    std::atomic<int64_t> pendingSeek { -1 };   // -1 = no seek waiting
+    std::atomic<int64_t> pendingSeek { -1 };   // -1 = no seek waiting.
     std::atomic<double> pendingSeekBeats { -1.0 };
     std::atomic<double> songEndBeats { 0.0 };
     std::atomic<double> loopStartBeats { 0.0 };
@@ -860,8 +737,7 @@ private:
     std::atomic<int> heldPassLength { 0 };
     std::atomic<uint32_t> heldJumpCount { 0 };
 
-    // What the reader side reports: the held view while one is held, else
-    // the live state.
+    // Held view if any, else live state.
     [[nodiscard]] PassView readerView() const noexcept
     {
         if (! viewHeld.load (std::memory_order_acquire))

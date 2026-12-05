@@ -13,10 +13,7 @@ namespace loom
 
 namespace
 {
-    // Records the sample count of every processBlock call so a test can
-    // reconstruct exactly how LoomAudioEngine subdivided one device
-    // callback. Two audio outputs, no inputs - matches the app's own
-    // 0-in / 2-out device convention (initialiseWithDefaultDevices(0, 2)).
+    // Records each processBlock's sample count. 0-in, 2-out.
     class CountingStub final : public juce::AudioProcessor
     {
     public:
@@ -56,17 +53,14 @@ namespace
 
     struct CallbackResult
     {
-        std::vector<int> passes;      // one entry per processBlock call, in order
-        std::vector<int64_t> starts;  // the play head's sample position seen by each pass
+        std::vector<int> passes;      // one entry per processBlock call, in order.
+        std::vector<int64_t> starts;  // play head position seen by each pass.
         juce::int64 transportAdvanced = 0;
         bool playingAfter = true;
     };
 
-    // Builds a graph of { CountingStub -> audio output }, drives exactly one
-    // device callback of `deviceBuffer` samples through a LoomAudioEngine set
-    // to `modulationBlockSize`, and reports what happened. `configure` runs
-    // on the transport before the callback (arrangement panel tests use it
-    // to set a loop or a song end).
+    // Drives one callback through { CountingStub -> output }.
+    // `configure` runs on the transport beforehand.
     CallbackResult runOneCallback (int deviceBuffer, int modulationBlockSize, bool withRoute = true,
                                    std::function<void (TransportState&)> configure = {})
     {
@@ -96,9 +90,8 @@ namespace
         LoomAudioEngine engine (graph, model.getTransportState(), model.getModulationRouter(), preview);
         engine.setModulationBlockSize (modulationBlockSize);
 
-        // Sub-blocking only applies while a route exists. A default route
-        // (null sourceValue) is skipped safely by deliverBlock(); one call
-        // makes the audio side claim the published snapshot.
+        // A default route is skipped safely by deliverBlock().
+        // One call claims the published snapshot.
         if (withRoute)
         {
             ModulationSnapshot snapshot;
@@ -125,12 +118,7 @@ namespace
     }
 }
 
-/**
-    Sub-block render pass (the removed spec 2026-08-29-sub-block-render-design (git history)).
-    Drives LoomAudioEngine::audioDeviceIOCallbackWithContext directly against
-    a real AudioProcessorGraph - no audio device - and checks how one device
-    callback is carved into fixed-size passes.
-*/
+/** How one device callback splits into passes. */
 class LoomAudioEngineTests final : public juce::UnitTest
 {
 public:
@@ -163,15 +151,14 @@ public:
             expectEquals (r.transportAdvanced, (juce::int64) 882);
         }
 
-        // Arrangement panel. 44.1kHz at 147 BPM is exactly 18000 samples a
-        // beat, so loop and song edges land on whole samples.
+        // 147 BPM at 44.1kHz: 18000 samples a beat.
         beginTest ("a pass is clamped to end on loop end, and the next pass starts at loop start");
         {
             const auto r = runOneCallback (4096, 0, false, [] (TransportState& t)
             {
                 t.setTempo (147.0);
                 t.setSongRegion (true, 16.0, true, 0.0, 1.0);
-                t.advance (18000 - 1000);   // 1000 samples before loop end
+                t.advance (18000 - 1000);   // 1000 samples before loop end.
             });
             expect (r.passes == std::vector<int> { 1000, 3096 }, "split exactly at loop end");
             expect (r.starts == std::vector<int64_t> { 17000, 0 }, "the second pass must see loop start");

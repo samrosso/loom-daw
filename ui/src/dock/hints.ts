@@ -1,9 +1,6 @@
 /**
- * Gesture hints for the dock's hint bar (HintBar.tsx). A hint is plain text
- * where [Key] marks a key or mouse action, drawn as a keycap. Each tab has a
- * default line, shown while the pointer is over nothing more specific; an
- * element can carry its own line in a data-hint attribute, and a plain
- * title attribute is shown as-is.
+ * Hint bar text. [Key] marks a keycap.
+ * Precedence: data-hint, then title, then the tab default.
  */
 import type { DockTab, EditorPanelKind } from "@/store";
 

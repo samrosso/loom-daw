@@ -8,13 +8,8 @@ namespace loom
 
 namespace
 {
-// Looper node, see LooperProcessor.h. Level and Feedback are continuous
-// and modulatable; Mode and Thru are stepped choices. Length is a beat
-// count, 0 for Auto, picked with the UI's Bars.Beat.16th field, and live
-// on a Sync loop that is already playing. The four
-// action params are stepped, never shown as knobs, and always rest at 0:
-// they exist so MIDI Learn can target Record, Play/Stop, Undo and Clear,
-// and ProjectController::previewParam releases each press straight back.
+// Action params are stepped, hidden, resting at 0.
+// MIDI Learn targets them; previewParam releases each press.
 void buildLooper (NodeDescriptor& d)
 {
     using P = LooperProcessor;
@@ -34,8 +29,7 @@ void buildLooper (NodeDescriptor& d)
     d.params.push_back ({ P::clearActionParamId, "Clear", 0.0f, { 0.0f, 1.0f }, false, std::nullopt, true });
 }
 
-// An action param must never load at 1: the generic param restore would
-// replay it as a press the moment the node goes live.
+// Action params must load as 0, else presses replay.
 void loadLooper (NodeDescriptor& d, const juce::ValueTree&)
 {
     for (auto& p : d.params)

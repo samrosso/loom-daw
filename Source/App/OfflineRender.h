@@ -7,18 +7,12 @@
 namespace loom::offline
 {
 
-/*  The setup an offline render of the live graph needs, shared by
-    SongExporter and FreezeRenderer. The caller has already detached the
-    audio device callback; reattaching it afterwards re-prepares the graph at
-    the device rate.
+/*  Offline render setup for SongExporter and FreezeRenderer.
+    Device callback must already be detached.
 
-    begin(): message thread. Non-realtime first, so every node (sandboxed
-    plugins included, see SandboxedPluginNode::nonRealtimeSpinBudgetMs)
-    already knows it when prepareToPlay runs. The render thread becomes the
-    audio thread and adopts tempo maps at the top of its passes, like the
-    device callback it replaces. The transport ends stopped at the render
-    rate; the caller sets its region, seeks and plays. Returns the rate to
-    hand back to end(). */
+    begin(): message thread. Sets non-realtime before
+    prepareToPlay, so sandboxed plugins know. The transport
+    ends stopped. Returns the rate for end(). */
 inline double begin (juce::AudioProcessorGraph& graph, TransportState& transport, int numOutputs,
                      double sampleRate, int blockSize)
 {
@@ -30,11 +24,10 @@ inline double begin (juce::AudioProcessorGraph& graph, TransportState& transport
 
     transport.beginAudioThreadDriving();
     transport.stop();
-    transport.setSampleRate (sampleRate);   // before any seek: requestSeekBeats converts with it
+    transport.setSampleRate (sampleRate);   // before any seek, which converts with it.
 
-    // An offline render plays the song as written: no Link or MIDI clock
-    // tempo, and its own song end. ExternalSync skips its tick while an
-    // offline render runs and puts both back on the first tick after.
+    // Offline plays the song as written, ignoring sync.
+    // ExternalSync restores its overrides afterwards.
     transport.setTempoOverride (0.0);
     transport.setSongRegionSuspended (false);
     return previousSampleRate;

@@ -11,28 +11,18 @@ namespace loom
 {
 
 /**
-    The recent Note Ons a MIDI effect node shows as live markers: MIDI
-    Transpose's keyboard (ui/src/nodes/MidiTransposeNode.tsx) and MIDI
-    Velocity's transfer curve (MidiVelocityNode.tsx). Each entry is the
-    incoming note and velocity plus what the node sent out for it.
+    Recent Note Ons for MIDI effect node markers.
 
-    DESIGN NOTE: no existing push carried this. An edge's MIDI tap
-    (LevelTapProcessor) keeps one note per block and a decaying level, not
-    the velocity, and pairs nothing: the input and output edges are tapped
-    separately and either may be unwired. So the processor records each Note
-    On itself. One writer (the audio thread) packs an event into a single
-    32-bit atomic and bumps a 64-bit counter; one reader (the message
-    thread's ~30Hz poll) takes everything new since its last read, newest
-    `capacity` at most. Nothing allocates or locks. A reader lapped mid-read
-    by a burst re-checks the counter afterwards and drops the slots the
-    writer may have reused, so it never shows a half-overwritten event.
+    DESIGN NOTE: edge taps can't provide velocity pairs.
+    One writer packs events atomically; one reader polls.
+    A lapped reader drops reused slots.
 */
 class MidiNoteActivityRing
 {
 public:
     static constexpr int capacity = kMidiNoteActivityEvents;
 
-    // Audio thread only (one writer). Values are 0..127.
+    // Audio thread only, one writer. Values are 0..127.
     void record (int inNote, int inVelocity, int outNote, int outVelocity) noexcept
     {
         const uint64_t index = written.load (std::memory_order_relaxed);
@@ -41,8 +31,7 @@ public:
         written.store (index + 1, std::memory_order_release);
     }
 
-    // Message thread only (one reader): the Note Ons recorded since the
-    // previous call, oldest first, at most `capacity` of them.
+    // Message thread, single reader. Oldest first.
     [[nodiscard]] MidiNoteActivityState read() noexcept
     {
         MidiNoteActivityState state;

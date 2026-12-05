@@ -1,22 +1,11 @@
 /**
- * The Looper node: one stereo loop with overdub and undo. Bespoke rather
- * than DeviceNode because its four transport actions are buttons, not
- * knobs, and its state (recording, overdubbing, loop length, play head)
- * is a live readout.
- *
- * Param ids are Source/Nodes/LooperProcessor.h's own constexpr ids,
- * hand-synced (AGENTS.md's ui/src/types.ts gotcha). The action params
- * (Record, Play/Stop, Undo, Clear) are presses: a button writes 1 through
- * previewParam and the backend releases it straight to 0, so there is no
- * undo step and the param never rests at 1. Every button and the Mode
- * chips offer MIDI Learn on right-click, through the shared MidiLearnMenu.
- * Length is a beat count (0 for Auto) on the shared Bars.Beat.16th
- * LengthField, whose right-click is its own Set Value menu. It stays live
- * on a playing Sync loop, which then plays that many beats of its take.
- *
- * Only the transport state bits are React state (useLiveSelector). The
- * length readout and the play head move every tick and are painted on the
- * live overlay.
+ * Looper node: one stereo loop with overdub and undo.
+ * Action params are presses; the backend releases them.
+ * So no undo step; they never rest at 1.
+ * Length is in beats, 0 for Auto.
+ * Only transport state is React state.
+ * Readout and playhead paint on the live overlay.
+ * Param ids are hand-synced with LooperProcessor.h.
  */
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -49,7 +38,7 @@ const CLEAR_ACTION_ID = 13;
 const MODE_LABELS = ["Free", "Sync"] as const;
 // LooperProcessor::maxLengthBeats. Length is in beats, 0 is Auto.
 const MAX_LENGTH_BEATS = 64;
-// What turning Auto off picks before any fixed length was set: one bar.
+// Default when leaving Auto: one bar.
 const DEFAULT_FIXED_BEATS = 4;
 
 // LooperProcessor::State.
@@ -73,8 +62,7 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Sync lengths read in Bars.Beat.16th, like the Length field; Free ones in
-// seconds. A fixed-length take in progress shows its target too.
+// Sync reads Bars.Beat.16th, Free reads seconds.
 function formatLength(s: LooperLiveState | undefined): string {
   if (!s) return "";
   if (s.state === STATE_RECORDING) {
@@ -150,7 +138,7 @@ function recordButtonTitle(state: number): string {
   }
 }
 
-// The loop's play head, painted on the live overlay.
+// Play head, painted on the live overlay.
 function PositionBar({
   nodeId,
   hasLoop,
@@ -166,7 +154,7 @@ function PositionBar({
     parts: () => [ref.current],
     draw(ctx, [part]) {
       const s = liveStore.get("looperStates", nodeId);
-      // A fixed-length Sync take shows its progress; a loop shows its play head.
+      // Fixed take progress, or loop play head.
       const recording = s?.state === STATE_RECORDING;
       const position = !s
         ? -1
@@ -205,8 +193,7 @@ function PositionBar({
   );
 }
 
-// A stepped param as equal-width chips under its cell label; option i
-// writes value i. Right-click offers MIDI Learn, like every param chip row.
+// Option i writes value i. Right-click offers MIDI Learn.
 function ChipChoice({
   nodeId,
   param,
@@ -244,12 +231,8 @@ function ChipChoice({
   );
 }
 
-// Sync Length: Auto, or a fixed Bars.Beat.16th length. Auto is 0 on the
-// backend. It is live on a Sync loop: the loop plays that many beats of
-// its take, and Auto plays the whole take. While Auto is on, the field
-// shows the take's length when there is a Sync loop, else the last fixed
-// length: turning Auto off picks it, and dragging the field picks a fixed
-// length straight away.
+// Auto is 0. Live on Sync loops.
+// In Auto, the field shows take or last length.
 function LengthChoice({
   nodeId,
   param,
@@ -260,7 +243,7 @@ function LengthChoice({
   const auto = param.value <= 0;
   const lastFixed = useRef(auto ? DEFAULT_FIXED_BEATS : param.value);
   if (!auto) lastFixed.current = param.value;
-  // With Auto on, a Sync loop's published length is its whole take.
+  // In Auto, loop length equals the whole take.
   const takeBeats = useLiveSelector("looperStates", nodeId, (s) =>
     s && s.synced && s.state !== STATE_RECORDING && s.lengthSeconds > 0
       ? Math.round(s.lengthBeats / SIXTEENTH_BEATS) * SIXTEENTH_BEATS
@@ -334,8 +317,7 @@ function LooperNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
 
-  // State plus its flags packed into one number, so a tick that changes
-  // none of them renders nothing.
+  // Packed bits, so unchanged ticks render nothing.
   const bits = useLiveSelector(
     "looperStates",
     nodeId,

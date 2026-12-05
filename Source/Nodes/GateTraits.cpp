@@ -8,10 +8,8 @@ namespace loom
 
 namespace
 {
-// Gate / downward expander, see GateProcessor.h. Same port order
-// contract as Compressor just above: Audio In (bus 0) before
-// Sidechain (bus 1). Mode is stepped; STEPPED_OPTION_LABELS["gate"]
-// ["Mode"] must match GateProcessor::Mode's declaration order.
+// Audio In MUST precede Sidechain.
+// Mode labels must match GateProcessor::Mode order.
 void buildGate (NodeDescriptor& d)
 {
     using G = GateProcessor;
@@ -28,7 +26,7 @@ void buildGate (NodeDescriptor& d)
     d.params.push_back ({ G::hysteresisParamId, "Hysteresis", 3.0f, { 0.0f, 12.0f }, true });
 }
 
-// Shares the Compressor's GR channel, see LimiterTraits.cpp.
+// Shares the Compressor's GR channel.
 void pollGate (const NodePollContext& ctx)
 {
     if (auto* gate = dynamic_cast<GateProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))

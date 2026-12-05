@@ -1,20 +1,8 @@
 /**
- * MIDI Transpose - MIDI in, MIDI out, every note shifted by Semitones. See
- * Source/Nodes/MidiTransposeProcessor.h.
- *
- * Bespoke rather than DeviceNode for the shift display: two keyboard rows
- * on one pitch axis, In above, Out below. Middle C (C3, note 60) is lit on
- * the In row, the key it becomes on the Out row, and an amber band joins
- * them, so the band's slant is the shift. Recent Note Ons light their own
- * In and Out keys in neutral, joined by a hairline, fading out
- * (midiNoteActivity.ts).
- *
- * The rows show six octaves, a window that always holds both ends of the
- * reference band (keyWindow). A played note outside it shows as a tick at
- * the row's edge on its side.
- *
- * Param ids are MidiTransposeProcessor.h's constexpr ids, hand-synced (no
- * shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * MIDI Transpose: shows the shift on two keyboard rows.
+ * An amber band from C3 shows the slant.
+ * Recent notes light both keys, fading out.
+ * Param ids are hand-synced with MidiTransposeProcessor.h.
  */
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -54,13 +42,11 @@ function rowsFor(box: VizBox): Rows {
 }
 
 /**
- * The lowest note of the six-octave window: a C, low enough to hold both
- * ends of the reference band and as close to centring them as a C allows.
+ * Lowest note of the window, always a C.
  *
- * DESIGN NOTE: the window follows the shift, an octave at a time, rather
- * than spanning all 128 notes (3 px keys) or staying fixed (a +-48 shift
- * would leave the band's far end off the row). Both rows share it, so the
- * band and every marker line slant by exactly the shift.
+ * DESIGN NOTE: the window follows the shift by octaves.
+ * All 128 notes would give 3 px keys.
+ * A fixed window would lose large shifts.
  */
 export function keyWindow(shift: number): number {
   const dest = Math.min(127, Math.max(0, REFERENCE_NOTE + shift));
@@ -85,8 +71,7 @@ function keyboard(box: VizBox, start: number) {
   let whites = 0;
   for (let n = start; n <= start + WINDOW_KEYS; n++) if (!isBlackKey(n)) whites++;
   const whiteW = box.w / whites;
-  // White keys in front of a note, so a black key sits on the boundary
-  // between its two neighbours.
+  // Black keys sit between neighbouring white keys.
   const whitesBefore = (note: number) => {
     let c = 0;
     for (let n = start; n < note; n++) if (!isBlackKey(n)) c++;
@@ -125,7 +110,7 @@ function drawRow(ctx: CanvasRenderingContext2D, box: VizBox, start: number, top:
   }
 }
 
-/** One key filled flat, with the solid look's lighter top edge. */
+/** One flat key with a lighter top edge. */
 function litKey(ctx: CanvasRenderingContext2D, g: KeyGeometry, top: number, bottom: number, fill: string, edge: string | null): void {
   const gap = devicePx(ctx);
   const r = keyRect(g, top, bottom, gap);
@@ -148,8 +133,7 @@ function drawStatic(ctx: CanvasRenderingContext2D, box: VizBox, shift: number): 
   const src = kb.key(REFERENCE_NOTE);
   const dst = kb.key(dest);
 
-  // The band: from the reference key's span under the In row to its
-  // destination's span over the Out row. Its two sides are the edges.
+  // Band from reference key to its destination.
   const area = new Path2D();
   area.moveTo(src.x, rows.inBottom);
   area.lineTo(src.x + src.w, rows.inBottom);
@@ -177,7 +161,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, box: VizBox, shift: number): 
   const edgeX = (g: KeyGeometry) => Math.min(box.x + box.w - 12, Math.max(box.x + 12, g.x + g.w / 2));
   vizLabel(ctx, pitchName(REFERENCE_NOTE), edgeX(src), rows.inBottom + 2, "center", "top");
   vizLabel(ctx, pitchName(dest), edgeX(dst), rows.outTop - 2, "center", "bottom");
-  // The window's ends, on the Out row so they never cover the band's labels.
+  // On the Out row, clear of band labels.
   vizLabel(ctx, pitchName(start), box.x + 2, rows.outBottom - 1, "left", "bottom");
   vizLabel(ctx, pitchName(start + WINDOW_KEYS), box.x + box.w - 2, rows.outBottom - 1, "right", "bottom");
 }
@@ -188,7 +172,7 @@ function drawMarkers(ctx: CanvasRenderingContext2D, box: VizBox, shift: number, 
   const kb = keyboard(box, start);
   const p = vizPalette();
   const s = screenPx(ctx);
-  // A note off the window: a short bar at the row's end on its side.
+  // Off-window notes tick at the row end.
   const edgeTick = (note: number, top: number, bottom: number) => {
     const x = note < start ? box.x : box.x + box.w - 2 * s;
     ctx.fillRect(x, top, 2 * s, bottom - top);
@@ -221,7 +205,7 @@ function drawMarkers(ctx: CanvasRenderingContext2D, box: VizBox, shift: number, 
 function TransposeKeys({ nodeId, shift }: { nodeId: number; shift: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hovered = useRef(false);
-  // Read by the live draw, which outlives this render.
+  // Read by the live draw after this render.
   const current = useRef(shift);
   current.current = shift;
 
@@ -265,7 +249,7 @@ function MidiTransposeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
   const semitones: ParamDescriptor | undefined = data.params.find((p) => p.id === SEMITONES_PARAM_ID);
-  // The processor rounds to a whole semitone; so does the display.
+  // Rounded like the processor.
   const shift = Math.round(semitones?.value ?? 0);
 
   return (

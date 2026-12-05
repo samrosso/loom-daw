@@ -1,18 +1,6 @@
 /**
- * The Envelope node — modulation system, bespoke component (not
- * DeviceNode's generic path) for the same two reasons Source/Nodes/
- * LfoProcessor.h's own comment gives for LfoNode.tsx: an ADSR curve
- * visualizer needs somewhere to draw, and each of Attack/Decay/Release
- * needs to swap value type (a plain ms knob vs. a tempo-relative
- * Division+Mod picker) depending on Sync — DeviceNode.tsx has no notion of
- * a param's visibility/shape depending on another's live value. Still
- * reuses ParamKnob/PortRow directly for every plain control, and
- * NoteLengthMenu directly for the synced rows — same split DelayNode.tsx's
- * own Time row already established for its L/R channels.
- *
- * Param ids below are Source/Nodes/EnvelopeProcessor.h's own constexpr
- * ids, hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts
- * gotcha).
+ * Envelope node: ADSR visualizer, synced or ms stages.
+ * Param ids are hand-synced with EnvelopeProcessor.h.
  */
 import { memo, useState, useEffect, useMemo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -40,26 +28,19 @@ const ATTACK_CURVE_PARAM_ID = 12;
 const DECAY_CURVE_PARAM_ID = 13;
 const RELEASE_CURVE_PARAM_ID = 14;
 const SUSTAIN_LOG_PARAM_ID = 15;
-// Source/Graph/GraphTypes.h kControlSourceQualityParamId — the Low/High
-// per-sample-delivery select shared by every Control-rate modulation source.
+// GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Identical table to Source/Nodes/EnvelopeProcessor.cpp's own
-// beatsPerDivision — see that file's comment for why this exact order/
-// values (same table lfo/noiseModulator's own Rate division uses).
+// Matches beatsPerDivision in EnvelopeProcessor.cpp.
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];
-// Matches DelayProcessor::NoteMod / EnvelopeProcessor::NoteMod exactly —
-// Straight, Dotted, Triplet.
+// Matches EnvelopeProcessor::NoteMod.
 const NOTE_MOD_MULTIPLIER = [1, 1.5, 2 / 3];
 
-// Mirrors EnvelopeProcessor.cpp's resolveStageSeconds lambda exactly (Free
-// mode reads the literal ms value, Sync mode resolves division+mod against
-// the current BPM), returning ms so callers stay in the same unit the old
-// per-stage ms values used.
+// Mirrors resolveStageSeconds in EnvelopeProcessor.cpp, in ms.
 function resolveStageMs(synced: boolean, ms: number, division: number, noteMod: number, bpm: number): number {
   if (!synced) return ms;
   const div = Math.min(9, Math.max(0, Math.round(division)));
@@ -72,20 +53,11 @@ const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
 const VIS_MARGIN = 3;
 
-// Fixed share of the [0, 1] visual layout reserved for the Sustain plateau —
-// identical constant duplicated in Source/Nodes/EnvelopeProcessor.cpp's own
-// kSustainPlateauFraction, same "identical table" precedent
-// BEATS_PER_DIVISION above already sets. Sustain has no real duration to
-// derive a fraction from (it holds for as long as a note is held), so it's
-// drawn as a fixed-width flat segment instead — see EnvelopeProcessor.h's
-// "held-note counting and phase readout" DESIGN NOTE.
+// Visual width of the Sustain plateau.
+// Duplicates kSustainPlateauFraction in EnvelopeProcessor.cpp.
 const SUSTAIN_PLATEAU_FRACTION = 0.15;
 
-// Mirrors EnvelopeProcessor.cpp's own per-block stage-fraction math exactly
-// so the drawn curve matches what's actually heard: each of Attack/Decay/
-// Release's own (already-resolved, via resolveStageMs) ms duration becomes
-// a fraction of their SUM, scaled down to leave room for the fixed-width
-// Sustain plateau between Decay and Release.
+// Mirrors the processor's stage fraction math.
 function adsrBreakpoints(attackMs: number, decayMs: number, releaseMs: number) {
   const totalADR = Math.max(1e-9, attackMs + decayMs + releaseMs);
   const drawableFrac = 1 - SUSTAIN_PLATEAU_FRACTION;
@@ -97,8 +69,7 @@ function adsrBreakpoints(attackMs: number, decayMs: number, releaseMs: number) {
   return { attackEnd, decayEnd, releaseStart, decayFrac, releaseFrac };
 }
 
-// Mirrors EnvelopeProcessor.cpp's curveExponent() exactly - see that
-// function's own comment for the formula's rationale.
+// Mirrors curveExponent() in EnvelopeProcessor.cpp.
 function curveExponent(curve: number): number {
   return Math.pow(2, -2 * Math.min(1, Math.max(-1, curve)));
 }
@@ -163,7 +134,7 @@ function EnvelopeVisualizer({
   decayCurve: number;
   releaseCurve: number;
 }) {
-  // The playhead is painted on the live overlay; the canvas below is static.
+  // Playhead paints on the overlay; canvas stays static.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useVisualizerPlayhead(canvasRef, "envelopePhases", nodeId);
   const curve = useMemo(
@@ -186,11 +157,7 @@ function EnvelopeVisualizer({
   );
 }
 
-// The per-stage Curve knob — deliberately a bare Knob rather than a full
-// ParamKnob: MIDI-learn/mod-routing/group-expose chrome doesn't make sense
-// for a shape control, so this mirrors ModulationAmountRow's own "small
-// bare Knob" precedent (DeviceNode.tsx) instead of that heavier component.
-// Double-clicking resets to 0 (linear) via Knob's own defaultValue prop.
+// Bare Knob: shape needs no learn or mod chrome.
 function CurveKnob({ nodeId, paramId, value }: { nodeId: number; paramId: number; value: number }) {
   const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const setParamValue = useGraphStore((s) => s.setParamValue);
@@ -214,8 +181,7 @@ function CurveKnob({ nodeId, paramId, value }: { nodeId: number; paramId: number
   const valueEdit = useNumericValueEdit(-1, 1, handleChange, handleCommit);
   const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, false));
 
-  // A grid cell like any knob, under its stage's time knob: name, a smaller
-  // dial (the curve is secondary to the time), value.
+  // Smaller dial: secondary to the time.
   return (
     <div
       className="device-node__param envelope-node__curve-knob"
@@ -273,14 +239,12 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const qualityParam = byId(QUALITY_PARAM_ID);
   const synced = (syncParam?.value ?? 0) >= 0.5;
 
-  // Resolved (post Sync) stage lengths, in ms, purely for the visualizer —
-  // mirrors EnvelopeProcessor.cpp's own resolveStageSeconds exactly.
+  // Synced stage lengths in ms, for the visualizer.
   const attackMs = resolveStageMs(synced, attackMsParam?.value ?? 10, attackDivisionParam?.value ?? 3, attackModParam?.value ?? 0, tempo);
   const decayMs = resolveStageMs(synced, decayMsParam?.value ?? 150, decayDivisionParam?.value ?? 3, decayModParam?.value ?? 0, tempo);
   const releaseMs = resolveStageMs(synced, releaseMsParam?.value ?? 300, releaseDivisionParam?.value ?? 3, releaseModParam?.value ?? 0, tempo);
 
-  // Division+Mod as one combined NoteLengthMenu instead of two separate
-  // ParamKnobs — see DelayNode.tsx's identical-purpose commitParam.
+  // One menu drives both Division and Mod params.
   const commitParam = async (targetParamId: number, v: number) => {
     setParamValueLive(nodeId, targetParamId, v);
     await setParamValue(nodeId, targetParamId, v);
@@ -302,8 +266,7 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     canExposeToGroup: data.parentGroupId !== 0,
   });
 
-  // One stage's time: the ms knob, or while synced a Division+Mod picker in a
-  // one-column cell at the same place.
+  // Synced swaps the ms knob for a picker.
   const stageTime = (
     label: string,
     msParam: ParamDescriptor | undefined,
@@ -362,8 +325,7 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         />
       </div>
 
-      {/* A, D, S, R on one row; each stage's curve under it, Log Sustain
-          under Sustain; Sync and Quality last. */}
+      {/* A, D, S, R, curves beneath, then options. */}
       <div className="envelope-node__params node-box__params">
         {stageTime("Attack", attackMsParam, attackDivisionParam, attackModParam)}
         {stageTime("Decay", decayMsParam, decayDivisionParam, decayModParam)}
@@ -372,15 +334,12 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
         {curve(attackCurveParam)}
         {curve(decayCurveParam)}
-        {/* "Log Sustain" flips the Sustain knob above onto the dB taper (its
-            p.logarithmic is kept in step server-side, see GraphModel::setParam). */}
+        {/* Server keeps Sustain's p.logarithmic in step. */}
         {sustainLogParam && <ParamKnob {...paramKnobProps(sustainLogParam)} />}
         {curve(releaseCurveParam)}
 
         {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
-        {/* Quality: Low (per-block delivery, ~10ms target smoothing) vs High
-            (per-sample delivery straight into the target, no smoothing),
-            see Source/Graph/GraphTypes.h's kControlSourceQualityParamId. */}
+        {/* Quality: Low smooths per block, High per sample. */}
         {qualityParam && <ParamKnob {...paramKnobProps(qualityParam)} />}
       </div>
     </div>

@@ -16,20 +16,15 @@ using namespace bridge;
 
 void SettingsBridge::start()
 {
-    // §4.1: open JUCE's own default device first as the guaranteed fallback
-    // (it tries every device type in turn), then attempt to restore
-    // whatever the user last configured in Settings on top of it. 0/2: a
-    // persisted input device (see initialiseAudioDeviceFromSettings) still
-    // overrides this once applied.
+    // Open JUCE's default device first as a fallback.
+    // Then restore the user's choice on top.
     deviceManager.initialiseWithDefaultDevices (0, 2);
 
-    // Apply the persisted Modulation block size before the callback is
-    // registered, so the very first audio callback already renders
-    // sub-blocked rather than briefly at the full device buffer.
+    // Before the callback registers, so block one is sub-blocked.
     ctx.audioEngine.setModulationBlockSize (appSettings.getModulationBlockSize());
     ctx.audioEngine.setMetronomeEnabled (appSettings.isMetronomeEnabled());
 
-    // Parallel graph render: workers start here, before the first callback.
+    // Start render workers before the first callback.
     controller.getAudioProcessorGraph().getRenderer().setThreadCount (
         AppSettings::resolveAudioThreadCount (appSettings.getAudioThreadCount()));
     applyGraphRendererEngine();
@@ -44,8 +39,7 @@ SettingsBridge::~SettingsBridge()
 {
     if (const auto restore = appSettings.getPowerSchemeToRestore(); restore.isNotEmpty())
     {
-        // If the active plan is no longer High Performance the user changed
-        // it during the session, so leave it alone.
+        // A changed plan means the user chose. Leave it.
         if (getActivePowerSchemeGuid() == juce::String (highPerformancePowerSchemeGuid))
         {
             const bool ok = setActivePowerSchemeGuid (restore);
@@ -56,7 +50,7 @@ SettingsBridge::~SettingsBridge()
 
     if (const auto restore = appSettings.getPowerOverlayToRestore(); restore.isNotEmpty())
     {
-        // Same rule as the plan: only restore if Best performance is still active.
+        // Same rule for the overlay.
         if (getActivePowerOverlayGuid() == juce::String (bestPerformancePowerOverlayGuid))
         {
             const bool ok = setActivePowerOverlayGuid (restore);
@@ -86,8 +80,7 @@ void SettingsBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("setGeneralSettings", this, &SettingsBridge::handleSetGeneralSettings);
     r.add ("getVisualSettings", this, &SettingsBridge::handleGetVisualSettings);
     r.add ("setVisualSettings", this, &SettingsBridge::handleSetVisualSettings);
-    // Polled by the canvas's debug-info overlay while Settings > General's
-    // "Debug info" is on - see handleGetDebugStats.
+    // Polled by the debug-info overlay.
     r.add ("getDebugStats", this, &SettingsBridge::handleGetDebugStats);
 }
 
@@ -149,10 +142,7 @@ juce::var SettingsBridge::handleGetAudioDeviceOptions()
         for (const auto& name : currentType->getDeviceNames (true))
             inputNames.add (name);
 
-        // Sample rates/buffer sizes are properties of a specific device, not
-        // the type as a whole. Read them off whichever output device is
-        // currently open, falling back to empty lists if none is (e.g. the
-        // device this type last had open was unplugged).
+        // Rates and sizes belong to a device. None open means empty.
         if (auto* currentDevice = deviceManager.getCurrentAudioDevice())
         {
             for (auto rate : currentDevice->getAvailableSampleRates())
@@ -166,14 +156,13 @@ juce::var SettingsBridge::handleGetAudioDeviceOptions()
     obj->setProperty ("sampleRates", sampleRates);
     obj->setProperty ("bufferSizes", bufferSizes);
 
-    // A fixed list, not device-derived: this is not a device property.
-    // 0 renders in the UI as "Off (buffer size)".
+    // A fixed list. 0 shows as "Off".
     juce::Array<juce::var> modulationBlockSizes;
     for (int v : { 0, 32, 64, 128, 256, 512 })
         modulationBlockSizes.add (v);
     obj->setProperty ("modulationBlockSizes", modulationBlockSizes);
 
-    // Audio threads: Auto's resolved count and the highest fixed count.
+    // Auto's resolved thread count and the fixed maximum.
     obj->setProperty ("autoAudioThreads", AppSettings::resolveAudioThreadCount (0));
     obj->setProperty ("maxAudioThreads", AppSettings::maxAudioThreadCount());
 
@@ -195,9 +184,7 @@ juce::var SettingsBridge::handleGetAudioDeviceSettings() const
     obj->setProperty ("bufferSize", currentDevice != nullptr ? currentDevice->getCurrentBufferSizeSamples() : setup.bufferSize);
     obj->setProperty ("isOpen", currentDevice != nullptr);
 
-    // The open input channels' names, in the order the audio callback (and
-    // so HardwareInputBus) numbers them: Hardware Input nodes label their
-    // Channel choices with these. Empty with no input device.
+    // Input channel names, numbered as the callback numbers them.
     juce::Array<juce::var> inputChannelNames;
     if (currentDevice != nullptr)
     {
@@ -209,16 +196,10 @@ juce::var SettingsBridge::handleGetAudioDeviceSettings() const
     }
     obj->setProperty ("inputChannelNames", inputChannelNames);
 
-    // latency-compensation pass: the graph's current total round-trip
-    // latency in samples. Every plugin node's real reported latency
-    // (VST3/in-process CLAP/sandboxed alike) rolled up through
-    // AudioProcessorGraph's automatic per-path delay compensation. Purely
-    // informational: Settings' Audio tab reads this alongside sample
-    // rate/buffer size so a plugin-heavy project's round-trip delay isn't
-    // invisible; nothing downstream changes behaviour based on it.
+    // Graph round-trip latency in samples. Informational only.
     obj->setProperty ("graphLatencySamples", controller.getGraphModel().getTotalLatencySamples());
 
-    // Read from appSettings, not the device: not a device property.
+    // From appSettings: not a device property.
     obj->setProperty ("modulationBlockSize", appSettings.getModulationBlockSize());
     obj->setProperty ("audioThreads", appSettings.getAudioThreadCount());
 
@@ -241,12 +222,8 @@ juce::var SettingsBridge::handleSetAudioDeviceSettings (const juce::Array<juce::
 
 SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings (const juce::var& request, bool persistOnSuccess)
 {
-    // The Modulation block size is live-appliable with no device restart:
-    // LoomAudioEngine reads it once per callback and the graph is already
-    // prepared for the full device buffer either way. Handle it first and
-    // separately, then skip setAudioDeviceSetup entirely if nothing in the
-    // request touches the device: deviceManager.setAudioDeviceSetup restarts
-    // the device on any call, an audible gap for no reason.
+    // Block size applies live, with no device restart.
+    // Handle it first. setAudioDeviceSetup always causes a gap.
     if (request.hasProperty ("modulationBlockSize"))
     {
         const int value = static_cast<int> (request.getProperty ("modulationBlockSize", 128));
@@ -255,8 +232,7 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
         ctx.audioEngine.setModulationBlockSize (appSettings.getModulationBlockSize());
     }
 
-    // Audio threads: also live, no device restart. The renderer starts or
-    // stops workers right here on the message thread.
+    // Audio threads also apply live.
     if (request.hasProperty ("audioThreads"))
     {
         if (persistOnSuccess)
@@ -273,7 +249,7 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
     if (! touchesDevice)
         return { true, {} };
 
-    // A failed open leaves no device at all, so remember what to go back to.
+    // A failed open leaves no device. Remember the old one.
     const auto previous = audiodevice::capture (deviceManager);
 
     const auto requestedType = request.getProperty ("deviceType", juce::var()).toString();
@@ -286,13 +262,8 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
 
     auto setup = deviceManager.getAudioDeviceSetup();
 
-    // outputDeviceName/inputDeviceName being set (even to "", meaning "no
-    // device" per AudioDeviceSetup's doc comment) is the signal JUCE wants.
-    // useDefaultOutput/InputChannels below is a separate
-    // channel-selection-only flag, left false to keep this app's
-    // "explicit channel count, not whatever's default" convention
-    // (originally initialiseWithDefaultDevices(0, 2)) rather than reverting
-    // to JUCE's default channel choice for the newly-selected device.
+    // Setting a device name, even "", is JUCE's signal.
+    // useDefault channels stay false: we set counts explicitly.
     if (request.hasProperty ("outputDeviceName"))
     {
         setup.outputDeviceName = request.getProperty ("outputDeviceName", juce::var()).toString();
@@ -303,10 +274,7 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
         setup.inputDeviceName = request.getProperty ("inputDeviceName", juce::var()).toString();
         setup.useDefaultInputChannels = false;
 
-        // Every channel the device has, up to what a Hardware Input node can
-        // address. Each node picks its own channels from these, so opening
-        // a subset here would only hide channels from them. The device clips
-        // the mask to what it really has.
+        // Open every addressable channel. Nodes pick their own.
         setup.inputChannels.clear();
         if (setup.inputDeviceName.isNotEmpty())
             setup.inputChannels.setRange (0, HardwareInputBus::maxChannels, true);
@@ -318,8 +286,7 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
 
     auto error = deviceManager.setAudioDeviceSetup (setup, true);
 
-    // A type switch opens that type's defaults; a failure there leaves
-    // nothing open even when setAudioDeviceSetup itself had nothing to do.
+    // A failed type switch leaves nothing open without erroring.
     if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr
         && (setup.outputDeviceName.isNotEmpty() || setup.inputDeviceName.isNotEmpty()))
         error = "Could not open the audio device.";
@@ -344,9 +311,7 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
 
     if (persistOnSuccess)
     {
-        // Persist what the device actually ended up with, not the request:
-        // setAudioDeviceSetup may have silently adjusted an unsupported
-        // rate/buffer size to the nearest valid one.
+        // Persist what the device accepted, not the request.
         const auto applied = deviceManager.getAudioDeviceSetup();
         if (auto* currentType = deviceManager.getCurrentDeviceTypeObject())
             appSettings.setAudioDeviceType (currentType->getTypeName());
@@ -363,7 +328,7 @@ void SettingsBridge::initialiseAudioDeviceFromSettings()
 {
     const auto outputDeviceName = appSettings.getAudioOutputDeviceName();
     if (outputDeviceName.isEmpty())
-        return;   // Nothing configured yet - keep the default device initialiseWithDefaultDevices already opened.
+        return;   // Nothing configured: keep the default device already open.
 
     auto* request = new juce::DynamicObject();
     const auto deviceType = appSettings.getAudioDeviceType();
@@ -376,9 +341,8 @@ void SettingsBridge::initialiseAudioDeviceFromSettings()
     if (appSettings.getAudioBufferSize() > 0)
         request->setProperty ("bufferSize", appSettings.getAudioBufferSize());
 
-    // Don't re-persist: this is the load path, not a user-driven change, and
-    // re-saving here would silently overwrite a not-yet-reconnected device's
-    // saved name with whatever the fallback default ends up being on failure.
+    // Don't re-persist on load.
+    // A fallback would overwrite the unplugged device's name.
     const auto result = applyAudioDeviceSettings (juce::var (request), false);
     if (! result.ok)
         juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
@@ -387,15 +351,14 @@ void SettingsBridge::initialiseAudioDeviceFromSettings()
 
 void SettingsBridge::applyPowerPlanSetting()
 {
-    // Plan first, then the Power mode overlay, each with its own restore record.
+    // Plan first, then Power mode overlay. Separate restore records.
     applyPowerSchemeSetting();
     applyPowerOverlaySetting();
 }
 
 void SettingsBridge::applyFileAssociationSetting()
 {
-    // A headless selftest launch must not re-point the user's association
-    // at whatever build directory it happens to run from.
+    // Selftest launches must not re-point the file association.
     if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty())
         return;
 
@@ -413,8 +376,7 @@ void SettingsBridge::applyPowerSchemeSetting()
     {
         if (appSettings.getPowerSchemeToRestore().isNotEmpty())
         {
-            // Previous session crashed, or this is a re-apply: keep the
-            // recorded plan and make sure High Performance is active.
+            // After a crash or re-apply, keep the recorded plan.
             if (getActivePowerSchemeGuid() != highPerf)
                 setActivePowerSchemeGuid (highPerf);
             return;
@@ -424,7 +386,7 @@ void SettingsBridge::applyPowerSchemeSetting()
         if (active.isEmpty() || active == highPerf)
             return;
 
-        // Persist the plan to restore BEFORE switching, so a crash is recoverable.
+    // Persist BEFORE switching, so a crash is recoverable.
         appSettings.setPowerSchemeToRestore (active);
         if (setActivePowerSchemeGuid (highPerf))
         {
@@ -452,8 +414,7 @@ void SettingsBridge::applyPowerOverlaySetting()
     {
         if (appSettings.getPowerOverlayToRestore().isNotEmpty())
         {
-            // Previous session crashed, or this is a re-apply: keep the
-            // recorded overlay and make sure Best performance is active.
+            // After a crash or re-apply, keep the record.
             if (getActivePowerOverlayGuid() != best)
                 setActivePowerOverlayGuid (best);
             return;
@@ -464,7 +425,7 @@ void SettingsBridge::applyPowerOverlaySetting()
         if (active.isEmpty() || active == best)
             return;
 
-        // Persist the overlay to restore BEFORE switching, so a crash is recoverable.
+        // Persist BEFORE switching, so a crash is recoverable.
         appSettings.setPowerOverlayToRestore (active);
         if (setActivePowerOverlayGuid (best))
         {
@@ -519,8 +480,7 @@ juce::var SettingsBridge::handleSetGeneralSettings (const juce::Array<juce::var>
         appSettings.setDebugLoggingEnabled (enabled);
         setFileLoggingEnabled (enabled);
     }
-    // Nothing to apply natively: the overlay is purely frontend and reads
-    // this field back out of getGeneralSettings.
+    // Nothing native to apply: the overlay is frontend only.
     if (request.hasProperty ("debugInfoEnabled"))
         appSettings.setDebugInfoEnabled (static_cast<bool> (request.getProperty ("debugInfoEnabled", false)));
     if (request.hasProperty ("legacyGraphRendererEnabled"))
@@ -553,6 +513,7 @@ juce::var SettingsBridge::handleGetVisualSettings() const
     obj->setProperty ("canvasGridVisible", appSettings.isCanvasGridVisible());
     obj->setProperty ("minimapVisible", appSettings.isMinimapVisible());
     obj->setProperty ("signalFieldEnabled", appSettings.isSignalFieldEnabled());
+    obj->setProperty ("stillWhenZoomedOut", appSettings.isStillWhenZoomedOut());
     obj->setProperty ("accentHue", appSettings.getAccentHue());
     return juce::var (obj);
 }
@@ -575,20 +536,17 @@ juce::var SettingsBridge::handleSetVisualSettings (const juce::Array<juce::var>&
         appSettings.setMinimapVisible (static_cast<bool> (request.getProperty ("minimapVisible", true)));
     if (request.hasProperty ("signalFieldEnabled"))
         appSettings.setSignalFieldEnabled (static_cast<bool> (request.getProperty ("signalFieldEnabled", true)));
+    if (request.hasProperty ("stillWhenZoomedOut"))
+        appSettings.setStillWhenZoomedOut (static_cast<bool> (request.getProperty ("stillWhenZoomedOut", true)));
     if (request.hasProperty ("accentHue"))
         appSettings.setAccentHue (static_cast<double> (request.getProperty ("accentHue", AppSettings::defaultAccentHue)));
 
     return handleGetVisualSettings();
 }
 
-// See this function's declaration in SettingsBridge.h for why this is a pull
-// rather than another 30Hz push event. Everything here is either a live
-// counter the device/graph already keeps or a value timerCallback cached on
-// its way past, so answering costs no measurement of its own. That matters:
-// an overlay that perturbed what it measures would be worse than no
-// overlay. Frame rate is deliberately absent: the WebView renders on its
-// own compositor clock, which the message thread can't see, so
-// DebugOverlay.tsx measures that side itself with requestAnimationFrame.
+// Reads live counters and cached values only.
+// The overlay must not perturb what it measures.
+// Frame rate is measured in DebugOverlay.tsx instead.
 juce::var SettingsBridge::handleGetDebugStats() const
 {
     auto* obj = new juce::DynamicObject();
@@ -601,13 +559,10 @@ juce::var SettingsBridge::handleGetDebugStats() const
     obj->setProperty ("outputLatencySamples", currentDevice != nullptr ? currentDevice->getOutputLatencyInSamples() : 0);
     obj->setProperty ("inputLatencySamples", currentDevice != nullptr ? currentDevice->getInputLatencyInSamples() : 0);
 
-    // JUCE's own rolling estimate of how much of each callback's wall-clock
-    // budget the graph render actually used: 1.0 means the audio thread is
-    // exactly out of time, so anything approaching it is about to drop out.
+    // JUCE's estimate of callback budget used. 1.0 drops out.
     obj->setProperty ("audioCpuLoad", deviceManager.getCpuUsage());
     obj->setProperty ("xruns", deviceManager.getXRunCount());
-    // Worst callback of the last ~2s as a fraction of its buffer's duration,
-    // and every callback since launch that overran it outright.
+    // Worst recent callback load and total overruns.
     obj->setProperty ("worstCallbackLoad", *std::max_element (worstCallbackLoads.begin(), worstCallbackLoads.end()));
     obj->setProperty ("callbackOverruns", ctx.audioEngine.getCallbackOverruns());
     obj->setProperty ("modulationBlockSize", appSettings.getModulationBlockSize());
@@ -625,14 +580,11 @@ juce::var SettingsBridge::handleGetDebugStats() const
     obj->setProperty ("nodeCount", static_cast<int> (allNodes.size()));
     obj->setProperty ("edgeCount", static_cast<int> (graph.getAllEdges().size()));
     obj->setProperty ("pluginNodeCount", pluginNodes);
-    // Same rolled-up AudioProcessorGraph latency Settings > Audio reports;
-    // see handleGetAudioDeviceSettings' comment on it.
+    // Same rolled-up graph latency Settings > Audio reports.
+    // See the comment in handleGetAudioDeviceSettings.
     obj->setProperty ("graphLatencySamples", graph.getTotalLatencySamples());
 
-    // Parallel graph render, deltas since the previous poll: per-thread
-    // busy share of wall time, parallel efficiency (task time inside
-    // parallel passes over their wall time times threads) and how many
-    // passes ran serial versus parallel.
+    // Renderer stats as deltas since the previous poll.
     {
         const auto& renderer = controller.getAudioProcessorGraph().getRenderer();
         render::ParallelGraphRenderer::Stats now;
@@ -678,8 +630,7 @@ juce::String SettingsBridge::describeTopRenderTasks() const
     const auto& descriptors = controller.getGraphModel().getAllNodes();
     const auto describe = [&descriptors] (std::uint32_t uid, const juce::String& processorName)
     {
-        // Plain node uids are the NodeId itself; the reserved high bits mark
-        // hidden helpers (edge taps, FeedbackDelay capture halves, ...).
+        // Reserved high bits mark hidden helper nodes.
         if ((uid & 0xF8000000u) == 0)
             if (const auto it = descriptors.find ((NodeId) uid); it != descriptors.end())
                 return graphwire::nodeKindName (it->second.kind) + "#" + juce::String (uid)
@@ -702,10 +653,7 @@ juce::String SettingsBridge::describeTopRenderTasks() const
     return line;
 }
 
-// "PERF render": once the graph's summed per-pass work passes half the
-// device buffer, name the costliest render tasks (a fused chain lists every
-// node in it). Answers "which node is eating the audio budget" from loom.log
-// alone, the question the overlay's single Pass work figure cannot.
+// "PERF render": past half the buffer, log costliest tasks.
 void SettingsBridge::logRenderCostsIfOverloaded()
 {
     if (--renderCostLogCountdown > 0)
@@ -740,8 +688,7 @@ void SettingsBridge::watchForDropouts()
     pendingWorstLoad = juce::jmax (pendingWorstLoad, worst);
     const bool batchOpen = pendingXRuns > 0 || pendingOverruns > 0;
 
-    // A device restart can reset the driver's count, or a device may not
-    // report one at all (-1): only a rise counts.
+    // Count only rises. A device may reset or report -1.
     const int xruns = deviceManager.getXRunCount();
     if (lastXRunCount >= 0 && xruns > lastXRunCount)
         pendingXRuns += xruns - lastXRunCount;
@@ -757,9 +704,7 @@ void SettingsBridge::watchForDropouts()
         return;
     }
 
-    // The graph as it was when this batch started dropping out. Taken now,
-    // not when the line is written: by then the user may have deleted the
-    // very node responsible.
+    // Capture now: the culprit node may be deleted later.
     if (! batchOpen)
     {
         render::ParallelGraphRenderer::Stats stats;
@@ -771,8 +716,7 @@ void SettingsBridge::watchForDropouts()
                            << " nodes. Top:" << describeTopRenderTasks();
     }
 
-    // One line every few seconds at most: a burst of dropouts is one event
-    // to diagnose, and this writes to disk even with debug logging off.
+    // Rate limited. Writes to disk even without debug logging.
     const auto nowMs = juce::Time::getMillisecondCounter();
     if (lastDropoutLogMs != 0 && nowMs - lastDropoutLogMs < 5000)
         return;

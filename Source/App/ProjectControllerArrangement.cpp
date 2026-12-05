@@ -1,5 +1,4 @@
-// Arrangement timeline: lanes, automation, live mode, and arrangement
-// recording of switch picks and parameter moves.
+// Arrangement timeline: lanes, automation, live mode and recording.
 
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -107,8 +106,7 @@ namespace
             state.meterChanges.push_back ({ pm.id, pm.bar, pm.numerator, pm.denominator });
         state.beatsPerBar = p.beatsPerBar;
         state.beatUnit = p.beatUnit;
-        // A project saved before the rows could be hidden has no flag: its
-        // points and changes still show their row.
+        // Old projects lack the flag; show rows with data.
         state.tempoLaneShown = p.tempoLaneShown || ! p.tempoPoints.empty();
         state.meterRowShown = p.meterRowShown || ! p.meters.empty();
         return state;
@@ -179,8 +177,7 @@ ArrangementTargets ProjectController::collectArrangementTargets() const
     auto& switches = targets.switches;
     for (const auto& [id, desc] : graphModel.getAllNodes())
     {
-        // Any real continuous param can carry an automation lane. A Group's
-        // mirrors are not real params: their knob automates the source.
+        // Group mirrors aren't real params; automate the source.
         if (desc.kind != NodeKind::Group)
             for (const auto& param : desc.params)
                 if (! param.stepped && ! param.groupExposedFromNode.has_value())
@@ -265,7 +262,7 @@ bool ProjectController::setArrangementAndAudioLoops (ArrangementState next, cons
         return false;
     }
 
-    // Checked up front: a refusal must change nothing at all.
+    // Check up front: refusals change nothing.
     std::vector<AudioLoopProcessor*> liveLoops;
     for (const auto& edit : edits)
     {
@@ -324,9 +321,8 @@ bool ProjectController::setNodeInArrangement (NodeId id, bool inArrangement)
     auto next = arrangement;
     if (inArrangement && (isAudioLoop || isPianoRoll))
     {
-        // The lane holds no clips: the node keeps its own clips or notes.
-        // A project with no song yet gets one long enough to hear all of
-        // them once, at least the default length, rounded up to a whole bar.
+        // Lanes hold no clips. Without a song,
+        // set whole bars covering everything.
         if (next.songEndBeats <= 0.0)
         {
             double contentEnd = 0.0;
@@ -348,10 +344,8 @@ bool ProjectController::setNodeInArrangement (NodeId id, bool inArrangement)
     }
     else if (inArrangement)
     {
-        // Gaps are Off, so a bare lane would silence its switch. The new
-        // lane gets one Auto clip over the whole song instead: adding a
-        // switch never changes what it does until the user edits a clip.
-        // A project with no song yet gets a default song end.
+        // Gaps are Off, so add a whole-song Auto clip.
+        // Adding a switch lane then changes nothing.
         if (next.songEndBeats <= 0.0)
             next.songEndBeats = arrangementBeatOfBar (next, defaultArrangementSongBars);
 
@@ -380,12 +374,11 @@ bool ProjectController::setNodeInArrangement (NodeId id, bool inArrangement)
 
 void ProjectController::seekTransport (double ppq)
 {
-    // Automation record: a ruler click closes the open takes at the
-    // position before the seek.
+    // Ruler clicks close takes before the seek.
     if (isRecordRunActive() && (! openAutomationTakes.empty() || ! openSwitchTakes.empty()))
         closeRecordingTakes (recordPositionBeats());
 
-    resumeBeats = -1.0;   // a ruler click wins over the last Stop's spot
+    resumeBeats = -1.0;   // a ruler click wins over the Stop spot.
     graphModel.getTransportState().requestSeekBeats (juce::jmax (0.0, ppq));
 }
 
@@ -427,8 +420,7 @@ bool ProjectController::setParamInArrangement (NodeId nodeId, uint32_t paramId, 
         if (next.songEndBeats <= 0.0)
             next.songEndBeats = arrangementBeatOfBar (next, defaultArrangementSongBars);
 
-        // Flat at the knob's current value over the whole song: the lane
-        // starts audibly neutral and ready to draw on, as in FL Studio.
+        // Flat at the current value, so audibly neutral.
         const float fraction = paramValueToFraction (param->defaultValue, param->range, param->logarithmic);
 
         ArrangementLane lane;
@@ -477,8 +469,7 @@ void ProjectController::setArrangementLive (bool live)
 
     projectState.setArrangementLive (live);
 
-    // Either way every lane starts attached: going back to the arrangement
-    // is a full return to it, like Stop.
+    // Either way all lanes reattach, like Stop.
     detachedArrangementLanes.clear();
     detachedAutomationLanes.clear();
     republishArrangement();
@@ -544,14 +535,12 @@ void ProjectController::publishAutomationLanes()
         if (! lane.isAutomation())
             continue;
 
-        // No song: the curve is empty, so the lane never plays, like a
-        // switch lane.
+        // No song: empty curve, lane never plays.
         GraphModel::AutomationRouteSpec spec;
         spec.targetNodeId = lane.nodeId;
         spec.targetParamId = lane.paramId;
-        // A latched lane is off its curve while its take writes: the knob
-        // drives the audio, so the old curve never fights the hand. Live
-        // lets go of every lane the same way.
+        // Latched lanes are off their curve while writing.
+        // Live detaches every lane the same way.
         spec.attached = ! live
                         && detachedAutomationLanes.count ({ lane.nodeId, lane.paramId }) == 0
                         && openAutomationTakes.count ({ lane.nodeId, lane.paramId }) == 0;
@@ -586,7 +575,7 @@ void ProjectController::rebuildArrangementFromProjectState()
 
 void ProjectController::pruneArrangementAfterGraphEdit()
 {
-    pruneRecordingTakes();   // a deleted node drops its open takes
+    pruneRecordingTakes();   // deleted nodes drop open takes.
 
     auto next = arrangement;
     normalizeArrangement (next, collectArrangementTargets());
@@ -602,14 +591,13 @@ void ProjectController::pruneArrangementAfterGraphEdit()
 
 void ProjectController::republishArrangement()
 {
-    // Live: the transport runs free, exactly like a project with no song.
+    // Live: transport runs free, like songless projects.
     const bool hasSong = arrangement.songEndBeats > 0.0 && ! arrangementPlaysLive();
     const auto [loopStart, loopEnd] = arrangementLoopRegion (arrangement);
     graphModel.getTransportState().setSongRegion (hasSong, arrangementSongLengthBeats (arrangement),
                                                   hasSong && arrangement.loopEnabled, loopStart, loopEnd);
 
-    // The meter always holds; the tempo lane plays only with the song,
-    // exactly like automation lanes (Live or no song: the project tempo).
+    // Meter always holds; tempo plays only with song.
     std::vector<TempoPoint> tempoPoints;
     if (hasSong)
         for (const auto& p : arrangement.tempoPoints)
@@ -625,10 +613,8 @@ void ProjectController::republishArrangement()
 
 void ProjectController::publishArrangementLanes()
 {
-    // One snapshot per switch node, every time: a node with no lane (or an
-    // empty song) gets enabled == false, which is what turns following off
-    // again after "Remove from Arrangement". The snapshot is large (1024
-    // segments), so it is built once on the heap and reused.
+    // One snapshot per switch, even disabled ones.
+    // It's large, so build once on the heap.
     auto snapshot = std::make_unique<ArrangementLaneSnapshot>();
     const double songLength = arrangementSongLengthBeats (arrangement);
     const bool live = arrangementPlaysLive();
@@ -669,9 +655,7 @@ void ProjectController::publishArrangementLanes()
 
 void ProjectController::publishNodeArrangementModes()
 {
-    // Every AudioLoop and PianoRoll, every time, same reason as the switch
-    // snapshots above: a node whose lane went away must leave arrangement
-    // mode. Live takes every node out of it, so it loops and triggers again.
+    // Every one, every time, so removed lanes leave arrangement mode.
     const bool live = arrangementPlaysLive();
     for (const auto& [id, desc] : graphModel.getAllNodes())
     {
@@ -690,9 +674,7 @@ void ProjectController::publishNodeArrangementModes()
 
 void ProjectController::detachArrangementLaneForManualPick (NodeId id)
 {
-    // Automation record: in a run a pick latches the node's switch lane.
-    // The take's first clip holds the input active at the click; each
-    // landing the audio thread reports then starts a new one.
+    // In a run, a pick latches the switch lane.
     if (isRecordRunActive())
     {
         const double beats = recordPositionBeats();
@@ -742,7 +724,7 @@ void ProjectController::detachArrangementLaneForManualPick (NodeId id)
         republishArrangement();
 }
 
-// --- Automation record (the removed spec 2026-11-07-automation-record-design (git history)) ---
+// --- Automation record ------------------------------------------------------
 
 bool ProjectController::isRecordRunActive() const
 {
@@ -756,8 +738,7 @@ void ProjectController::setArrangementRecord (bool armed)
 
     if (! armed)
     {
-        // Punch out: close at the current position, or wherever the audio
-        // thread already stopped or wrapped.
+        // Punch out here, or where audio stopped or wrapped.
         syncRecordingJumps();
         if (! openAutomationTakes.empty() || ! openSwitchTakes.empty())
             closeRecordingTakes (recordPositionBeats());
@@ -843,8 +824,7 @@ float ProjectController::effectiveParamFraction (NodeId nodeId, uint32_t paramId
         if (p.id != paramId)
             continue;
 
-        // The same depth math ModulationRouter::deliverBlock runs, so the
-        // recorded value is the value heard.
+        // Same depth math as deliverBlock: records what's heard.
         float sum = 0.0f;
         auto& router = graphModel.getModulationRouter();
         for (const auto& route : midiDepthRoutes)
@@ -883,7 +863,7 @@ void ProjectController::onManualParamEdit (NodeId id, uint32_t paramId, std::opt
 
     const double beats = recordPositionBeats();
     if (! isRecordRunActive())
-        return;   // the song end stopped playback in the meantime
+        return;   // the song end stopped playback meanwhile.
 
     const float fraction = effectiveParamFraction (key.first, key.second);
 
@@ -891,14 +871,13 @@ void ProjectController::onManualParamEdit (NodeId id, uint32_t paramId, std::opt
     {
         auto& points = it->second.points;
         if (! points.empty() && beats <= points.back().first + 1.0e-9)
-            points.back().second = fraction;   // same position: the latest value wins
+            points.back().second = fraction;   // same position: latest value wins.
         else
             points.push_back ({ beats, fraction });
         return;
     }
 
-    // Latch. A knob with no lane needs room for one, provisional lanes
-    // included; past the limit it does not latch, with one toast a run.
+    // Latch. New lanes need room; else toast once.
     if (findArrangementAutomationLane (arrangement, key.first, key.second) == nullptr)
     {
         int automationLanes = 0;
@@ -940,8 +919,7 @@ double ProjectController::recordPositionBeats()
     auto& transport = graphModel.getTransportState();
     const auto toBeats = [&transport] (int64_t samples) { return transport.ppqAtSample (samples); };
 
-    // A wrap between reading the count and the position would stamp a point
-    // on the wrong side of it: read the count around the position and retry.
+    // Retry if a wrap lands between the two reads.
     for (int attempt = 0; attempt < 8; ++attempt)
     {
         syncRecordingJumps();
@@ -972,9 +950,9 @@ void ProjectController::syncRecordingJumps()
 
     const double songEnd = arrangementSongLengthBeats (arrangement);
     if (! transport.isPlaying() && songEnd > 0.0)
-        at = songEnd;                                   // song end auto-stop
+        at = songEnd;                                   // song end auto-stop.
     else if (transport.isPlaying() && arrangement.loopEnabled && songEnd > 0.0)
-        at = arrangementLoopRegion (arrangement).second; // loop wrap
+        at = arrangementLoopRegion (arrangement).second; // loop wrap.
 
     closeRecordingTakes (at);
 }
@@ -1013,7 +991,7 @@ void ProjectController::setSwitchChangeReporting (NodeId id, bool on)
     if (reporter == nullptr)
         return;
 
-    // Anything still queued belongs to no take: a fresh latch starts clean.
+    // Discard stale entries so the latch starts clean.
     std::vector<SwitchInputChange> stale;
     reporter->drain (stale);
     reporter->setEnabled (on);
@@ -1028,8 +1006,7 @@ void ProjectController::closeRecordingTakes (double atBeats)
     auto next = arrangement;
     bool wrote = false;
 
-    // A project with no song never auto-stopped the run: its first commit
-    // sets the song end to the bar after the take, at least the default.
+    // No song yet: first commit sets the song end.
     if (next.songEndBeats <= 0.0)
     {
         const int bars = arrangementBarAt (next, atBeats).bar + 1;
@@ -1044,9 +1021,7 @@ void ProjectController::closeRecordingTakes (double atBeats)
         auto attempt = next;
         if (findArrangementAutomationLane (attempt, key.first, key.second) == nullptr)
         {
-            // Same lane shape setParamInArrangement builds: palette color,
-            // one flat clip over the whole song at the knob's value from
-            // before the take, then the take on top.
+            // Like setParamInArrangement's lane, with the take on top.
             ArrangementLane lane;
             lane.kind = ArrangementLaneKind::Automation;
             lane.nodeId = key.first;
@@ -1080,8 +1055,7 @@ void ProjectController::closeRecordingTakes (double atBeats)
         auto attempt = next;
         if (findArrangementLane (attempt, nodeId) == nullptr)
         {
-            // Same lane shape setNodeInArrangement builds: its Auto clip
-            // over the whole song, the take on top.
+            // Like setNodeInArrangement's lane, with the take on top.
             ArrangementLane lane;
             lane.nodeId = nodeId;
             lane.colour = pickArrangementLaneColour (attempt, random);
@@ -1109,8 +1083,7 @@ void ProjectController::closeRecordingTakes (double atBeats)
     if (clipLimitHit)
         recordNotices.add ("Take dropped: the lane has too many clips");
 
-    // The latch clears a lane's LIVE state too: the lane now holds what was
-    // played. Every written lane is attached again.
+    // Latching cleared LIVE state; reattach written lanes.
     for (const auto& [key, take] : openAutomationTakes)
         detachedAutomationLanes.erase (key);
     for (const auto& [nodeId, take] : openSwitchTakes)

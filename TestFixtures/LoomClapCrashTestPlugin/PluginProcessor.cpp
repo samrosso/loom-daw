@@ -1,17 +1,7 @@
-// A tiny, real CLAP plugin that crashes on instantiation: the CLAP
-// counterpart to TestFixtures/LoomCrashTestPlugin's VST3 fixture, exercising
-// the same out-of-process scanning safety net (Source/PluginHosting/
-// PluginScanner.h, §2.1/§8 M6) now that ProjectController::loadPlugin routes
-// CLAP plugins through it too (M7). See LoomCrashTestPlugin/PluginProcessor.cpp
-// for why std::abort() rather than undefined behaviour, and
-// PluginScannerTests.cpp for how the isolation guarantee is proven (this
-// process staying alive after spawning a real child that crashes for real).
+// CLAP fixture that crashes, to test scan isolation.
 //
-// Crashes inside factory->create_plugin(): the CLAP analogue of the VST3
-// fixture's AudioProcessor constructor, the point actual instantiation
-// happens, reached by PluginHost::loadPlugin() (and so by --scan-plugin)
-// but not by a plain descriptor scan (ClapPluginFormat::findAllTypesForFile
-// never creates a plugin instance, only reads the factory's descriptors).
+// Crashes in create_plugin(), so descriptor scans survive.
+// Instantiation, including --scan-plugin, does not.
 
 #include <clap/clap.h>
 
@@ -35,9 +25,7 @@ namespace
     const clap_plugin_t* CLAP_ABI factoryCreatePlugin (const clap_plugin_factory_t*, const clap_host_t*,
                                                         const char*)
     {
-        // The entire point of this plugin, see the file comment.
-        // std::abort() rather than undefined behaviour: guaranteed, portable,
-        // unambiguous abnormal termination.
+        // abort(), not UB: guaranteed abnormal termination.
         std::abort();
     }
 

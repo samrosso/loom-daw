@@ -24,8 +24,9 @@ import {
 } from "@/TransportBar";
 import { useGraphStore, PALETTE_DEFAULT_WIDTH } from "@/store";
 import { PAGE_ZOOM_STEPS } from "@/types";
+import { frontendReady } from "@/bridge";
 
-// The next zoom step up or down from `zoom`, which may sit between steps.
+// Next zoom step; `zoom` may sit between steps.
 function stepPageZoom(zoom: number, direction: 1 | -1): number {
   const eps = 1e-3;
   if (direction > 0) return PAGE_ZOOM_STEPS.find((z) => z > zoom + eps) ?? PAGE_ZOOM_STEPS[PAGE_ZOOM_STEPS.length - 1];
@@ -35,11 +36,7 @@ function stepPageZoom(zoom: number, direction: 1 | -1): number {
 const isSelfTest = new URLSearchParams(window.location.search).get("selftest") === "1";
 const isShot = new URLSearchParams(window.location.search).get("shot") !== null;
 
-// Flat glyphs for the window-control buttons below — deliberately plain SVG
-// rather than Unicode/emoji (unlike Shortcuts/Settings' ⌨/⚙ or Canvas.tsx's
-// ▶/■ transport buttons): those render inconsistently sized/positioned
-// across system fonts, and a title bar's minimise/maximise/restore/close
-// icons need to line up exactly the way a real OS title bar's do.
+// SVG, not Unicode: font glyphs don't line up.
 function MinimizeIcon() {
   return (
     <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden>
@@ -56,9 +53,7 @@ function MaximizeIcon() {
   );
 }
 
-// Two overlapping square outlines, same simplified (no occlusion masking)
-// shape as the app's earlier native-title-bar attempt used — the standard
-// "restore down" convention, shown once the window is already maximised.
+// "Restore down" glyph, shown when maximised.
 function RestoreIcon() {
   return (
     <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden>
@@ -78,26 +73,9 @@ function CloseIcon() {
 }
 
 /**
- * The app's only header — also the window's only title bar. MainWindow has
- * no OS title bar at all (Main.cpp: setUsingNativeTitleBar(false) +
- * setTitleBarHeight(0)), so this one does everything a native title bar
- * would: draggable empty space, a minimise/maximise/close button group, and
- * (unlike a native title bar) the app's own File/Edit/Help menus plus the
- * whole transport cluster — one header instead of a native one stacked on
- * top of this one.
- *
- * Undo/Redo and Settings/Shortcuts are no longer flat buttons here: they
- * live under Edit and File/Help respectively in MenuBar.tsx, alongside Save/
- * Open Project…, which used to sit in Canvas.tsx's own top-right Panel.
- * Play/Stop, BPM, and the snap-to-grid magnet moved out of that same Panel
- * into TransportBar.tsx's toolbar-level cluster, so transport control isn't
- * tied to the canvas being on screen at a particular scroll/zoom/group
- * scope — see those two files' own top comments for the full rationale.
- *
- * Every interactive control below stops propagation on mousedown *and*
- * double-click (not just mousedown — a double-click's two clicks each
- * bubble their own dblclick-adjacent events too) so using them doesn't also
- * start a window drag or toggle maximise via the header's own handlers.
+ * The only header and the window's title bar.
+ * Controls stop mousedown and double-click propagation.
+ * Otherwise they start window drags or toggle maximise.
  */
 function Toolbar({
   onOpenSettings,
@@ -119,14 +97,9 @@ function Toolbar({
 
   const stopBubbling = (e: React.SyntheticEvent) => e.stopPropagation();
 
-  // A bare click on the header must NOT move or restore the window — only a
-  // real drag should, the way a native title bar behaves. handleStartWindowDrag
-  // on the C++ side restores-a-maximised-window-then-moves the moment it's
-  // called (SC_MOVE is a documented no-op while maximised, so it has to do
-  // the restore itself), so gate that call behind a small pointer-move
-  // threshold. Without this the first mousedown of an intended double-click
-  // already fires the restore, and the onDoubleClick maximise toggle then
-  // just looks like a single click un-maximised the window.
+  // A bare click must not move or restore the window.
+  // So drag only past a movement threshold.
+  // Otherwise a double-click restores on its first press.
   const beginWindowDragOnThreshold = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     const startX = e.clientX;
@@ -165,10 +138,7 @@ function Toolbar({
         />
       </div>
 
-      {/* The transport cluster, centered in the header's own free space:
-          mx-auto on the group plus the window-control group's ml-1 below
-          keeps it optically centred regardless of how wide the menu bar or
-          an error message on either side happens to be. */}
+      {/* Transport cluster, centred in the free space. */}
       <div
         className="app-toolbar__transport"
         onMouseDown={stopBubbling}
@@ -221,9 +191,7 @@ function Toolbar({
   );
 }
 
-// Chevron for the palette's collapse tab. Points left while open (click to
-// hide), right while closed (click to show). Plain SVG for the same
-// font-independence reason as the window-control glyphs above.
+// SVG chevron: left while open, right while closed.
 function PaletteChevron({ open }: { open: boolean }) {
   return (
     <svg viewBox="0 0 6 10" width="6" height="10" aria-hidden>
@@ -240,10 +208,8 @@ function PaletteChevron({ open }: { open: boolean }) {
 }
 
 /**
- * Wraps the node palette with a small edge tab that hides/shows it. The
- * palette stays mounted while hidden (CSS display:none), so its active
- * tab, search text and disclosure state survive a toggle. Tab does the
- * same thing from the keyboard (Canvas.tsx's keybinding listener).
+ * Palette with a hide tab.
+ * Stays mounted while hidden, keeping its state.
  */
 function PaletteDock() {
   const isOpen = useGraphStore((s) => s.isPaletteOpen);
@@ -251,8 +217,7 @@ function PaletteDock() {
   const width = useGraphStore((s) => s.paletteWidth);
   const setPaletteWidth = useGraphStore((s) => s.setPaletteWidth);
 
-  // Right-edge drag handle. Same pointerdown -> window pointermove/pointerup
-  // idiom as OverviewPanel.tsx's beginResize, turned sideways.
+  // Right-edge drag handle.
   const beginResize = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -312,25 +277,18 @@ export default function App() {
   const [isExportSongOpen, setIsExportSongOpen] = useState(false);
 
   useEffect(() => {
-    void refresh();
+    void refresh().finally(() => void frontendReady());
     subscribeToBridgeEvents();
-    // Needed immediately by the canvas's wire visualizer, not just once
-    // Settings is opened (unlike pluginFolders/availablePlugins, which only
-    // matter while that dialog is on screen).
+    // The wire visualizer needs this at launch.
     void fetchMeterIntensity();
-    // The store's isWindowMaximized default just mirrors what Main.cpp
-    // happens to do at launch (setFullScreen(true)) — confirm the real
-    // native state once at mount rather than trusting that assumption.
+    // Confirm the real maximise state at mount.
     void fetchIsWindowMaximized();
-    // Same reasoning as fetchMeterIntensity above: debugInfoEnabled decides
-    // whether the canvas's debug overlay mounts at launch, so this can't
-    // wait until the Settings dialog is first opened.
+    // The debug overlay needs this at launch.
     void fetchGeneralSettings();
     void fetchArrangementView();
-    // The grid and minimap show at launch, and the zoom shortcuts step
-    // from the stored zoom. MainComponent already applied that zoom natively.
+    // Grid, minimap and zoom step need this at launch.
     void fetchVisualSettings();
-    // The toolbar's click toggle shows the persisted state at launch.
+    // The click toggle shows persisted state.
     void fetchMetronome();
   }, [
     refresh,
@@ -343,23 +301,17 @@ export default function App() {
     fetchMetronome,
   ]);
 
-  // WebView2 reloads the page on Ctrl+R by default. Ctrl+R is the app's
-  // rename shortcut instead (Canvas.tsx, the Arrangement and Audio Loop
-  // editors), so the reload is always blocked here and lives on F5.
-  // Capture phase, preventDefault only: the rename handlers still run.
-  // Ctrl+plus/minus/0 step Settings > Visual's page zoom. The patched
-  // WebView2 turns its own zoom keys off once Loom sets a zoom, so these
-  // are the only way in, and the stored value never drifts from the view.
-  // The File menu's keys live here too: Ctrl+N/S/Shift+S/O/E, Ctrl+, and F1.
-  // They work while typing, like in any desktop app, but never stack a
-  // second dialog on an open one. preventDefault always runs, so WebView2's
-  // own Ctrl+N new window or Ctrl+O open never fires.
+  // WebView2 reloads on Ctrl+R, but Ctrl+R renames here.
+  // So reload is blocked and lives on F5.
+  // Capture phase, preventDefault only, so rename still runs.
+  // Zoom keys are handled here. WebView2 disables its own.
+  // File menu keys work while typing, never stacking dialogs.
+  // preventDefault always runs, blocking WebView2 defaults.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
       const key = e.key.toLowerCase();
-      // Every modal dialog renders this overlay. Popovers also carry
-      // role="dialog" but are not modal, so they must not block anything.
+      // Popovers have role="dialog" too, but aren't modal.
       const dialogOpen = () => document.querySelector(".panel-dialog__overlay") !== null;
       if (ctrl && ["n", "s", "o", "e", ","].includes(key)) {
         e.preventDefault();
@@ -398,10 +350,8 @@ export default function App() {
         onOpenExportSong={() => setIsExportSongOpen(true)}
         onOpenAbout={() => setIsAboutOpen(true)}
       />
-      {/* Hiding app-root__main while the dock is fullscreen is done in CSS
-          (panels.css's ".app-root__body:has(.bottom-dock--fullscreen)"
-          rule). The toolbar above stays usable regardless, since transport
-          control is never optional mid-set. */}
+      {/* CSS hides app-root__main while the dock is fullscreen.
+          The toolbar stays usable. */}
       <div className="app-root__body">
         <div className="app-root__main">
           <PaletteDock />

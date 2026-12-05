@@ -29,9 +29,8 @@ WebAssetProvider::WebAssetProvider()
         return;
     }
 
-    // No ui/dist on disk: this is someone else's PC. Serve the copy compiled
-    // into the executable. The MemoryInputStream doesn't copy, it reads the
-    // static array in place; the ZipFile owns and deletes the stream.
+    // No ui/dist: serve the embedded copy, read in place.
+    // The ZipFile owns the stream.
     auto zip = std::make_unique<juce::ZipFile> (new juce::MemoryInputStream (LoomUiData::LoomUi_zip,
                                                                              (size_t) LoomUiData::LoomUi_zipSize,
                                                                              false),
@@ -55,9 +54,8 @@ WebAssetProvider::~WebAssetProvider() = default;
 juce::File WebAssetProvider::locateAssetRoot()
 {
    #if defined (LOOM_UI_DIST_DIR)
-    // Baked in by CMake for a development build. A LOOM_SHIP build defines
-    // neither override: the UI can call native functions, so a distributed
-    // exe must not load one from a folder that happens to sit beside it.
+    // LOOM_SHIP skips overrides. The UI calls native functions.
+    // So never load from beside the exe.
     const juce::File fromSourceTree { juce::CharPointer_UTF8 (LOOM_UI_DIST_DIR) };
 
     if (fromSourceTree.isDirectory())
@@ -109,10 +107,8 @@ juce::String WebAssetProvider::mimeTypeForFile (const juce::String& fileName)
     if (const auto it = types.find (extension.toStdString()); it != types.end())
         return it->second;
 
-    // DESIGN NOTE: an unknown type is served as an opaque download rather than
-    // guessed at. Guessing risks the WebView refusing a script or stylesheet
-    // for a MIME mismatch, which surfaces as a blank page with no obvious
-    // cause — much harder to diagnose than a missing asset.
+    // DESIGN NOTE: unknown types download as opaque.
+    // A wrong MIME guess gives an unexplained blank page.
     return "application/octet-stream";
 }
 
@@ -122,8 +118,7 @@ WebAssetProvider::operator() (const juce::String& path) const
     if (! isValid())
         return std::nullopt;
 
-    // Requests arrive as "/", "/assets/index-abc.js", possibly with a query
-    // string or fragment attached. Keep only the path portion.
+    // Strip query strings and fragments.
     auto relative = path.upToFirstOccurrenceOf ("?", false, false)
                         .upToFirstOccurrenceOf ("#", false, false);
 
@@ -141,12 +136,36 @@ WebAssetProvider::operator() (const juce::String& path) const
 }
 
 std::optional<juce::WebBrowserComponent::Resource>
+WebAssetProvider::findAsset (const juce::String& namePrefix, const juce::String& suffix) const
+{
+    const auto matches = [&] (const juce::String& name) { return name.startsWith (namePrefix) && name.endsWith (suffix); };
+
+    if (root.isDirectory())
+    {
+        for (const auto& file : root.getChildFile ("assets").findChildFiles (juce::File::findFiles, false))
+            if (matches (file.getFileName()))
+                return (*this) ("/assets/" + file.getFileName());
+    }
+    else if (embedded != nullptr)
+    {
+        for (int i = 0; i < embedded->getNumEntries(); ++i)
+        {
+            const auto& entryName = embedded->getEntry (i)->filename;
+
+            if (entryName.startsWith ("assets/") && matches (entryName.substring (7)))
+                return (*this) ("/" + entryName);
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::optional<juce::WebBrowserComponent::Resource>
 WebAssetProvider::serveFromDirectory (const juce::String& relative, const juce::String& path) const
 {
     const auto requested = root.getChildFile (relative);
 
-    // Reject anything that escapes the asset root — a request for
-    // "/../../secrets.txt" resolves outside `root` and must not be served.
+    // Reject paths escaping the asset root.
     if (! requested.isAChildOf (root))
     {
         juce::Logger::writeToLog ("WebAssetProvider: rejected out-of-root request: " + path);
@@ -155,10 +174,8 @@ WebAssetProvider::serveFromDirectory (const juce::String& relative, const juce::
 
     if (! requested.existsAsFile())
     {
-        // DESIGN NOTE: no SPA fallback to index.html. Loom's UI is a single
-        // canvas with no client-side router, so a miss is a genuine bug (a
-        // stale ui/dist, a bad asset path) and a 404 says so. Rewriting misses
-        // to index.html would hide that behind a page that half-works.
+        // DESIGN NOTE: no SPA fallback. There's no router,
+        // so a miss is a real bug.
         juce::Logger::writeToLog ("WebAssetProvider: 404 " + path);
         return std::nullopt;
     }
@@ -177,14 +194,13 @@ WebAssetProvider::serveFromDirectory (const juce::String& relative, const juce::
 std::optional<juce::WebBrowserComponent::Resource>
 WebAssetProvider::serveFromEmbedded (const juce::String& relative, const juce::String& path) const
 {
-    // Entry names are exact archive paths ("assets/index-abc.js"), so a
-    // "../" request simply matches nothing; there is no root to escape.
+    // Exact entry names, so "../" matches nothing.
     const auto name  = relative.replaceCharacter ('\\', '/');
     const auto index = name.endsWithChar ('/') ? -1 : embedded->getIndexOfFileName (name);
 
     if (index < 0)
     {
-        juce::Logger::writeToLog ("WebAssetProvider: 404 " + path);   // see serveFromDirectory's DESIGN NOTE
+        juce::Logger::writeToLog ("WebAssetProvider: 404 " + path);   // see serveFromDirectory's DESIGN NOTE.
         return std::nullopt;
     }
 

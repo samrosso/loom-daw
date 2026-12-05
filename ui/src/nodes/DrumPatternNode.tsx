@@ -1,20 +1,10 @@
 /**
- * The Drum Pattern node (Source/Nodes/DrumPatternProcessor.h): 16 lanes on
- * MIDI notes 36..51, one per Drum Kit pad, a step grid of up to 64 steps,
- * plain MIDI out. Hits are MidiNoteDescriptors (pitch = lane note, start on
- * the step grid, one step long), sent whole through setDrumPatternSteps.
- *
- * Cells: a click toggles a hit at velocity 100, Shift+click toggles an
- * accent (127), and a vertical drag on a lit cell sets its velocity 1..127.
- * Each gesture commits once, on pointer up, one undo step. A cell's opacity
- * shows its velocity, in the Sequencer's accent.
- *
- * Lane labels: when MIDI Out has a direct edge to a Drum Kit, each lane
- * shows that kit's pad name (several kits: the lowest edge id wins). That
- * lookup reads the store's own edges and nodes, frontend only; tunnels and
- * groups are not followed. Otherwise lanes show the note name, C1 to D#2.
- * "Compact" hides lanes with no hits and no loaded pad; on by default while
- * a kit is wired, view state only.
+ * Drum Pattern node: 16 lanes, up to 64 steps.
+ * Hits are sent whole through setDrumPatternSteps.
+ * Click toggles, Shift+click accents, drag sets velocity.
+ * One undo step per gesture.
+ * Lane labels follow a directly wired Drum Kit.
+ * Tunnels and groups are not followed.
  */
 import { memo, useState, type PointerEvent } from "react";
 import { type NodeProps } from "@xyflow/react";
@@ -30,7 +20,7 @@ import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
 import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
 import type { DrumPadInfo, MidiNoteDescriptor, PortDescriptor } from "@/types";
 
-// Source/Nodes/DrumPatternProcessor.h's ids, hand-synced (AGENTS.md gotcha 8).
+// Hand-synced with DrumPatternProcessor.h, AGENTS.md gotcha 8.
 const NUM_LANES = 16;
 const FIRST_NOTE = 36;
 const MIN_STEPS = 1;
@@ -59,8 +49,7 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// The pads of the Drum Kit wired straight from this node's MIDI Out, lowest
-// edge id first, or null when none is.
+// Directly wired kit's pads, lowest edge id first.
 function useWiredKitPads(nodeId: number): DrumPadInfo[] | null {
   const edges = useGraphStore((s) => s.edges);
   const nodes = useNodesIgnoringPosition();
@@ -85,9 +74,7 @@ interface CellProps {
   onCommit: (lane: number, step: number, velocity: number | null) => void;
 }
 
-// One step of one lane. A plain click toggles, Shift+click toggles the
-// accent, a vertical drag on a lit cell previews its velocity locally and
-// commits on release.
+// One step cell. Drag previews, release commits.
 function CellImpl({ lane, step, velocity, beatBoundary, onCommit }: CellProps) {
   const [preview, setPreview] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ y: number; base: number; moved: boolean; shift: boolean; wrap: VerticalWrapDrag } | null>(

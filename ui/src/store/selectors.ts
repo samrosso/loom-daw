@@ -1,24 +1,17 @@
-// Memoized lookups components read from store state: edges into a
-// port, MIDI mappings on a param, modulation spans and automation.
+// Memoized lookups over store state.
 
 import type { Arrangement, MidiMapping } from "@/types";
 import type { LoomNode, LoomEdge, GraphStore } from "./storeTypes";
 
-// Per-key lookups over `edges` and `midiMappings`, for components rendered
-// once per param (ParamKnob, ~470 on a heavy graph). They used to select the
-// whole array and re-filter it on every render, so any edge or mapping change
-// re-rendered and re-filtered every knob. An index is rebuilt once per new
-// array identity (memoized in a WeakMap, so it can only be as stale as the
-// array it was built from) and a lookup hands back the SAME array for the
-// same key until that key's contents change identity, with one shared frozen
-// empty array for "nothing here" - so a zustand selector returning it stays
-// referentially stable.
+// Per-key lookups for per-param components, ~470 on heavy graphs.
+// Indexes are cached per array in a WeakMap.
+// Unchanged keys return the same array, keeping selectors stable.
 export const NO_EDGES: readonly LoomEdge[] = Object.freeze([]);
 export const NO_MIDI_MAPPINGS: readonly MidiMapping[] = Object.freeze([]);
 export const edgesByTargetIndex = new WeakMap<readonly LoomEdge[], Map<string, LoomEdge[]>>();
 export const midiMappingsByParamIndex = new WeakMap<readonly MidiMapping[], Map<string, MidiMapping[]>>();
 
-/** Every edge landing on `nodeId`'s input port `port` (a param's mapped Control port). */
+/** Edges landing on `nodeId`'s input `port`. */
 export function edgesTargeting(
   s: Pick<GraphStore, "edges">,
   nodeId: number,
@@ -39,7 +32,7 @@ export function edgesTargeting(
   return index.get(`${nodeId}:${port}`) ?? NO_EDGES;
 }
 
-/** Every captured MIDI Learn mapping targeting exactly this (nodeId, paramId). */
+/** MIDI mappings targeting this param. */
 export function midiMappingsForParam(
   s: Pick<GraphStore, "midiMappings">,
   nodeId: number,
@@ -59,9 +52,7 @@ export function midiMappingsForParam(
   return index.get(`${nodeId}:${paramId}`) ?? NO_MIDI_MAPPINGS;
 }
 
-// Native output range of every Control Out port, "nodeId:portId" keyed, same
-// per-array cache shape as the indexes above. A port without one reads as
-// [-1, 1], ModulationRoute::sourceRange's own default.
+// Control Out ranges keyed "nodeId:portId". Default is [-1, 1].
 export const controlSourceRangeIndex = new WeakMap<readonly LoomNode[], Map<string, readonly [number, number]>>();
 export const DEFAULT_CONTROL_RANGE: readonly [number, number] = [-1, 1];
 
@@ -82,12 +73,8 @@ export function controlSourceRange(s: Pick<GraphStore, "nodes">, nodeId: string,
 }
 
 /**
- * How far below and above its base a param can be pushed by these Control
- * edges and MIDI mappings, as [down, up] fractions of the knob's travel. The
- * same per-route formula as ModulationRouter's modulationContribution(): a
- * bipolar route scales the source's native range by amount/2, a unipolar one
- * remaps the source to [0, 1] and scales by amount. Fraction space, so a
- * logarithmic knob reads it exactly like a linear one.
+ * [down, up] knob-travel fractions that routes can push a param.
+ * Same formula as ModulationRouter's modulationContribution().
  */
 export function modulationSpan(
   s: Pick<GraphStore, "nodes">,
@@ -107,19 +94,17 @@ export function modulationSpan(
     if (e.data === undefined) continue;
     add(e.data.amount, e.data.unipolar, controlSourceRange(s, e.source, e.sourceHandle));
   }
-  // A mapping's source is always published as [-1, 1] (GraphModel's MIDI route build).
+  // Mapping sources are always [-1, 1].
   for (const m of mappings) add(m.amount, m.unipolar, DEFAULT_CONTROL_RANGE);
   return [down, up];
 }
 
-// One Set of "nodeId:paramId" per arrangement object, same per-array cache
-// shape as the two indexes above: ~470 ParamKnobs ask on every store update.
+// "nodeId:paramId" set, cached per arrangement.
 export const automatedParamsIndex = new WeakMap<Arrangement, Set<string>>();
 
 /**
- * True when an arrangement automation lane drives this knob. A Group's
- * mirrored knob reports its source param's lane; only Group knobs pay for
- * that lookup.
+ * True when an automation lane drives this knob.
+ * Group mirrors report their source's lane.
  */
 export function isParamAutomated(
   s: Pick<GraphStore, "arrangement" | "nodes">,

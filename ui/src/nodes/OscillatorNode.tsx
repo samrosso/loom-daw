@@ -1,16 +1,7 @@
 /**
- * The Oscillator node — bespoke component (not DeviceNode's generic path).
- * OscillatorProcessor.h exposes 34 params, more than any other plain-device
- * NodeKind. This groups them by what a sound designer is actually reaching
- * for (Tone, Unison, Tune, Envelope, Output), with the overhaul's Layers
- * (Osc B, Sub) and Voice (mode, glide, bend) behind Show chips, via the same
- * grid-template-columns shape SamplerNode.tsx's own Mix/Playback/Envelope
- * grouping already established — reuses ParamKnob/PortRow/NodeTitle
- * directly, only the layout is bespoke.
- *
- * Param ids below are Source/Nodes/OscillatorProcessor.h's own constexpr
- * ids, hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts
- * gotcha).
+ * Oscillator node: its many params grouped by use.
+ * Layers and Voice hide behind Show chips.
+ * Param ids are hand-synced with OscillatorProcessor.h.
  */
 import { memo } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -31,14 +22,13 @@ import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
 import type { CurveLfoPoint, ParamDescriptor, PortDescriptor } from "@/types";
 
-// OscillatorProcessor.h's Waveform enum. Custom is the last value, the only
-// one with a drawable shape; Square is the only one Pulse Width shapes.
+// Waveform enum. Only Square uses Pulse Width.
 const WAVEFORM_SQUARE = 2;
 const WAVEFORM_CUSTOM = 5;
 
 const WAVE_VIS_WIDTH = 176;
 const WAVE_VIS_HEIGHT = VIZ_HEIGHT.preview;
-const WAVE_VIS_MARGIN = 3; // matches CurveLfoNode.tsx's own VIS_MARGIN
+const WAVE_VIS_MARGIN = 3; // matches CurveLfoNode.tsx
 
 function CustomWaveformPreview({ points }: { points: CurveLfoPoint[] }) {
   return (
@@ -69,7 +59,7 @@ const FM_AMOUNT_PARAM_ID = 13;
 const PHASE_PARAM_ID = 14;
 const RESET_PHASE_PARAM_ID = 15;
 const ALWAYS_ON_PARAM_ID = 16;
-// The overhaul's params, appended from 17.
+// Params appended from 17.
 const VOICE_MODE_PARAM_ID = 17;
 const GLIDE_PARAM_ID = 18;
 const GLIDE_MODE_PARAM_ID = 19;
@@ -133,7 +123,7 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     canExposeToGroup: data.parentGroupId !== 0,
   });
 
-  // One knob per id, skipped when an old project's descriptor lacks it.
+  // Skipped when old descriptors lack it.
   const knob = (paramId: number, disabled?: boolean) => {
     const p = byId(paramId);
     return p ? <ParamKnob key={paramId} {...paramKnobProps(p)} disabled={disabled} /> : null;
@@ -170,7 +160,7 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           )}
         </ParamGroup>
 
-        {/* Spread, Blend and Curve only shape a stack of 2 or more. */}
+        {/* These shape only stacks of 2+. */}
         <ParamGroup title="Unison" cols={3}>
           {knob(UNISON_VOICES_PARAM_ID)}
           {knob(UNISON_DETUNE_PARAM_ID, isUnisonSingle)}
@@ -187,8 +177,7 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {knob(RESET_PHASE_PARAM_ID)}
         </ParamGroup>
 
-        {/* Always On sits in the Envelope title: while on, the envelope is
-            bypassed, so its knobs dim. */}
+        {/* Always On bypasses the envelope, dimming knobs. */}
         <ParamGroup
           title="Envelope"
           off={isAlwaysOn}
@@ -200,8 +189,7 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {knob(RELEASE_PARAM_ID, isAlwaysOn)}
         </ParamGroup>
 
-        {/* Osc B and the Sub stay behind a chip: most patches never use
-            them, and A/B Mix 0 with Ring 0 keeps B silent. */}
+        {/* Rarely used; A/B Mix 0 keeps B silent. */}
         <CollapsibleParamGroup nodeId={nodeId} title="Layers">
           {knob(B_WAVEFORM_PARAM_ID)}
           {knob(AB_MIX_PARAM_ID)}

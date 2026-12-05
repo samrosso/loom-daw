@@ -24,8 +24,7 @@ namespace
         bool stepped;
     };
 
-    // The 13 per-pad params, spec section 4. Order here is declaration order
-    // on the descriptor.
+    // Order here is descriptor declaration order.
     constexpr LocalParamSpec localParams[] = {
         { DK::gainLocal,     "Gain",     0.0f, DK::gainRange.minDb, DK::gainRange.maxDb, false },
         { DK::panLocal,      "Pan",      0.0f, -1.0f, 1.0f, false },
@@ -156,8 +155,7 @@ void appendDrumKitParams (NodeDescriptor& d)
             param.name = padName + " " + s.suffix;
             param.defaultValue = s.defaultValue;
             param.range = { s.min, s.max };
-            // Unexposed, like Mixer's Mute and Rec: DeviceNode would
-            // otherwise list 208 knobs. DrumKitNode draws its own editor.
+            // Unexposed: else DeviceNode lists 208 knobs.
             param.exposed = false;
             param.stepped = s.stepped;
             d.params.push_back (param);
@@ -175,8 +173,7 @@ void applyDrumPadNames (NodeDescriptor& d)
         if (const auto* s = specFor (decoded->local))
             param.name = drumPadDisplayName (d, decoded->pad) + " " + s->suffix;
 
-        // A minted Control In is named "<param> Mod" (GraphModel::
-        // setControlTarget), so it follows the rename too.
+        // The minted Control In follows the rename.
         if (param.mappedControlPort.has_value())
             for (auto& port : d.ports)
                 if (port.id == *param.mappedControlPort && port.kind == PortKind::Control)
@@ -239,11 +236,9 @@ const NodeKindTraits& drumKitTraits()
         .saveState = &saveDrumKit,
         .loadState = &loadDrumKit,
         .writeBridgeState = &writeDrumKitBridge,
-        // Pad names are user text: "Q" or "Hz" in one says nothing about a
-        // param's taper.
+        // Pad names are user text: no taper guessing.
         .nameDerivedLogTaper = false,
-        // Pad samples are side state the incremental add path can't
-        // restore, the Sampler's precedent.
+        // Samples are side state, so no incremental add.
         .incrementalUndoAdd = false,
     };
     return traits;

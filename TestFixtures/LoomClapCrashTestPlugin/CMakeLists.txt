@@ -1,7 +1,4 @@
-# A tiny, real CLAP plugin that crashes on instantiation - a fixture for
-# M6's out-of-process scanning safety net, extended to CLAP by M7. See the
-# comment in PluginProcessor.cpp. Not a product; never packaged or installed
-# anywhere.
+# CLAP fixture that crashes on instantiation. Never packaged.
 
 add_library (LoomClapCrashTestPlugin SHARED PluginProcessor.cpp)
 

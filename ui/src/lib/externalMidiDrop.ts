@@ -1,22 +1,19 @@
 import * as bridge from "../bridge";
 
 /**
- * MIDI dragged in from outside the app: an Explorer file, or a plugin
- * window that drags out its pattern as a .mid (Phoscyon and the like).
- * WebView2 hands these over as File objects with bytes but no disk path,
- * so the bytes are staged native-side (bridge.stageDroppedMidi) and the
- * resulting path goes through the same import calls as a Files-tab drop.
+ * MIDI dragged from Explorer or a plugin window.
+ * WebView2 gives bytes but no path.
+ * So bytes are staged natively, then imported by path.
  */
 
-/** True while an OS file drag is over the page. Payload is unreadable until drop. */
+/** Payload is unreadable until drop. */
 export function isExternalFileDrag(dt: DataTransfer | null): boolean {
   return !!dt && Array.from(dt.types).includes("Files");
 }
 
 /**
- * The first dropped file that looks like MIDI. A plugin's drag source can
- * name the file oddly or leave the MIME type empty, so a file with no
- * extension is still tried; the native side checks the "MThd" header.
+ * Plugins may omit extension or MIME type.
+ * So extensionless files pass. Native checks "MThd".
  */
 export function findDroppedMidiFile(dt: DataTransfer | null): File | null {
   if (!dt) return null;
@@ -38,7 +35,7 @@ function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-/** Writes the file to a temp path native-side. Null if it isn't a MIDI file. */
+/** Stages to a temp file. Null if not MIDI. */
 export async function stageDroppedMidiFile(file: File): Promise<string | null> {
   const base64 = toBase64(await file.arrayBuffer());
   const path = await bridge.stageDroppedMidi(file.name, base64);

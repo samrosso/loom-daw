@@ -5,9 +5,7 @@ namespace loom
 
 StereoTakeWriter::~StereoTakeWriter()
 {
-    // Same reasoning as RecorderProcessor's destructor: the owning
-    // processor is already out of the live graph, so no audio-thread access
-    // is left to wait out.
+    // The processor is already out of the graph.
     readyWriter.store (nullptr, std::memory_order_relaxed);
     retiredWriter.store (nullptr, std::memory_order_relaxed);
     activeWriter = nullptr;
@@ -22,7 +20,7 @@ bool StereoTakeWriter::prepare (const juce::File& file, double sampleRate, int b
     if (takeInFlight)
     {
         if (retiredWriter.exchange (nullptr, std::memory_order_acq_rel) == nullptr)
-            return true;   // still prepared or recording - idempotent
+            return true;   // still prepared or recording: idempotent
 
         disposeCurrentWriter();
     }
@@ -77,9 +75,7 @@ void StereoTakeWriter::finalize()
     if (! takeInFlight)
         return;
 
-    // Raised before the readyWriter check below: if the audio thread grabs
-    // the writer in between, it still sees this flag on its next block and
-    // hands the writer straight back.
+    // Raise first, so a racing pick-up hands back.
     stopRequested.store (true, std::memory_order_release);
 
     if (readyWriter.exchange (nullptr, std::memory_order_acq_rel) != nullptr)
@@ -88,8 +84,7 @@ void StereoTakeWriter::finalize()
         return;
     }
 
-    // Same bounded, message-thread-only wait RecorderProcessor::
-    // finalizeActiveTake() uses.
+    // Bounded message-thread wait.
     const auto deadline = juce::Time::getMillisecondCounter() + 250;
     while (juce::Time::getMillisecondCounter() < deadline)
     {
@@ -132,7 +127,7 @@ void StereoTakeWriter::process (bool shouldRecord, const juce::Optional<juce::Au
 
         activeWriter = readyWriter.exchange (nullptr, std::memory_order_acq_rel);
         if (activeWriter == nullptr)
-            return;   // nothing prepared (yet) - silence, not a guess
+            return;   // nothing prepared yet: silence, not a guess
         barStart.consume();
         recording.store (true, std::memory_order_relaxed);
     }
@@ -142,8 +137,7 @@ void StereoTakeWriter::process (bool shouldRecord, const juce::Optional<juce::Au
 
     const float* channels[2] = { left + offset, (right != nullptr ? right : left) + offset };
 
-    // A full FIFO drops the block rather than blocking the audio thread -
-    // see RecorderProcessor::processBlock's own write() comment.
+    // A full FIFO drops rather than blocks.
     if (activeWriter->write (channels, numSamples - offset))
         everWroteSamples.store (true, std::memory_order_relaxed);
 }

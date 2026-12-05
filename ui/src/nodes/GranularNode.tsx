@@ -1,17 +1,9 @@
 /**
- * The Granular node (Source/Nodes/GranularProcessor.h): grains read from a
- * loaded sample or from the live ring its Audio In fills, played by MIDI
- * voices or the free-running Drone voice.
- *
- * Top to bottom: a full-width Sample/Live switch, the sample picker (Sample
- * mode only, reused from SamplerNode.tsx), the waveform, then knobs grouped
- * by use. The waveform marks Position (solid line), the Spray band around it
- * and one grain's length after it. Sample mode draws the file's peaks once
- * as a static SVG, like SamplerNode; Live mode has no file, so the live
- * overlay paints the ring's pushed peak history instead, newest at the left,
- * which is also Position 0, and then the markers over it. Either way the
- * sounding grains are dots painted on the live overlay from the
- * granular-state-update push, brighter and larger the louder each grain is.
+ * Granular node: grains from a sample or live ring.
+ * Sample mode draws peaks once as static SVG.
+ * Live mode paints pushed ring history on the overlay.
+ * Newest sits left, which is Position 0.
+ * Grain dots paint from granular-state-update.
  */
 import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -76,7 +68,7 @@ function commitParam(nodeId: number, paramId: number, v: number) {
   void graph.setParamValue(nodeId, paramId, v);
 }
 
-/** Where the markers sit, in viewBox units. */
+/** Marker positions, in viewBox units. */
 interface Markers {
   positionX: number;
   sprayLeft: number;
@@ -96,15 +88,12 @@ function markersFor(position: number, sprayMs: number, grainSizeMs: number, seco
   };
 }
 
-// Deterministic vertical scatter so dots at one position do not stack.
+// Deterministic scatter so dots don't stack.
 function grainOffset(index: number): number {
   return (((index * 37) % 11) - 5) / 5;
 }
 
-/**
- * The overlay slot: Live mode's peaks and markers (they sit under the dots,
- * so the slot paints them), then every sounding grain.
- */
+/** Overlay slot: Live peaks and markers, then grains. */
 function useGrainSlot(canvasRef: RefObject<HTMLCanvasElement | null>, nodeId: number, live: boolean, markers: Markers) {
   const state = useRef({ live, markers });
   state.current = { live, markers };
@@ -155,7 +144,7 @@ function useGrainSlot(canvasRef: RefObject<HTMLCanvasElement | null>, nodeId: nu
   useEffect(() => invalidate(), [invalidate, live, positionX, sprayLeft, sprayRight]);
 }
 
-// Spray band, Position line and (Sample mode) the Grain Size bar, in layout px.
+// Spray band, Position line, Grain Size bar. Layout px.
 function paintMarkers(ctx: CanvasRenderingContext2D, box: VizBox, m: Markers, grainBar: boolean): void {
   const sx = box.w / WAVEFORM_WIDTH;
   const p = vizPalette();
@@ -205,7 +194,7 @@ function GranularVisualizer({
     ? ["now", ...[0.25, 0.5, 0.75, 1].map((t) => `-${formatSeconds(t * LIVE_BUFFER_SECONDS)}`)]
     : [0, 0.25, 0.5, 0.75, 1].map((t) => formatSeconds(t * seconds));
 
-  // A canvas has no per-shape tooltips, so the title follows the pointer.
+  // Canvas has no per-shape tooltips, so title follows.
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
     if (live) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -243,8 +232,7 @@ function GranularVisualizer({
   );
 }
 
-// Fetches the file's peaks whenever `samplePath` changes, the same
-// whole-file call SamplerNode.tsx's waveform makes.
+// Refetches peaks when `samplePath` changes.
 function SampleWaveform(props: { nodeId: number; samplePath: string; position: number; sprayMs: number; grainSizeMs: number }) {
   const { samplePath } = props;
   const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
@@ -272,7 +260,7 @@ function SampleWaveform(props: { nodeId: number; samplePath: string; position: n
   return <GranularVisualizer {...props} live={false} waveform={waveform} />;
 }
 
-/** A stepped param as a row of joined chips, one per label. */
+/** A stepped param as joined chips. */
 function ChoiceRow({
   nodeId,
   param,
@@ -362,8 +350,7 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </div>
       )}
 
-      {/* Overview: loading a sample rebuilds this node, so the picker is
-          hidden there, the same rule SamplerNode.tsx follows. */}
+      {/* Loading rebuilds the node, so hidden in Overview. */}
       {!live && !isOverview && (
         <div className="node-box__params">
           <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />

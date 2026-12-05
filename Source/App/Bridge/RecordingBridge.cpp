@@ -321,18 +321,12 @@ juce::var RecordingBridge::handleConvertResamplerToSampler (const juce::Array<ju
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const bool replace = static_cast<bool> (args[1]);
 
-    // A small fixed offset so the new Sampler doesn't land on top of the
-    // Resampler it came from. Same idea as duplicateNode's offset parameter,
-    // just a constant here since this bridge call has no drag gesture to
-    // derive one from.
+    // Offset so the Sampler doesn't cover the Resampler.
     const juce::Point<float> offset { 48.0f, 48.0f };
-    // Same delta-plus-newNodeId shape as handleAddNode. The delta covers
-    // replace mode too: the Resampler lands in removedNodeIds, its old edges
-    // in removedEdgeIds, and the ones rewired onto the new Sampler in
-    // addedEdges. Bare `0` on failure, same as before.
+    // Delta plus newNodeId. Replace mode rewires edges too.
+    // Bare 0 on failure.
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
-    // Replace mode removes the Resampler, dropping any mirror knob it
-    // exposed on its ancestor Groups: those come back in updatedNodes.
+    // Replace drops mirror knobs. updatedNodes carries ancestors.
     const auto ancestors = replace ? graphwire::ancestorGroupIds (controller, nodeId) : std::vector<NodeId>{};
     const auto before = snapshotGraphTopology();
     const auto newId = controller.convertResamplerToSampler (nodeId, replace, offset, sampleRate, blockSize);

@@ -1,14 +1,6 @@
 /**
- * Live note markers shared by MidiTransposeNode.tsx and MidiVelocityNode.tsx.
- *
- * Both nodes record each Note On they pass, with what they sent out for it
- * (Source/Nodes/MidiNoteActivity.h), and the backend pushes the ones new
- * since the previous tick on the "midiNoteActivity" channel. This hook keeps
- * the recent ones in a closure, stamps each with its arrival time and paints
- * them through one live overlay slot on the node's VizCanvas, fading over
- * MARKER_FADE_MS. While any marker fades, a requestAnimationFrame loop
- * invalidates the slot (DrumKitNode.tsx's pad flash, same scheme); an idle
- * node costs nothing.
+ * Fading note markers for MIDI Transpose and Velocity.
+ * rAF runs only while markers fade.
  */
 import { useEffect, useRef, type RefObject } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -26,10 +18,10 @@ export interface NoteMarker {
 }
 
 export const MARKER_FADE_MS = 1200;
-// A chord plus a few notes of a fast run; older ones are dropped early.
+// Older markers drop early.
 const MAX_MARKERS = 16;
 
-/** 1 for a marker that just arrived, falling to 0 at MARKER_FADE_MS. */
+/** 1 when new, 0 at MARKER_FADE_MS. */
 export function markerAlpha(marker: NoteMarker, now: number): number {
   return Math.max(0, 1 - (now - marker.t) / MARKER_FADE_MS);
 }
@@ -43,10 +35,10 @@ export function useNoteActivitySlot({
   nodeId: number;
   kind: string;
   canvasRef: RefObject<HTMLCanvasElement | null>;
-  /** Paints the markers, oldest first, then whatever must sit above them (hover labels). */
+  /** Paints markers, then anything above them. */
   draw: (ctx: CanvasRenderingContext2D, box: VizBox, markers: readonly NoteMarker[], now: number) => void;
 }): { active: boolean; invalidate: () => void } {
-  // Seeded from the store so a remount does not replay the last tick's notes.
+  // Seeded so remounts don't replay notes.
   const state = useRef({ markers: [] as NoteMarker[], lastSeq: liveStore.get("midiNoteActivity", nodeId)?.seq ?? -1 });
   const raf = useRef<number | null>(null);
 
@@ -79,7 +71,7 @@ export function useNoteActivitySlot({
       if (box.w <= 0 || box.h <= 0) return;
       const now = performance.now();
       const s = state.current;
-      // Expired markers go here, on the draw that no longer shows them.
+      // Expired markers are dropped here.
       while (s.markers.length > 0 && now - s.markers[0].t >= MARKER_FADE_MS) s.markers.shift();
       draw(ctx, box, s.markers, now);
     },

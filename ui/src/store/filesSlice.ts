@@ -1,5 +1,4 @@
-// Files and projects: browser folders, search, sample loading and
-// preview, MIDI/project import, and save/load/new project.
+// Files, folders, search, samples, imports and projects.
 
 import * as bridge from "@/bridge";
 import type {
@@ -12,60 +11,39 @@ import { applySelection, applyGraphDelta, nodePatchState } from "./flow";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
 export interface FilesSlice {
-  // File folders (Settings) — same shape as the plugin-folder trio
-  // immediately above.
+  // File folders from Settings.
   fileFolders: string[];
   fetchFileFolders: () => Promise<void>;
   setFileFolders: (folders: string[]) => Promise<void>;
   browseFileFolder: () => Promise<string | null>;
-  // The Files tab and the Sampler node's picker: lists one folder's contents
-  // on demand (no catalogue, no store state to hold — the result is returned
-  // straight to the caller, same "thin passthrough" shape as previewSample
-  // below). `audioOnly` is the picker's filter.
+  // Lists one folder on demand. Nothing is stored.
   listFileFolder: (path: string, audioOnly?: boolean) => Promise<FileBrowserEntry[]>;
-  // Same passthrough shape, see their bridge.ts comments.
+  // Passthroughs, see bridge.ts.
   searchFiles: (query: string) => Promise<FileSearchResult>;
   listProjectContents: (path: string) => Promise<ProjectContentItem[] | null>;
-  // A MIDI file dropped from the Files tab. Returns the new node id, or 0 on
-  // failure (surfaced via lastError). Same shape as addNodeFromPreset.
+  // Returns the new node id, or 0 on failure.
   addPianoRollFromMidi: (path: string, position: { x: number; y: number }) => Promise<number>;
-  // Nodes dropped out of a .loomproj in the Files tab. Returns the new
-  // top-level ids, selected, or [] on failure (surfaced via lastError).
+  // Returns the new top-level ids, selected, or [].
   importProjectNodes: (projectPath: string, ids: number[], position: { x: number; y: number }) => Promise<number[]>;
-  // No refresh() on either of these — a preview never touches graph state.
+  // Previews never touch graph state.
   previewSample: (path: string, startSeconds?: number) => Promise<void>;
   stopPreviewSample: () => Promise<void>;
-  // Favorites: stars/unstars a file or folder. Same thin
-  // passthrough shape as listFileFolder above (no store state to patch —
-  // SamplePicker owns its own `entries` and re-lists the current path
-  // itself after this resolves, to pick up both the flag and the picker's
-  // virtual "Favorites" folder appearing/disappearing at the root).
+  // Stars a file or folder. SamplePicker re-lists afterwards.
   setFileFavorite: (path: string, favorite: boolean) => Promise<void>;
 
-  // M8, §7
-  // saveAs: always browse. Plain save writes over the current file.
+  // saveAs always browses. Plain save overwrites.
   saveProject: (saveAs?: boolean) => Promise<void>;
   loadProject: () => Promise<void>;
-  // File > New Project — see MenuBar.tsx's own File menu entry.
   newProject: () => Promise<void>;
-  // File > Examples: loads one compiled-in example, untitled. MenuBar.tsx
-  // asks about unsaved changes first.
+  // Loads a compiled-in example. MenuBar asks about changes first.
   openExample: (name: string) => Promise<void>;
 
-  // M10 polish: Sampler — same local-loading-flag pattern as `instantiating`
-  // for instantiatePlugin's own bounded blocking call (here: the native file
-  // chooser + a synchronous decode).
+  // Covers the native chooser and a synchronous decode.
   loadingSample: Record<number, boolean>;
   loadSample: (nodeId: number) => Promise<void>;
-  // The catalogue-driven counterpart to loadSample — same loadingSample
-  // busy-flag, no native chooser involved.
+  // loadSample without the file chooser.
   loadSampleAtPath: (nodeId: number, path: string, joinNodeAdd?: boolean) => Promise<void>;
-  // Zoom-aware windowed waveform peaks: no store state of its own, same
-  // "thin passthrough" shape as listFileFolder/previewSample above — the
-  // result goes straight to the caller's own cache (SamplerWaveform's local
-  // component state; audioLoopShared.ts's module-level per-window cache for
-  // AudioLoop), never cached here. See bridge.getSampleWaveformWindow's own
-  // comment for the full contract.
+  // Windowed waveform peaks. Callers cache them.
   getSampleWaveformWindow: (
     path: string,
     startSeconds: number,
@@ -124,7 +102,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
       set({ lastError: "Failed to copy from that project — the file may have moved or changed." });
       return [];
     }
-    // Same patch-in-and-select shape as duplicateNodes.
+    // Patch in and select.
     const { nodes, edges } = get();
     const patched = applyGraphDelta(result, nodes, edges);
     const newIdStrings = new Set(result.newNodeIds.map(String));
@@ -158,13 +136,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
 
   loadProject: async () => {
     const ok = await bridge.loadProject();
-    if (!ok) {
-      set({ lastError: "Open cancelled or failed to load — the current project is unchanged." });
-      return;
-    }
-    await get().refresh();
-    // See undo()'s own comment on why this needs an explicit refetch.
-    void get().fetchMidiMappings();
+    if (!ok) set({ lastError: "Open cancelled — the current project is unchanged." });
   },
 
   newProject: async () => {
@@ -180,13 +152,14 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
       return;
     }
     await get().refresh();
+    void bridge.frontendReady();
     void get().fetchMidiMappings();
   },
 
   loadSample: async (nodeId) => {
     set((s) => ({ loadingSample: { ...s.loadingSample, [nodeId]: true } }));
     try {
-      // NodePatch, not refresh(): only this Sampler's file fields change.
+      // NodePatch: only this Sampler's file fields change.
       const patch = await bridge.loadSample(nodeId);
       if (!patch) {
         set({ lastError: "Failed to load the sample — cancelled, or an unreadable file." });

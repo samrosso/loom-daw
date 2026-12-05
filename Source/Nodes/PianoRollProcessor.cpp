@@ -10,7 +10,7 @@ namespace loom
 {
 
 PianoRollProcessor::PianoRollProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see this class's header comment
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
     soundingNoteIndex.fill (-1);
     captured.resize ((size_t) maxCapturedEvents);
@@ -23,8 +23,7 @@ void PianoRollProcessor::prepareToPlay (double sampleRate, int)
     releaseAllOnNextBlock = true;
     soundingNoteIndex.fill (-1);
 
-    // Generous headroom for the worst case: every one of 128 pitches
-    // stolen-then-retriggered in a single block (256 note-on/off events).
+    // Worst case: 128 pitches stolen and retriggered.
     scratchOutput.ensureSize (8192);
     inputScratch.ensureSize (8192);
 }
@@ -124,7 +123,7 @@ void PianoRollProcessor::queuePreview (int pitch, float velocity, bool on) noexc
         return;
     const auto w = previewWrite.load (std::memory_order_relaxed);
     if (w - previewRead.load (std::memory_order_acquire) >= (uint32_t) previewCapacity)
-        return;   // full: an audition note is never worth blocking for
+        return;   // full: auditions never block
     previewRing[(size_t) (w & (previewCapacity - 1))] = { pitch, juce::jlimit (0.0f, 1.0f, velocity), on };
     previewWrite.store (w + 1, std::memory_order_release);
 }
@@ -137,8 +136,7 @@ void PianoRollProcessor::releasePreviews() noexcept
 std::vector<MidiNoteDescriptor> PianoRollProcessor::takeCapturedNotes (double endBeat, bool closeOpen)
 {
     std::vector<MidiNoteDescriptor> out;
-    // The audio thread has not rewound the capture yet: what is there is
-    // the previous take's, already read.
+    // Not yet rewound: this take was already read.
     if (captureResetRequested.load (std::memory_order_acquire))
         return out;
 
@@ -240,9 +238,7 @@ void PianoRollProcessor::setPattern (const std::vector<MidiNoteDescriptor>& note
     for (int i = 0; i < target.count; ++i)
         target.notes[(size_t) i] = notes[(size_t) i];
 
-    // Guards processBlock()'s std::fmod below against a zero/negative
-    // length - a malformed call (e.g. a stale UI value) shouldn't be able to
-    // divide by zero on the audio thread.
+    // Guards std::fmod against zero or negative length.
     target.lengthBeats = juce::jmax (0.0625, lengthBeats);
 
     patterns.publish();
@@ -251,8 +247,7 @@ void PianoRollProcessor::setPattern (const std::vector<MidiNoteDescriptor>& note
 void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiOut)
 {
     buffer.clear();
-    // The graph hands the MIDI in and the MIDI out in one buffer: keep the
-    // input before clearing it for this node's own output.
+    // MIDI in and out share a buffer: keep the input.
     inputScratch.clear();
     inputScratch.addEvents (midiOut, 0, -1, 0);
     midiOut.clear();
@@ -287,7 +282,7 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const auto bpmOpt = position.hasValue() ? position->getBpm() : juce::Optional<double> {};
     const bool timed = ppqOpt.hasValue() && bpmOpt.hasValue() && *bpmOpt > 0.0 && currentSampleRate > 0.0;
 
-    // MIDI In: always passed through, captured while armed and playing.
+    // MIDI In passes through, captured while armed.
     midiOut.addEvents (inputScratch, 0, -1, 0);
     handleInput (inputScratch,
                  timed && armed.load (std::memory_order_relaxed) && position->getIsPlaying(),
@@ -295,7 +290,7 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                  timed ? (*bpmOpt / 60.0) / currentSampleRate : 0.0);
 
     if (! timed)
-        return;   // no host position available - stay silent rather than guess
+        return;   // no host position: silent
 
     const bool isPlayingNow = position->getIsPlaying();
     const bool jumped = jumpDetector.update (position, buffer.getNumSamples());
@@ -303,24 +298,17 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const bool patternChanged = patterns.acquireLatest();
     const auto& pattern = patterns.readBuffer();
 
-    // Candidates go in the `events` member - see the ownership walk below.
+    // Candidates go in `events`, see the ownership walk.
     int numEvents = 0;
 
-    // Entering or leaving arrangement mode moves every note to a different
-    // timeline: release whatever is sounding, as a pattern change does.
+    // Arrangement mode changes timelines: release everything.
     const bool arrangementMode = arrangementModeValue.load (std::memory_order_relaxed);
     const bool modeChanged = arrangementMode != lastArrangementMode;
     lastArrangementMode = arrangementMode;
 
     if (patternChanged || releaseAllOnNextBlock)
     {
-        // The pattern just changed - a note this processor turned on under
-        // the old pattern has no matching note-off left to find in the new
-        // one. Silence everything it turned on rather than risk a stuck
-        // note. Unconditional and immediate - queued directly into midiOut
-        // rather than as a candidate for the ownership walk below, since
-        // there's no note-index of its own to resolve stealing against and
-        // soundingNoteIndex is being wholesale reset right here anyway.
+        // Pattern changed: old note-offs are gone, so release all.
         for (int pitch = 0; pitch < 128; ++pitch)
             if (soundingNoteIndex[(size_t) pitch] != -1)
                 midiOut.addEvent (juce::MidiMessage::noteOff (1, pitch), 0);
@@ -329,13 +317,8 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         releaseAllOnNextBlock = false;
     }
 
-    // DESIGN NOTE, arrangement panel held-state audit: the pattern phase
-    // follows a seek or loop wrap for free (fmod of ppq, below), but a note
-    // that was sounding has its note-off in the part of the timeline the
-    // jump skipped. Left alone it hangs, and if the same note's on comes
-    // round again first, the ownership walk sees its own index and stacks a
-    // second note-on with no off between. Release everything at sample 0,
-    // the same direct-to-midiOut cleanup a pattern change uses.
+    // DESIGN NOTE: jumps skip note-offs.
+    // Release everything at sample 0 to avoid hangs.
     if (jumped || modeChanged)
     {
         for (int pitch = 0; pitch < 128; ++pitch)
@@ -347,13 +330,11 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     const int numSamples = buffer.getNumSamples();
 
-    // Phase 4 lanes: CC and pitch bend out of the MIDI out, mod lanes into
-    // their Control cells. A change, a jump or a stop resends every CC.
+    // Lanes resend CCs on change, jump or stop.
     if (laneBuffers->acquireLatest() || jumped || ! isPlayingNow)
         lastLaneValue.fill (-1);
 
-    // See the lanes DESIGN NOTE: centre a bend this node left behind once
-    // nothing will move it any more, before anything else at sample 0.
+    // Centre a bend this node left behind.
     if (bendOffCentre)
     {
         bool bendLaneLeft = false;
@@ -379,15 +360,8 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     if (! isPlayingNow)
     {
-        // Stopped: don't schedule anything from the pattern at all - a
-        // frozen ppq position (see TransportState::advance's own comment)
-        // would otherwise make every block re-evaluate the exact same
-        // window and re-fire the same note-ons over and over, a
-        // buffer-rate machine-gun rather than silence. Just release
-        // whatever was left sounding, once, and stay silent after that
-        // (soundingNoteIndex is already all -1 on every subsequent stopped
-        // block, so this loop finds nothing and no-ops). Same direct-to-
-        // midiOut reasoning as the pattern-change cleanup above.
+        // Stopped: schedule nothing, else a frozen ppq
+        // machine-guns. Release once.
         for (int pitch = 0; pitch < 128; ++pitch)
         {
             if (soundingNoteIndex[(size_t) pitch] != -1)
@@ -401,34 +375,16 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     {
         const double samplesPerBeat = (60.0 / *bpmOpt) * currentSampleRate;
         const double blockBeats = static_cast<double> (numSamples) / samplesPerBeat;
-        // Arrangement mode: no loop, the pattern is as long as the song.
-        // An unreachable length keeps the window below single and every
-        // note end unwrapped.
+        // Arrangement mode: unreachable length, no looping.
         const double lengthBeats = arrangementMode ? std::numeric_limits<double>::max() : pattern.lengthBeats;
 
         double blockStartBeat = arrangementMode ? juce::jmax (0.0, *ppqOpt) : std::fmod (*ppqOpt, lengthBeats);
         if (blockStartBeat < 0.0)
             blockStartBeat += lengthBeats;
 
-        // This block's own beat SPAN, reconstructed from the playhead's
-        // absolute sample position rather than taken as the local `blockBeats`
-        // division - same fix, same rationale, as MidiSwitchOutputProcessor::
-        // processBlock's own grid-crossing detection (see its "grid-overstay
-        // fix (follow-up)" DESIGN NOTE): `*ppqOpt + blockBeats` and a fresh
-        // `samples/sampleRate*bpm/60` recomputation at the NEXT block's own
-        // absolute sample position round differently in floating point, so
-        // this block's presumed window end can sit a hair past (or short of)
-        // where the next block's own freshly-computed window actually starts.
-        // For a note sitting in that hairline gap/overlap, the OLD `blockBeats`
-        // end let it satisfy both this block's window AND the next block's -
-        // a genuine double note-on one sample apart, not just at the pattern's
-        // own loop-wrap point (this affects the plain, non-wrapping single-
-        // window case just as much as the wrapping one below, since either
-        // way this block's end is being compared against the next block's
-        // independently-recomputed start). Falls back to the local `blockBeats`
-        // only if the playhead can't report an absolute sample position.
-        // Under a tempo map the span comes from the transport's own
-        // ppqAtSample() instead, the same telescoping (BlockPpq.h).
+        // Block end from absolute sample position. So
+        // windows telescope without double note-ons.
+        // See MidiSwitchOutputProcessor's grid detection.
         const auto samplesOpt = position->getTimeInSamples();
         const auto mapped = tempoMapBlockPpq (playHead, *position, numSamples);
         const double blockSpanBeats = mapped ? mapped->end - mapped->start
@@ -447,9 +403,7 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
         else
         {
-            // The pattern loops back to its own start partway through this
-            // block - two windows, the tail of this cycle then the head of the
-            // next, each with its own sample-offset base.
+            // Loop wraps mid-block: two windows, each offset.
             const double firstBeats = lengthBeats - blockStartBeat;
             const int firstSamples = static_cast<int> (std::lround (firstBeats * samplesPerBeat));
             windows[(size_t) numWindows++] = { blockStartBeat, lengthBeats, 0 };
@@ -460,29 +414,16 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         {
             const auto& win = windows[(size_t) w];
 
-            // Reserves headroom for 2 events in the worst-case single
-            // iteration below (this note's own on-candidate and off-candidate,
-            // both in the same window) rather than just 1.
-            // Pure geometry here - no ownership tracking, no soundingNoteIndex
-            // reads/writes. Every note contributes at most one on-candidate
-            // and one off-candidate per window; ownership (who actually gets
-            // to sound, who gets stolen from whom) is resolved by a single
-            // chronological walk over ALL candidates after both windows are
-            // collected - see that walk's own DESIGN NOTE below for why
-            // resolving ownership inline, per-note, in pattern-index order
-            // (the old design) is fundamentally the wrong shape: a later
-            // pattern-index note can start chronologically BEFORE an earlier
-            // one ends, and a wrapping note's tail-window on and a different
-            // note's head-window off can land in either order depending on
-            // window-split arithmetic - no per-note-index processing order
-            // is ever consistently correct, only a true time-sorted walk is.
+            // Headroom for this note's on and off candidates.
+            // Geometry only. Ownership resolves after sorting,
+            // since pattern order isn't chronological.
             for (int i = 0; i < pattern.count && numEvents < static_cast<int> (events.size()) - 2; ++i)
             {
                 const auto& note = pattern.notes[(size_t) i];
                 if (note.pitch < 0 || note.pitch > 127)
                     continue;
 
-                // Chance: a note that loses the roll is skipped for this pass.
+                // A lost Chance roll skips this pass.
                 if (note.startBeat >= win.beatStart && note.startBeat < win.beatEnd
                     && (note.chance >= 1.0f || chanceRandom.nextFloat() < note.chance))
                 {
@@ -491,13 +432,8 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                     events[(size_t) numEvents++] = { juce::jlimit (0, numSamples - 1, offset), true, note.pitch, note.velocity, i };
                 }
 
-                // A note ending exactly on (or past) the loop point wraps into
-                // the pattern's next pass, at phase (end - lengthBeats) rather
-                // than the raw, unwrapped end - comparing the raw value against
-                // window coordinates meant it was never matched by either
-                // window, so its note-off was silently dropped and the note
-                // hung until the next pattern edit's stuck-note cleanup rather
-                // than ending exactly when it should.
+                // Ends past the loop wrap into the next pass.
+                // else the note-off drops and notes hang.
                 const double noteEndRaw = note.startBeat + note.lengthBeats;
                 const double noteEnd = noteEndRaw >= lengthBeats ? noteEndRaw - lengthBeats : noteEndRaw;
 
@@ -511,16 +447,8 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     }
 
-    // Sort all raw candidates into true chronological order - the ONLY
-    // ordering the ownership walk below can safely trust. Candidate
-    // insertion order above follows pattern-index and window-split order,
-    // neither of which is chronological (see the collection loop's own
-    // DESIGN NOTE). At an equal offset, an off sorts before an on: this is
-    // what turns a same-instant end-then-restart (the "wraps onto its own
-    // start" case, or a stuck-note-cleanup off landing at the same offset as
-    // a fresh on) into a clean off-then-on rather than an aborted attack.
-    // Bounded (<= maxNotes*2 candidates - one on, one off, per note per
-    // block), stack-only, no allocation - §2.3.
+    // Sort chronologically, offs before ons at equal offsets.
+    // Bounded, stack only, no allocation.
     std::stable_sort (events.begin(), events.begin() + numEvents,
                        [] (const Event& a, const Event& b)
                        {
@@ -529,28 +457,9 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                            return (! a.noteOn) && b.noteOn;
                        });
 
-    // DESIGN NOTE, the ownership walk: a single left-to-right pass over the
-    // now-chronologically-sorted candidates, maintaining soundingNoteIndex
-    // as the one source of truth for "which note currently owns this pitch"
-    // and emitting the real output events directly - no second suppression
-    // pass, no deferred-clear bookkeeping, no per-note-index special-casing
-    // needed, because processing in true time order means ownership is
-    // always resolved in the same order the events will actually be heard:
-    //
-    //   - An on-candidate for note i, pitch p: if soundingNoteIndex[p] is
-    //     a DIFFERENT, still-open note j, that's a steal - emit j's off
-    //     FIRST (a hosted synth is never handed two note-ons for the same
-    //     pitch with no note-off between them; some retrigger cleanly on a
-    //     bare second note-on, but plenty - mono/legato patches especially -
-    //     instead glide or hang a stuck voice forever). Then emit i's own
-    //     on and set soundingNoteIndex[p] = i.
-    //   - An off-candidate for note i, pitch p: only emitted if
-    //     soundingNoteIndex[p] == i still - i.e. nothing has stolen this
-    //     pitch since i's own on. If something already did (this off is
-    //     simply stale - i's voice was already closed, by the steal above,
-    //     at the moment it was stolen), this off is silently skipped: not a
-    //     bug, since by walking in time order the steal is GUARANTEED to
-    //     have already run first if it chronologically preceded this off.
+    // DESIGN NOTE: one time-ordered walk owns each pitch.
+    // Stealing emits the old Off first.
+    // Stale offs of stolen notes are skipped.
     scratchOutput.clear();
     for (int i = 0; i < numEvents; ++i)
     {
@@ -559,10 +468,7 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         if (e.noteOn)
         {
             const int stolenIndex = soundingNoteIndex[(size_t) e.pitch];
-            // Any still-open voice is closed first, the note's own included:
-            // a note at least as long as the pattern never meets its own
-            // note-off before its next note-on, and skipping the off there
-            // stacked a second note-on (SequencerProcessor's same fix).
+            // Close any open voice, its own included.
             if (stolenIndex != -1)
                 scratchOutput.addEvent (juce::MidiMessage::noteOff (1, e.pitch), e.sampleOffset);
 

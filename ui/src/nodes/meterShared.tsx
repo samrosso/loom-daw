@@ -1,23 +1,6 @@
 /**
- * Shared dB-meter math/ballistics and gauge rendering — used by MixerNode's
- * per-input/per-output meter, MeterNode (the standalone "advanced" peak+RMS
- * node), and OutputNode's own embedded meter. Previously duplicated
- * privately inside MixerNode.tsx; centralized here once a second and third
- * consumer needed the exact same levelToDb/meterColor logic rather than
- * three copies slowly drifting apart — same "shared once a second view
- * needs the same math" precedent nodes/pianoRollShared.tsx already set for
- * PianoRollNode/PianoRollEditor.
- *
- * Bigger/clearer per-channel meters pass: MixerNode.tsx's old flat
- * single-color CompactDbMeter (RMS fill + a thin peak-hold tick, no
- * gradation, no clip indication) was retired in favor of ChannelDbMeter
- * below — bigger, an in-track -12/-6/-3/0dB gradation, RMS and Peak drawn
- * as two overlapping color fills in the same track rather than a fill plus
- * a bare tick, and a dedicated clip LED. It's a plain, self-contained
- * component (a ChannelSource in, nothing Mixer-specific) precisely so
- * any other node needing a per-channel strip can reuse it the same way
- * MixerNode does for both its per-input rows and its own master-output
- * meter — see that file.
+ * Shared dB meter math and gauges.
+ * Used by Mixer, Meter and Output nodes.
  */
 import { memo, useLayoutEffect, useRef } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -28,43 +11,24 @@ import { drawTextIn, glow, noGlow, tokenColor } from "@/live/overlay/slotStyle";
 import { Select } from "@/lib/Select";
 
 /**
- * Why the ballistics, peak-hold and slow-readout helpers below are plain
- * closures, and why the meters paint onto the live overlay.
+ * Why helpers are closures and meters paint on overlay.
  *
- * They used to be hooks that advanced their state during render, which meant
- * every meter re-rendered on every ~30Hz tick (step 1b removed that). The
- * meters then wrote transforms and text onto DOM refs, which stopped the
- * renders but not the cost: every moving bar and digit invalidated its node's
- * raster tile, and with 98 nodes the GPU process spent its whole frame
- * rasterizing them (step 2's measurements). Now a meter keeps only its static
- * markup (tracks, graduation, labels) in the DOM and registers a slot with the
- * live overlay (live/overlay/LiveOverlay.ts), which paints the fills, hold
- * marks, clip LEDs and readout digits on one canvas.
+ * Rendering per tick, even DOM writes, cost GPU rasterizing.
+ * So only static markup stays in the DOM.
+ * LiveOverlay.ts paints the moving parts on one canvas.
  *
- * Every one of these values is a pure function of the previous value and the
- * new reading. Each helper keeps that state in its own closure and only steps
- * when the reading it is given differs from the last one, which makes a
- * repeated draw (a pan frame, a prop change) idempotent instead of
- * double-stepping a filter.
+ * Each helper steps only when its reading changes.
+ * So repeated draws are idempotent.
  */
 
-// Lazily built once per component instance. useRef(makeState()) would
-// allocate a throwaway object on every render.
+// useRef(make()) would allocate on every render.
 export function useLazyRef<T extends object>(make: () => T): T {
   const ref = useRef<T | null>(null);
   if (ref.current === null) ref.current = make();
   return ref.current;
 }
-// -60..+3 dBFS is this app's own meter span. -60 is the conventional floor;
-// +3 is deliberately NOT the conventional 0dBFS ceiling — it matches
-// MixerProcessor::maxLevelDb, the Mixer's own Level fader headroom, so a
-// channel driven at full boost has room to visibly register above 0dB on
-// the bar instead of pinning to the exact same spot as unity. A signal can
-// still momentarily exceed even that (a plugin/gain stage clipping well
-// above 0dBFS is real, not hypothetical — see LevelEdge.tsx's own comment),
-// so the numeric dB readouts below are still left uncapped past the
-// ceiling; only the bar's own fill/gradation saturate at it, same as they
-// already did at the floor.
+// +3 matches MixerProcessor::maxLevelDb, giving boost headroom.
+// Readouts stay uncapped past the ceiling.
 export const METER_FLOOR_DB = -60;
 export const METER_CEILING_DB = 3;
 
@@ -72,15 +36,12 @@ export function levelToDb(level: number): number {
   return level > 0 ? 20 * Math.log10(level) : METER_FLOOR_DB;
 }
 
-// A raw dB reading, clamped to the meter's own displayable floor — every
-// caller below reads a level straight off the store (peak/rms, both
-// theoretically unbounded above the ceiling) and wants a paintable value,
-// not the literal dB number.
+// Clamps a raw reading to the floor.
 export function clampDb(db: number): number {
   return Math.max(METER_FLOOR_DB, db);
 }
 
-// Where a dB value falls along the meter's span, 0 (floor) to 1 (ceiling).
+// 0 floor to 1 ceiling.
 export function dbToPct(db: number): number {
   return Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / (METER_CEILING_DB - METER_FLOOR_DB)));
 }
@@ -91,21 +52,11 @@ export function meterColor(db: number): string {
   return tokenColor("emerald-400"); // normal: a status green, not the accent
 }
 
-// The graduation marks on AdvancedDbMeter's scale, ceiling-most first.
-// METER_CEILING_DB itself is deliberately NOT in this list: +3 and 0 are
-// only 3dB apart on a 63dB span, i.e. under 5% of the gauge's height —
-// roughly 6px at the default 120px, which is less than one line of label
-// text, so labelling both guaranteed they overlapped into an unreadable
-// glyph pile at the top no matter how the two were anchored. The ceiling is
-// instead conveyed by the gauge's own physical top edge, and 0dB — the mark
-// that actually matters to read — gets the top of the ladder to itself.
+// Scale marks, top first.
+// +3 is omitted: it would overlap the 0 label.
 export const METER_GRADUATION_DB = [0, -6, -12, -18, -24, -30, -36, -48, -60];
 
-// Source/Graph/GraphTypes.h's kMeterScaleParamId — stepped index 0..3, in
-// this exact order. Labels live here (frontend-only), not backend — the
-// backend only ever carries the numeric index, same convention every other
-// labeled stepped param in this codebase uses. Index 0 stays "-60" (the
-// param default) so an existing project's saved index 0 is unaffected.
+// kMeterScaleParamId order. Index 0 stays "-60".
 export const SCALE_OPTIONS = ["-60", "-90", "-48", "-36"] as const;
 export type MeterScale = (typeof SCALE_OPTIONS)[number];
 
@@ -113,14 +64,8 @@ export function scaleFromIndex(index: number): MeterScale {
   return SCALE_OPTIONS[Math.round(index)] ?? SCALE_OPTIONS[0];
 }
 
-// Every "-N" scale changes the floor and graduation ladder only — the
-// ceiling always stays at METER_CEILING_DB. -90 zooms the ladder out (more
-// dB shown); -48 and -36 zoom it in on the top of the range (fewer dB, more
-// resolution near 0dBFS, extra 3dB marks up top where they matter).
-// Built once at module scope rather than per call. scaleConfig runs on every
-// render of every meter, and a fresh object (and especially a fresh
-// graduationDb array) each time would defeat DbGraduation's memo below — the
-// ladder would be rebuilt on every render to draw the identical twelve labels.
+// Scales change floor and ladder only.
+// Module scope keeps graduationDb stable for memo.
 const SCALE_CONFIGS: Record<MeterScale, { floorDb: number; ceilingDb: number; graduationDb: number[] }> = {
   "-90": {
     floorDb: -90,
@@ -145,11 +90,8 @@ export function scaleConfig(scale: MeterScale): { floorDb: number; ceilingDb: nu
   return SCALE_CONFIGS[scale] ?? SCALE_CONFIGS["-60"];
 }
 
-// Source/Graph/GraphTypes.h's kMeterBallisticsParamId — stepped index 0..2.
-// Reshapes the PEAK gauge only (RMS keeps its own fixed ~300ms EMA in every
-// mode — see the design spec's own "Ballistics reshapes the peak gauge
-// only" paragraph). Purely frontend: all three modes are re-shapings of a
-// value the backend already publishes at 30Hz, no backend support needed.
+// kMeterBallisticsParamId order.
+// Reshapes only the peak gauge, frontend only.
 export const BALLISTICS_OPTIONS = ["Digital", "VU", "PPM"] as const;
 export type MeterBallistics = (typeof BALLISTICS_OPTIONS)[number];
 
@@ -157,12 +99,7 @@ export function ballisticsFromIndex(index: number): MeterBallistics {
   return BALLISTICS_OPTIONS[Math.round(index)] ?? BALLISTICS_OPTIONS[0];
 }
 
-// Source/Graph/GraphTypes.h's kMeterScopeQualityParamId/
-// kMeterSpectrumQualityParamId - both the same stepped index 0..1, Low/
-// High, sharing this one Low/High vocabulary rather than each declaring its
-// own duplicate pair (unlike Scale/Ballistics/SpectrumSlope above, which
-// are each meaningfully different lists).
-// Source/Graph/GraphTypes.h's kMeterChannelModeParamId, stepped 0..1.
+// kMeterChannelModeParamId, stepped 0..1.
 export const CHANNEL_MODE_OPTIONS = ["Stereo", "Mid/Side"] as const;
 export type MeterChannelMode = (typeof CHANNEL_MODE_OPTIONS)[number];
 
@@ -177,15 +114,8 @@ export function qualityFromIndex(index: number): MeterQuality {
   return QUALITY_OPTIONS[Math.round(index)] ?? QUALITY_OPTIONS[0];
 }
 
-// Peak-hold: snaps up instantly to a new, higher peak; holds there for
-// `holdMs`; then falls at `fallDbPerSec` until the next peak or the floor.
-// A frontend-only embellishment layered on top of the backend's own peak
-// ballistics (LevelTapProcessor's ~300ms release) — that release already
-// makes the underlying peak *value* feel alive, but a real console/plugin
-// meter also shows a thin held marker that lingers noticeably longer than
-// the bar itself, so a brief transient stays legible instead of flashing by
-// in a single frame. Driven entirely by the ~30Hz meter tick: it steps only
-// when the dB it is given changes.
+// Peak hold: snaps up, holds, then falls.
+// Keeps brief transients legible. Steps on change only.
 export function createPeakHold(holdMs = 1200, fallDbPerSec = 30): (db: number) => number {
   const s = { lastDb: Number.NaN, held: Number.NaN, heldAt: 0, at: 0 };
 
@@ -212,13 +142,8 @@ export function createPeakHold(holdMs = 1200, fallDbPerSec = 30): (db: number) =
   };
 }
 
-// Slows a numeric readout down to something legible. The gauges stay live at
-// the ~30Hz push rate, but the digits below them change at most every
-// `intervalMs` (~4x/sec by default) — fast enough to feel live, slow enough
-// to actually read. mode "max" reports the loudest value seen during each
-// interval (so a transient between two emits is still caught); mode "latest"
-// just samples the value at the emit. Steps only when the dB it is given
-// changes, no timer of its own.
+// Slows digits to about 4 updates a second.
+// "max" catches transients; "latest" samples.
 export function createSlowReadout(mode: "max" | "latest", intervalMs = 250): (db: number) => number {
   const s = { lastDb: Number.NaN, accum: Number.NaN, shown: Number.NaN, lastEmit: 0 };
 
@@ -243,12 +168,11 @@ export function createSlowReadout(mode: "max" | "latest", intervalMs = 250): (db
   };
 }
 
-/** What a live meter draws, read straight off the live store each frame. */
+/** Values a live meter draws each frame. */
 export interface LevelReading {
   peakLeft: number;
   peakRight: number;
-  // The gauge level after Ballistics, when the source computes one (the
-  // Meter node's MeterProcessor). Without it the gauge shows the peak.
+  // Post-ballistics gauge level; else the peak shows.
   levelLeft?: number;
   levelRight?: number;
   rmsLeft: number;
@@ -259,10 +183,8 @@ export interface LevelReading {
 }
 
 /**
- * Where a meter's readings come from: the live keys to watch, and a function
- * that fills `out` with the current values. Built by the node that owns the
- * meter, so the meter itself stays source-agnostic. Cheap to rebuild every
- * render: only the content of `subs` decides what is subscribed.
+ * Live keys to watch, plus a reader.
+ * Cheap to rebuild: only `subs` content matters.
  */
 export interface LevelSource {
   subs: readonly LiveSource[];
@@ -288,7 +210,7 @@ export function meterNodeSource(nodeId: number): LevelSource {
   };
 }
 
-/** The level tap on one edge (the Output node's meter), keyed by edge id. */
+/** One edge tap, for the Output meter. */
 export function edgeLevelSource(edgeId: number | undefined): LevelSource {
   const subs: LiveSource[] =
     edgeId === undefined
@@ -327,7 +249,7 @@ export interface ChannelSource {
   read(out: ChannelReading): void;
 }
 
-/** The peak and RMS level taps on one edge (Mixer strips, BandSplitter bands). */
+/** One edge tap, for Mixer and BandSplitter. */
 export function edgeChannelSource(edgeId: number | undefined): ChannelSource {
   return {
     subs:
@@ -344,7 +266,7 @@ export function edgeChannelSource(edgeId: number | undefined): ChannelSource {
   };
 }
 
-/** The peakLevel/rmsLevel fields of a recorder, resampler or hardware input's live state. */
+/** Peak/RMS from a node live state. */
 export function nodeStateChannelSource(
   channel: "recorderStates" | "resamplerStates" | "hardwareInputStates",
   nodeId: number,
@@ -358,53 +280,27 @@ export function nodeStateChannelSource(
     },
   };
 }
-// The dB points drawn as vertical gradation lines directly inside a
-// ChannelDbMeter's own track — a different, sparser set than
-// METER_GRADUATION_DB's fuller text-label ladder above (AdvancedDbMeter's
-// own separate label column): these are meant as quick in-track reference
-// lines on a much smaller per-channel strip, not a full scale, so only a
-// couple of points are drawn. 0dB is drawn brighter/thicker than the others
-// so it still reads as the nominal/unity reference even though it's no
-// longer the track's own physical right edge — METER_CEILING_DB is.
+// Sparse in-track lines. 0dB is brighter as unity.
 const CHANNEL_METER_GRADUATION_DB = [-12, 0];
 
 /**
- * The bigger, clearer per-channel meter — see this file's own top comment.
- * RMS (a musical, less flickery reading than raw peak) fills the track in
- * its own threshold-colored fill; Peak overlays a second, fixed-color
- * translucent fill on top, reaching further right whenever the signal has
- * any transient headroom above its own RMS average (which is almost
- * always) — that's what makes the two readings visually distinct "two
- * colors overlapping" rather than one fill at two different brightnesses.
- * A thin bright peak-hold tick (see createPeakHold) rides on top of both.
- * The clip LED lights on the SAME held-peak value the tick uses, not the
- * instantaneous peak, so a brief single-block overshoot still stays
- * legible for a moment instead of flashing on for one frame. The track
- * itself has no LED sharing its row (unlike the older CompactDbMeter this
- * replaced), so it spans the FULL width of the component; the LED instead
- * sits in a second row below the track, to the left of the held-peak dB
- * readout it corresponds to, both left-aligned under the track's own left
- * edge — a clip indicator reads naturally right next to the number it's
- * flagging, and left-aligning (rather than centering) keeps that pairing
- * anchored to a fixed spot instead of drifting with the text's own width.
- *
- * The DOM is only the track box, the LED's box and the readout's box. The
- * fills, the in-track graduation lines (which sit ABOVE the fills, so they
- * are painted with them), the hold tick, the LED and the digits are one
- * overlay slot.
+ * Per-channel meter: RMS fill, Peak overlay, hold tick.
+ * The clip LED follows held peak, so overshoots show.
+ * Everything moving is one overlay slot.
  */
 export function ChannelDbMeter({
   source,
   gain = 1,
   disabledTitle,
+  markerDb,
   className = "",
 }: {
   source: ChannelSource;
-  // Linear gain applied to the raw reading before it is drawn (Mixer strips
-  // scale the pre-fader edge tap by the channel's own Level and Mute).
+  // Mixer scales the pre-fader tap by Level/Mute.
   gain?: number;
-  // Set (to e.g. "No input connected") when there's no live edge to read —
-  // shown as the tooltip in place of the live dB readout.
+  // Set-level tick, taller than the hold tick.
+  markerDb?: number;
+  // Tooltip when there is no live edge.
   disabledTitle?: string;
   className?: string;
 }) {
@@ -434,8 +330,7 @@ export function ChannelDbMeter({
       s.heldDb = heldPeakDb;
 
       if (track.w > 0) {
-        // No clip: the DOM track clipped these to its box (and 0.8px corners), so the
-        // lines that run past the right edge are cut to it here by hand.
+        // Lines are clipped to the track by hand.
         const right = track.x + track.w;
         ctx.fillStyle = meterColor(rmsDb);
         ctx.fillRect(track.x, track.y, track.w * dbToPct(rmsDb), track.h);
@@ -449,6 +344,10 @@ export function ChannelDbMeter({
         }
         ctx.fillStyle = tokenColor("neutral-50");
         ctx.fillRect(Math.max(track.x, track.x + dbToPct(heldPeakDb) * track.w - 1), track.y, 1, track.h);
+        if (markerDb !== undefined) {
+          ctx.fillStyle = tokenColor("neutral-300");
+          ctx.fillRect(Math.max(track.x, track.x + dbToPct(markerDb) * track.w - 1), track.y - 2, 1, track.h + 4);
+        }
       }
 
       if (led.w > 0) {
@@ -480,14 +379,12 @@ export function ChannelDbMeter({
     },
     debug: () => ({ peakDb: s.peakDb, rmsDb: s.rmsDb, heldDb: s.heldDb }),
   });
-  // The reading itself arrives through the live subscription; a changed gain
-  // needs the same draw once, right away.
+  // A changed gain needs an immediate redraw.
   useLayoutEffect(() => {
     invalidate();
-  }, [gain, invalidate]);
+  }, [gain, markerDb, invalidate]);
 
-  // The tooltip shows the live reading, written once when the pointer arrives
-  // rather than on every tick (a title write per tick would be a DOM mutation).
+  // Written on hover, avoiding per-tick DOM writes.
   const refreshTitle = (el: HTMLDivElement) => {
     source.read(s.reading);
     const peakDb = clampDb(levelToDb(s.reading.peak * gain));
@@ -510,19 +407,8 @@ export function ChannelDbMeter({
     </div>
   );
 }
-// The draggable Target reference line (kMeterTargetParamId) — a horizontal
-// marker inside the gauge column, vertical-drag-to-adjust like every other
-// value-drag gesture in this app (Knob.tsx's own vertical-drag convention),
-// but a direct 1:1 position mapping (drag position IS the target dB), not a
-// relative delta — dragging a physical line on a physical scale is a
-// position gesture, not a rate gesture.
-//
-// Two elements: a full-height, click-through layer that exists only as the
-// coordinate reference the drag math measures against, and a thin ~12px
-// handle band straddling the line that is the sole thing taking pointer
-// events. The old version made the whole gauge area an ns-resize hitbox and
-// drew the line as a bold full-width dash; this keeps the gesture local to
-// the line and renders it as a 1px rule with a small dB tag at the left.
+// Draggable Target line: position maps directly to dB.
+// Only the thin handle band takes pointer events.
 function TargetLine({
   db,
   floorDb,
@@ -571,8 +457,7 @@ function TargetLine({
           draggingRef.current = false;
           onCommit(dbFromClientY(e.clientY));
         }}
-        // A cancelled drag still commits where it last was, so the live
-        // value it previewed is not left out of undo and save.
+        // Cancel still commits, or the preview escapes undo.
         onPointerCancel={() => {
           if (!draggingRef.current) return;
           draggingRef.current = false;
@@ -587,26 +472,12 @@ function TargetLine({
 
 const GRADUATION_WIDTH_PX = 26;
 
-// Two overlapping fills in one gauge column: RMS (threshold-colored, the
-// musical reading) underneath, Peak (a fixed translucent overlay) on top —
-// the same "two colors overlapping, not one fill at two brightnesses"
-// pattern ChannelDbMeter already established, just per-channel here instead
-// of collapsed to one worst-channel figure. A bright peak-hold tick rides on
-// top of both, same createPeakHold this file already exports.
-//
-// Width is CSS-driven (.advanced-db-meter__gauge, styles/nodes.css), not a
-// fixed inline pixel value like the old GAUGE_WIDTH_PX constant here used to
-// be — that fixed width was the bug: the two bars stayed a constant 18px
-// wide and simply sat centered in whatever extra space a resized node's
-// gauges area had, instead of the bars themselves growing with the node.
+// RMS fill, Peak overlay and hold tick.
+// Width is CSS-driven so bars grow with the node.
 const GaugeBar = memo(function GaugeBar({ gaugeRef }: { gaugeRef: React.Ref<HTMLDivElement> }) {
   return <div ref={gaugeRef} className="advanced-db-meter__gauge" />;
 });
-// Memoized: its three props only ever change when the user picks a different
-// Scale, so a re-render of the meter (a callback prop changing, say) does not
-// rebuild and re-reconcile a dozen label/tick pairs to produce the exact same
-// ladder. scaleConfig above returns a stable object per scale precisely so
-// this comparison can succeed.
+// Memoized; scaleConfig returns stable objects.
 const DbGraduation = memo(function DbGraduation({
   floorDb,
   ceilingDb,
@@ -640,23 +511,11 @@ const DbGraduation = memo(function DbGraduation({
   );
 });
 
-// The "advanced" meter — now L/R split (see this file's own top comment for
-// why: today's RMS/Peak split becomes L/R, each carrying RMS as a fill with
-// Peak overlaid, which is the console-standard layout and strictly more
-// informative than a merged worst-channel figure). Source-agnostic: takes a
-// LevelSource in, no knowledge of whether the caller is MeterNode.tsx
-// (the MeterProcessor's own reading) or OutputNode.tsx (the level tap on the
-// edge feeding it) — see the design spec's own "Data flow" diagram.
-//
-// The gauges and footer digits are drawn imperatively (see this file's top
-// comment): the component renders once and again only when scale, ballistics,
-// target or a callback changes.
+// L/R meter, source-agnostic via LevelSource.
+// Re-renders only on settings or callback changes.
 /**
- * The Level view's running state: peak holds, slow readouts, the
- * max-peak latch and the clip baseline. A plain object so it can outlive the
- * view: the Meter node keeps one per node in its session (meter/meterSession.ts)
- * and steps it on every push, so a tab switch no longer wipes max and clip.
- * The Output node, which has no session, keeps its own per component.
+ * Level view state: holds, readouts, latch, clip baseline.
+ * Outlives the view in the Meter node's session.
  */
 export function createAdvancedMeterState() {
   return {
@@ -679,35 +538,28 @@ export function createAdvancedMeterState() {
       createSlowReadout("max"),
       createSlowReadout("max"),
     ],
-    // Max-peak latch: frontend-only, safe because peak release is ~300ms
-    // (spans ~9 frames at 30Hz), so a transient can't slip between two
-    // pushes — see the design spec's own "max-peak latch" paragraph.
+    // Safe: ~300ms release spans several pushes.
     maxPeakDb: -Infinity,
     peakForLatch: -Infinity,
-    // Clip count is the pushed monotonic counter minus a baseline latched at
-    // the first reading — the reset button needs no bridge call. Clamped at 0
-    // in case the backend counter is ever reset independently (e.g. an audio
-    // device reconfigure) while a baseline from before that reset is latched.
+    // Counter minus a baseline; reset needs no bridge.
+    // Clamped in case the backend counter resets.
     clipBaseline: null as number | null,
-    // The latest stepped state: levels for the gauges, strings for the digits.
+    // Latest levels and digit strings.
     cur: { peakLeftDb: METER_FLOOR_DB, peakRightDb: METER_FLOOR_DB, rmsLeftDb: METER_FLOOR_DB, rmsRightDb: METER_FLOOR_DB, heldLeftDb: METER_FLOOR_DB, heldRightDb: METER_FLOOR_DB },
     text: [] as string[],
-    // What the last step showed, for the debug API.
+    // For the debug API.
     lastDraw: { peakLeftDb: METER_FLOOR_DB, rmsLeftDb: METER_FLOOR_DB, footer0: "" },
   };
 }
 export type AdvancedMeterState = ReturnType<typeof createAdvancedMeterState>;
 
-// Reads the source and advances every filter, hold and latch to it. Both slots
-// below call it, and it is idempotent: each helper steps only when the reading it
-// is given has changed, so whichever slot runs first does the work.
+// Advances filters and holds. Idempotent per reading.
 export function stepAdvancedMeter(s: AdvancedMeterState, source: LevelSource): void {
   const r = s.reading;
   source.read(r);
   const rawPeakLeftDb = clampDb(levelToDb(r.peakLeft));
   const rawPeakRightDb = clampDb(levelToDb(r.peakRight));
-  // The gauge: the source's ballistic level (MeterProcessor integrates VU
-  // and PPM per sample), else the peak itself.
+  // Source's ballistic level, else peak.
   const peakLeftDb = r.levelLeft === undefined ? rawPeakLeftDb : clampDb(levelToDb(r.levelLeft));
   const peakRightDb = r.levelRight === undefined ? rawPeakRightDb : clampDb(levelToDb(r.levelRight));
   const rmsLeftDb = clampDb(levelToDb(r.rmsLeft));
@@ -721,9 +573,8 @@ export function stepAdvancedMeter(s: AdvancedMeterState, source: LevelSource): v
   if (s.peakForLatch > s.maxPeakDb) s.maxPeakDb = s.peakForLatch;
   s.clipBaseline ??= r.clipCount;
 
-  // Peak and true peak report each interval's max so a transient still shows;
-  // rms samples the latest. The PEAK digits are the sample peak, whatever
-  // the gauge's ballistics.
+  // Peak and true peak show interval max.
+  // PEAK digits ignore gauge ballistics.
   s.text = [
     s.shown[0](rawPeakLeftDb).toFixed(1),
     s.shown[1](rawPeakRightDb).toFixed(1),
@@ -738,7 +589,7 @@ export function stepAdvancedMeter(s: AdvancedMeterState, source: LevelSource): v
   s.lastDraw = { peakLeftDb, rmsLeftDb, footer0: s.text[0] };
 }
 
-/** The reset button: max restarts from the current peak, clip from the current count. */
+/** Restarts max and clip from current values. */
 export function resetAdvancedMeterPeakAndClip(s: AdvancedMeterState): void {
   s.maxPeakDb = s.peakForLatch;
   s.clipBaseline = s.reading.clipCount;
@@ -761,24 +612,22 @@ export function AdvancedDbMeter({
 }: {
   source: LevelSource;
   scale: MeterScale;
-  // Only shown in its select: the gauge's ballistics come from the source.
+  // Only shown in its select.
   ballistics?: MeterBallistics;
-  // Optional: the draggable Target reference line is a Meter-node feature.
-  // OutputNode.tsx omits all three, so no line renders there at all.
+  // Meter node only: draggable Target line.
   targetDb?: number;
-  // Optional: the Scale/Ballistics selects render only when both are given.
+  // Selects render only with both callbacks.
   onScaleChange?: (scale: MeterScale) => void;
   onBallisticsChange?: (ballistics: MeterBallistics) => void;
   onTargetChange?: (db: number) => void;
   onTargetCommit?: (db: number) => void;
-  // Compact drops the peak/rms/true readout rows, keeping only MAX and CLIP.
+  // Keeps only MAX and CLIP.
   compact?: boolean;
-  // Running state kept outside the component (the Meter node's session).
-  // Omitted: the component keeps its own, lost on unmount.
+  // External state; otherwise lost on unmount.
   state?: AdvancedMeterState;
-  // The gauges' names: L/R, or M/S when the source meters Mid/Side.
+  // L/R or M/S.
   channelLabels?: readonly [string, string];
-  // The Meter's Channels select (Stereo or Mid/Side), shown when given.
+  // Channels select, shown when given.
   channelMode?: MeterChannelMode;
   onChannelModeChange?: (mode: MeterChannelMode) => void;
 }) {
@@ -792,24 +641,22 @@ export function AdvancedDbMeter({
 
   const own = useLazyRef(createAdvancedMeterState);
   const s = state ?? own;
-  // What this mount last painted. Per mount, not in the shared state: a
-  // remounted view must paint its digits once even if they did not change.
+  // Per mount: remounts must paint digits once.
   const drawn = useLazyRef(() => ({ text: "" }));
   const step = () => stepAdvancedMeter(s, source);
 
-  // The gauges and the Target rule change at the push rate.
+  // Gauges and Target change at push rate.
   const { invalidate: invalidateGauges } = useLiveSlot({
     kind: "meter.advanced",
     sources: source.subs,
-    // Both gauges, then the gauges' own area (the Target rule spans it).
+    // Gauges plus their area, for the Target.
     parts: () => [leftGauge.current, rightGauge.current, gaugesRef.current],
     draw(ctx, parts) {
       step();
       const c = s.cur;
       const pct = (db: number) => (ceilingDb > floorDb ? Math.min(1, Math.max(0, (db - floorDb) / (ceilingDb - floorDb))) : 0);
       const peakFill = tokenColor("sky-300", 0.35);
-      // No clip: every fill stays inside its gauge's box (the DOM's 0.8px corner
-      // rounding is dropped, as it costs a clip path per gauge per frame).
+      // No clip paths: they cost per frame.
       const drawGauge = (g: PartRect, rmsDb: number, peakDb: number, heldPeakDb: number) => {
         if (g.w <= 0) return;
         const rmsH = g.h * pct(rmsDb);
@@ -818,15 +665,14 @@ export function AdvancedDbMeter({
         const peakH = g.h * pct(peakDb);
         ctx.fillStyle = peakFill;
         ctx.fillRect(g.x, g.y + g.h - peakH, g.w, peakH);
-        // The 2px hold mark rides its own height above the gauge's bottom.
+        // 2px hold mark.
         ctx.fillStyle = "rgb(255 255 255 / 0.9)";
         ctx.fillRect(g.x, g.y + g.h - g.h * pct(heldPeakDb) - 2, g.w, 2);
       };
       drawGauge(parts[0], c.rmsLeftDb, c.peakLeftDb, c.heldLeftDb);
       drawGauge(parts[1], c.rmsRightDb, c.peakRightDb, c.heldRightDb);
 
-      // The Target line crosses the gauges, so it has to be painted after the
-      // fills it sits above in the DOM.
+      // Target paints after the fills it crosses.
       const area = parts[2];
       if (targetDb !== undefined && area.w > 0) {
         ctx.fillStyle = tokenColor("amber-400", 0.5);
@@ -835,13 +681,11 @@ export function AdvancedDbMeter({
     },
     debug: () => s.lastDraw,
   });
-  // The eight footer readouts change a few times a second (the slow readouts hold
-  // for 250ms) while the source ticks at 30Hz, so this slot only redraws when a
-  // string actually differs: the digits are the most expensive thing on the meter.
+  // Digits redraw only on string change; costliest part.
   const { invalidate: invalidateDigits } = useLiveSlot({
     kind: "meter.advanced.digits",
     sources: source.subs,
-    // Compact mode never mounts readouts 0-5; their holes must read as null.
+    // Compact never mounts 0-5; holes read null.
     parts: () => Array.from({ length: 8 }, (_, i) => footerRefs.current[i] ?? null),
     shouldDraw() {
       step();
@@ -858,7 +702,7 @@ export function AdvancedDbMeter({
     invalidateGauges();
     invalidateDigits();
   };
-  // A new scale, ballistics mode or Target changes how the same reading is drawn.
+  // Settings changes redraw the same reading.
   useLayoutEffect(() => {
     invalidateGauges();
     invalidateDigits();

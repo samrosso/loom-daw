@@ -1,25 +1,10 @@
-// A tiny, real CLAP plugin used to exercise Source/PluginHosting/
-// ClapPluginFormat.cpp end to end, M7 (§2.2/§7), the CLAP counterpart to
-// TestFixtures/LoomTestPlugin's VST3 fixture.
+// CLAP hosting fixture.
 //
-// DESIGN NOTE: deliberately has *no* JUCE dependency, unlike LoomTestPlugin
-// (a real juce_audio_plugin_client build). JUCE doesn't author CLAP plugins
-// at all (see ClapPluginFormat.h's DESIGN NOTE on the §2.2 decision), so
-// there's no "JUCE CLAP client" to build against, and hosting a plugin built
-// entirely from the raw C ABI is a stronger proof that ClapPluginFormat
-// actually speaks the CLAP protocol correctly, rather than a JUCE host
-// happening to agree with a JUCE-authored plugin about shared assumptions
-// neither side had to state.
+// DESIGN NOTE: no JUCE on purpose.
+// The raw C ABI proves the host speaks CLAP.
 //
-// One "level" parameter (0..1, default 0.5), stereo passthrough with gain
-// applied, and a minimal real win32 child-window GUI (a solid-colour
-// rectangle, no interactive control): enough to exercise the full
-// create/set_parent/show/hide/destroy round trip ClapPluginEditor drives,
-// without needing this fixture to also implement CLAP's host-facing
-// request_flush/param-flush round trip. ClapHostingTests.cpp instead drives
-// parameter changes the same way PluginHostingTests.cpp's VST3 test does:
-// calling setValueNotifyingHost() directly on the hosted parameter object,
-// standing in for "the plugin's own GUI changed something".
+// One "level" gain parameter and a minimal win32 GUI.
+// Tests change parameters host-side.
 
 #include <clap/clap.h>
 
@@ -52,8 +37,7 @@ namespace
         const clap_host_t* host = nullptr;
         double sampleRate = 44100.0;
         float level = 0.5f;
-        // State only, no parameter: lets a test tell a full state restore
-        // apart from one that only reapplies parameter values.
+        // State only, to tell full restores apart.
         float extra = 0.0f;
         uint32_t guiWidth = 300, guiHeight = 120;
        #if defined(_WIN32)
@@ -185,8 +169,7 @@ namespace
     };
 
     //======================================================================
-    // clap_plugin_gui: embedded win32 only, matching ClapPluginEditor's
-    // only supported mode (see its DESIGN NOTE).
+    // clap_plugin_gui: embedded win32 only.
     bool CLAP_ABI guiIsApiSupported (const clap_plugin_t*, const char* api, bool isFloating)
     {
        #if defined(_WIN32)
@@ -263,10 +246,7 @@ namespace
             wc.lpfnWndProc = &guiWndProc;
             wc.hInstance = GetModuleHandleW (nullptr);
             wc.lpszClassName = L"LoomClapTestPluginGui";
-            // IDC_ARROW expands via MAKEINTRESOURCE, which is ANSI unless
-            // UNICODE is defined for this TU (it isn't; every other win32
-            // call here uses an explicit W suffix). MAKEINTRESOURCEW
-            // sidesteps the mismatch without needing that global define.
+            // MAKEINTRESOURCE is ANSI without UNICODE. Use the W one.
             wc.hCursor = LoadCursorW (nullptr, MAKEINTRESOURCEW (32512));
             RegisterClassW (&wc);
             classRegistered = true;
@@ -289,9 +269,7 @@ namespace
         if (data->guiWindow != nullptr)
             ShowWindow (data->guiWindow, SW_SHOW);
 
-        // Stands in for a plugin's own zoom control: once shown, it asks
-        // the host for a bigger window (clap_host_gui::request_resize), so
-        // ClapHostingTests can check the host follows.
+        // Fakes a zoom control by requesting a bigger window.
         if (data->host != nullptr && data->guiWidth == 300)
             if (const auto* hostGui = static_cast<const clap_host_gui_t*> (data->host->get_extension (data->host, CLAP_EXT_GUI)))
                 if (hostGui->request_resize (data->host, 600, 400))
@@ -328,13 +306,8 @@ namespace
     };
 
     //======================================================================
-    // clap_plugin_state, M8 (§7): a real (if minimal) implementation, not a
-    // stub, so ClapHostingTests.cpp's persistence test proves
-    // ClapPluginInstance::getStateInformation/setStateInformation actually
-    // round-trip through this extension rather than a shortcut only the test
-    // fixture takes. Just the one "level" float; loops against the stream's
-    // reported byte count per call rather than assuming one call moves
-    // everything, per stream.h's documented contract.
+    // clap_plugin_state: a real round trip.
+    // Streams may move partial data, so loop.
     bool CLAP_ABI stateSave (const clap_plugin_t* plugin, const clap_ostream_t* stream)
     {
         const auto* data = static_cast<PluginData*> (plugin->plugin_data);
@@ -366,8 +339,7 @@ namespace
             bytesRead += static_cast<uint64_t> (n);
         }
 
-        // `extra` is optional, so a 4-byte state from before it existed
-        // still loads.
+        // Optional, so 4-byte states still load.
         float extra = 0.0f;
         auto* extraBytes = reinterpret_cast<char*> (&extra);
         uint64_t extraRead = 0;
@@ -388,14 +360,7 @@ namespace
     const clap_plugin_state_t stateExtension = { &stateSave, &stateLoad };
 
     //======================================================================
-    // clap_plugin_latency (latency-compensation pass): a fixed, nonzero
-    // value so ClapHostingTests.cpp/PluginSandboxTests.cpp can prove
-    // ClapPluginFormat.cpp/the sandbox IPC path both actually relay a real
-    // plugin's reported latency into getLatencySamples(), rather than a
-    // hypothetical that works only because nothing ever reports nonzero. Not
-    // tied to sampleRate or anything else; clap/ext/latency.h's doc comment
-    // says latency may only change during activate(), which this fixture
-    // never does.
+    // clap_plugin_latency: fixed and nonzero, so relays are testable.
     uint32_t CLAP_ABI latencyGet (const clap_plugin_t*) { return 256; }
 
     const clap_plugin_latency_t latencyExtension = { &latencyGet };

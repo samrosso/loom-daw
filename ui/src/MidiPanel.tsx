@@ -1,26 +1,9 @@
 /**
- * MidiPane — the dock's MIDI mapping tab (M-MIDI.7, dock/BottomDock.tsx),
- * shown by TransportBar.tsx's MidiPanelButton or the dock's own tab.
- * Lists every captured MidiMapping with per-row depth editing (reuses
- * DeviceNode.tsx's MidiMappingAmountRow — same amber knob the param's own
- * popover already shows) for a continuous target, or a takeover-mode
- * selector plus a "Rel" relative-encoder toggle (CC only, M-MIDI.9) and a
- * "Mom" momentary/pad toggle (note only, M-MIDI.10) — MidiTakeoverControls —
- * for a stepped/boolean one — the two are mutually exclusive per row, same
- * isStepped() gate that already chose between them pre-M-MIDI.9.
- * Also a "Relearn" button (rebinds source, keeps target/depth), and a "✕"
- * remove button, plus a "+ Learn new mapping" picker that starts a fresh
- * capture against any node's param without having to find and right-click
- * the right knob on canvas. M-MIDI.11: a capture/relearn that collides with
- * an existing mapping's source is BLOCKED by the backend rather than
- * completed — this panel is the one place that surfaces why (a small red
- * "Learn blocked" line, driven by midiLearnState.conflictMappingId).
- *
- * Device selection deliberately stays in Settings > MIDI, not duplicated
- * here — this panel is entirely about the mapping list.
- *
- * "+ Learn" sits in the dock header like every tab's tools; the table
- * scrolls in the body at whatever height the dock has.
+ * Dock tab listing MIDI mappings.
+ * Continuous targets get a depth knob.
+ * Stepped targets get takeover, "Rel" and "Mom".
+ * The backend blocks colliding captures. This panel says why.
+ * Device selection stays in Settings > MIDI.
  */
 import { useEffect, useMemo, useState } from "react";
 import { useGraphStore, useNodesIgnoringPosition } from "@/store";
@@ -30,7 +13,7 @@ import { SearchableSelect } from "@/lib/SearchableSelect";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { DockHeader } from "@/dock/dockSlots";
 import { SWITCH_STOP_PORT_ID } from "@/nodes/midiSwitchShared";
-import type { MidiMapping, MidiMappingMessageType, MidiTakeoverMode, NodeKind } from "@/types";
+import type { MidiMapping, MidiMappingMessageType, MidiMappingTargetKind, MidiTakeoverMode, NodeKind } from "@/types";
 import { Select } from "@/lib/Select";
 
 const MESSAGE_TYPE_LABELS: Record<MidiMappingMessageType, string> = {
@@ -46,18 +29,9 @@ const TAKEOVER_MODE_LABELS: Record<MidiTakeoverMode, string> = {
   scale: "Scale",
 };
 
-// M-MIDI.9/M-MIDI.10: the stepped/boolean-target counterpart to
-// MidiMappingAmountRow below — a continuous target's depth knob has nothing
-// to reconcile (M-MIDI.5's additive-modulation path never jumps), so
-// takeover mode only ever applies here. `relative`/`momentary` each hide the
-// mode selector outright rather than disabling it — neither has an absolute
-// position to reconcile, so a mode choice would be dead UI, not just an
-// inert one (see MidiMapping.relative/.momentary's own comments). The "Rel"
-// toggle only ever shows for a CC mapping (relative encoding is a CC-only
-// hardware concept); "Mom" only ever shows for a noteOn/noteOff mapping
-// (momentary/pad control is a note-only concept) — the two toggles are
-// already mutually exclusive per row for that reason, no need to also hide
-// one when the other is set.
+// Takeover controls for stepped targets.
+// `relative` and `momentary` hide the mode selector.
+// "Rel" is CC only, "Mom" note only.
 function MidiTakeoverControls({
   mappingId,
   relative,
@@ -114,10 +88,7 @@ function MidiTakeoverControls({
   );
 }
 
-// LABELS only covers PALETTE_KINDS (draggable palette entries) — a mapping
-// can target a Group/GroupInput/GroupOutput's own exposed param too, none
-// of which have a palette entry, so this falls back to the raw kind string
-// rather than widening LABELS itself for a display-only concern.
+// Falls back to raw kind for non-palette kinds.
 function nodeKindLabel(kind: NodeKind): string {
   return (LABELS as Record<string, string>)[kind] ?? kind;
 }
@@ -138,9 +109,7 @@ export function MidiPane() {
     void fetchMidiMappings();
   }, [fetchMidiMappings]);
 
-  // Every node's every param, flattened into one searchable list — lets
-  // "Learn new mapping" target any knob without leaving the panel to find
-  // and right-click it on canvas.
+  // Every param flattened into one searchable list.
   const targetOptions = useMemo(
     () =>
       nodes.flatMap((n) =>
@@ -159,32 +128,35 @@ export function MidiPane() {
     return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${param?.name ?? "?"}`;
   }
 
-  // Post-M-MIDI.11 addition: targetLabel's port-based analogue — looks up a
-  // port instead of a param. Shared by switchInput AND (Button Macro
-  // addition) buttonMacro targets, both of which key off targetPortId
-  // rather than targetParamId.
+  // Port label, for switchInput and buttonMacro targets.
   function portTargetLabel(nodeId: number, portId: number): string {
     const node = nodes.find((n) => n.data.id === nodeId);
     if (!node) return "(deleted)";
     const port = node.data.ports.find((p) => p.id === portId);
-    // A Clips node's Stop row is a pseudo-port, never in the port list.
+    // A Clips Stop row is a pseudo-port, never listed.
     const portName = portId === SWITCH_STOP_PORT_ID ? "Stop" : (port?.name ?? "?");
     return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${portName}`;
   }
 
-  // Picks targetLabel or portTargetLabel per a mapping's own targetKind —
-  // every per-row/conflict display below goes through this rather than
-  // checking targetKind at each call site.
-  function mappingTargetLabel(m: MidiMapping): string {
-    return m.targetKind === "switchInput" || m.targetKind === "buttonMacro"
-      ? portTargetLabel(m.targetNodeId, m.targetPortId)
-      : targetLabel(m.targetNodeId, m.targetParamId);
+  function padTargetLabel(nodeId: number, pad: number): string {
+    const node = nodes.find((n) => n.data.id === nodeId);
+    if (!node) return "(deleted)";
+    const padName = node.data.drumPads?.[pad]?.name ?? `Pad ${pad + 1}`;
+    return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${padName}`;
   }
 
-  // An orphaned mapping (target node/param gone) is treated the same as a
-  // stepped one - no real route exists for it either way, so no depth
-  // knob to show - matching GraphModel::republishModulationRoutes' own
-  // silent-skip of an unknown target.
+  // Picks by targetKind. All displays go through this.
+  function kindTargetLabel(kind: MidiMappingTargetKind | undefined, nodeId: number, paramId: number, portId: number): string {
+    if (kind === "drumPad") return padTargetLabel(nodeId, portId);
+    if (kind === "switchInput" || kind === "buttonMacro") return portTargetLabel(nodeId, portId);
+    return targetLabel(nodeId, paramId);
+  }
+
+  function mappingTargetLabel(m: MidiMapping): string {
+    return kindTargetLabel(m.targetKind, m.targetNodeId, m.targetParamId, m.targetPortId);
+  }
+
+  // Orphans count as stepped: no route, no knob.
   function isStepped(nodeId: number, paramId: number): boolean {
     const param = nodes.find((n) => n.data.id === nodeId)?.data.params.find((p) => p.id === paramId);
     return param?.stepped ?? true;
@@ -192,10 +164,7 @@ export function MidiPane() {
 
   const listeningForNew = midiLearnState.active && !midiLearnState.relearnMappingId;
 
-  // M-MIDI.11: only meaningful right after a session just ended blocked —
-  // see MidiLearnStateEvent.conflictMappingId's own comment. Cleared by the
-  // backend itself the instant the next learn session starts, so this needs
-  // no local dismiss/timeout state of its own.
+  // The backend clears this when the next learn starts.
   const conflictMapping = midiLearnState.conflictMappingId
     ? mappings.find((m) => m.id === midiLearnState.conflictMappingId)
     : undefined;
@@ -242,9 +211,12 @@ export function MidiPane() {
               <div className="midi-panel__listening">
                 <span className="midi-panel__pulse-dot" />
                 Listening for input targeting{" "}
-                {midiLearnState.targetKind === "switchInput" || midiLearnState.targetKind === "buttonMacro"
-                  ? portTargetLabel(midiLearnState.targetNodeId ?? 0, midiLearnState.targetPortId ?? 0)
-                  : targetLabel(midiLearnState.targetNodeId ?? 0, midiLearnState.targetParamId ?? 0)}
+                {kindTargetLabel(
+                  midiLearnState.targetKind,
+                  midiLearnState.targetNodeId ?? 0,
+                  midiLearnState.targetParamId ?? 0,
+                  midiLearnState.targetPortId ?? 0
+                )}
                 …
                 <button type="button" onClick={() => void cancelMidiLearn()} className={chipButtonClass("neutral")}>
                   Cancel
@@ -316,19 +288,13 @@ export function MidiPane() {
                       <td className="midi-panel__cell">{mappingTargetLabel(m)}</td>
                       <td className="midi-panel__cell--depth">
                         {m.targetKind === "switchInput" ? (
-                          // Post-M-MIDI.11 addition: a switch-input mapping just queues the
-                          // mapped input the same way clicking it does — no absolute position
-                          // to reconcile (no takeover mode) and no ModulationRouter route (no
-                          // depth knob), so neither control below applies — see
-                          // MidiMappingTargetKind's own comment in MidiMappingManager.h.
+                          // Queues the input. No takeover or depth applies.
                           <span className="midi-panel__cell-note">Selects input</span>
                         ) : m.targetKind === "buttonMacro" ? (
-                          // Button Macro addition: a buttonMacro mapping is always momentary
-                          // (forced server-side at capture — see MidiMappingTargetKind's own
-                          // comment) and has no absolute position to reconcile and no
-                          // ModulationRouter route either, same "neither control applies"
-                          // story as switchInput just above.
+                          // Always momentary, so no takeover or depth.
                           <span className="midi-panel__cell-note">Press/hold</span>
+                        ) : m.targetKind === "drumPad" ? (
+                          <span className="midi-panel__cell-note">Velocity hit</span>
                         ) : isStepped(m.targetNodeId, m.targetParamId) ? (
                           <MidiTakeoverControls
                             mappingId={m.id}

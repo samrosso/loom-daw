@@ -1,26 +1,14 @@
 /**
- * The SVG waveform path the AudioLoop editor's clips and the file browser
- * preview draw: one closed polygon tracing maxPeaks left-to-right then
- * minPeaks right-to-left (the classic filled-waveform envelope shape, one
- * path so it fills as one solid region). `left`/`margin` let a caller draw
- * a peaks array into a sub-region of a larger SVG (an AudioLoop clip
- * positioned within its track's own timeline).
- *
- * Node visualizers no longer use it: they draw one column per device pixel
- * on canvas (lib/viz/vizDraw.ts's vizWaveform), which keeps transients sharp.
- * The look here is nodes.css's "Shared audio waveform" section.
+ * Filled SVG waveform for loop clips and file preview.
+ * `left` and `margin` place it inside a larger SVG.
+ * Node visualizers use vizWaveform on canvas instead.
  */
 import { clamp } from "@/nodes/pianoRollShared";
 
 export function waveformEnvelopePath(
   minPeaks: number[],
   maxPeaks: number[],
-  // `gain` (linear, not dB) scales every peak before it's drawn — a caller
-  // with a per-clip gainDb (AudioLoop's own clips) passes 10^(gainDb/20) so
-  // the drawn envelope's height actually reflects the clip's own gain
-  // instead of always tracing the raw decoded peaks. Defaults to 1 (no
-  // scaling) for every other caller (SamplerNode/RecorderNode), which have
-  // no per-clip gain of their own to reflect.
+  // `gain` is linear, so the envelope shows clip gain.
   opts: { left?: number; width: number; height: number; margin?: number; gain?: number }
 ): string {
   const { left = 0, width, height, margin = 0, gain = 1 } = opts;

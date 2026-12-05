@@ -1,20 +1,11 @@
 <#
 .SYNOPSIS
-    Verifies LoomAudioEngine + AudioDeviceManager actually open a real device.
+    Verifies a real audio device opens and runs.
 
 .DESCRIPTION
-    Runs `Loom.exe --audio-selftest`, which builds a standalone
-    Sine -> Gain -> Output graph, opens the system's default audio device,
-    runs it for ~2 seconds, and reports AUDIO_SELFTEST PASS/FAIL to both
-    stdout and loom.log.
-
-    This is the live-device counterpart to the offline deterministic render
-    test (Source/Nodes/NodeProcessorTests.cpp, run via scripts/test.ps1),
-    which proves the DSP is numerically correct but never touches
-    AudioDeviceManager. Between the two: DSP correctness is verified
-    offline (§2.3's actual CI-safe gate), and real device I/O is verified
-    here — neither one requires a human to listen for the app to be
-    considered working.
+    Plays Sine -> Gain -> Output for about 2 seconds.
+    Reports AUDIO_SELFTEST PASS/FAIL to stdout and loom.log.
+    DSP correctness is covered offline by test.ps1.
 
 .PARAMETER Config
     Debug or Release. Default Release.
@@ -35,16 +26,15 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\LoomRun.ps1')
 
-# Runs a snapshot copy with its own log, so other agents' builds and runs
-# don't collide with this one (scripts/lib/LoomRun.ps1).
+# Runs a snapshot copy with its own log.
+# Other agents' runs don't collide.
 $run = Invoke-LoomBuildAndSnapshot -Config $Config -Generator $Generator -SkipBuild:$SkipBuild -Tag 'audio'
 $logPath = $run.Log
 
 Write-Host "`n=== Running audio self-test ===" -ForegroundColor Cyan
 Write-Host "    $($run.Exe)`n" -ForegroundColor DarkGray
 
-# Loom.exe is a GUI-subsystem binary (juce_add_gui_app links /SUBSYSTEM:WINDOWS),
-# so PowerShell won't wait on it or capture its exit code without this.
+# GUI-subsystem exe: PowerShell won't wait without this.
 Set-LoomRunEnv $run
 try {
     $proc = Start-Process -FilePath $run.Exe -ArgumentList '--audio-selftest' -NoNewWindow -Wait -PassThru `

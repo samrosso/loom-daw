@@ -1,25 +1,8 @@
 /**
- * The Delay node — bespoke component (not DeviceNode's generic path), for
- * the same reason LfoNode.tsx/FilterNode.tsx are: conditional visibility
- * (Sync swaps each channel's Time-in-ms knob for a Division+Mod pair, Link
- * hides the whole Right row) that DeviceNode has no way to express, plus a
- * visualizer needs somewhere to draw. Still reuses ParamKnob/PortRow
- * directly for every actual control, same as every other bespoke node here.
- *
- * The echo-pattern visualizer is a frontend-only, illustrative
- * approximation of the backend's real per-sample DSP (Source/Nodes/
- * DelayProcessor.cpp) — it resolves Sync/Division/Mod/Offset into the same
- * real millisecond value the backend computes (mirroring resolveDelayMs()
- * exactly, including reusing the same beatsPerDivision table, via the
- * store's live `tempo`), but the *decay* pattern it draws is a simplified
- * geometric-decay/alternating-bounce sketch rather than a byte-exact replay
- * of the backend's ping-pong/freeze math — same "no shared schema, replicate
- * the formula, not a full simulation" situation FilterNode.tsx's own
- * response-curve comment already documents, just held to a looser bar here
- * since this is a decorative diagram, not a metering readout.
- *
- * Param ids below are Source/Nodes/DelayProcessor.h's own constexpr ids,
- * hand-synced (no shared schema — see AGENTS.md's ui/src/types.ts gotcha).
+ * Delay node: conditional rows and an echo visualizer.
+ * Time resolution mirrors resolveDelayMs() in the backend.
+ * The decay pattern is only a decorative sketch.
+ * Param ids are hand-synced with DelayProcessor.h.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -49,8 +32,7 @@ const FILTER_WIDTH_PARAM_ID = 15;
 const FREEZE_PARAM_ID = 16;
 const DRY_WET_PARAM_ID = 17;
 
-// Matches DelayProcessor.cpp's own beatsPerDivision table exactly (values,
-// order, and the LfoProcessor.cpp table it in turn was copied from).
+// Matches beatsPerDivision in DelayProcessor.cpp.
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
 const NOTE_MOD_MULTIPLIER = [1, 1.5, 2 / 3];   // Straight, Dotted, Triplet
 const MAX_DELAY_MS = 5000;
@@ -69,8 +51,7 @@ function resolveDelayMs(synced: boolean, freeMs: number, division: number, noteM
 
 const ECHO_COUNT = 5;
 
-// Echo taps as solid bars on a time axis: Left above the center line, Right
-// below, each bar's height and alpha falling with Feedback.
+// Echo taps: Left above, Right below, fading.
 function DelayVisualizer({
   leftMs,
   rightMs,
@@ -84,14 +65,12 @@ function DelayVisualizer({
 }) {
   const fb = Math.min(0.95, Math.max(0, feedbackPct / 100));
   const maxMs = Math.max(leftMs, rightMs) * (ECHO_COUNT + 0.6);
-  // Echo time as a fraction of the visible span, which side, and level.
+  // t is a fraction of the visible span.
   const ticks: { t: number; side: "top" | "bottom"; level: number }[] = [];
   for (let n = 1; n <= ECHO_COUNT; n++) {
     const level = Math.max(0.08, Math.pow(fb, n - 1));
     if (pingPong) {
-      // Alternating bounce, spaced by the Left channel's own time - a
-      // simplified sketch of the real cross-feed topology (see this file's
-      // header comment).
+      // Simplified ping-pong: spaced by Left time only.
       const t = n * leftMs;
       if (t > maxMs) break;
       ticks.push({ t: t / maxMs, side: n % 2 === 1 ? "top" : "bottom", level });
@@ -112,7 +91,7 @@ function DelayVisualizer({
         const mid = box.y + box.h / 2;
         const reach = box.h / 2 - 3;
         const px = devicePx(ctx);
-        // Whole device pixels wide, on whole device pixels, so faint echoes stay sharp.
+        // Whole device pixels keep faint echoes sharp.
         const barW = Math.max(1, Math.round((2 * screenPx(ctx)) / px)) * px;
         vizZeroLine(ctx, box, mid);
         const bar = (xRaw: number, side: "top" | "bottom", level: number) => {
@@ -121,11 +100,11 @@ function DelayVisualizer({
           ctx.fillStyle = vizColor("audio", 0.25 + 0.75 * level);
           ctx.fillRect(x, side === "top" ? mid - h : mid, barW, h);
         };
-        // The dry impulse itself, always at the start on the Left side.
+        // The dry impulse, on the Left side.
         bar(box.x + 1, "top", 1);
         for (const k of ticks) bar(box.x + k.t * box.w - barW / 2, k.side, k.level);
         if (!hover) return;
-        // The dry impulse sits at the left edge, so the labels keep right.
+        // Labels go right, clear of the dry impulse.
         vizCornerLabel(ctx, box, "L", "tr");
         vizCornerLabel(ctx, box, "R", "br");
         vizLabel(ctx, `${Math.round(maxMs)} ms`, box.x + box.w - 3, mid - 1, "right", "bottom");
@@ -178,11 +157,7 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     ? leftMs
     : resolveDelayMs(synced, rTimeParam?.value ?? 375, rDivisionParam?.value ?? 3, rModParam?.value ?? 0, rOffsetParam?.value ?? 0, tempo);
 
-  // Division+Mod as one combined NoteLengthMenu instead of two separate
-  // ParamKnobs — see DeviceNode.tsx's NOTE_DIVISION_RATE_KINDS comment for
-  // why this pair specifically bypasses the shared ParamKnob (it spans two
-  // params, which ParamKnob can't express). Same optimistic-live-then-
-  // commit contract every other param here uses.
+  // Division+Mod spans two params, so no ParamKnob.
   const commitParam = async (targetParamId: number, v: number) => {
     setParamValueLive(nodeId, targetParamId, v);
     await setParamValue(nodeId, targetParamId, v);
@@ -204,9 +179,7 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     canExposeToGroup: data.parentGroupId !== 0,
   });
 
-  // Time: one control, two shapes, same "never both at once" precedent
-  // LfoNode.tsx's Rate knob already established for Sync. Synced, a
-  // Division+Mod picker in a one-column cell.
+  // Synced shows a Division+Mod picker instead.
   const channelTime = (
     timeParam: ParamDescriptor | undefined,
     divisionParam: ParamDescriptor | undefined,
@@ -253,8 +226,7 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <DelayVisualizer leftMs={leftMs} rightMs={rightMs} feedbackPct={feedbackParam?.value ?? 0} pingPong={pingPongOn} />
       </div>
 
-      {/* Options and Mix on one row, then the groups in side-by-side pairs:
-          Left | Right (or L + R while linked), Feedback | Filter. */}
+      {/* Options row, then groups in side-by-side pairs. */}
       <div className="delay-node__params node-box__params">
         {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
         {linkParam && <ParamKnob {...paramKnobProps(linkParam)} />}
@@ -277,8 +249,7 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               {feedbackParam && <ParamKnob {...paramKnobProps(feedbackParam)} />}
               {pingPongParam && <ParamKnob {...paramKnobProps(pingPongParam)} />}
             </ParamGroup>,
-            // Filter Freq/Width only do anything while Filter is on: the
-            // group's title switch turns it on, the knobs dim while off.
+            // Group title switches Filter; knobs dim while off.
             <ParamGroup
               key="filter"
               title="Filter"

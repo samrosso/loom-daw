@@ -8,17 +8,15 @@ namespace loom
 {
 
 /**
-    The bridge's JSON shape for ArrangementState, mirrored by ui/src/types.ts's
-    Arrangement type (hand-synced, like every other bridge type):
+    Bridge JSON for ArrangementState. Hand-synced with ui/src/types.ts.
 
         { lanes: [{ nodeId,
                     clips: [{ id, name, colour, start, length, kind, port }] }],
           markers: [{ id, name, colour, start }],
           songEnd, loopEnabled, loopStart, loopEnd, snap, nextId }
 
-    `kind` is "input" | "off" | "auto". Beats everywhere. Decoding is lenient:
-    anything missing or malformed falls back to the default, and
-    ProjectController::setArrangement normalizes the result anyway.
+    `kind` is "input" | "off" | "auto". All times in beats.
+    Decoding is lenient. setArrangement normalizes the result.
 */
 [[nodiscard]] juce::var arrangementToVar (const ArrangementState& state);
 [[nodiscard]] ArrangementState arrangementFromVar (const juce::var& value);

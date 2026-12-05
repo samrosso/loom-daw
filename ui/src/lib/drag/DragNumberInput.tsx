@@ -1,21 +1,15 @@
 /**
- * DragNumberInput: a number field that also drags like a knob. Replaces the
- * plain <input type="number"> fields across the app.
+ * A number field that also drags like a knob.
  *
- * Vertical drag changes the value one `step` per few pixels, up = increase,
- * Shift = finer, endless via VerticalWrapDrag (same feel as LengthField and
- * Knob). A click without movement focuses the field with its text selected,
- * for typing. Enter or blur commits the typed text, Escape discards it.
+ * Shift is finer. A click without movement focuses for typing.
  *
- * The caller picks its commit model: `onChange` fires on every drag step and
- * on a typed commit (live, for state that is cheap to set), `onCommit` fires
- * once when a drag ends or a typed value commits (for undoable edits).
- * Either alone is fine.
+ * `onChange` fires on every drag step and typed commit.
+ * `onCommit` fires once per gesture, for undoable edits.
  */
 import { useEffect, useRef, useState } from "react";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
 
-// Pixel travel before a press counts as a drag instead of a click.
+// Pixel travel before a press becomes a drag.
 const DRAG_THRESHOLD_PX = 3;
 // Pixel travel per step. Shift without a fineStep uses 4x the travel.
 const DRAG_PX_PER_STEP = 4;
@@ -85,10 +79,8 @@ export function DragNumberInput({
   const focusText = useRef("");
   const discard = useRef(false);
 
-  // The dragged value, held after release until the caller's value catches
-  // up, so an onCommit-only caller doesn't flash the old value for a frame.
-  // Dropped after a moment anyway: a commit the caller clamped back to the
-  // value it already had never changes `value`.
+  // Held after release until the caller's value catches up.
+  // Times out, since a clamped commit never changes `value`.
   const [held, setHeld] = useState<number | null>(null);
   const releaseTimer = useRef<number | undefined>(undefined);
   useEffect(() => setHeld(null), [value]);
@@ -138,8 +130,7 @@ export function DragNumberInput({
     }
     const y = d.wrap.update(e.clientY);
 
-    // Rebase on a Shift change mid-drag, so the value continues from where
-    // it is instead of jumping to the other rate's reading.
+    // Rebase on Shift changes so the value doesn't jump.
     if (e.shiftKey !== d.precise) {
       d.startY = y;
       d.startValue = d.current;
@@ -203,8 +194,7 @@ export function DragNumberInput({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    // Keys belong to the field while typing: no canvas shortcuts, no menu
-    // typeahead.
+    // No canvas shortcuts or menu typeahead while typing.
     e.stopPropagation();
     if (e.key === "Enter") {
       e.preventDefault();
@@ -241,9 +231,8 @@ export function DragNumberInput({
       onPointerUp={(e) => endDrag(e, true)}
       // Capture lost without a pointerup: end the drag, as Knob.tsx does.
       onLostPointerCapture={(e) => endDrag(e, false)}
-      // Stops the press from focusing or selecting: a click focuses on
-      // release instead, a drag never does. Prevented here and not on
-      // pointerdown, which would suppress this event and still focus.
+      // Prevent here, not on pointerdown.
+      // That would suppress this event and still focus.
       onMouseDown={(e) => {
         if (!locked && e.button === 0 && !isFocused()) e.preventDefault();
       }}

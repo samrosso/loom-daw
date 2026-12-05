@@ -27,9 +27,7 @@ PreparedPluginLoad prepareLoadPlugin (const juce::String& path, bool sandboxed,
         return prepared;
     }
 
-    // §2.1/§8 M6 (extended to CLAP by M7, §7): never let an unknown plugin
-    // touch this process directly — scan it in an isolated child first. Its
-    // description is kept so the message-thread load doesn't scan again.
+    // Never touch an unknown plugin here before an isolated scan.
     juce::String scanError;
     if (! scanner.scanIsolated (path, prepared.format, scanError, 10000, &prepared.description))
         prepared.error = "plugin failed an isolated scan and was marked unusable: " + scanError;

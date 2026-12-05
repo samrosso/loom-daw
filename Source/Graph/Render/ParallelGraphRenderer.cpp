@@ -15,9 +15,7 @@ struct PassIO
     juce::AudioPlayHead* playHead = nullptr;
     int numSamples = 0;
 
-    // Phased rendering: only this phase's tasks run, and every node buffer
-    // is read and written from `offset` on (a fine pass's place in the
-    // segment). Unphased passes keep offset 0 and run every task.
+    // Phased: run only this phase's tasks, offset into buffers.
     bool phased = false;
     RenderPhase phase = RenderPhase::pre;
     int offset = 0;
@@ -27,16 +25,14 @@ namespace
 {
     using FVO = juce::FloatVectorOperations;
 
-    // An exact copy, negative timestamps included: JUCE's CopyMidiBufferOp
-    // assigns the whole buffer. Never allocates once `dst` has room.
+    // Exact copy, negative timestamps included, like JUCE's CopyMidiBufferOp.
     void copyAllEvents (juce::MidiBuffer& dst, const juce::MidiBuffer& src) noexcept
     {
         for (const auto meta : src)
             dst.addEvent (meta.data, meta.numBytes, meta.samplePosition);
     }
 
-    // One node, exactly as juce::AudioProcessorGraph's NodeOp renders it:
-    // gather inputs into the node's own buffer, then process in place.
+    // Mirrors JUCE's NodeOp: gather inputs, process in place.
     void renderNode (RenderPlan& plan, int index, const PassIO& io) noexcept
     {
         auto& n = plan.nodes[(size_t) index];
@@ -44,8 +40,7 @@ namespace
         const int numSamples = io.numSamples;
         const int off = io.offset;   // 0 except in a fine pass
 
-        // A bus change landed before this plan was rebuilt. Silence beats
-        // reading or writing channels the buffer no longer matches.
+        // Bus changed before the rebuild. Silence beats mismatched channels.
         if (p.getTotalNumInputChannels() != n.numIns || p.getTotalNumOutputChannels() != n.numOuts)
         {
             for (auto* channel : n.channels)
@@ -101,9 +96,7 @@ namespace
             }
         }
 
-        // Output channels past the inputs. JUCE hands these over holding
-        // whatever its reused buffer last held; zero is the deterministic
-        // equivalent for any processor that writes its outputs.
+        // JUCE leaves stale data in extra outputs. Zero is deterministic.
         for (int ch = n.numIns; ch < (int) n.channels.size(); ++ch)
             FVO::clear (n.channels[(size_t) ch] + off, numSamples);
 
@@ -116,10 +109,8 @@ namespace
             bool all = ms.allEvents;
             int start = 0, delta = 0;
 
-            // Across phases a MIDI buffer covers a different stretch than
-            // this pass: a pre node's holds the whole segment (take this
-            // pass's slice), a fine node's feeding a post node was
-            // collected pass by pass into midiAccum.
+            // Phased MIDI spans differ: slice pre buffers by pass.
+            // Fine to post MIDI comes from midiAccum.
             if (io.phased)
             {
                 if (n.phase == RenderPhase::fine && srcNode.phase == RenderPhase::pre)
@@ -185,7 +176,7 @@ namespace
 
             case IoKind::audioOut:
             case IoKind::midiOut:
-                return;   // summed into the pass output after the barrier, in serial order
+                return;   // summed after the barrier, in serial order
 
             case IoKind::none:
                 break;
@@ -193,12 +184,9 @@ namespace
 
         const juce::ScopedLock lock (p.getCallbackLock());
 
-        // DESIGN NOTE: checked again under the lock. suspendProcessing()
-        // takes this same lock, so once it returns on the message thread no
-        // render thread can be past this point unaware. The checks above run
-        // unlocked: a worker preempted between them and the lock used to run
-        // a plugin GraphModel had suspended, released and reshaped (bus
-        // toggle, AudioLoop track add/remove) with the old channel count.
+        // DESIGN NOTE: check again under the suspend lock.
+        // A preempted worker could otherwise run
+        // a reshaped plugin. Its channel count would be stale.
         if (p.isSuspended()
             || p.getTotalNumInputChannels() != n.numIns || p.getTotalNumOutputChannels() != n.numOuts)
         {
@@ -223,9 +211,8 @@ namespace
         }
     }
 
-    // Not a namespace-scope constant: JUCE's own tick rate is itself set
-    // up by a static initializer, so reading it during static init gives 0.
-    // First call is on the message thread (renderer construction).
+    // Not a global constant: JUCE's tick rate initializes statically.
+    // First call is on the message thread.
     double microsecondsPerTick() noexcept
     {
         static const double value = 1.0e6 / (double) juce::jmax<juce::int64> (1, juce::Time::getHighResolutionTicksPerSecond());
@@ -238,14 +225,12 @@ namespace
         counter.store (counter.load (std::memory_order_relaxed) + by, std::memory_order_relaxed);
     }
 
-    // Renders one task and folds its time into the task's moving average
-    // (one writer per pass: whichever thread ran it). Returns ticks.
+    // Runs a task and averages its cost. Returns ticks.
     std::int64_t runTask (RenderPlan& plan, int task, const PassIO& io) noexcept
     {
         const auto& t = plan.tasks[(size_t) task];
 
-        // A phased run walks the whole task graph so the dependency
-        // counters stay those of one plan; other phases' tasks are no-ops.
+        // Phased runs walk every task, keeping counters consistent.
         if (io.phased && t.phase != io.phase)
             return 0;
 
@@ -268,8 +253,7 @@ namespace
                 }
             }
 
-            // Per node too, so a fused chain's cost can be pinned on one
-            // member (the "PERF render" log). One extra tick read per node.
+            // Per node cost, for the "PERF render" log.
             const auto nodeEnd = juce::Time::getHighResolutionTicks();
             auto& nodeCost = plan.nodeCost[(size_t) index];
             const float nodeUs = (float) ((double) (nodeEnd - nodeStart) * microsecondsPerTick());
@@ -296,14 +280,11 @@ namespace
         return runTask (*pass.plan, task, *pass.io);
     }
 
-    // At adoption, on the audio thread: a compensation path whose delay is
-    // unchanged keeps its contents across a rebuild instead of restarting
-    // from silence. Both lists are sorted by key.
-    // Same carry for MIDI delay lines, matched by key whatever their delay:
-    // pending events keep their remaining wait. A line with no successor
-    // (its path stopped needing compensation) would drop what it holds, Note
-    // Offs included, so everything but Note Ons goes to its destination's
-    // next block instead.
+    // Audio thread, at adoption. Unchanged delay paths keep contents.
+    // Both lists are sorted by key.
+    // MIDI lines match by key, keeping pending waits.
+    // Orphaned lines flush all but Note Ons next block.
+    // So Note Offs are never lost.
     void carryMidiDelayLines (RenderPlan& next, RenderPlan& previous) noexcept
     {
         auto& a = next.midiDelayLines;
@@ -447,8 +428,7 @@ void ParallelGraphRenderer::getTaskCosts (std::vector<TaskCost>& out)
 {
     out.clear();
     {
-        // The audio thread only swaps livePlan under this lock (try-lock),
-        // and plans are freed on this thread only, so it stays valid here.
+        // Only this thread frees plans, so it stays valid.
         const juce::SpinLock::ScopedLockType lock (exchangeLock);
         const RenderPlan* plan = livePlan.get();
         if (plan == nullptr)
@@ -534,9 +514,7 @@ void ParallelGraphRenderer::rebuildNow()
     if (! prepared)
         return;
 
-    // Cost averages of whichever plan is newest, for priorities and the
-    // serial threshold. The exchange lock keeps the audio thread from
-    // swapping it out mid-read; it only ever try-locks, so it never waits.
+    // Newest plan's cost averages. The audio thread try-locks only.
     std::vector<std::pair<std::uint32_t, float>> previousCosts;
     {
         const juce::SpinLock::ScopedLockType lock (exchangeLock);
@@ -564,8 +542,7 @@ void ParallelGraphRenderer::rebuildNow()
     auto plan = RenderPlanBuilder::build (graph, options);
     latencySamples.store (plan->latencySamples, std::memory_order_relaxed);
 
-    // Keep the graph's own figure in step, so anything reading
-    // getLatencySamples() off the graph (the song export) sees this plan's.
+    // Sync the graph's figure: song export reads getLatencySamples().
     graph.setLatencySamples (plan->latencySamples);
 
     publish (std::move (plan));
@@ -576,8 +553,7 @@ void ParallelGraphRenderer::publish (std::unique_ptr<RenderPlan> plan)
     std::unique_ptr<RenderPlan> toFree;
     {
         const juce::SpinLock::ScopedLockType lock (exchangeLock);
-        // Either a plan the audio thread never adopted, or the one it last
-        // swapped out. Both are safe to free here.
+        // Never adopted or swapped out: safe to free.
         toFree = std::move (pendingPlan);
         pendingPlan = std::move (plan);
         planIsNew = true;
@@ -630,8 +606,7 @@ void ParallelGraphRenderer::processPass (juce::AudioBuffer<float>& audio, juce::
 
     const int numSamples = audio.getNumSamples();
 
-    // JUCE's own perform() splits an over-long block into prepared-size
-    // chunks the same way (play head only right for the first chunk).
+    // Chunk over-long blocks like JUCE. Play head fits chunk one.
     if (numSamples > plan->blockSize)
     {
         for (int start = 0; start < numSamples; start += plan->blockSize)
@@ -657,16 +632,13 @@ bool ParallelGraphRenderer::shouldRenderParallel (const RenderPlan& plan, const 
     if (numTasks < 2 || numTasks > (size_t) AudioWorkerPool::maxTasks)
         return false;
 
-    // A pass cheaper than waking the pool renders serially, exactly as
-    // before parallelism existed. Hysteresis keeps a project hovering at
-    // the threshold from flapping between modes every pass.
+    // Cheap passes stay serial. Hysteresis stops mode flapping.
     return forceParallel.load (std::memory_order_relaxed) || parallelMode;
 }
 
 float ParallelGraphRenderer::estimateParallelism (RenderPlan& plan) noexcept
 {
-    // Longest cost-weighted path, by reverse serial order (a valid
-    // topological order), against the summed cost. Allocation free.
+    // Critical path over summed cost. Allocation free.
     const int numTasks = (int) plan.tasks.size();
     float total = 0.0f, longest = 0.0f;
 
@@ -725,8 +697,7 @@ std::int64_t ParallelGraphRenderer::runTasks (RenderPlan& plan, const PassIO& io
         bump (parallelWallTicks, juce::Time::getHighResolutionTicks() - start);
         bump (parallelPasses, (std::uint64_t) 1);
 
-        // Workers' counters are written before their acq_rel decrement of
-        // `remaining`, so the barrier makes this pass's figures visible.
+        // Worker counters are visible thanks to the barrier.
         std::int64_t busyAfter = 0;
         for (int i = 0; i < threads; ++i)
             busyAfter += p->getBusyTicks (i);
@@ -746,8 +717,7 @@ void ParallelGraphRenderer::sumOutputs (RenderPlan& plan, juce::AudioBuffer<floa
 {
     const int numSamples = audio.getNumSamples();
 
-    // The pass barrier is behind us: sum the outputs exactly as JUCE's
-    // AudioOutOp/MidiOutOp do, into a cleared accumulator, in serial order.
+    // Sum outputs like JUCE's AudioOutOp and MidiOutOp, serially.
     outputAccumulator.setSize (juce::jmax (1, audio.getNumChannels()), numSamples, false, false, true);
     outputAccumulator.clear();
     midiOutput.clear();
@@ -800,8 +770,7 @@ bool ParallelGraphRenderer::beginPhasedSegment (juce::AudioBuffer<float>& audio,
     if (engine.load (std::memory_order_relaxed) == Engine::juce)
         return false;
 
-    // The one adoption point of a phased segment: its fine passes must all
-    // render the plan its pre phase did.
+    // Adopt once: fine passes must match the pre phase's plan.
     adoptPendingPlan();
 
     auto* plan = livePlan.get();
@@ -848,7 +817,7 @@ void ParallelGraphRenderer::runPhase (RenderPhase phase, int offset, int numSamp
     io.phase = phase;
     io.offset = offset;
 
-    // A phase with one task gains nothing from waking the pool.
+    // One task gains nothing from the pool.
     const bool parallel = segment.parallel && plan.phaseTaskCount[(int) phase] >= 2;
     if (plan.phaseTaskCount[(int) phase] > 0)
         segment.ticks += runTasks (plan, io, parallel);

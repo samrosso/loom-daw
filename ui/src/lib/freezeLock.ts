@@ -1,9 +1,6 @@
 /**
- * Subgraph freeze: which canvas edits a frozen set refuses, mirrored from
- * ProjectController's freezeLocksEdge/isNodeFrozen so React Flow can refuse
- * them up front. The backend refuses them too; this only keeps the canvas
- * from showing an edit that never happened (a wire snapping on, a node
- * vanishing on Delete).
+ * Mirrors ProjectController's freezeLocksEdge and isNodeFrozen.
+ * The backend also refuses. This avoids phantom edits.
  */
 import type { NodeDescriptor } from "@/types";
 
@@ -11,24 +8,19 @@ export function isFrozen(d: NodeDescriptor | undefined): boolean {
   return d?.frozenBy !== undefined;
 }
 
-// A wire is locked when it feeds a frozen node, or leaves a frozen member
-// other than the set's target.
+// Locked: feeds a frozen node, or leaves non-target member.
 export function freezeLocksEdge(from: NodeDescriptor | undefined, to: NodeDescriptor | undefined): boolean {
   if (isFrozen(to)) return true;
   return from !== undefined && isFrozen(from) && from.frozenBy !== from.id;
 }
 
-// Whether a node can be a freeze target: not frozen yet, has an audio out.
-// The backend checks the rest and says why in the dialog.
+// Not frozen and has audio out. Backend checks the rest.
 export function canFreeze(d: NodeDescriptor | undefined): boolean {
   return !!d && !isFrozen(d) && d.ports.some((p) => p.kind === "audio" && p.direction === "out");
 }
 
-// Multi-selection Freeze: one target per sink, a freezable selected node
-// that reaches no other freezable selected node downstream. Each target's
-// freeze then takes its own exclusive upstream, so a chain selected end to
-// end freezes once. Walks the canvas edges at face value: a group is one
-// vertex, tunnels are not followed.
+// One target per sink, so a chain freezes once.
+// Groups count as one vertex. Tunnels are not followed.
 export function freezeTargets(
   ids: readonly number[],
   nodes: readonly { id: string; data: NodeDescriptor }[],

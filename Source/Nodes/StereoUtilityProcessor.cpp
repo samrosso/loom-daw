@@ -52,11 +52,8 @@ void StereoUtilityProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         right[i] = outR * g;
     }
 
-    // DESIGN NOTE: the goniometer points are captured every block, not
-    // gated on the node being on screen the way MeterProcessor gates them
-    // on its Gonio view. 384 relaxed atomic stores a block are cheap, and
-    // gating would need a visibility hand-off from the bridge to the audio
-    // thread that nothing else here needs. The bridge filters what is sent.
+    // DESIGN NOTE: goniometer capture is ungated.
+    // It is cheap, and gating needs a handoff.
     analyzer.process (buffer, true);
 }
 

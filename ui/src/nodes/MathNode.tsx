@@ -1,17 +1,8 @@
 /**
- * NodeKind::Math: 2..8 Control-rate inputs combined by one Op, then Scale
- * and Offset, out of one Control Out (see Source/Nodes/MathProcessor.h).
- *
- * Bespoke rather than DeviceNode for two reasons: inputs are added and
- * removed at runtime ("+ Input" / "- Input", highest input only, so nothing
- * renumbers), and each input row pairs its knob with its own target Handle,
- * the way MacroNode pairs a knob with its output Handle. An input's knob is
- * the constant it holds with nothing wired; cables add on top of it at
- * their own depth (depth 1 by default, GraphModel::connect). The "mod"
- * toggle is hidden on those knobs since their port is fixed.
- *
- * Any other Control In port (a "mod" the user added on Scale or Offset)
- * and the Out port render as ordinary PortRows.
+ * Math: 2 to 8 Control inputs, one Op, Scale, Offset.
+ * Only the highest input is removed, so none renumber.
+ * Each knob holds a constant; cables add to it.
+ * Input ports are fixed, so "mod" is hidden.
  */
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
@@ -127,7 +118,7 @@ function MathNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             <MathKnob
               nodeId={nodeId}
               param={param}
-              // Sample & Hold reads only In 1 (value) and In 2 (trigger).
+              // Sample & Hold reads only In 1, In 2.
               disabled={op === SAMPLE_AND_HOLD_OP && param.id > 2}
               fixedModInput
               canExposeToGroup={canExposeToGroup}
@@ -137,8 +128,7 @@ function MathNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         ))}
       </div>
 
-      {/* Overview panel: adding/removing an input changes the node's ports,
-          so the buttons are hidden there, same as MacroNode's. */}
+      {/* Port changes are structural, so hidden in Overview. */}
       {!isOverview && (
         <div className="math-node__footer node-box__params">
           <button
@@ -172,8 +162,7 @@ function MathNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         )}
         {scaleParam && <MathKnob nodeId={nodeId} param={scaleParam} canExposeToGroup={canExposeToGroup} />}
         {offsetParam && <MathKnob nodeId={nodeId} param={offsetParam} canExposeToGroup={canExposeToGroup} />}
-        {/* Quality: Low/High delivery of this node's Out into its targets,
-            same select every Control source carries. */}
+        {/* Quality: Low/High delivery, as every Control source. */}
         {qualityParam && <MathKnob nodeId={nodeId} param={qualityParam} canExposeToGroup={canExposeToGroup} />}
       </div>
     </div>

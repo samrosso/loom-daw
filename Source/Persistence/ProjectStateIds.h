@@ -3,8 +3,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 
 // ValueTree type/property identifiers for the project file and undo tree.
-// Shared by ProjectState and every node kind's saveState/loadState hook
-// (Source/Nodes/NodeKindTraits.h).
+// Shared with the node kinds' saveState and loadState hooks.
 
 namespace loom
 {
@@ -28,7 +27,7 @@ namespace VT
     inline const juce::Identifier pluginSandboxed { "pluginSandboxed" };
     inline const juce::Identifier audioThreadOnly { "audioThreadOnly" };
 
-    // Subgraph freeze (NodeDescriptor::frozenBy and the freeze* fields).
+    // Subgraph freeze.
     inline const juce::Identifier frozenBy { "frozenBy" };
     inline const juce::Identifier freezeFile { "freezeFile" };
     inline const juce::Identifier freezeStartBeats { "freezeStartBeats" };
@@ -48,7 +47,7 @@ namespace VT
     inline const juce::Identifier paramId { "paramId" };
     inline const juce::Identifier paramName { "paramName" };
     inline const juce::Identifier paramDefault { "paramDefault" };
-    inline const juce::Identifier paramReset { "paramReset" };   // ParamDescriptor::resetValue — knob double-click-to-reset
+    inline const juce::Identifier paramReset { "paramReset" };   // knob double-click reset
     inline const juce::Identifier paramRangeStart { "paramRangeStart" };
     inline const juce::Identifier paramRangeEnd { "paramRangeEnd" };
     inline const juce::Identifier paramExposed { "paramExposed" };
@@ -59,8 +58,7 @@ namespace VT
     inline const juce::Identifier edgeAmount { "edgeAmount" };
     inline const juce::Identifier edgeUnipolar { "edgeUnipolar" };
 
-    // Node grouping — a member's param exposed onto its parent Group's own
-    // knob strip (see GraphModel::setGroupParamExposed).
+    // A member param exposed on its Group's knob strip.
     inline const juce::Identifier paramExposedToGroup { "paramExposedToGroup" };
     inline const juce::Identifier paramGroupExposedFromNode { "paramGroupExposedFromNode" };
     inline const juce::Identifier paramGroupExposedFromParam { "paramGroupExposedFromParam" };
@@ -91,8 +89,7 @@ namespace VT
 
     // Arrangement panel
     inline const juce::Identifier Arrangement { "Arrangement" };
-    // Arrangement panel. Projects saved before clips replaced sections
-    // used Section/Occurrence children; those are ignored on load.
+    // Old Section and Occurrence children are ignored on load.
     inline const juce::Identifier ArrMarker { "Marker" };
     inline const juce::Identifier ArrClip { "Clip" };
     inline const juce::Identifier ArrLane { "ArrLane" };
@@ -112,16 +109,14 @@ namespace VT
     inline const juce::Identifier arrNodeId { "nodeId" };
     inline const juce::Identifier arrKind { "kind" };
     inline const juce::Identifier arrPort { "port" };
-    // Arrangement automation lanes. A lane saved before them has no
-    // laneKind and reads back as a switch lane.
+    // A lane without laneKind is a switch lane.
     inline const juce::Identifier ArrPoint { "Point" };
     inline const juce::Identifier arrLaneKind { "laneKind" };
     inline const juce::Identifier arrParamId { "paramId" };
     inline const juce::Identifier arrOffset { "offset" };
     inline const juce::Identifier arrValue { "value" };
     inline const juce::Identifier arrTension { "tension" };
-    // Tempo lane and time signature changes. Absent on older projects:
-    // no tempo points, 4/4 throughout.
+    // Absent on older projects: no tempo points, 4/4.
     inline const juce::Identifier ArrTempoPoint { "TempoPoint" };
     inline const juce::Identifier ArrMeter { "Meter" };
     inline const juce::Identifier arrBpm { "bpm" };
@@ -133,12 +128,10 @@ namespace VT
     inline const juce::Identifier arrBeatUnit { "beatUnit" };
     inline const juce::Identifier arrTempoLaneShown { "tempoLaneShown" };
     inline const juce::Identifier arrMeterRowShown { "meterRowShown" };
-    // Arrangement lane height and collapse. Absent on older projects:
-    // default height, expanded.
+    // Absent means default height, expanded.
     inline const juce::Identifier arrLaneHeight { "laneHeight" };
     inline const juce::Identifier arrLaneCollapsed { "laneCollapsed" };
-    // Arrangement lane color. Absent on older projects: the lane takes its
-    // first clip's color, so it reads the same as before.
+    // Absent: the lane takes its first clip's color.
     inline const juce::Identifier arrLaneColour { "laneColour" };
 
     // M10
@@ -163,8 +156,7 @@ namespace VT
     inline const juce::Identifier lanePointTension { "tension" };
     inline const juce::Identifier patternLength { "patternLength" };
 
-    // Drum Kit pads, see GraphTypes.h's DrumPadDescriptor. One child per pad
-    // that has a file or a name; a missing child loads as an empty pad.
+    // One child per pad with a file or name.
     inline const juce::Identifier DrumPad { "DrumPad" };
     inline const juce::Identifier drumPadIndex { "index" };
     inline const juce::Identifier drumPadPath { "path" };
@@ -175,9 +167,7 @@ namespace VT
     inline const juce::Identifier samplePath { "samplePath" };
     inline const juce::Identifier sampleFileName { "sampleFileName" };
 
-    // PianoInput — the selected hardware MIDI input device (identifier is the
-    // sole persisted truth; name is display-only, see NodeDescriptor's own
-    // comment).
+    // PianoInput: identifier is the truth, name is display only.
     inline const juce::Identifier midiInputDeviceId { "midiInputDeviceId" };
     inline const juce::Identifier midiInputDeviceName { "midiInputDeviceName" };
 
@@ -196,11 +186,10 @@ namespace VT
     inline const juce::Identifier parentGroupId { "parentGroupId" };
     inline const juce::Identifier groupName { "groupName" };
 
-    // Any node kind — the context menu's own "Color" background accent.
+    // Any node kind: the context menu's Color.
     inline const juce::Identifier nodeColor { "nodeColor" };
 
-    // Any node kind - the editor panel's own view state, see
-    // NodeDescriptor::editorView.
+    // Editor panel view state, see NodeDescriptor::editorView.
     inline const juce::Identifier editorView { "editorView" };
 
     // MidiSwitch
@@ -217,12 +206,7 @@ namespace VT
     inline const juce::Identifier weightInputPort { "weightInputPort" };
     inline const juce::Identifier weightValue { "weightValue" };
 
-    // AudioSwitch — same shape as MidiSwitch just above, distinct element-
-    // type identifiers (AudioSwitchRotationStepVT/AudioSwitchInputWeightVT)
-    // for ValueTree-identifier hygiene, reusing the same leaf property-name
-    // identifiers (rotationStepInputPort/rotationStepLengthBars/
-    // weightInputPort/weightValue) since only the element TYPE needs to be
-    // distinct, not every leaf property name.
+    // AudioSwitch: own element types, shared leaf property names.
     inline const juce::Identifier audioSwitchGridNumerator { "audioSwitchGridNumerator" };
     inline const juce::Identifier audioSwitchGridDenominator { "audioSwitchGridDenominator" };
     inline const juce::Identifier audioSwitchActiveInput { "audioSwitchActiveInput" };
@@ -236,19 +220,13 @@ namespace VT
     inline const juce::Identifier curvePointY { "curvePointY" };
     // Legacy: the quadratic-Bezier bend, read only, converted on load.
     inline const juce::Identifier curvePointCurve { "curvePointCurve" };
-    // The automation-lane exponential tension, see CurveLfoProcessor.h's
-    // "tension-bend shape" DESIGN NOTE.
+    // Exponential tension, see CurveLfoProcessor.h.
     inline const juce::Identifier curvePointTension { "curvePointTension" };
 
-    // Oscillator — Waveform::Custom's drawn shape. A distinct element TYPE
-    // (OscWavePoint) so the XML stays unambiguous even though it reuses
-    // CurvePoint's own leaf property names — same identifier-hygiene
-    // precedent AudioSwitchRotationStepVT already sets for reusing MidiSwitch's.
+    // Oscillator Custom shape. Reuses CurvePoint's property names.
     inline const juce::Identifier OscWavePoint { "OscWavePoint" };
 
-    // AudioLoop — nested: one AudioLoopTrack child per track (array order ==
-    // track identity, see AudioLoopTrackDescriptor's own comment), each
-    // holding its own AudioLoopClip children.
+    // One AudioLoopTrack per track. Array order is identity.
     inline const juce::Identifier audioLoopLength { "audioLoopLength" };
     inline const juce::Identifier AudioLoopTrack { "AudioLoopTrack" };
     inline const juce::Identifier AudioLoopClip { "AudioLoopClip" };
@@ -259,9 +237,7 @@ namespace VT
     inline const juce::Identifier clipStretchMode { "clipStretchMode" };
     inline const juce::Identifier clipStretchBpm { "clipStretchBpm" };
     inline const juce::Identifier clipReversed { "clipReversed" };
-    // AudioLoop editor Tier 1 (gain/fade/mute, per-track mute/solo) - see
-    // AudioLoopClipDescriptor/AudioLoopTrackDescriptor's own comments
-    // (GraphTypes.h).
+    // AudioLoop clip gain, fades, mute and track solo.
     inline const juce::Identifier clipGainDb { "clipGainDb" };
     inline const juce::Identifier clipFadeInBeats { "clipFadeInBeats" };
     inline const juce::Identifier clipFadeInCurve { "clipFadeInCurve" };
@@ -307,9 +283,7 @@ namespace VT
     inline const juce::Identifier pianoRollScrollX { "pianoRollScrollX" };
     inline const juce::Identifier pianoRollScrollY { "pianoRollScrollY" };
 
-    // Resampler node design — one ResamplerSection child per recorded take,
-    // array order == recording order (see ResamplerSection's own comment
-    // for why only samplePath is the persisted truth for the audio itself).
+    // One child per take, in recording order.
     inline const juce::Identifier resamplerSelectedSection { "resamplerSelectedSection" };
     inline const juce::Identifier ResamplerSectionVT { "ResamplerSection" };
     inline const juce::Identifier resamplerSectionName { "resamplerSectionName" };

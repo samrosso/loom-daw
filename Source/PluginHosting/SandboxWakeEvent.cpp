@@ -15,8 +15,7 @@ namespace loom::sandbox
 
 juce::String wakeEventNameFor (const juce::File& regionFile)
 {
-    // "Local\" keeps the object inside this login session. The temp file's
-    // own random name makes it unique per sandboxed node.
+    // "Local\" scopes to the login session.
     return "Local\\LoomSandboxWake_" + regionFile.getFileNameWithoutExtension();
 }
 
@@ -52,8 +51,7 @@ bool WakeEvent::wait (int timeoutMs) const noexcept
 
 #else
 
-// Loom is Windows-only today. Without an event the worker keeps its old
-// 1 ms poll (see PluginSandboxWorker's PumpThread).
+// No event: the worker polls every 1 ms.
 WakeEvent::~WakeEvent() = default;
 bool WakeEvent::open (const juce::String&) { return false; }
 void WakeEvent::signal() const noexcept {}

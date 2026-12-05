@@ -10,34 +10,13 @@
 namespace loom
 {
 
-/** Stereo in (+ stereo Sidechain) -> stereo out noise gate and downward
-    expander backing NodeKind::Gate.
+/** Noise gate and downward expander with Sidechain.
+    Gate uses Hysteresis and Hold; Expander uses Ratio.
+    Range caps both.
 
-    Mode picks the gain computer; everything else is shared:
-      Gate      opens at Threshold, closes at Threshold - Hysteresis once
-                Hold has run out, and attenuates by Range while closed.
-      Expander  below Threshold, every dB under it is pushed down by
-                (Ratio - 1) more dB, capped at Range. Hold keeps it at unity
-                for a while after the level last crossed Threshold.
-                Hysteresis does not apply.
-    The target gain is then smoothed in the linear domain: Attack while the
-    gain rises (opening), Release while it falls. Release is the time to
-    reach -60 dB of the remaining distance, same one-pole shape as
-    CompressorProcessor.
-
-    DESIGN NOTE, detector: the stereo-linked peak of the detector bus runs
-    through an instant-attack peak follower that falls 60 dB in 50 ms before
-    the threshold test. A raw per-sample |x| dips to zero at every zero
-    crossing, which with Hold at 0 would chatter the gate shut every half
-    cycle and ripple the Expander's gain at twice the signal frequency. At
-    440 Hz the follower ripples about 1.4 dB; at 100 Hz about 6 dB, which
-    Hysteresis and Hold absorb. The cost is a slower close: a -6 dBFS tone
-    takes ~22 ms to fall 27 dB before Hold even starts.
-
-    DESIGN NOTE, sidechain bus: same always-present second input bus as
-    CompressorProcessor. Detection reads Sidechain while a cable is plugged
-    into it, even when that key is silent (the gate then stays shut), and
-    the main input while unwired. See KeyInputNode. */
+    DESIGN NOTE: detector falls 60 dB in 50 ms.
+    Raw peaks would chatter at zero crossings. Closes slower.
+    DESIGN NOTE: wired Sidechain detects even when silent. */
 class GateProcessor final : public juce::AudioProcessor, public ParameterizedNode, public KeyInputNode
 {
 public:
@@ -67,8 +46,7 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
 
-    // Peak gain reduction over the last block, dB, >= 0. Same plain atomic
-    // readout as CompressorProcessor::getCurrentGainReductionDb.
+    // Block peak gain reduction, dB, >= 0.
     float getCurrentGainReductionDb() const noexcept { return currentGainReductionDb.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Gate"; }

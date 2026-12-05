@@ -9,16 +9,8 @@ namespace loom
 
 namespace
 {
-// A multitrack sample arrangement node — see AudioLoopProcessor.h.
-// Spawns with one empty track (matching AudioLoopProcessor's own
-// constructor, which starts with exactly one track bus beyond the
-// master), the user adds samples/tracks afterward via the overlay
-// editor (AudioLoopEditor.tsx). Track port ids start at 100 - see
-// GraphTypes.h's own AudioLoopTrackDescriptor comment for why this
-// node has no parallel per-track param id space to leave room for,
-// unlike Mixer's 2*index-1 scheme. Loop Mode/Trigger Mode are plain
-// stepped params, same precedent as MidiSwitch's Mode/Grid just
-// above.
+// Multitrack arrangement, see AudioLoopProcessor.h.
+// Starts with one track. Track port ids start at 100.
 void buildAudioLoop (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });
@@ -36,8 +28,7 @@ void pollAudioLoop (const NodePollContext& ctx)
         ctx.snapshot.audioLoopPlaybackChanges.push_back ({ ctx.id, audioLoop->getCurrentPlaybackFraction() });
 }
 
-// Nested: one AudioLoopTrack child per track, each holding its own
-// AudioLoopClip children, mirroring the in-memory tracks 1:1.
+// AudioLoopTrack children, each holding AudioLoopClip children.
 void saveAudioLoop (const NodeDescriptor& d, juce::ValueTree& vt)
 {
     vt.setProperty (VT::audioLoopLength, d.audioLoopLengthBeats, nullptr);
@@ -55,8 +46,7 @@ void loadAudioLoop (NodeDescriptor& d, const juce::ValueTree& vt)
             d.audioLoopTracks.push_back (audioLoopTrackFromVT (child));
 }
 
-// One child array per track (array order is track identity, see
-// AudioLoopTrackDescriptor), each holding its own clip array.
+// Array order is track identity.
 void writeAudioLoopBridge (const NodeDescriptor& d, juce::DynamicObject& obj, bool)
 {
     obj.setProperty ("audioLoopLengthBeats", d.audioLoopLengthBeats);

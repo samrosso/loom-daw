@@ -5,8 +5,7 @@
 namespace loom
 {
 
-// One accessor per <Kind>Traits.cpp. Each returns a function-local static, so
-// the table below is built on first lookup, never during static init.
+// Function-local statics: nothing built during static init.
 const NodeKindTraits& gainTraits();
 const NodeKindTraits& panTraits();
 const NodeKindTraits& fadeTraits();

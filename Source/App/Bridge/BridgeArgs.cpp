@@ -51,7 +51,7 @@ std::vector<AudioLoopTrackDescriptor> audioLoopTracksFromVar (const juce::var& t
             AudioLoopTrackDescriptor track;
             track.muted = static_cast<bool> (trackVar.getProperty ("muted", false));
             track.soloed = static_cast<bool> (trackVar.getProperty ("soloed", false));
-            // Names are free text; a colour must be "#rrggbb" or it falls back to the default.
+            // Names are free text. A bad colour falls back to default.
             track.name = trackVar.getProperty ("name", "").toString();
             track.colour = normalizeArrangementColour (trackVar.getProperty ("colour", "").toString(), {});
 
@@ -70,10 +70,7 @@ std::vector<AudioLoopTrackDescriptor> audioLoopTracksFromVar (const juce::var& t
                     clip.reversed = static_cast<bool> (clipVar.getProperty ("reversed", false));
                     clip.pitchSemitones = juce::jlimit (-24.0, 24.0,
                         static_cast<double> (clipVar.getProperty ("pitchSemitones", 0.0)));
-                    // Clamped defensively on the way in to the design spec's
-                    // [-60, +12] range. The frontend inspector should keep
-                    // it in range, but this is the last stop before the
-                    // descriptor layer.
+                    // Last clamp before the descriptor layer.
                     clip.gainDb = juce::jlimit (-60.0, 12.0,
                         static_cast<double> (clipVar.getProperty ("gainDb", 0.0)));
                     clip.fadeInBeats = static_cast<double> (clipVar.getProperty ("fadeInBeats", 0.0));

@@ -1,38 +1,14 @@
-/* Vanilla CSS for every ui/src/nodes/*.tsx component, one section per
-   component. */
+/* Node styles, one section per component. */
 
 /* === Shared node shell ===
-   Byte-identical rules the standard node-box layout (root box, header,
-   grid ports, bordered/padded params or visualizer-wrap section, and the
-   response-curve visualizer look) shares across most components below.
-   Each component's own JSX carries BOTH its component-specific class (for
-   whatever genuinely differs, and for future per-component overrides) AND
-   the matching shared class here — see each component's own section for
-   which shared classes it composes. Tasks 4 and 5 (appending more node
-   sections to this same file) should reuse these too rather than
-   reintroducing the same shell rules per component. */
+   Components carry their own class plus the shared one. */
 
-/* This section must stay FIRST in the file. Several later per-component
-   rules (e.g. .plugin-device-node--empty's border-style, .plugin-device-
-   node__header--empty's color) have EQUAL CSS specificity to the shared
-   rules they override here (.node-box's border-style, .node-box__header's
-   color) — the override only wins because it's declared later in source
-   order. Moving this section to the bottom would silently flip who wins. */
+/* This section must stay FIRST in the file.
+   Later rules override it only through source order. */
 
-/* --node-user-body-bg/--node-user-header-bg/--node-user-header-text are set
-   inline (lib/nodeColor.ts's nodeColorStyleVars) on the React Flow node
-   wrapper itself, not by any node component, whenever the user has picked a
-   background color for this node (canvas context menu's "Color" submenu) —
-   the var()s here just fall back to this shell's own pre-existing look when
-   absent, so a node with no color renders byte-identical to before.
-
-   Flat look shared with the arrangement panel and the palette: a thin
-   outline, no drop shadow. The header is a band tinted with the node's
-   cable color, with a 1px line of that color on top; the family is never
-   written out. The controls area below sits recessed, darker than the
-   ports. --node-kind-color comes from the node-kind--* class store.ts's
-   toFlowNode puts on the React Flow wrapper (lib/kindFamily.ts picks the
-   family); a node without one gets a neutral band. */
+/* --node-user-* colors are set inline by lib/nodeColor.ts.
+   The var fallbacks give the default look.
+   --node-kind-color comes from the node-kind--* wrapper class. */
 .node-kind--audio {
   --node-kind-color: oklch(var(--loom-color-cyan-400));
 }
@@ -57,7 +33,7 @@
   background-color: var(--node-user-body-bg, oklch(var(--loom-surface)));
 }
 
-/* Same accent as a selected arrangement clip or marker. */
+/* Same accent as selected arrangement clips. */
 .node-box--selected {
   border-color: oklch(var(--loom-color-accent-500));
 }
@@ -91,19 +67,10 @@
   padding-block: var(--loom-space-xs);
 }
 
-/* The recessed controls area. Also reused (see each component's own
-   section) for a visualizer-wrap div, a footer, a picker.
-
-   A grid of --param-cols columns (3 by default, 4 on 16rem nodes, 2 inside
-   a .param-side pair). Every control is a cell (.device-node__param: knob,
-   select, switch, length field); a cell spans 1 column, --span2 two,
-   --full and --row the whole row. Every other child (a group, a
-   visualizer, a hint) takes a full row of its own, in source order.
-   .param-grid is the same grid for a group nested deeper inside a node.
-
-   Every area of a node body that holds controls is such a zone, with the
-   same background, padding and top rule. A zone never draws a bottom rule:
-   the next zone's top rule separates the two. */
+/* Grid of --param-cols columns: 3, or 4 or 2.
+   Cells span 1, --span2, --full or --row.
+   Other children take a full row.
+   Zones draw only a top rule, never a bottom one. */
 .node-box__params {
   border-top: 1px solid var(--loom-node-rule);
   background-color: var(--loom-node-zone-bg);
@@ -111,7 +78,7 @@
   padding-block: var(--loom-node-pad-y);
 }
 
-/* A zone right under the header: the header's own bottom rule suffices. */
+/* The header's bottom rule suffices. */
 .node-box__header + .node-box__params {
   border-top-width: 0;
 }
@@ -134,8 +101,7 @@
   grid-column: span 2;
 }
 
-/* A choice among a few options as equal-width chips, one per option.
-   Sits in a ParamCell's control line, or on a full row of its own. */
+/* Equal width chips, one per option. */
 .param-chips {
   display: grid;
   min-width: 0;
@@ -166,11 +132,8 @@
   --param-cols: 4;
 }
 
-/* A titled group: title, hairline, optional title chip on the right.
-   The only way to title a set of controls in a node. A group that only
-   shows on demand puts a Show/Hide chip in its title
-   (CollapsibleParamGroup); a group that a param enables puts that param's
-   chip there (ParamGroupToggle). */
+/* The only way to title a set of controls.
+   CollapsibleParamGroup and ParamGroupToggle put chips in titles. */
 .param-group {
   display: flex;
   min-width: 0;
@@ -212,7 +175,7 @@
   opacity: 0.4;
 }
 
-/* Two groups side by side, each two columns wide. */
+/* Two groups side by side. */
 .param-side {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -223,11 +186,8 @@
   --param-cols: 2;
 }
 
-/* A list of like rows: Mixer channels, BandSplitter bands, Macro knobs,
-   Math inputs. A soft rule between rows, none around the list: the
-   blocks around it draw the full rules. A plain row pads with
-   .node-list__row; a row that starts with a port puts what follows the
-   port in .node-list__inset. */
+/* Soft rules between rows, none around the list.
+   Rows starting with a port use .node-list__inset. */
 .node-list {
   display: flex;
   flex-direction: column;
@@ -257,19 +217,19 @@
   background-color: var(--loom-viz-bg);
 }
 
-/* lib/viz/VizCanvas.tsx. Height comes from the component (VIZ_HEIGHT). */
+/* Height comes from VIZ_HEIGHT. */
 .viz-canvas {
   width: 100%;
 }
 
-/* No fixed height: fills a positioned parent (a meter view's plot). */
+/* Fills a positioned parent. */
 .viz-canvas--fill {
   position: absolute;
   inset: 0;
   height: 100%;
 }
 
-/* MIDI Learn "listening" dot, shared by every node with a learnable row. */
+/* MIDI Learn "listening" dot. */
 .midi-learn-dot {
   height: 0.375rem;
   width: 0.375rem;
@@ -279,9 +239,8 @@
   background-color: oklch(var(--loom-color-amber-400));
 }
 
-/* Every port dot on a node. Its signal color arrives inline as
-   --port-color (PORT_COLORS). Two classes, so it beats React Flow's own
-   .react-flow__handle rule without !important. */
+/* Two classes beat React Flow without !important.
+   --port-color arrives inline. */
 .react-flow__handle.port-handle {
   width: 0.5rem;
   height: 0.5rem;
@@ -290,9 +249,7 @@
   background-color: var(--port-color);
 }
 
-/* NodeResizer's handles and lines (Meter, Piano Roll, Note). React Flow
-   renders them itself and adds these through handleClassName and
-   lineClassName. Accent by default; a node may set --resize-color. */
+/* NodeResizer handles. A node may set --resize-color. */
 .react-flow__resize-control.handle.node-resize-handle {
   width: 0.5rem;
   height: 0.5rem;
@@ -305,12 +262,9 @@
   border-color: oklch(var(--resize-color, var(--loom-color-accent-500)) / 0.5);
 }
 
-/* === Shared audio waveform (lib/waveform.ts) ===
-   The SVG waveform look the editor panels and the file browser preview
-   still use. Node visualizers draw on canvas instead (lib/viz/). The box is
-   .node-box__visualizer. Fill and stroke carry their alpha inside the color
-   rather than in fill-opacity. Audio is the audio port's cyan
-   (PORT_COLORS.audio). */
+/* === Shared audio waveform ===
+   SVG look for editor panels and file preview.
+   Alpha lives in the color, not fill-opacity. */
 
 .waveform-path {
   fill: oklch(var(--loom-color-cyan-400) / .5);
@@ -323,15 +277,12 @@
   stroke-width: 1;
 }
 
-/* Wraps an SVG the live overlay paints over. The border sits on this
-   wrapper, so the SVG's own rect, which the overlay measures, is exactly
-   the drawing area. Compose with .node-box__visualizer. */
+/* Border is on the wrapper, so overlay measures exactly. */
 .waveform-frame {
   overflow: hidden;
   line-height: 0;
 }
 
-/* Stands in for a waveform that is loading, missing or not drawn yet. */
 .waveform-placeholder {
   display: flex;
   align-items: center;
@@ -365,8 +316,7 @@
 .device-node__title-input {
   margin: 0;
   border: none;
-  /* Looks exactly like the plain title: no box, no padding,
-     same font and color, so renaming never moves or resizes it. */
+  /* Matches the plain title, so renaming never resizes. */
   background: transparent;
   padding: 0;
   font: inherit;
@@ -375,12 +325,7 @@
   outline: none;
 }
 
-/* Overview panel: the icon-only "reveal in graph" arrow — DeviceNode.tsx's
-   RevealButton. Borderless/flat like App.tsx's own window-control buttons
-   (layout.css's .app-toolbar__window-button), not bordered like the chip
-   buttons (primitives.css's .chip-button) — this sits in a node header
-   already crowded with the title and, for a Plugin/Mixer/etc. node, a
-   format badge or count badge, so it stays visually quiet until hovered. */
+/* Quiet until hovered, since headers are crowded. */
 .device-node__reveal-button {
   width: 1rem;
   height: 1rem;
@@ -393,15 +338,7 @@
   white-space: nowrap;
 }
 
-/* .device-node__context-menu-item carries no CSS rule of its own — fully
-   absorbed into the shared .popup-surface__item (primitives.css); kept in
-   the JSX as a naming hook. */
-
-
-
-/* ParamKnob's continuous cell: name above, dial, value below, the live
-   modulated value under it. The mod and grp chips sit in the two top corners
-   of the dial row, shown on hover of the cell and always while on. */
+/* Name, dial, value. Mod chips sit in top corners. */
 .device-node__param {
   position: relative;
   display: flex;
@@ -443,11 +380,8 @@ input.device-node__param-value {
   width: 4rem;
 }
 
-/* The live post-modulation value, in a pill floating above a modulated
-   knob's cell while it is hovered or dragged. It overlays the cell above,
-   so the layout never moves. Violet: the modulation color. A fixed width,
-   since the overlay paints centered into an empty span with no text to
-   size it by. */
+/* Floats above the cell, so layout never moves.
+   Fixed width, since the overlay paints an empty span. */
 .device-node__param-live-pill {
   position: absolute;
   bottom: calc(100% + 4px);
@@ -474,7 +408,7 @@ input.device-node__param-value {
   transform: none;
 }
 
-/* Non-knob cells: the control sits on a 28px line, level with a dial. */
+/* Level with a dial. */
 .device-node__param-ctl {
   position: relative;
   display: flex;
@@ -500,9 +434,7 @@ input.device-node__param-value {
   color: oklch(var(--loom-color-accent-400));
 }
 
-/* Row knob: 22px dial with name over value beside it. Depth knobs and
-   chips sit at the right end of that line; the trail (a level meter)
-   wraps onto its own full-width line underneath. */
+/* The trail wraps onto its own line. */
 .device-node__param--row {
   flex-flow: row wrap;
   align-items: center;
@@ -528,11 +460,10 @@ input.device-node__param-value {
   flex: 1 0 100%;
 }
 
-.device-node__param--row > .chip-button.device-node__param-corner {
+.device-node__param--row > .device-node__param-corner {
   position: static;
 }
 
-/* Two sibling switches as a chip pair in one cell. */
 .param-duo {
   display: inline-flex;
 }
@@ -570,14 +501,39 @@ input.device-node__param-value {
   margin-left: -1px;
 }
 
-/* 11px name line + 2px gap: the chips start level with the dial's top. */
-.chip-button.device-node__param-corner {
+/* Chips start level with the dial's top. */
+.device-node__param-corner {
   position: absolute;
   top: 13px;
-  width: 14px;
-  height: 14px;
+  display: flex;
   opacity: 0;
   transition: opacity var(--loom-transition-duration) var(--loom-transition-timing);
+}
+
+/* Round shell shared by the expose and mod chips. */
+.device-node__corner-chip {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--loom-radius-full);
+}
+
+.chip-button.chip-button--icon.device-node__corner-chip {
+  border-width: 1.5px;
+  border-color: oklch(var(--loom-border));
+}
+
+.chip-button.chip-button--icon.device-node__corner-chip.chip-button--active {
+  border-color: oklch(var(--loom-color-purple-500));
+}
+
+.chip-button.chip-button--icon.device-node__corner-chip.chip-button--warn {
+  border-color: oklch(var(--loom-color-yellow-500));
+}
+
+.device-node__corner-chip--count {
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
 }
 
 .device-node__param-corner--left {
@@ -588,9 +544,21 @@ input.device-node__param-value {
   right: 0;
 }
 
+/* Hug the 28px dial, whatever the cell width. */
+.device-node__param:has(> .device-node__param-dial) > .device-node__param-corner--left {
+  right: calc(50% + 14px);
+  left: auto;
+}
+
+.device-node__param:has(> .device-node__param-dial) > .device-node__param-corner--right {
+  right: auto;
+  left: calc(50% + 14px);
+}
+
 .device-node__param:hover > .device-node__param-corner,
-.chip-button.device-node__param-corner--on,
-.chip-button.device-node__param-corner:focus-visible {
+.device-node__param-corner.device-node__param-corner--on,
+.device-node__param-corner:focus-visible,
+.device-node__param-corner:focus-within {
   opacity: 1;
 }
 
@@ -598,81 +566,63 @@ input.device-node__param-value {
   opacity: 0.3;
 }
 
-/* Depth row: a param's depth knobs in a line under its dial, or at the end
-   of a row knob's line. Never over the dial. */
-.device-node__depth-row {
-  display: flex;
-  flex: none;
-  height: 14px;
-  align-items: center;
-  justify-content: center;
-  gap: var(--loom-space-2xs);
+/* Open: lifts the pill over the next cell's dial. */
+.device-node__mod-chip--open {
+  z-index: 3;
 }
 
-.device-node__depth {
+.device-node__param--row > .device-node__mod-chip {
   position: relative;
+}
+
+.device-node__depth-knob {
+  position: relative;
+  z-index: 1;
   display: flex;
 }
 
-/* Amount readout: on hover, while dragging, and as the typed-entry field.
-   Above its depth knob on a row knob. In a vertical cell it floats above
-   the cell instead, stacked over the live pill, so it never covers the
-   dial and ring it is shaping (rule below). */
+/* The chip stretched rightward; the ring stays on top. */
+.device-node__mod-chip {
+  --depth-text-start: calc(16px + var(--loom-space-2xs));
+}
+
 .device-node__depth-readout {
   position: absolute;
-  bottom: calc(100% + 3px);
-  left: 50%;
-  z-index: 3;
+  top: 0;
+  left: 0;
   display: none;
-  transform: translateX(-50%);
-  border: 1px solid oklch(var(--loom-border));
-  border-radius: var(--loom-radius);
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in oklch, var(--depth-color) 50%, transparent);
+  border-radius: var(--loom-radius-full);
   background-color: oklch(var(--loom-surface-sunken));
-  padding-inline: var(--loom-space-xs);
+  box-shadow: var(--loom-shadow-overlay);
+  padding: 0 var(--loom-space-xs) 0 var(--depth-text-start);
   white-space: nowrap;
   font-family: var(--loom-font-mono);
   font-size: var(--loom-font-size-xs);
-  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
   color: var(--depth-color);
   pointer-events: none;
 }
 
-.device-node__depth:hover .device-node__depth-readout,
-.device-node__depth:has(.knob--dragging) .device-node__depth-readout {
+.device-node__mod-chip--open > .device-node__depth-readout {
   display: block;
 }
 
 input.device-node__depth-readout {
   display: block;
-  width: 3.5rem;
+  width: calc(var(--depth-text-start) + 3rem);
+  padding-left: var(--depth-text-start);
   pointer-events: auto;
 }
 
-/* Vertical cell: the readout anchors to the cell, not the depth knob. 20px
-   is the live pill's 4px offset, its 13px height and a 3px gap. */
-.device-node__param:not(.device-node__param--row) .device-node__depth {
-  position: static;
-}
-
-.device-node__param:not(.device-node__param--row) .device-node__depth-readout {
-  bottom: calc(100% + 20px);
-}
-
-/* "+N": the sources past the row's last slot. */
-.device-node__depth-more {
-  border: 1px solid oklch(var(--loom-border));
-  border-radius: var(--loom-radius-full);
-  background-color: oklch(var(--loom-surface-sunken));
-  padding-inline: var(--loom-space-2xs);
-  font-family: var(--loom-font-mono);
-  font-size: var(--loom-font-size-xs);
-  line-height: 10px;
-  color: oklch(var(--loom-text-soft));
-}
-
-.device-node__depth-more:hover {
-  border-color: oklch(var(--loom-color-neutral-500));
-  color: oklch(var(--loom-text-strong));
+/* Painted by the overlay, so sized while empty. */
+.device-node__param-value--live {
+  width: 4rem;
+  height: 1lh;
+  color: oklch(var(--loom-color-purple-400));
 }
 
 .device-node__depth-popover {
@@ -680,6 +630,11 @@ input.device-node__depth-readout {
   flex-direction: column;
   gap: var(--loom-space-xs);
   padding: var(--loom-space-sm) var(--loom-space-md);
+}
+
+.device-node__depth-popover-action {
+  align-self: flex-start;
+  margin-top: var(--loom-space-2xs);
 }
 
 .device-node__port-row {
@@ -707,7 +662,6 @@ input.device-node__depth-readout {
   gap: var(--loom-space-sm);
 }
 
-/* A mono count, like the palette's category counts. */
 .mixer-node__input-count {
   flex-shrink: 0;
   font-family: var(--loom-font-mono);
@@ -735,7 +689,75 @@ input.device-node__depth-readout {
 
 .mixer-node__output {
   border-top: 1px solid var(--loom-node-rule);
-  padding-top: var(--loom-space-xs);
+}
+
+.mixer-node__output-title {
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-text-strong));
+}
+
+/* Knob left, viz panel right, on the zone tint. */
+.mixer-node__zone {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+  border-top: 1px solid var(--loom-node-rule-soft);
+  background-color: var(--loom-node-zone-bg);
+  padding-inline: var(--loom-node-pad-x);
+  padding-block: var(--loom-space-sm);
+}
+
+/* Fixed, so panels line up across rows. */
+.mixer-node__knob {
+  width: 3rem;
+  flex-shrink: 0;
+}
+
+.mixer-node__panel {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: var(--loom-space-2xs);
+  padding-inline: var(--loom-space-sm);
+  padding-block: var(--loom-space-xs);
+}
+
+/* Held peak and clip LED sit above the bar.
+   Doubled class outranks .channel-db-meter, declared later. */
+.mixer-node__meter.channel-db-meter {
+  flex-direction: column-reverse;
+  gap: var(--loom-space-2xs);
+}
+
+.mixer-node__meter .channel-db-meter__footer {
+  justify-content: flex-end;
+}
+
+.mixer-node__meter .channel-db-meter__held-value {
+  width: 4.5em;
+}
+
+.mixer-node__meter .channel-db-meter__track {
+  height: 0.5rem;
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+.mixer-node__scale {
+  position: relative;
+  height: 1lh;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-faint));
+}
+
+.mixer-node__scale-mark {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.mixer-node__scale-mark:first-child {
+  transform: none;
 }
 
 /* === OutputNode.tsx === */
@@ -754,8 +776,7 @@ input.device-node__depth-readout {
   border-top-color: oklch(var(--loom-border-subtle));
 }
 
-/* The xs node width leaves no room for the Meter node's fixed label column
-   and sm gaps: MAX's value ran into CLIP. Labels size to their text here. */
+/* No room for fixed labels, so MAX hit CLIP. */
 .output-node .advanced-db-meter__footer-row--max-clip {
   gap: var(--loom-space-xs);
 }
@@ -766,12 +787,8 @@ input.device-node__depth-readout {
 
 /* === MeterNode.tsx === */
 
-/* width:100%/height:100% (not a fixed 14rem) so the box actually tracks the
-   NodeResizer-driven wrapper size on BOTH axes — same contract .note-node /
-   .piano-roll-node already use. A fixed width here was the bug behind
-   "horizontal resize does nothing": the wrapper grew, this box didn't, and
-   the selection outline (drawn at the wrapper bounds) sat out past the
-   visible node edge. */
+/* 100% size tracks the NodeResizer on both axes.
+   A fixed width breaks horizontal resizing. */
 .meter-node {
   display: flex;
   flex-direction: column;
@@ -779,13 +796,7 @@ input.device-node__depth-readout {
   height: 100%;
 }
 
-/* flex:1 1 auto/min-height:0 let this box actually absorb the resize (the
-   piano-roll-node__grid-scroll precedent above) instead of just shrinking to
-   the meter's own content height regardless of how tall the resizer made the
-   box — that mismatch was the bug: the box resized, the meter inside it
-   didn't. overflow:hidden clips rather than lets content spill past the
-   box's own rounded border once the box is squeezed below the meter's
-   natural content height. */
+/* flex and min-height:0 let the meter absorb resizes. */
 .meter-node__meter {
   flex: 1 1 auto;
   min-height: 0;
@@ -795,9 +806,7 @@ input.device-node__depth-readout {
   border-top-color: oklch(var(--loom-border-subtle));
 }
 
-/* The view tabs (MeterViewTabs.tsx): a .param-chips row under the ports.
-   Below the width the five labels need, the container query swaps the row
-   for one select, so no label is ever cut. */
+/* Narrow widths swap the tabs for a select. */
 .meter-node {
   container-type: inline-size;
 }
@@ -825,9 +834,7 @@ input.device-node__depth-readout {
   }
 }
 
-/* MeterStatusStrip.tsx: level, short-term loudness, max and clips on every
-   view but Level. Bars and digits are painted on the live overlay; the
-   value spans are fixed boxes for them. */
+/* Digits and bars are painted on the live overlay. */
 .meter-status {
   display: flex;
   flex-shrink: 0;
@@ -874,8 +881,7 @@ input.device-node__depth-readout {
   width: 1.8em;
 }
 
-/* The shared view shell: a plot that takes the spare height, then an
-   optional readout row and a control bar, the same for every view. */
+/* A plot, optional readout row and control bar. */
 .meter-view {
   display: flex;
   height: 100%;
@@ -888,7 +894,7 @@ input.device-node__depth-readout {
   min-height: 0;
 }
 
-/* The Spectrum view's hover readout, top right of the plot. */
+/* Hover readout. */
 .meter-view__pointer {
   position: absolute;
   top: 2px;
@@ -925,8 +931,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* A fixed box, centered: the digits are painted on the live overlay, so the
-   span has no text to size itself by. */
+/* Fixed box, since digits are painted on the overlay. */
 .meter-view__stat-value {
   display: block;
   width: 3.6em;
@@ -937,7 +942,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-strong));
 }
 
-/* A readout wide enough for "1.25 kHz". */
+/* Fits "1.25 kHz". */
 .meter-view__stat-value--wide {
   width: 5.2em;
 }
@@ -954,12 +959,10 @@ input.device-node__depth-readout {
   border-top-color: oklch(var(--loom-border-subtle));
 }
 
-/* The Loudness view's Reset, at the end of its control bar. */
 .meter-view__reset {
   margin-left: auto;
 }
 
-/* A switch with its name after it, as a control-bar cell. */
 .meter-view__switch {
   display: flex;
   align-items: center;
@@ -970,7 +973,6 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* "No signal yet", centered in a view's plot. */
 .meter-node__stub-view {
   display: flex;
   height: 100%;
@@ -985,17 +987,14 @@ input.device-node__depth-readout {
   font-size: var(--loom-font-size-sm);
 }
 
-/* Full-grid legend (SpectrumView.tsx). Lines are drawn inside the stretched
-   bars SVG; labels are this HTML overlay so text never distorts. */
+/* HTML labels, so text never distorts. */
 .spectrum-view__legend {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-/* Inside a graph canvas the legend is painted on the live overlay, above the
-   spectrum data; the spans stay laid out but unseen. Outside one it shows
-   only on hover, like every visualizer's scale. */
+/* In a graph canvas, the overlay paints the legend. */
 .spectrum-view__legend--painted {
   visibility: hidden;
 }
@@ -1043,9 +1042,7 @@ input.device-node__depth-readout {
   inset: 0;
 }
 
-/* NoteLengthMenu.tsx's own trigger is sized for a full-width node control
-   elsewhere (DelayNode.tsx) - constrained here to the same footprint the
-   free-running ms input it replaces already had. */
+/* Matches the ms input's footprint. */
 .scope-view__length-menu {
   max-width: 5.5rem;
 }
@@ -1060,8 +1057,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Mid/Side: which curve is which, in the curves' own colours. Top centre,
-   clear of the dB labels (left) and the pointer readout (right). */
+/* Clear of dB labels and pointer readout. */
 .spectrum-view__ms-legend {
   position: absolute;
   top: 2px;
@@ -1082,7 +1078,6 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-color-purple-400));
 }
 
-/* The Sono shape's frequency axis, always shown at the left edge. */
 .spectrogram-view__axis {
   position: absolute;
   inset: 0;
@@ -1119,10 +1114,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* The fills, the in-track graduation lines, the peak-hold tick, the clip LED's
-   colors and the readout digits are painted on the live overlay (see
-   nodes/meterShared.tsx's ChannelDbMeter). The DOM keeps only the boxes they
-   are drawn into. */
+/* The overlay paints fills, ticks, LED and digits. */
 
 .channel-db-meter__footer {
   display: flex;
@@ -1137,8 +1129,7 @@ input.device-node__depth-readout {
   flex-shrink: 0;
 }
 
-/* A fixed box wide enough for "-90.0 dB": the digits are painted on the
-   overlay, so the span has no text to size itself by. */
+/* Fits "-90.0 dB". */
 .channel-db-meter__held-value {
   display: inline-block;
   width: 5.5em;
@@ -1148,26 +1139,9 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Grid, not a column flex stack: row 1 holds the graduation ladder beside
-   the L/R gauges (so a tick's dB position actually lines up with the bar
-   next to it — the whole point of a graduated scale), row 2 the L/R
-   labels (aligned under the gauges column only), row 3 the footer
-   (spanning both columns). A plain flex-direction:column here would stack
-   the graduation as its own full-height block above the gauges instead of
-   beside them, breaking that alignment entirely — caught during Task 8's
-   own manual verification, fixed here rather than deferred.
-
-   Row 1 (graduation + gauges) is `minmax(7.5rem, 1fr)` — 7.5rem/120px is
-   this component's own long-standing default gauge height (formerly the
-   heightPx/GAUGE_HEIGHT_PX prop threaded in from meterShared.tsx, now a
-   pure CSS floor instead of a JS default), so an unstretched host (e.g.
-   OutputNode, which isn't resizable and has no definite height to hand
-   down) renders identically to before; a stretched host with real height to
-   give (MeterNode inside its own resizable, flex-column .meter-node__meter)
-   lets the 1fr grow past that floor to fill it. align-items:stretch (was
-   start) is what lets row 1's own items claim that row's full computed
-   height — rows 2/3 are content-sized (auto) either way, so stretch is a
-   no-op there. */
+/* A grid keeps graduation ticks aligned with bars.
+   Row 1 is at least 7.5rem and may grow.
+   stretch lets its items claim that height. */
 .advanced-db-meter {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -1190,13 +1164,7 @@ input.device-node__depth-readout {
   gap: var(--loom-space-sm);
 }
 
-/* Grows with the node instead of staying a fixed pixel width (the old
-   GAUGE_COLUMN_WIDTH_PX inline style meterShared.tsx used to set) - flex:1
-   shares the gauges area's own width between the L/R columns, capped so a
-   very wide node doesn't turn the two bars into slabs; once both columns
-   hit the cap, .advanced-db-meter__gauges's own justify-content:center
-   takes over and centers the pair in the remaining space, same as before
-   this became flexible. */
+/* Capped, so wide nodes don't make slab bars. */
 .advanced-db-meter__column {
   flex: 1 1 0;
   max-width: 3.5rem;
@@ -1213,23 +1181,17 @@ input.device-node__depth-readout {
   box-shadow: inset 0 0 0 1px oklch(var(--loom-color-neutral-700) / .5);
 }
 
-/* The RMS and peak fills, the hold mark and the Target rule are painted on the
-   live overlay (see nodes/meterShared.tsx's AdvancedDbMeter). */
+/* The overlay paints fills, hold mark and Target rule. */
 
-/* Full-height, click-through: exists only as the coordinate reference the
-   drag math measures against (layerRef in meterShared.tsx). The visible line
-   and its drag target are the child handle instead of an inset:0 hitbox
-   blanketing the whole gauge area. */
+/* Click-through coordinate reference for drag math. */
 .advanced-db-meter__target-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-/* The only thing that takes pointer events: a 12px band straddling the
-   target line. The negative margin re-centres the band on its own `bottom`
-   anchor; a translate would cost a paint property node (see the "Paint
-   property budget" rules at the end of this file). */
+/* The only pointer target, a 12px band.
+   Margin, not translate, to save a paint node. */
 .advanced-db-meter__target-handle {
   position: absolute;
   left: 0;
@@ -1240,7 +1202,7 @@ input.device-node__depth-readout {
   pointer-events: auto;
 }
 
-/* Centred by auto margins, not translateY(-50%). */
+/* Auto margins, not translate. */
 .advanced-db-meter__target-tag {
   position: absolute;
   left: 0;
@@ -1275,8 +1237,7 @@ input.device-node__depth-readout {
   align-items: center;
   justify-content: flex-end;
   gap: var(--loom-space-2xs);
-  /* Zero height: align-items centres the label and tick on the `bottom`
-     line itself, with no translateY(50%) transform node. */
+  /* Zero height centres label and tick without translate. */
   height: 0;
 }
 
@@ -1337,8 +1298,8 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Fixed boxes (an empty span would be 0 tall): the digits are painted on the live overlay, so a span has no
-   text to size itself by. The width fits "-90.0" or "99999" at the mono font's 0.6em advance (em, not ch: ch resolves against whichever font was loaded when the style was computed). Captions stay DOM text in the sans: the overlay paints numbers only. */
+/* Fixed boxes for overlay painted digits.
+   em, not ch: ch depends on the loaded font. */
 .advanced-db-meter__footer-value {
   display: inline-block;
   width: 3.1em;
@@ -1356,10 +1317,7 @@ input.device-node__depth-readout {
   margin-top: var(--loom-space-2xs);
 }
 
-/* Explicit 2xs: in the Level footer this label inherits
-   .advanced-db-meter__footer's own 2xs, but the Spectrum / Loudness / Scope
-   view footers set no font-size, so it was falling through to the 16px UA
-   default and rendering huge. */
+/* Explicit, or some footers fall back to 16px. */
 .advanced-db-meter__select-label {
   display: flex;
   align-items: center;
@@ -1385,8 +1343,7 @@ input.device-node__depth-readout {
   flex: 1 1 0%;
   margin: 0;
   border: none;
-  /* Looks exactly like the plain title: no box, no padding,
-     same font and color, so renaming never moves or resizes it. */
+  /* Matches the plain title, so renaming never resizes. */
   background: transparent;
   padding: 0;
   font: inherit;
@@ -1395,8 +1352,7 @@ input.device-node__depth-readout {
   outline: none;
 }
 
-/* Ink follows the header text, so a user-colored header keeps it
-   legible. Uncolored falls back to the neutral chip's own look. */
+/* Follows header text, so colored headers stay legible. */
 .chip-button.group-node__enter-button {
   color: var(--node-user-header-text, oklch(var(--loom-text-subtle)));
   border-color: color-mix(in srgb, currentColor 45%, transparent);
@@ -1508,13 +1464,12 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-lg);
 }
 
-/* The graph is painted on the live overlay; the svg is the pointer surface. */
+/* The svg is only the pointer surface. */
 .parametric-eq-node__visualizer {
   cursor: crosshair;
   touch-action: none;
 }
 
-/* Band 1..8 picker: eight equal chips across the row. */
 .parametric-eq-node__band-picker {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -1525,7 +1480,7 @@ input.device-node__depth-readout {
   padding-inline: 0;
 }
 
-/* A switched-off band stays pickable, just dimmed. */
+/* Off bands stay pickable. */
 .parametric-eq-node__band-chip--off {
   opacity: 0.5;
 }
@@ -1557,8 +1512,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* The fill and the readout digits are painted on the live overlay (see
-   CompressorNode.tsx's GainReductionMeter); the DOM keeps their boxes. */
+/* Painted on the live overlay. */
 
 .compressor-node__gr-readout {
   display: flex;
@@ -1609,8 +1563,7 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-lg);
 }
 
-/* The per-stage Curve knob is a grid cell under its stage's time. Its value
-   is secondary, so it reads dimmer than a time. */
+/* Secondary value, so dimmer than a time. */
 .envelope-node__curve-knob .device-node__param-value {
   color: oklch(var(--loom-text-subtle));
 }
@@ -1627,9 +1580,7 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-md);
 }
 
-/* The crossover knobs are a .node-box__params zone; its top rule
-   separates it from the input port. The bands list below draws its own
-   top rule, since a zone draws none at its bottom. */
+/* The bands list draws its own top rule. */
 .band-splitter-node__ports {
   padding-block: var(--loom-space-xs);
 }
@@ -1645,10 +1596,7 @@ input.device-node__depth-readout {
 }
 
 /* === ReverbNode.tsx ===
-   Mode chips and the Tail visualizer on top, then the groups in pairs.
-   Freeze is a green chip like any mode switch; the visualizer flattens and
-   labels itself while it holds. No outline: the accent is selection, sky is a
-   frozen subgraph. */
+   No outline for Freeze: accent is selection. */
 
 .reverb-node {
   width: var(--loom-node-width-lg);
@@ -1673,10 +1621,8 @@ input.device-node__depth-readout {
 }
 
 /* === clips/ClipsNodeBody.tsx ===
-   MIDI Clips and Audio Clips share one body. Emerald says "plays": a filled
-   triangle plays now, an outlined one plays next. When the moment is known,
-   the row's bottom border fills up to it (--clips-p, 0 to 1, written per
-   frame from the transport). No pulsing, same as the record controls. */
+   Filled triangle plays now, outlined plays next.
+   --clips-p is written per frame. No pulsing. */
 
 .clips-node {
   width: var(--loom-node-width-md);
@@ -1694,7 +1640,6 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Whatever follows the controls zone closes it. */
 .clips-node__controls + * {
   border-top: 1px solid var(--loom-node-rule);
 }
@@ -1747,7 +1692,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-strong));
 }
 
-/* The countdown: a faint track, then the fill up to the switch. */
+/* Countdown track and fill. */
 .clips-node__row--count::before,
 .clips-node__row--count::after,
 .clips-node__live--count::after {
@@ -1764,10 +1709,8 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-color-accent-400) / .2);
 }
 
-/* A gradient stop, not scaleX: a per-frame transform change makes Chromium
-   re-layerize the whole page (about 25 ms on a large project), while a
-   background change on a fixed box is a cheap repaint. Same for the
-   playhead below. */
+/* Gradient, not scaleX, which re-layerizes the whole page.
+   That cost about 25 ms. Playhead below too. */
 .clips-node__row--count::after,
 .clips-node__live--count::after {
   background-image: linear-gradient(to right, oklch(var(--loom-color-accent-400)) calc(var(--clips-p) * 100%), transparent 0);
@@ -1826,7 +1769,7 @@ input.device-node__depth-readout {
   box-shadow: inset 0 0 0 1px oklch(var(--loom-color-accent-400));
 }
 
-/* Same footprint as the name it replaces. */
+/* Same footprint as the name. */
 .clips-node__rename {
   min-width: 0;
   flex: 1 1 0%;
@@ -1855,7 +1798,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-color-amber-500) / .5);
 }
 
-/* Removing an input is a hover action, also in the row's menu. */
+/* Also in the row's menu. */
 .clips-node__remove {
   display: grid;
   height: 14px;
@@ -1889,7 +1832,7 @@ input.device-node__depth-readout {
   opacity: 0.3;
 }
 
-/* Random: the chance of each input, dragged sideways. */
+/* Random chance per input, dragged sideways. */
 .clips-node__weight {
   position: relative;
   height: 8px;
@@ -1961,8 +1904,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* The strip: one block per step, at its real share of the loop. Blocks
-   touch (a border, not a gap) so the playhead's percentage lines up. */
+/* Borders, not gaps, so the playhead lines up. */
 .clips-node__strip {
   position: relative;
   display: flex;
@@ -2004,7 +1946,7 @@ input.device-node__depth-readout {
   box-shadow: inset 0 0 0 1px oklch(var(--loom-color-neutral-300));
 }
 
-/* Live: the sequence runs on underneath, quieter. */
+/* The sequence runs on underneath. */
 .clips-node__strip--live .clips-node__block {
   opacity: 0.55;
 }
@@ -2039,10 +1981,8 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-color-neutral-100) / .2);
 }
 
-/* Spans the strip and draws a 1px line at --clips-head (0 to 1) as its
-   background, so moving it is a repaint, not a layout. One pixel wider than
-   the strip: a background percentage resolves against the box width minus
-   the image width, so this lands the line at exactly head * strip width. */
+/* A background line, so moving only repaints.
+   1px extra width lands it at head times width. */
 .clips-node__playhead {
   position: absolute;
   top: -2px;
@@ -2171,8 +2111,7 @@ input.device-node__depth-readout {
   flex: 1 1 0%;
   margin: 0;
   border: none;
-  /* Looks exactly like the plain title: no box, no padding,
-     same font and color, so renaming never moves or resizes it. */
+  /* Matches the plain title, so renaming never resizes. */
   background: transparent;
   padding: 0;
   font: inherit;
@@ -2318,7 +2257,8 @@ input.device-node__depth-readout {
   text-align: left;
 }
 
-.button-macro-node__midi-mapped-dot {
+.button-macro-node__midi-mapped-dot,
+.drum-kit-node__pad-midi {
   height: 0.375rem;
   width: 0.375rem;
   flex-shrink: 0;
@@ -2334,8 +2274,7 @@ input.device-node__depth-readout {
   padding-bottom: var(--loom-space-xs);
 }
 
-/* The row reaches the node edge, where its handle centres, and pads the
-   label clear of it. */
+/* Reaches the node edge, where its handle centres. */
 .button-macro-node__port-row {
   position: relative;
   display: flex;
@@ -2347,15 +2286,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* .button-macro-node__context-menu-item carries no CSS rule of its own —
-   fully absorbed into the shared .popup-surface__item (primitives.css);
-   kept in the JSX as a naming hook. */
-
-/* === CurveLfoNode.tsx ===
-   Ports/visualizer-wrap/params fully absorbed into the shared
-   .node-box__ports/.node-box__params shell (identical shape to
-   FilterNode.tsx's own section) — only the visualizer itself needs one
-   extra property (overflow: hidden) on top of .node-box__visualizer. */
+/* === CurveLfoNode.tsx === */
 
 .curve-lfo-node {
   width: var(--loom-node-width-sm);
@@ -2393,9 +2324,7 @@ input.device-node__depth-readout {
   overflow: hidden;
 }
 
-/* === PitchShifterNode.tsx ===
-   The Live/HQ switch (SamplerNode.tsx's ParamSwitch, mode variant) with
-   HQ's latency beside it, then the shift readout over the interval ruler. */
+/* === PitchShifterNode.tsx === */
 
 .pitch-shifter-node {
   width: var(--loom-node-width-md);
@@ -2413,7 +2342,7 @@ input.device-node__depth-readout {
   gap: var(--loom-space-sm);
 }
 
-/* Neutral: latency is information, not a state. */
+/* Neutral: latency is information, not state. */
 .pitch-shifter-node__latency {
   flex-shrink: 0;
   border: 1px solid oklch(var(--loom-border));
@@ -2426,15 +2355,13 @@ input.device-node__depth-readout {
   white-space: nowrap;
 }
 
-/* The shift and ratio on one line, the interval name under them: the
-   longest name ("2 octaves + minor 2nd down") needs the full width. */
+/* The longest interval name needs full width. */
 .pitch-shifter-node__readout {
   display: flex;
   flex-direction: column;
   gap: var(--loom-space-2xs);
 }
 
-/* The shift and ratio are numbers; the interval name under them is not. */
 .pitch-shifter-node__readout-row {
   font-family: var(--loom-font-mono);
   display: flex;
@@ -2443,7 +2370,7 @@ input.device-node__depth-readout {
   gap: var(--loom-space-md);
 }
 
-/* PitchTrackerNode.tsx's note readout, a step smaller. */
+/* PitchTrackerNode's note readout, a step smaller. */
 .pitch-shifter-node__shift {
   font-size: var(--loom-font-size-xl);
   font-weight: 600;
@@ -2477,8 +2404,7 @@ input.device-node__depth-readout {
 
 /* === ScaleFitNode.tsx === */
 
-/* One-octave keyboard strip for the Custom scale: 12 keys, offset 0..11
-   from the root, tap to include/exclude a semitone from the scale. */
+/* Custom scale keyboard, offsets 0..11 from the root. */
 .scale-fit-node {
   width: var(--loom-node-width-md);
 }
@@ -2523,7 +2449,6 @@ input.device-node__depth-readout {
 
 /* === MidiTransposeNode.tsx === */
 
-/* Two keyboard rows (In, Out) joined by the shift band, on the canvas. */
 .midi-transpose-node {
   width: var(--loom-node-width-md);
 }
@@ -2534,7 +2459,6 @@ input.device-node__depth-readout {
 
 /* === MidiVelocityNode.tsx === */
 
-/* Input to output velocity transfer curve, on the canvas. */
 .midi-velocity-node {
   width: var(--loom-node-width-md);
 }
@@ -2549,8 +2473,7 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-lg);
 }
 
-/* The live step strip: an empty placeholder box the overlay paints into
-   (ArpeggiatorNode's StepStrip slot). Its font is what the cell labels use. */
+/* Overlay painted placeholder, which uses this font. */
 .arpeggiator-node__steps {
   height: 26px;
   border-radius: var(--loom-radius);
@@ -2560,7 +2483,7 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-soft));
 }
 
-/* Chip rows are the shared .param-chips. Mode wraps on four columns. */
+/* Mode wraps on four columns. */
 .arpeggiator-node__chips--mode {
   grid-auto-flow: row;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2580,8 +2503,7 @@ input.device-node__depth-readout {
 
 /* === MidiClockNode.tsx === */
 
-/* Header pulse LED. Painted on the live overlay, so the box only gives it
-   a size and pushes it to the header's right edge. */
+/* Painted on the live overlay. */
 .midi-clock-node__led {
   height: 0.5rem;
   width: 0.5rem;
@@ -2595,14 +2517,12 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-md);
 }
 
-/* MIDI In takes only the room it needs; the outputs carry value bars. */
+/* Outputs need the room for value bars. */
 .midi-to-control-node__ports {
   grid-template-columns: auto minmax(0, 1fr);
 }
 
-/* Bars in one column, labels in another sized to the widest, so every bar
-   ends at the same x whatever its port's name. Each row is display:
-   contents: its bar and port row are the grid's own cells. */
+/* display: contents makes bars and rows share the grid. */
 .midi-to-control-node__outs {
   display: grid;
   grid-template-columns: minmax(1.5rem, 1fr) auto;
@@ -2613,8 +2533,7 @@ input.device-node__depth-readout {
   display: contents;
 }
 
-/* The fill is painted on the live overlay (MidiToControlNode.tsx's
-   ValueBars); the DOM keeps the track. */
+/* The overlay paints the fill. */
 .midi-to-control-node__bar {
   height: 0.375rem;
   margin-left: var(--loom-space-lg);
@@ -2622,7 +2541,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* Bend fills from the centre, so its track marks the centre. */
+/* Bend fills from the centre. */
 .midi-to-control-node__bar--bipolar {
   background-image: linear-gradient(oklch(var(--loom-color-neutral-600)), oklch(var(--loom-color-neutral-600)));
   background-size: 1px 100%;
@@ -2642,8 +2561,7 @@ input.device-node__depth-readout {
   gap: var(--loom-space-xs);
 }
 
-/* Every box below is an empty placeholder the live overlay paints into;
-   its font is the one the overlay draws its text with. */
+/* Overlay painted placeholders, which use these fonts. */
 .pitch-tracker-node__readout {
   display: flex;
   align-items: center;
@@ -2714,9 +2632,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-surface-sunken));
 }
 
-/* Line, area, points and bend handles follow the arrangement automation
-   lanes' own look (panels.css .automation-curve__*), in the Control port
-   color. */
+/* Matches automation lanes, in Control color. */
 .curve-lfo-editor__area {
   fill: oklch(var(--loom-color-purple-400) / .2);
   pointer-events: none;
@@ -2757,8 +2673,7 @@ input.device-node__depth-readout {
   fill: oklch(var(--loom-color-purple-400));
 }
 
-/* Paint mode: the whole canvas is the brush, points and handles let the
-   stroke through. */
+/* Points let the paint stroke through. */
 .curve-lfo-editor__canvas--paint {
   cursor: crosshair;
 }
@@ -2788,8 +2703,7 @@ input.device-node__depth-readout {
   stroke-width: 1;
 }
 
-/* Delay/Rise overlay (CurveLfoEnvelopeOverlay.tsx): neutral, under the
-   curve, so it reads as context rather than a second editable line. */
+/* Neutral and under the curve: context only. */
 .curve-lfo-editor__delay-band {
   fill: oklch(var(--loom-color-neutral-500) / .1);
 }
@@ -2813,8 +2727,7 @@ input.device-node__depth-readout {
   pointer-events: none;
 }
 
-/* The Curves dropdown (CurveLfoEditorMenus.tsx). A DropdownMenu publishes
-   its own available-height variable, not the context menu's. */
+/* DropdownMenu has its own available height variable. */
 .curve-lfo-editor__presets-menu {
   max-height: var(--radix-dropdown-menu-content-available-height);
   min-width: 13rem;
@@ -2861,11 +2774,7 @@ input.device-node__depth-readout {
   font-size: var(--loom-font-size-md);
 }
 
-
-/* === PluginDeviceNode.tsx ===
-   Ports/params sections reuse .node-box__ports/.node-box__params outright
-   (identical shape to DeviceNode.tsx's own — see that section), same
-   composition pattern as every other component in this file. */
+/* === PluginDeviceNode.tsx === */
 
 .plugin-device-node {
   width: var(--loom-node-width-md);
@@ -2912,97 +2821,13 @@ input.device-node__depth-readout {
   opacity: var(--loom-disabled-opacity);
 }
 
-.plugin-device-node__picker-popover {
-  width: 14rem;
-  padding: var(--loom-space-sm);
-  font-size: var(--loom-font-size-md);
-  color: oklch(var(--loom-text));
-}
-
-.plugin-device-node__picker-search {
-  margin-bottom: var(--loom-space-sm);
-  width: 100%;
-  padding-block: var(--loom-space-xs);
-  font-size: var(--loom-font-size-base);
-}
-
-.plugin-device-node__picker-list {
-  max-height: 14rem;
-  overflow-y: auto;
-}
-
-.plugin-device-node__picker-empty {
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-sm);
-  font-size: var(--loom-font-size-base);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.plugin-device-node__picker-row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-2xs);
-  border-radius: var(--loom-radius);
-}
-
-.plugin-device-node__picker-row:hover {
-  background-color: oklch(var(--loom-surface-raised));
-}
-
-.plugin-device-node__picker-favorite {
-  width: 1.25rem;
-  flex-shrink: 0;
-  text-align: center;
-  font-size: var(--loom-font-size-md);
-}
-
-.plugin-device-node__picker-favorite--idle {
-  color: oklch(var(--loom-text-faint));
-}
-
-.plugin-device-node__picker-favorite--idle:hover {
-  color: oklch(var(--loom-text-soft));
-}
-
-.plugin-device-node__picker-favorite--active {
-  color: oklch(var(--loom-color-amber-400));
-}
-
-.plugin-device-node__picker-option {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0%;
-  flex-direction: column;
-  align-items: flex-start;
-  padding-block: var(--loom-space-xs);
-  padding-right: var(--loom-space-md);
-  text-align: left;
-}
-
-.plugin-device-node__picker-option-name {
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plugin-device-node__picker-option-meta {
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.plugin-device-node__picker-sandbox-row {
-  margin-top: var(--loom-space-xs);
+/* PluginPicker.tsx, on top of .sample-picker. */
+.plugin-picker__sandbox {
   display: flex;
   align-items: center;
   gap: var(--loom-space-sm);
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-  padding-inline: var(--loom-space-md);
-  padding-top: var(--loom-space-sm);
   font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
+  color: oklch(var(--loom-text-subtle));
 }
 
 .plugin-device-node__map-row {
@@ -3019,7 +2844,6 @@ input.device-node__depth-readout {
   min-width: 0;
   flex: 1 1 0%;
 }
-
 
 .plugin-device-node__buses {
   border-top-width: 1px;
@@ -3106,7 +2930,6 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-color-red-400));
 }
 
-
 .plugin-device-node__restart-button:disabled {
   cursor: wait;
   opacity: var(--loom-disabled-opacity);
@@ -3125,8 +2948,7 @@ input.device-node__depth-readout {
   font-size: var(--loom-font-size-xs);
 }
 
-/* A grid cell (.param-cell) wrapping the knob; the remove button shows in
-   the top-right corner on hover, above the knob's own corner chips. */
+/* Remove button shows on hover, above corner chips. */
 .plugin-device-node__param-row {
   position: relative;
   min-width: 0;
@@ -3145,7 +2967,7 @@ input.device-node__depth-readout {
   opacity: 1;
 }
 
-/* The wrapper takes the span of the cell it holds. */
+/* The wrapper takes its cell's span. */
 .plugin-device-node__param-row:has(.device-node__param--span2) {
   grid-column: span 2;
 }
@@ -3154,8 +2976,8 @@ input.device-node__depth-readout {
   grid-column: 1 / -1;
 }
 
-/* === Take history (RecorderNode.tsx, MidiRecorderNode.tsx) ===
-   One list look for both recorders' past takes. */
+/* === Take history ===
+   Shared by both recorders. */
 
 .take-history {
   max-height: 7rem;
@@ -3199,16 +3021,13 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* === RecorderNode.tsx ===
-   Header/ports/footer sections reuse .node-box__header/.node-box__ports/
-   .node-box__params outright — this component's own shapes for those match
-   exactly. */
+/* === RecorderNode.tsx === */
 
 .recorder-node {
   width: var(--loom-node-width-md);
 }
 
-/* Same -500 shade as the arm button's own border. */
+/* Same shade as the arm button border. */
 .recorder-node--recording {
   border-color: oklch(var(--loom-color-red-500));
 }
@@ -3239,24 +3058,18 @@ input.device-node__depth-readout {
 }
 
 /* === LooperNode.tsx ===
-   Header/ports reuse .node-box__header/.node-box__ports. The transport is
-   the shared .rec-arm-row with the shared RecordArmButton, and its three
-   action chips are a .param-chips row. Everything else sits in one
-   .node-box__params zone: Mode and Length are ParamCell chip rows, Level,
-   Feedback and Thru are ParamKnob cells. The play head fill is painted on
-   the live overlay into .looper-node__position. */
+   The overlay paints the play head fill. */
 
 .looper-node {
   width: var(--loom-node-width-md);
 }
 
-/* Same -500 shade as the record button's own border. */
+/* Same shade as the record button border. */
 .looper-node--recording {
   border-color: oklch(var(--loom-color-red-500));
 }
 
-/* Each button sits in a MidiLearnMenu wrapper, which also holds the
-   learn dot, pinned to the button's corner. */
+/* The wrapper pins the learn dot to the corner. */
 .looper-node__action {
   position: relative;
   display: flex;
@@ -3269,8 +3082,7 @@ input.device-node__depth-readout {
   right: -0.125rem;
 }
 
-/* The wrappers are the grid cells, so .param-chips' own chip rule does
-   not reach the chips: same fill and centering, one level down. */
+/* Repeats .param-chips styling one level down. */
 .looper-node__actions > .looper-node__action > .chip-button {
   min-width: 0;
   flex: 1 1 0%;
@@ -3306,28 +3118,24 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-soft));
 }
 
-/* Sync Length: a .param-chips row, so the Auto chip and the Bars.Beat.16th
-   field line up under the Free and Sync chips. */
+/* Lines the length field up under the chips. */
 .looper-node__length-row > .length-field {
   min-width: 0;
   align-self: stretch;
 }
 
-/* Auto is on: the field shows the fixed length Auto off would restore. */
+/* Shows the length Auto off would restore. */
 .looper-node__length-field--auto {
   opacity: 0.5;
 }
 
-/* === MidiRecorderNode.tsx ===
-   The arm button, its row and the counter are the shared RecordArmButton
-   (primitives.css). The take list uses the shared .take-history classes
-   above, same as RecorderNode. */
+/* === MidiRecorderNode.tsx === */
 
 .midi-recorder-node {
   width: var(--loom-node-width-md);
 }
 
-/* Same -500 shade as the arm button's own border. */
+/* Same shade as the arm button border. */
 .midi-recorder-node--recording {
   border-color: oklch(var(--loom-color-red-500));
 }
@@ -3360,10 +3168,7 @@ input.device-node__depth-readout {
 }
 
 /* === ResamplerNode.tsx ===
-   The arm button, its row and the readout are the shared RecordArmButton
-   (primitives.css) with its amber accent: feedback-safe capture reads as
-   a distinct workflow from a plain Recorder take, but shapes and states
-   match every other record surface. */
+   Amber marks feedback safe capture as distinct. */
 
 .resampler-node {
   width: var(--loom-node-width-lg);
@@ -3390,9 +3195,6 @@ input.device-node__depth-readout {
   padding-block: var(--loom-space-md);
 }
 
-
-/* Countdown/elapsed beside the Arm toggle while a capture is in flight.
-   Font and color come from the shared .rec-elapsed (primitives.css). */
 .resampler-node__elapsed {
   flex: 1 1 0%;
   text-align: right;
@@ -3434,7 +3236,6 @@ input.device-node__depth-readout {
   gap: var(--loom-space-md);
 }
 
-
 .resampler-node__section-label {
   display: flex;
   min-width: 0;
@@ -3465,8 +3266,7 @@ input.device-node__depth-readout {
   white-space: nowrap;
 }
 
-/* Jump straight to any section without stepping through with Prev/Next.
-   Absolutely positioned so opening it never resizes the node underneath. */
+/* Absolute, so opening never resizes the node. */
 .resampler-node__section-list {
   position: absolute;
   inset-inline: 0.5rem;
@@ -3538,8 +3338,7 @@ input.device-node__depth-readout {
   gap: var(--loom-space-xs);
 }
 
-/* Start Offset's knob and its Auto button share one row — Auto is a one-shot
-   action, not a param, so it can't ride the generic knob list. */
+/* Auto is an action, so not in the knob list. */
 .resampler-node__transport-row {
   display: flex;
   align-items: center;
@@ -3584,9 +3383,7 @@ input.device-node__depth-readout {
   flex-shrink: 0;
 }
 
-/* One bar wide (width set inline). A longer pattern scrolls sideways from
-   script under a drawn bar; see StepWindow in SequencerNode.tsx for why it is
-   not a native scroller. A pattern that fits does not clip at all. */
+/* One bar wide. StepWindow explains the scripted scroll. */
 .sequencer-node__step-area {
   position: relative;
   flex-shrink: 0;
@@ -3596,7 +3393,7 @@ input.device-node__depth-readout {
   overflow: hidden;
 }
 
-/* Same footprint as the native horizontal scrollbar it replaces. */
+/* Matches the native scrollbar's footprint. */
 .sequencer-node__step-bar {
   position: relative;
   flex-shrink: 0;
@@ -3621,8 +3418,7 @@ input.device-node__depth-readout {
   display: flex;
 }
 
-/* One step: its gate cell over its value cell. The lane draws from these,
-   so a beat line runs through both. */
+/* Gate over value, so beat lines cross both. */
 .sequencer-node__step-column {
   position: relative;
   display: flex;
@@ -3651,8 +3447,7 @@ input.device-node__depth-readout {
   -moz-appearance: textfield;
 }
 
-/* Footer: three full-width rows, selects, knobs, playback. A
-   .node-box__params zone with its own layout instead of the shared grid. */
+/* Three full width rows with their own layout. */
 .sequencer-node__footer {
   display: flex;
   flex-direction: column;
@@ -3660,7 +3455,6 @@ input.device-node__depth-readout {
   box-sizing: border-box;
 }
 
-/* Key and Octave are short, Scale and Direction hold longer labels. */
 .sequencer-node__selects {
   display: grid;
   grid-template-columns: 3.5rem 3.5rem minmax(0, 1.4fr) minmax(0, 1fr);
@@ -3685,7 +3479,6 @@ input.device-node__depth-readout {
   width: 100%;
 }
 
-/* Swing and the four Mod offsets, evenly spread. */
 .sequencer-node__knobs {
   display: grid;
   grid-auto-flow: column;
@@ -3710,9 +3503,7 @@ input.device-node__depth-readout {
   flex: 1 1 auto;
 }
 
-/* === SequencerLane.tsx ===
-   Lens tabs over the step window. Each row's colour comes from tokens.css's
-   --loom-seq-* set, shared with the editor. */
+/* === SequencerLane.tsx === */
 
 .sequencer-lane {
   display: flex;
@@ -3804,7 +3595,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-seq-gate) / .7);
 }
 
-/* A tie: a bridge from this step's pill across the seam into the next. */
+/* Bridges this step's pill into the next. */
 .sequencer-lane__tie {
   position: absolute;
   z-index: 1;
@@ -3818,8 +3609,7 @@ input.device-node__depth-readout {
   pointer-events: none;
 }
 
-/* Tied into a step that is off, or past the end: the note still holds to
-   the next step's start, so the tie stays visible as a stub to the seam. */
+/* Tie into an off step still shows a stub. */
 .sequencer-lane__tie--open {
   width: 7px;
   opacity: 0.6;
@@ -3843,14 +3633,14 @@ input.device-node__depth-readout {
 .sequencer-lane__bar--pitch { background-color: oklch(var(--loom-seq-pitch) / .85); }
 .sequencer-lane__bar--chance { background-color: oklch(var(--loom-seq-chance) / .85); }
 
-/* Pitch with a Scale on: the raw value, behind the snapped bar. */
+/* Raw value behind the scale snapped bar. */
 .sequencer-lane__bar--ghost {
   background-color: transparent;
   outline: 1px dashed oklch(var(--loom-seq-pitch) / .5);
   outline-offset: -1px;
 }
 
-/* Ratchet: one segment per hit, stacked from the floor. */
+/* One segment per ratchet hit. */
 .sequencer-lane__segments {
   position: absolute;
   inset: 4px 5px 3px;
@@ -3866,7 +3656,7 @@ input.device-node__depth-readout {
 
 .sequencer-lane__segment--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
 
-/* Condition: a short label, nothing for Always. */
+/* Nothing for Always. */
 .sequencer-lane__label {
   position: absolute;
   inset: 0;
@@ -3891,8 +3681,7 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-seq-condition) / .5);
 }
 
-/* An inactive step: a short tick on the floor, so the lane still shows
-   where the steps are. */
+/* Marks inactive steps. */
 .sequencer-lane__rest {
   position: absolute;
   bottom: 3px;
@@ -3903,7 +3692,6 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-color-neutral-700));
 }
 
-/* Pitch's zero line, across every step. */
 .sequencer-lane__zero {
   position: absolute;
   right: 0;
@@ -3923,18 +3711,12 @@ input.device-node__depth-readout {
 }
 
 /* === SequencerEditor.tsx ===
-   The Sequencer's docked advanced editor. Root reuses the
-   .curve-lfo-editor shell; bars are dock/DockControls.tsx's. The grid
-   wears the Piano Roll editor's frame: a 52px label column (sticky while
-   the steps scroll sideways), a 20px ruler with bar numbers and beat
-   ticks, and its step, beat and bar lines, beside one strip of
-   fixed-width cells per row. Colours match PianoRollEditor.tsx's painters. */
+   Frame and colors match PianoRollEditor.tsx. */
 
 .sequencer-editor:focus {
   outline: none;
 }
 
-/* The target row in the sub-bar: its name in its own colour. */
 .sequencer-editor__target {
   display: inline-flex;
   flex-shrink: 0;
@@ -3966,7 +3748,6 @@ input.device-node__depth-readout {
   border-bottom: 1px solid oklch(var(--loom-border-subtle));
 }
 
-/* Like a Piano Roll lane label: mono, small, top left. */
 .sequencer-editor__label {
   position: sticky;
   left: 0;
@@ -3989,7 +3770,6 @@ button.sequencer-editor__label:hover {
   color: oklch(var(--loom-text));
 }
 
-/* Each row label carries its row's colour, shown when it is the target. */
 .sequencer-editor__label--gate { --row: var(--loom-seq-gate); }
 .sequencer-editor__label--velocity { --row: var(--loom-seq-velocity); }
 .sequencer-editor__label--decay { --row: var(--loom-seq-decay); }
@@ -4020,7 +3800,6 @@ button.sequencer-editor__label--target:hover {
   background-color: oklch(var(--loom-surface));
 }
 
-/* Ruler: a bar number on each bar line, a tick on each beat. */
 .sequencer-editor__tick {
   position: relative;
   flex-shrink: 0;
@@ -4073,7 +3852,6 @@ button.sequencer-editor__label--target:hover {
   background-color: oklch(var(--loom-seq-gate) / .7);
 }
 
-/* Tied into the next step: the pill reaches across the seam. */
 .sequencer-editor__gate--tied {
   right: -5px;
   z-index: 1;
@@ -4105,7 +3883,7 @@ button.sequencer-editor__label--target:hover {
   pointer-events: none;
 }
 
-/* Randomize's Min/Max on the target row, over the selected range. */
+/* Randomize's Min/Max over the selected range. */
 .sequencer-editor__guide {
   position: absolute;
   height: 0;
@@ -4124,9 +3902,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === PianoRollNode.tsx ===
-   Fixed-size-but-resizable (NodeResizer), unlike most other node-box shapes
-   — root/header/ports still reuse the shared shell, but height:100%/
-   width:100% replace node-box's implicit shrink-to-content sizing. */
+   Resizable, so 100% size replaces shrink to content. */
 
 .piano-roll-node {
   display: flex;
@@ -4154,9 +3930,8 @@ button.sequencer-editor__label--target:hover {
   overflow: auto;
 }
 
-/* Sized to the whole pattern, so the scrollbars and the playhead's column
-   keep their geometry. The canvas covers only the visible window and is
-   moved and redrawn on scroll (PianoRollNode.tsx's paintNodeGrid). */
+/* Sized to the whole pattern for scrollbar geometry.
+   The canvas covers only the visible window. */
 .piano-roll-node__grid {
   position: relative;
 }
@@ -4177,17 +3952,12 @@ button.sequencer-editor__label--target:hover {
   background-color: oklch(var(--loom-color-amber-400) / .2);
 }
 
-/* Inside a graph canvas the column is painted on the live overlay; this box is
-   only its placeholder. */
+/* Placeholder for the overlay painted column. */
 .piano-roll-playhead--slot {
   background-color: transparent;
 }
 
-/* === PianoInputNode.tsx ===
-   Root/header/ports/body reuse the shared node-box shell (body is
-   .node-box__params — the bordered/padded shape, see that class's own
-   comment). A device select across the grid, the Timing select, then a
-   couple of hint/error lines. */
+/* === PianoInputNode.tsx === */
 
 .piano-input-node {
   width: var(--loom-node-width-md);
@@ -4221,9 +3991,7 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* === MidiOutputNode.tsx ===
-   Same shell as HardwareInputNode.tsx: a device select across the grid,
-   then the three param cells, then hint lines. */
+/* === MidiOutputNode.tsx === */
 
 .midi-output-node {
   width: var(--loom-node-width-md);
@@ -4248,11 +4016,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === TunnelNode.tsx ===
-   Root/header/ports/body reuse the shared node-box shell. The body holds a
-   Channel row (dropdown + rename), a Type row (chips on Tunnel In, a plain
-   readout on Tunnel Out), a link status line and an error line. A tunnel
-   whose partner is selected gets a dashed outline in its own cable color
-   (--node-kind-color, set by the node-kind--* wrapper class). */
+   Dashed outline marks the selected partner. */
 
 .tunnel-node {
   width: var(--loom-node-width-md);
@@ -4317,19 +4081,12 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-color-amber-400));
 }
 
-/* === SamplerNode.tsx ===
-   Root/header/ports/params reuse the shared node-box shell; the
-   picker-wrap/waveform-wrap sections also reuse .node-box__params
-   directly (see that class's own comment — the bordered/padded shape is
-   the same whether it wraps a param list or a single child). The
-   waveform SVG itself reuses .node-box__visualizer. */
+/* === SamplerNode.tsx === */
 
 .sampler-node {
   width: var(--loom-node-width-lg);
 }
 
-/* Previous/next sample in the loaded sample's folder, either side of the
-   picker trigger. */
 .sampler-node__picker-row {
   display: flex;
   align-items: stretch;
@@ -4381,14 +4138,12 @@ button.sequencer-editor__label--target:hover {
   opacity: var(--loom-disabled-opacity);
 }
 
-/* SamplePicker.tsx: the sidebar's Files tree (panels.css .palette__tree*)
-   in a popover. Edge-to-edge rows, so no padding of its own; the tree has
-   a fixed height so the popover doesn't jump as folders list in. */
+/* SamplePicker.tsx: the Files tree in a popover.
+   Fixed tree height stops jumping while folders load. */
 .sample-picker {
   display: flex;
   width: 20rem;
-  /* Radix's room beside the trigger, so the preview strip and footer
-     always stay on screen. */
+  /* Keeps preview strip and footer on screen. */
   max-height: min(32rem, var(--radix-popover-content-available-height, 32rem));
   flex-direction: column;
   overflow: hidden;
@@ -4397,14 +4152,14 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text));
 }
 
-/* Two classes: panels.css's .palette__tree flex rule must not win. */
+/* Two classes, so .palette__tree flex doesn't win. */
 .sample-picker .sample-picker__tree {
   height: 20rem;
   min-height: 6rem;
   flex: 0 1 auto;
 }
 
-/* The keyboard cursor on a root header: the row's green, as a tint. */
+/* Keyboard cursor on a root header. */
 .sample-picker__root--cursor,
 .sample-picker__root--cursor:hover {
   background-color: oklch(var(--loom-color-accent-500) / .2);
@@ -4459,32 +4214,27 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Start, End and the loop points are dragged straight on the waveform. */
 .sampler-node__waveform-svg {
   display: block;
   touch-action: none;
 }
 
-/* Only near a marker: a press anywhere else does nothing. */
+/* Only presses near a marker do anything. */
 .sampler-node__waveform-svg--grab,
 .sampler-node__waveform-svg--dragging {
   cursor: ew-resize;
 }
 
-/* Params are grouped by function (Sample, Play, then Envelope + Loop in
-   Classic or Fades in One-Shot, then Output). The mode switch swaps whole groups
-   rather than greying controls out. The groups are the shared .param-group
-   (DeviceNode.tsx's ParamGroup), chips such as Loop/X-Fade in its title. */
+/* Groups swap by mode instead of greying out. */
 
-/* MidiLearnMenu's context-menu target around a chip or chip row. */
+/* Context menu target around a chip or row. */
 .sampler-node__learn-wrap {
   display: flex;
   align-items: center;
   gap: var(--loom-space-xs);
 }
 
-/* A two-choice segmented switch (mode, Trigger/Gate): the chips butt
-   together into one control with a shared outer radius. */
+/* Segmented two choice switch. */
 .sampler-node__switch {
   display: flex;
 }
@@ -4503,14 +4253,12 @@ button.sequencer-editor__label--target:hover {
   border-bottom-right-radius: 0;
 }
 
-/* The selected chip draws above its neighbour so its green border wins the
-   shared 1px seam. */
+/* Its border must win the shared 1px seam. */
 .sampler-node__switch .chip-button--selected {
   position: relative;
   z-index: 1;
 }
 
-/* The node-level Classic/One-Shot switch: full width, taller. */
 .sampler-node__learn-wrap:has(> .sampler-node__switch--mode) {
   width: 100%;
 }
@@ -4562,8 +4310,7 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* A full-width placeholder box; the visible 1.5px line is painted on the live
-   overlay at the live position along it (see AudioLoopPlayhead). */
+/* Placeholder. The overlay paints the line. */
 .audio-loop-node__playhead {
   pointer-events: none;
   position: absolute;
@@ -4572,7 +4319,6 @@ button.sequencer-editor__label--target:hover {
   width: 100%;
 }
 
-/* Arrangement mode: the badge and one line in place of the two selects. */
 .audio-loop-node__modes--song {
   display: flex;
   align-items: center;
@@ -4610,11 +4356,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === Shared node-editor chrome ===
-   What the docked editors still share: a "label + control" pair and the
-   scrollable frame. Their headers live in the bottom dock (panels.css's
-   dock/BottomDock.tsx section). Named node-editor-chrome, not
-   editor-panel-chrome: panels.css's .editor-panel is the dock tab that
-   hosts them, a different component. */
+   Not .editor-panel, which is the hosting dock tab. */
 
 .node-editor-chrome__field-label {
   display: flex;
@@ -4635,13 +4377,8 @@ button.sequencer-editor__label--target:hover {
   border-color: oklch(var(--loom-border-subtle));
 }
 
-/* Same green as .chip-button--selected. */
 /* === AudioLoopEditor.tsx ===
-   Docked (EditorPanel.tsx) it is a small Arrangement panel: it reuses the
-   panel's own classes (.arrangement-panel__header, .arrangement-timeline,
-   .arrangement-ruler, .arrangement-lane__label, .arrangement-clip) and only
-   adds what an Audio Loop needs on top. Embedded (AudioLoopLane.tsx) only
-   the track rows render. */
+   Reuses Arrangement classes. Embedded renders only track rows. */
 
 .audio-loop-editor {
   position: relative;
@@ -4652,7 +4389,7 @@ button.sequencer-editor__label--target:hover {
   outline: none;
 }
 
-/* A refusal (a track's clip limit): floats over the tracks, clears itself. */
+/* Floats over the tracks. */
 .audio-loop-editor__status-message {
   position: absolute;
   top: 2.5rem;
@@ -4675,10 +4412,7 @@ button.sequencer-editor__label--target:hover {
   top: 2px;
 }
 
-/* AudioLoopClipInspector.tsx: the clip inspector shared by the docked
-   editor's selection row (--row) and the Arrangement panel's header
-   (--header). Chips and selects reuse primitives.css; only the layout and
-   the small value readouts are its own. */
+/* Shared by the editor and Arrangement header. */
 .audio-loop-inspector {
   display: flex;
   min-width: 0;
@@ -4709,7 +4443,6 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-xs);
 }
 
-/* A thin rule between groups, as between the header's own controls. */
 .audio-loop-inspector__group {
   border-left-width: 1px;
   border-left-style: solid;
@@ -4765,9 +4498,8 @@ button.sequencer-editor__label--target:hover {
   cursor: default;
 }
 
-/* The track rows: a sticky label column, then the lanes. The labels sit at
-   the Arrangement labels' z-index, so a playhead (z-index 2) runs under
-   them; the lane area is isolated so its clips and marquee stay below. */
+/* The lane area is isolated, keeping clips below.
+   Labels sit above the playhead. */
 .audio-loop-editor__body-row {
   display: flex;
   flex-shrink: 0;
@@ -4788,10 +4520,7 @@ button.sequencer-editor__label--target:hover {
   background-color: oklch(var(--loom-surface));
 }
 
-/* An Arrangement lane label (.arrangement-timeline__label with
-   .arrangement-lane__label's colour stripe), stacked in the sticky column
-   rather than sticky itself. Tracks don't reorder: no grab cursor. Scoped
-   to the column so it wins over panels.css, which loads after this file. */
+/* Scoped to beat panels.css, which loads later. */
 .audio-loop-editor__track-labels .audio-loop-editor__track-label-row {
   display: flex;
   flex-shrink: 0;
@@ -4816,7 +4545,7 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* M and S: the size of a lane label's LIVE and Resume chips. */
+/* M and S buttons. */
 .audio-loop-editor__track-chip {
   flex-shrink: 0;
   padding-inline: var(--loom-space-xs);
@@ -4828,8 +4557,7 @@ button.sequencer-editor__label--target:hover {
   isolation: isolate;
 }
 
-/* No fill of its own, like an Arrangement lane: the time grid behind and
-   the row border carry the structure. */
+/* No fill, like an Arrangement lane. */
 .audio-loop-editor__track-lane {
   position: relative;
   cursor: crosshair;
@@ -4845,15 +4573,13 @@ button.sequencer-editor__label--target:hover {
   z-index: 2;
 }
 
-/* The docked pair of .arrangement-timeline__playhead lines: no loop bar
-   above the ruler here, so they start at the top. Hidden until drawn. */
+/* Starts at the top, since there's no loop bar. */
 .arrangement-timeline__playhead.audio-loop-editor__playhead {
   top: 0;
   visibility: hidden;
 }
 
-/* The overlay ignores the pointer; its rename field takes it back.
-   Scoped so it wins over .arrangement-clip__name--overlay (panels.css). */
+/* Scoped to beat .arrangement-clip__name--overlay. */
 .arrangement-clip .audio-loop-editor__clip-rename {
   position: absolute;
   top: 1px;
@@ -4876,8 +4602,7 @@ button.sequencer-editor__label--target:hover {
   width: 100%;
 }
 
-/* A fade wedge, over the waveform. Its <svg> ignores the pointer, the
-   drawn wedge takes it back: grabbing it bends the fade's curve. */
+/* Only the drawn wedge takes the pointer. */
 .audio-loop-editor__clip-fade-wedge {
   pointer-events: auto;
   cursor: ns-resize;
@@ -4891,9 +4616,8 @@ button.sequencer-editor__label--target:hover {
   fill: oklch(var(--loom-color-neutral-950) / .5);
 }
 
-/* The fade length handles: corner nubs inside the clip's box (it clips its
-   overflow), above the .arrangement-clip__edge strips where they meet.
-   Their left/right offset is the fade's length, set inline. */
+/* Inside the clip box, which clips overflow.
+   The inline offset is the fade length. */
 .audio-loop-editor__fade-handle {
   position: absolute;
   top: 0;
@@ -4917,8 +4641,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === PianoRollEditor.tsx ===
-   The docked editor. Grid, keys, ruler and notes are one canvas; a
-   transparent scroller on top owns the scrollbars and every pointer event. */
+   One canvas. A transparent scroller takes pointer events. */
 
 .piano-roll-editor {
   display: flex;
@@ -4928,7 +4651,7 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-strong));
 }
 
-/* A MIDI file dragged in from outside the app, about to replace the pattern. */
+/* MIDI file dragged in from outside. */
 .piano-roll-editor--drop {
   outline: 1px solid oklch(var(--loom-color-cyan-400));
   outline-offset: -1px;
@@ -4938,7 +4661,7 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
-/* The selection fields, folded into the scope chip on a narrow dock. */
+/* Folded into the scope chip when narrow. */
 .piano-roll-editor__fields-pop {
   display: grid;
   justify-items: start;
@@ -4955,7 +4678,6 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text));
 }
 
-/* + Lane, under the last lane. */
 .piano-roll-editor__lane-foot {
   display: flex;
   height: 1.625rem;
@@ -4994,8 +4716,7 @@ button.sequencer-editor__label--target:hover {
   user-select: none;
 }
 
-/* The lane stack under the notes (Phase 4). Each lane is a canvas with its
-   name and tools over the keyboard column, and a grip on its top edge. */
+/* Each lane is a canvas under the notes. */
 .piano-roll-editor__lanes {
   position: relative;
   flex-shrink: 0;
@@ -5081,7 +4802,7 @@ button.sequencer-editor__label--target:hover {
   background-color: oklch(var(--loom-color-neutral-600) / .5);
 }
 
-/* Moved by transform from the live transport, never re-rendered. */
+/* Moved by transform, never re-rendered. */
 .piano-roll-editor__playhead {
   pointer-events: none;
   position: absolute;
@@ -5093,12 +4814,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === GranularNode.tsx ===
-   Root/header/ports/params reuse the shared node-box shell; the waveform SVG
-   reuses .node-box__visualizer and the live overlay paints grains over it.
-   The Sample/Live switch, sample picker and Drone chip are SamplerNode.tsx's
-   own components and bring their own .sampler-node__ classes. Groups mirror
-   SamplerNode's label + 2-column knob grid, kept as their own rule set per
-   this file's "one section per component" convention. */
+   Reuses some SamplerNode components and classes. */
 
 .granular-node {
   width: var(--loom-node-width-lg);
@@ -5123,13 +4839,12 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
-/* MidiLearnMenu's context-menu target around the Window chip row. */
+/* Context menu target around the Window row. */
 .granular-node__learn-wrap {
   display: flex;
 }
 
-/* Joined chips for a stepped param, the seam rules SamplerNode's
-   two-choice switch uses, for any number of choices. */
+/* Joined chips for any number of choices. */
 .granular-node__choices {
   display: flex;
 }
@@ -5153,23 +4868,13 @@ button.sequencer-editor__label--target:hover {
   z-index: 1;
 }
 
-/* === OscillatorNode.tsx ===
-   Root/header/ports/params reuse the shared node-box shell. 14 always-on
-   params (more than any other plain-device node) grouped by usage (Tone/
-   Tune/Envelope/Output) instead of DeviceNode's flat one-per-row list —
-   .oscillator-node__group/-label/-knobs mirror SamplerNode.tsx's own
-   Mix/Playback/Envelope grouping (same label + 2-column knob grid shape),
-   kept as a separate rule set per this file's own "one section per
-   component" convention rather than sharing SamplerNode's prefixed
-   classes. */
+/* === OscillatorNode.tsx === */
 
 .oscillator-node {
   width: var(--loom-node-width-lg);
 }
 
-/* Custom-waveform preview + "Edit Waveform" button, shown only when the
-   Waveform select is on "Custom" — mirrors CurveLfoNode.tsx's own
-   visualizer-then-button stack. */
+/* Shown only for the "Custom" waveform. */
 .oscillator-node__custom-waveform {
   display: flex;
   flex-direction: column;
@@ -5179,18 +4884,8 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === NoteNode.tsx ===
-   Deliberately does NOT compose the shared .node-box shell above. A Note
-   has no ports row and no params row, and the entire point of this node is
-   that it reads as a colored sticky note rather than a device when the
-   canvas is zoomed out. Same "genuinely different shape is a legitimate
-   reason to opt out" case .band-splitter-node__ports's own comment already
-   documents.
-
-   NoteNode.tsx sets one inline --note-color custom property (naming a real
-   --loom-color-* token from tokens.css, never a literal value) on both the
-   root element and each color swatch button. Every rule below that wants
-   the note's own color just reads --note-color, so a ninth color later is a
-   one-line map change in NoteNode.tsx with no new CSS here. */
+   Skips the shared shell, to read as a sticky note.
+   Rules read the inline --note-color token. */
 
 .note-node {
   position: relative;
@@ -5228,11 +4923,7 @@ button.sequencer-editor__label--target:hover {
   font-style: italic;
 }
 
-/* Absolutely positioned above the box rather than laid out inside it, so it
-   never competes with the textarea for space while editing. .note-node has
-   no overflow:hidden (its own top corners are clipped by .note-node__accent
-   matching its border-radius instead, not by hiding overflow), so this is
-   free to render outside the box's own bounds without being cut off. */
+/* Absolute above the box, so it never squeezes text. */
 .note-node__toolbar {
   position: absolute;
   left: 0;
@@ -5250,9 +4941,7 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-xs);
 }
 
-/* Each swatch button sets its OWN --note-color inline (NoteNode.tsx); this
-   rule just reads whichever value is nearest, the root's or the swatch's
-   own. */
+/* Each swatch sets its own --note-color. */
 .note-node__swatch {
   height: 0.875rem;
   width: 0.875rem;
@@ -5281,37 +4970,28 @@ button.sequencer-editor__label--target:hover {
   outline: none;
 }
 
-/* The resize handles take this note's own color. */
 .note-node__resize-handle,
 .note-node__resize-line {
   --resize-color: var(--note-color);
 }
 
-/* A node being dragged moves by transform alone, so give it its own layer
-   and the drag does not repaint its tile. Only the dragged node, never all. */
+/* Own layer for the dragged node only. */
 .react-flow__node.dragging {
   will-change: transform;
 }
 
 /* === Paint property budget ===
-   Every transform, clip and SVG viewport inside a node is a paint property
-   node. Chromium re-layerizes all of them on every pan, zoom or node-drag
-   frame, so on a 98-node graph they cost more than the drawing itself
-   (pan went from 28 to 60 fps once they were cut). These rules draw the same
-   pixels with fewer nodes. Prefer margins and flex alignment over translate()
-   for static centring inside nodes. fitClip.ts does the same for ellipsis
-   text. */
+   Transforms, clips and SVG viewports cost paint nodes.
+   Cutting them took pan from 28 to 60 fps.
+   Prefer margins and flex over translate in nodes.
+   fitClip.ts does the same for ellipsis. */
 
-/* SVG viewports clip to the viewBox by default. Node icons stay inside their
-   viewBox, so the clip only added a node per icon. It also cut the
-   Checkbox tick inside a box narrower than its icon. */
+/* Icons need no clip. It also cut Checkbox ticks. */
 .react-flow__node svg {
   overflow: visible;
 }
 
-/* Centre side handles on the node edge with auto margins rather than React
-   Flow's translate(-50%, -50%). The 100px inset box around the edge is wider
-   than any handle, so the margins centre it whatever its size. */
+/* Auto margins replace React Flow's translate. */
 .react-flow__node .react-flow__handle-left,
 .react-flow__node .react-flow__handle-right {
   top: 0;
@@ -5332,8 +5012,7 @@ button.sequencer-editor__label--target:hover {
   margin-inline: auto;
 }
 
-/* Text that fits drops its overflow clip (fitClip.ts sets the attribute).
-   Text that overflows keeps the clip and its ellipsis. */
+/* fitClip.ts marks fitting text to drop its clip. */
 .react-flow__node [data-fits] {
   overflow: visible;
 }
@@ -5347,12 +5026,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* === SaturationNode.tsx ===
-   Root/header/ports/params reuse the shared node-box shell. Mode A / Morph /
-   Mode B on one row, the transfer display between its in and out meters,
-   then the main knobs and the collapsible groups (CollapsibleParamGroup),
-   all on the shared 4-column grid of a 16rem node. The
-   meter fills, the peak dot and the Auto Gain digits are painted on the
-   live overlay; the DOM keeps their boxes. */
+   The overlay paints meters, peak dot and gain digits. */
 
 .saturation-node {
   width: var(--loom-node-width-lg);
@@ -5388,7 +5062,6 @@ button.sequencer-editor__label--target:hover {
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* Sits in the display's top-left corner instead of its own line. */
 .saturation-node__auto-gain {
   position: absolute;
   top: 0.125rem;
@@ -5412,14 +5085,10 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* --- Subgraph freeze ---------------------------------------------------
-   node--frozen / node--freeze-target are wrapper classes store.ts's
-   nodeFamilyClass adds from NodeDescriptor.frozenBy. A frozen node is
-   locked until its set is unfrozen (the backend refuses the edits too), so
-   everything below the header ignores the pointer: a press falls through
-   to the wrapper, which still drags and opens the context menu. The
-   target's output handles stay live, since its outputs remain wirable.
-   Sky, not purple: purple is control and modulation. */
+/* === Subgraph freeze ===
+   Frozen nodes are locked, but still drag.
+   The target's output handles stay wirable.
+   Sky, not purple. */
 .react-flow__node.node--frozen .node-box {
   border-style: dashed;
 }
@@ -5464,8 +5133,7 @@ button.sequencer-editor__label--target:hover {
   flex: 1;
 }
 
-/* MIDI In is short; a pad's own port is named after its sample, so the
-   outputs take the rest of the row and truncate. */
+/* Pad ports are named after samples, so truncate. */
 .drum-kit-node__ports {
   grid-template-columns: auto minmax(0, 1fr);
 }
@@ -5484,8 +5152,7 @@ button.sequencer-editor__label--target:hover {
   padding: var(--loom-space-sm) var(--loom-space-md);
 }
 
-/* align-items overrides the global button rule's center, which let a long
-   name grow past the pad. */
+/* Overrides global centering, which let names overflow. */
 .drum-kit-node__pad {
   display: flex;
   flex-direction: column;
@@ -5518,7 +5185,7 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Accent "selected", never purple: purple is control and modulation. */
+/* Accent, never purple. */
 .drum-kit-node__pad--selected {
   border-color: oklch(var(--loom-color-accent-500));
   box-shadow: inset 0 0 0 1px oklch(var(--loom-color-accent-500));
@@ -5534,8 +5201,7 @@ button.sequencer-editor__label--target:hover {
   text-decoration: line-through;
 }
 
-/* Two lines at most, broken anywhere: sample names are often one long
-   underscored word. The full name is in the pad's tooltip. */
+/* Sample names are often one long word. */
 .drum-kit-node__pad-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -5562,7 +5228,7 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text));
 }
 
-/* Cyan, the audio port colour: this pad has its own output port. */
+/* Cyan: this pad has its own audio port. */
 .drum-kit-node__pad-port {
   width: 6px;
   height: 6px;
@@ -5716,7 +5382,7 @@ button.sequencer-editor__label--target:hover {
   border-left: 1px solid oklch(var(--loom-border-strong));
 }
 
-/* Emerald, the Sequencer's velocity colour; opacity carries the velocity. */
+/* Opacity carries velocity. */
 .drum-pattern-node__hit {
   position: absolute;
   inset: 2px;

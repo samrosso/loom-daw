@@ -1,13 +1,7 @@
-// Counts React component renders, for the perf scripts. Install REACT_HOOK with
-// Page.addScriptToEvaluateOnNewDocument and reload, then read window.__reactStats.
-//
-// It is a fake React DevTools hook, installed before the app loads. React calls
-// inject() when react-dom loads and onCommitFiberRoot() after every commit.
-// A fiber whose component function actually ran carries the PerformedWork flag
-// (1 in React 19) until the next render of it, and subtreeFlags bubbles that
-// bit up, so the walk only descends into subtrees that rendered something.
-// Counts are per component name; minified names are fine for totals, build
-// with `npx vite build --minify false` for readable names.
+// Fake React DevTools hook counting component renders.
+// Install via Page.addScriptToEvaluateOnNewDocument, reload, read window.__reactStats.
+// PerformedWork flags rendered fibers. subtreeFlags prunes the walk.
+// Build with `npx vite build --minify false` for readable names.
 export const REACT_HOOK = `
 (() => {
   const stats = { injected: 0, commits: 0, fibers: 0, byName: Object.create(null) };

@@ -1,34 +1,16 @@
 <#
 .SYNOPSIS
-    Builds a Release Loom.exe and wraps it in an Inno Setup installer.
+    Builds Release Loom.exe and the Inno Setup installer.
 
 .DESCRIPTION
-    1. Runs build.ps1 -Config Release -Ship (skip with -SkipBuild).
-    2. Checks Loom.exe holds no path from this source tree, so it was built
-       with LOOM_SHIP and serves only its embedded UI.
-    3. Checks Loom.exe imports no MSVC runtime DLL. The app must start on a
-       PC with no VC++ redistributable, so a /MD regression fails here.
-    4. Writes build\THIRD_PARTY_NOTICES.txt (scripts\third-party-notices.mjs).
-    5. Compiles installer\Loom.iss with ISCC.exe. The installer ships
-       LICENSE and the notices file next to Loom.exe.
-    6. Zips the portable build (Loom.exe, LICENSE.txt and the notices)
-       next to the installer and writes SHA-256 checksums for both.
-
-    Output, in build\installer:
-        Loom-<version>-Setup.exe
-        Loom-<version>-portable.zip
-        SHA256SUMS.txt
-
-    The next build.ps1 run without -Ship turns LOOM_SHIP back off and
-    relinks build\Loom_artefacts\Release\Loom.exe. The copies in
-    build\installer stay as they are.
-
-    Needs Inno Setup 6.3 or later. Install it once with:
+    Builds with -Ship, then checks no source paths remain.
+    Rejects MSVC runtime DLL imports, to need no redistributable.
+    Writes third-party notices, installer, portable zip and checksums.
+    Output goes to build\installer.
+    The next build.ps1 without -Ship relinks a dev exe.
+    Needs Inno Setup 6.3 or later:
         winget install --id JRSoftware.InnoSetup -e
-
-    The release workflow (.github/workflows/release.yml) signs in between:
-    it packages a signed Loom.exe with -ExePath, has the installer signed,
-    then rewrites the checksums with -ChecksumsOnly.
+    release.yml signs between steps using -ExePath and -ChecksumsOnly.
 
 .EXAMPLE
     .\scripts\package.ps1
@@ -39,8 +21,8 @@
 [CmdletBinding()]
 param(
     [switch] $SkipBuild,
-    # Package this exe instead of the build output, e.g. a signed copy.
-    # Implies -SkipBuild. The ship check still runs on it.
+    # Package this exe, e.g. a signed copy.
+    # Implies -SkipBuild. The ship check still runs.
     [string] $ExePath,
     # Only rewrite SHA256SUMS.txt for the assets already in build\installer.
     [switch] $ChecksumsOnly
@@ -67,7 +49,7 @@ function Write-Checksums {
         $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
         "$hash  $(Split-Path -Leaf $f)"
     }
-    # LF endings and no BOM, so `sha256sum -c` reads it as written.
+    # LF and no BOM, for `sha256sum -c`.
     [System.IO.File]::WriteAllText((Join-Path $outDir 'SHA256SUMS.txt'), (($sums -join "`n") + "`n"))
 }
 
@@ -91,10 +73,8 @@ else {
 }
 
 # --- Ship check ------------------------------------------------------------
-# A development build bakes in the source tree's ui/dist and the test
-# fixtures' build paths. A shipped exe must hold neither: the first would
-# leak this machine's folders, and the UI overrides would let a folder
-# beside the exe replace the UI.
+# Dev builds embed source tree and fixture paths.
+# That would leak folders and allow UI overrides.
 Write-Step 'Checking Loom.exe is a ship build'
 $treePath = ($repoRoot -replace '\\', '/')
 $exeText  = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($exe))
@@ -116,8 +96,7 @@ if (-not $dumpbin) { throw 'dumpbin.exe not found in the MSVC toolset.' }
 
 $imports = & $dumpbin.FullName /nologo /dependents $exe | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '\.dll$' }
 
-# Everything Loom.exe may import ships with Windows 10+. The VC++ runtime
-# and the WebView2 loader DLL do not.
+# Imports must ship with Windows 10+.
 $forbidden = $imports | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|ucrtbased|WebView2Loader)' }
 if ($forbidden) {
     throw "Loom.exe imports DLLs a clean PC lacks: $($forbidden -join ', '). Check CMAKE_MSVC_RUNTIME_LIBRARY in CMakeLists.txt."
@@ -169,9 +148,7 @@ finally { $ErrorActionPreference = $previous }
 if (-not (Test-Path $setup)) { throw "Installer not found at $setup" }
 
 # --- Portable zip and checksums ----------------------------------------------
-# The bundled libraries' licences (MIT, BSD, zlib) ask that their notices
-# travel with the binary, and the AGPL with its licence text. The portable
-# build is a zip holding both next to Loom.exe, as the installer does.
+# Library licences and AGPL text must travel with binaries.
 Write-Step 'Writing release assets'
 $staging = Join-Path $outDir 'portable'
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }

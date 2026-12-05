@@ -1,5 +1,5 @@
-// Node and Group presets: save, load, rename, delete and the default
-// preset applied to a freshly loaded plugin.
+// Node and Group presets: save, load, rename, delete.
+// Also default presets for freshly loaded plugins.
 
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
@@ -15,28 +15,12 @@ namespace
     constexpr const char* presetRootTag = "LoomPreset";
     constexpr const char* presetNameProperty = "name";
 
-    // Group presets: a distinct root tag from the single-node format above —
-    // see saveGroupAsPreset()'s own doc comment in ProjectController.h for
-    // why this is a genuinely separate format, not an extension of it.
+    // A separate format from single-node presets.
     constexpr const char* groupPresetRootTag = "LoomGroupPreset";
-    // The top captured Group's own OLD (pre-restore) id, stored as a
-    // root-level attribute rather than inferred structurally (e.g. "the one
-    // captured node whose captured parentGroupId isn't itself in the
-    // captured set") — explicit is simpler and more robust than parsing
-    // that back out of a hand-editable file, and this is the one piece of
-    // information createGroupFromPreset() genuinely can't recover any other
-    // way (unlike every other field, which round-trips through the ordinary
-    // per-node ValueTree shape).
+    // Stored explicitly; it can't be recovered otherwise.
     constexpr const char* groupPresetTopNodeIdProperty = "topNodeId";
 
-    // Group presets: forward BFS from `groupId` — every node whose
-    // parentGroupId is `groupId` is a direct member (this sweeps up a
-    // group's own auto-created GroupInput/GroupOutput children too, since
-    // their parentGroupId is the group itself, same as an ordinary member's
-    // would be); a member that's itself a Group is recursed into so its own
-    // children (at any further depth) are captured too, with no
-    // boundary-specific code. Populates `captured` in place; the caller adds
-    // `groupId` itself.
+    // Collects members recursively. Caller adds `groupId`.
     void collectGroupMembers (const GraphModel& graphModel, NodeId groupId, std::unordered_set<NodeId>& captured)
     {
         for (const auto& [id, desc] : graphModel.getAllNodes())
@@ -71,9 +55,7 @@ ProjectController::PresetSaveResult ProjectController::saveNodeAsPreset (NodeId 
 
     NodeDescriptor snapshot = *desc;
 
-    // Same live-capture precedent duplicateNodeNoTransaction/
-    // saveProjectToFile already use — the descriptor's own pluginState is
-    // normally stale/empty outside a save/reload, see its own comment.
+    // Capture live state; descriptor's is usually stale.
     if (snapshot.kind == NodeKind::PluginInstance)
         if (auto* live = graphModel.getLiveProcessor (id))
         {
@@ -93,10 +75,7 @@ ProjectController::PresetSaveResult ProjectController::saveNodeAsPreset (NodeId 
     const auto forced = forcedName.trim();
     if (forced.isNotEmpty())
     {
-        // "Make Default Preset": a fixed name, overwriting any preset of
-        // that name already in this group so re-running it replaces rather
-        // than accumulates. The source node's own label is dropped (see the
-        // header) so a later fresh node from it isn't stuck showing it.
+        // "Make Default" overwrites, dropping the node label.
         displayName = forced;
         snapshot.name = {};
 
@@ -112,12 +91,7 @@ ProjectController::PresetSaveResult ProjectController::saveNodeAsPreset (NodeId 
     }
     else
     {
-        // Preset name defaults to the node's own current (user-editable)
-        // name — falls back to the usual "Preset"/"Preset 2"/... sequence
-        // only when the node was never renamed, since there's no per-kind
-        // default label available on the C++ side to fall back to (that
-        // fallback text is scattered per-component in ui/src/nodes/*.tsx's
-        // own NodeTitle calls).
+        // Node's name, else the "Preset N" sequence.
         const auto nodeName = desc->name.trim();
         displayName = nodeName.isNotEmpty() ? nextAvailablePresetName (groupFolder, nodeName)
                                             : nextAvailablePresetName (groupFolder);
@@ -172,10 +146,8 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
     copy.canvasPosition = position;
     copy.parentGroupId = parentGroupId;
 
-    // Overview panel: a restored preset is a brand-new node with no
-    // Overview presence of its own — same reasoning duplicateNode() already
-    // applies. Cleared here rather than at save time in saveNodeAsPreset()
-    // since a hand-authored preset file could still carry these.
+    // Presets start outside the Overview.
+    // Cleared at load: files may be hand-written.
     copy.inOverview = false;
     copy.overviewPosition = {};
 
@@ -199,11 +171,7 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
                 juce::Logger::writeToLog ("ProjectController::createNodeFromPreset: failed to re-enable bus "
                                           + juce::String (bus.busIndex) + " on preset node " + juce::String (newId));
 
-        // Same "restore the descriptor's own cached param values onto the
-        // freshly (re)loaded live plugin" step duplicateNodeNoTransaction's
-        // PluginInstance branch already uses — a fresh load reflects the
-        // plugin's own defaults, not the preset's captured values, until
-        // this runs.
+        // Apply the preset's param values to the fresh plugin.
         for (const auto& p : copy.params)
         {
             graphModel.setParamExposed (newId, p.id, p.exposed);
@@ -212,7 +180,7 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
                     graphModel.setParam (newId, p.id, liveParam->getValue());
         }
 
-        copy = *graphModel.getNodeDescriptor (newId);   // mirror the result, not the raw preset
+        copy = *graphModel.getNodeDescriptor (newId);   // mirror the result, not the preset.
         copy.pluginState = preset.pluginState;
         copy.name = preset.name;
         copy.parentGroupId = parentGroupId;
@@ -220,7 +188,7 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
     }
     else
     {
-        graphModel.addNode (copy);   // already re-applies params/notes/etc. generically from the descriptor
+        graphModel.addNode (copy);   // re-applies params and notes generically.
 
         if (nodeKindHoldsSample (copy.kind) && copy.samplePath.isNotEmpty()
             && ! loadSample (newId, juce::File (copy.samplePath)))
@@ -230,18 +198,14 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
         if (copy.kind == NodeKind::DrumKit)
             pushDrumKitLive (newId);
 
-        // A preset saves the device too; without this the node shows it
-        // selected while nothing is open.
+        // Open the saved device, else it only looks selected.
         openLiveMidiDevice (newId, copy);
 
         copy = *graphModel.getNodeDescriptor (newId);
     }
 
-    // One undo step, same single-node commit pattern ProjectController::
-    // addNode uses. For the Sampler branch above this is the SECOND write
-    // to the tree for `newId` (loadSample() already appended a mid-flight
-    // child) — addNode() detaches that one first, so the final descriptor
-    // lands as the only child. See ProjectState::detachNodeChildren().
+    // One undo step. For Samplers, addNode() first
+    // detaches loadSample()'s child.
     projectState.addNode (copy);
     return newId;
 }
@@ -280,10 +244,7 @@ bool ProjectController::applyDefaultPresetToLoadedPlugin (NodeId id, const juce:
     if (live == nullptr)
         return false;
 
-    // Same three restore steps createNodeFromPreset()'s PluginInstance
-    // branch runs, just against an already-loaded node rather than a
-    // freshly minted one: state blob, then enabled buses, then a param
-    // mirror read back off the live plugin (post-setStateInformation).
+    // State blob, then buses, then param mirror.
     if (presetOut.pluginState.getSize() > 0)
         live->setStateInformation (presetOut.pluginState.getData(), (int) presetOut.pluginState.getSize());
 
@@ -332,13 +293,12 @@ ProjectController::PresetSaveResult ProjectController::saveGroupAsPreset (NodeId
         return result;
     }
 
-    // 1. Collect the captured set - see collectGroupMembers's own comment.
+    // 1. Collect the captured set.
     std::unordered_set<NodeId> captured { groupId };
     collectGroupMembers (graphModel, groupId, captured);
 
     const auto groupFolder = presetGroupFolder (presetsRoot, NodeKind::Group, {});
-    // Same "use the current node name, if any" rule as saveNodeAsPreset()
-    // above — see its own comment.
+    // Same naming rule as saveNodeAsPreset().
     const auto groupName = groupDesc->name.trim();
     const auto displayName = groupName.isNotEmpty() ? nextAvailablePresetName (groupFolder, groupName)
                                                      : nextAvailablePresetName (groupFolder);
@@ -348,9 +308,7 @@ ProjectController::PresetSaveResult ProjectController::saveGroupAsPreset (NodeId
     root.setProperty (presetNameProperty, displayName, nullptr);
     root.setProperty (groupPresetTopNodeIdProperty, static_cast<int64_t> (groupId), nullptr);
 
-    // 2. Snapshot each captured node - same per-node logic saveNodeAsPreset()
-    // already has, EXCEPT ids and canvas positions are kept verbatim (see
-    // this method's own doc comment in ProjectController.h for why).
+    // 2. Snapshot nodes, keeping ids and positions.
     for (const auto nodeId : captured)
     {
         const auto* desc = graphModel.getNodeDescriptor (nodeId);
@@ -366,21 +324,8 @@ ProjectController::PresetSaveResult ProjectController::saveGroupAsPreset (NodeId
                 snapshot.pluginState = state;
             }
 
-        // The top captured group's own params may include one whose
-        // exposedToGroup points at a mirror on ITS OWN parent — a real
-        // outer group that isn't part of this capture (every OTHER
-        // captured node's exposedToGroup, if set, necessarily points at a
-        // mirror on its own parent, which is also in the captured set, by
-        // construction of the BFS above; only the top node's own parent
-        // sits outside it). Left verbatim, the restored copy would carry a
-        // permanently-stuck "exposed" flag with no real mirror anywhere to
-        // un-expose it from — GraphModel::setGroupParamExposed's disable
-        // path treats "exposedToGroup set but no matching mirror found" as
-        // a should-never-happen case and fails safe (logs, leaves the flag
-        // untouched) rather than clearing it. Strip it here instead, same
-        // spot saveNodeAsPreset already strips this node's own id/position/
-        // parentGroupId for the identical reason: an outward reference to
-        // context this preset doesn't capture.
+        // Strip the top node's flags pointing outside
+        // the capture. They'd be stuck "exposed" forever.
         if (nodeId == groupId)
             for (auto& param : snapshot.params)
                 param.exposedToGroup = false;
@@ -388,11 +333,7 @@ ProjectController::PresetSaveResult ProjectController::saveGroupAsPreset (NodeId
         root.appendChild (ProjectState::nodeDescriptorToValueTree (snapshot), nullptr);
     }
 
-    // 3. Collect edges - captured iff BOTH endpoints are in the captured
-    // set (§ this method's own doc comment: handles the top group's outer
-    // boundary and every nested group's own boundary identically, with no
-    // boundary-specific logic anywhere). This is also what silently excludes
-    // a crossing edge (one endpoint outside the group) from the saved file.
+    // 3. Keep edges with BOTH ends captured.
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (captured.count (edge.fromNode) != 0 && captured.count (edge.toNode) != 0)
             root.appendChild (ProjectState::edgeToValueTree (edge), nullptr);
@@ -421,8 +362,7 @@ NodeId ProjectController::createGroupFromPreset (const juce::File& presetFile, j
         return invalidNodeId;
     }
 
-    // Before the id remap below, so Group mirrors still match their
-    // members' saved ids.
+    // Before id remap, so mirrors still match.
     ProjectState::migrateLegacyParams (root);
     ProjectState::migrateRetiredSaturationNodes (root);
     ProjectState::addMissingCurveLfoParams (root);
@@ -453,10 +393,7 @@ NodeId ProjectController::createGroupFromPreset (const juce::File& presetFile, j
             edgeChildren.push_back (child);
     }
 
-    // The single translation delta applied identically to every captured
-    // node's canvas position, so their relative layout survives - see this
-    // method's own doc comment. Needs the top group's OWN captured position,
-    // found by decoding just that one <Node> child ahead of the main pass.
+    // One translation delta, so layout survives.
     std::optional<juce::Point<float>> topOldPosition;
     for (const auto& child : nodeChildren)
     {

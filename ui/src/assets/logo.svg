@@ -1,0 +1,20 @@
+<svg width="168" height="168" viewBox="0 0 168 168" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_1_2)">
+<path d="M38 0H130C150.987 0 168 17.0132 168 38V130C168 150.987 150.987 168 130 168H38C17.0132 168 1.52588e-05 150.987 1.52588e-05 130V38C1.52588e-05 17.0132 17.0132 0 38 0Z" fill="#1D1E27"/>
+<mask id="mask0_1_2" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="14" y="14" width="140" height="140">
+<path d="M14 14H154V154H14V14Z" fill="white"/>
+</mask>
+<g mask="url(#mask0_1_2)">
+<path d="M106 75C76.2353 75 85.7059 50 60 50" stroke-width="9.8" stroke-linecap="round" stroke="#E2C04F"/>
+<path d="M108 93C76.9412 93 86.8235 118 60 118" stroke-width="9.8" stroke-linecap="round" stroke="#A45ED8"/>
+<path d="M123.2 99.4C114.695 99.4 107.8 92.5052 107.8 84C107.8 75.4948 114.695 68.6 123.2 68.6C131.705 68.6 138.6 75.4948 138.6 84C138.6 92.5052 131.705 99.4 123.2 99.4Z" fill="#1D1E27" stroke-width="11.2" stroke-linecap="round" stroke="#5B7FE3"/>
+<path d="M44.8 65.8C36.2948 65.8 29.4 58.9052 29.4 50.4C29.4 41.8948 36.2948 35 44.8 35C53.3052 35 60.2 41.8948 60.2 50.4C60.2 58.9052 53.3052 65.8 44.8 65.8Z" fill="#1D1E27" stroke-width="11.2" stroke-linecap="round" stroke="#E2C04F"/>
+<path d="M44.8 133C36.2948 133 29.4 126.105 29.4 117.6C29.4 109.095 36.2948 102.2 44.8 102.2C53.3052 102.2 60.2 109.095 60.2 117.6C60.2 126.105 53.3052 133 44.8 133Z" fill="#1D1E27" stroke-width="11.2" stroke-linecap="round" stroke="#A45ED8"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_1_2">
+<rect width="168" height="168" fill="white"/>
+</clipPath>
+</defs>
+</svg>

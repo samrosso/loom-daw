@@ -1,15 +1,12 @@
 /**
- * Help > About Loom: version, copyright, the licence notice and the links
- * a user of an AGPL program should be able to reach (its source and the
- * licence text). Third-party notices open from the file the installer and
- * the portable zip put next to Loom.exe; a development build has none, so
- * that button hides. Same Radix Dialog shell as Shortcuts.tsx.
+ * Help > About Loom, with the AGPL source and licence links.
+ * Notices hide if the file is absent, e.g. dev builds.
  */
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { getAppInfo, openAppLink } from "@/bridge";
 import type { AppInfo, AppLinkTarget } from "@/types";
-import logoUrl from "@/assets/logo.png";
+import logoUrl from "@/assets/logo.svg";
 
 export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [info, setInfo] = useState<AppInfo | null>(null);

@@ -1,23 +1,15 @@
-// Proves the UI commits (almost) no React renders while the transport plays,
-// across every node kind that shows live data. Launch Loom with
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 first
-// (run-perf.ps1 -Verify does that, after verify-live.mjs).
-//
-// Adds one of each live-data node on top of the blank project, wires enough of
-// them for real signal, plays, and counts rendered component fibers per second
-// with the fake React DevTools hook (reactHook.mjs). Nothing is armed, so no
-// recording is written to disk, and nothing is connected to Output, so nothing
-// is audible. The Meter node is stepped through all seven of its views.
+// Asserts almost no React renders while playing. Needs port 9222.
+// run-perf.ps1 -Verify runs it after verify-live.mjs.
+// Counts fibers via reactHook.mjs. Silent: nothing armed or wired out.
 //
 // Usage: node verify-renders.mjs
-// Exit code 0 when every item passes, 1 when any fails, 2 on a harness error.
+// Exit 0 pass, 1 fail, 2 harness error.
 import { setTimeout as sleep } from "node:timers/promises";
 import { open, waitForApp } from "./cdp.mjs";
 import { REACT_HOOK, reactSnapshotExpr } from "./reactHook.mjs";
 
-// A quiet UI is a handful of renders a second (Overview timers and the like).
-// One render per tick is 30 components a second at the very least, usually
-// hundreds, so this limit sits well clear of both.
+// One render per tick means 30+ fibers per second.
+// A quiet UI stays well below.
 const MAX_FIBERS_PER_SECOND = 30;
 const WINDOW_SECONDS = 3;
 const VIEWS = ["Level", "Spectrum", "Spectrogram", "Loudness", "Scope", "Correlation", "Gonio"];
@@ -109,9 +101,7 @@ async function main() {
   }
   await c.call("stop");
 
-  // Control: a zero above only means something if the counter can see renders.
-  // Opening and closing the Overview panel is a plain store change that must
-  // render.
+  // Control: toggling Overview must render, proving the counter works.
   const before = await c.evaluate(reactSnapshotExpr);
   await c.evaluate(`document.querySelector('button[aria-label="Overview"]')?.click()`);
   await sleep(500);

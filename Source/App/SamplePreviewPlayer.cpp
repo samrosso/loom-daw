@@ -37,8 +37,8 @@ void SamplePreviewPlayer::stop()
 
 bool SamplePreviewPlayer::isPlaying() const noexcept
 {
-    // seenToken is stored after voiceActive, so a token that has been seen
-    // guarantees the voiceActive read below reflects that start.
+    // seenToken is stored after voiceActive.
+    // Seeing it guarantees a current voiceActive.
     return seenToken.load (std::memory_order_acquire) != playToken.load (std::memory_order_acquire)
         || voiceActive.load (std::memory_order_relaxed);
 }
@@ -50,9 +50,8 @@ double SamplePreviewPlayer::getPositionSeconds() const noexcept
 
 void SamplePreviewPlayer::renderNextBlock (juce::AudioBuffer<float>& output)
 {
-    // Token first: seeing a new token guarantees seeing the slot published
-    // before it. The latest slot is then claimed once and held for the whole
-    // block, same precedent as SamplerProcessor::processBlock.
+    // Token first, guaranteeing the slot is visible.
+    // Claim once per block.
     const auto token = playToken.load (std::memory_order_acquire);
     samples.acquireLatest();
     const auto& slot = samples.readBuffer();
@@ -96,7 +95,7 @@ void SamplePreviewPlayer::renderVoice (juce::AudioBuffer<float>& output, const S
 
     const double playbackRate = slot.sourceSampleRate / currentSampleRate;
     const int chL = 0;
-    const int chR = juce::jmin (1, sampleChannels - 1);   // mono source -> both ears read channel 0
+    const int chR = juce::jmin (1, sampleChannels - 1);   // mono: both ears read channel 0.
 
     for (int i = 0; i < numSamples; ++i)
     {

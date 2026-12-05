@@ -14,8 +14,7 @@ namespace
         return name.isNotEmpty() ? name : device->getName();
     }
 
-    // setCurrentAudioDeviceType opens the type's defaults by itself, which
-    // is fine: the caller only gets here with nothing open.
+    // Opens the type's defaults itself. Fine: nothing's open.
     void switchType (juce::AudioDeviceManager& deviceManager, const juce::String& typeName)
     {
         auto* current = deviceManager.getCurrentDeviceTypeObject();
@@ -72,7 +71,7 @@ juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const 
             return openOutputName (deviceManager);
     }
 
-    // The previous type first, then the rest in JUCE's own order.
+    // The previous type first, then JUCE's own order.
     juce::StringArray typeNames;
     if (previous.typeName.isNotEmpty())
         typeNames.add (previous.typeName);

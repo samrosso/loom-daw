@@ -1,108 +1,57 @@
 <#
 .SYNOPSIS
-UI performance harness. Launches the built Loom.exe with WebView2 remote
-debugging on, builds a synthetic heavy graph over CDP, and measures frame
-rate and main-thread cost across idle/playing/pan/zoom scenarios.
+UI performance harness over CDP on a synthetic graph.
 
 .DESCRIPTION
-Does not build. Run .\scripts\build.ps1 (or `npm run build` in ui/ for a
-frontend-only change) first. The graph is synthetic and never saved; the
-app starts on a blank unsaved project, so autosave cannot fire. The Loom
-process this script launches is killed at the end.
-
-Results land in build\perf\<Label>\results.json plus one .cpuprofile per
-scenario. A one-line-per-scenario summary is printed. Each line also carries
-React commits and rendered component fibers per second (counted through a fake
-React DevTools hook, see profile.mjs), and the playing scenarios list their top
-rendering components.
+Does not build. Run build.ps1 or `npm run build` first.
+The graph is never saved. The launched Loom is killed.
+Results go to build\perf\<Label>.
 
 .PARAMETER Chains
-Number of 7-node effect chains (plus one LFO each) to add. 12 gives the
-98-node baseline graph.
+7-node effect chains, each with an LFO. 12 = 98 nodes.
 
 .PARAMETER Label
-Output folder name under build\perf.
+Output folder under build\perf.
 
 .PARAMETER Trace
-Also record a devtools timeline trace of the playing graph (trace.mjs) and
-print its main-thread breakdown.
+Also record and summarize a devtools trace via trace.mjs.
 
 .PARAMETER TraceMode
-With -Trace: "visible" (default) traces as is. "hidden" first hides the signal
-field canvas and the React Flow renderer and turns the field's shader draw into
-a no-op, so the trace shows only what is left of the main-thread cost.
-"field-off" keeps the graph visible and only stops the shader draw.
+visible by default. Also hidden or field-off.
 
 .PARAMETER Shots
-Instead of the benchmark, build the graph, play it and write visual parity
-screenshots (shots.mjs) to build\perf\step2-shots\<Shots>-*.png. Pass "before"
-or "after".
+"before" or "after": parity screenshots instead of benchmarking.
 
 .PARAMETER FieldShots
-Like -Shots but for the Signal Field with the field drawing (shots-field.mjs):
-writes <FieldShots>-<view>.png to build\perf\step3-shots, one set per entry of
--Scales. Pass "before" or "after".
+Like -Shots, with the Signal Field drawing.
 
 .PARAMETER Scales
-With -FieldShots: comma-separated field resolution scales applied through
-window.__loomSignalField.tune, quoted: -Scales "0.5,0.75,1". "-" leaves the
-build as is, for a build that predates the tune API.
+With -FieldShots: field scales, quoted "0.5,0.75,1". "-" keeps build default.
 
 .PARAMETER Only
-Comma-separated scenario number prefixes to run, quoted so PowerShell does not
-split it: -Only "03,06". The graph
-is always built and played; other scenarios are skipped.
+Scenario prefixes to run, quoted: -Only "03,06".
 
 .PARAMETER Verify
-Run only the checks instead of the benchmark. verify-live.mjs builds a small
-graph with real signal, plays it, and samples the live overlay's debug API
-(window.__loomLiveOverlay) to assert that every category of tick-rate visual
-keeps changing: the Meter node and Mixer dB meters, the compressor GR gauge, the
-Filter spectrum, LFO, Custom Curve and piano roll playheads, the knob modulation
-dot, the wire layer's levels, and the Meter node's Spectrum/Scope/Goniometer/
-Loudness/Correlation views. It also checks that .react-flow__nodes sees zero DOM
-mutations during playback, that the toolbar's time and beat indicator still move,
-and that a docked editor panel still draws its playhead through the DOM fallback.
-verify-renders.mjs then adds one of each live-data node kind and asserts the UI
-commits almost no React renders while playing, for every Meter view. Prints
-PASS or FAIL per item and sets the exit code, so later steps can re-run it
-after touching how live data flows.
+Run verify-live.mjs and verify-renders.mjs checks instead. Sets exit code.
 
 .PARAMETER Drag
-Pointer-to-canvas latency run (drag-latency.mjs) instead of the benchmark. Builds
-the graph in-page (-Chains, default 12 = 98 nodes), fits the view, optionally
-plays, then drives a sinusoidal mouse gesture over CDP at about 8 ms cadence for
-~2.5 s on a node header (-DragScenario node) or on empty pane (pan). An in-page
-recorder reports input-to-rAF, DOM position age, spatial lag, rAF interval, queue
-delay and handler sync time; a CDP trace gives EventLatency per event type and
-stage, main-thread task time per frame and GPU busy time; a CPU profile gives the
-top JS self/inclusive functions (source-mapped). Results print and land in
-build\perf\<Label>\drag-<scenario>.json (+ .cpuprofile). The whole run, Loom launch
-to Loom kill, has a hard 9.5 s budget and the measured wall time is printed;
-Loom is killed as soon as the last CDP call is done (trace parsing happens after).
+Pointer latency run via drag-latency.mjs. Hard 9.5 s budget.
 
 .PARAMETER DragScenario
-With -Drag: "node" (drag a node by its header, default) or "pan" (drag empty pane).
+With -Drag: "node" by default, or "pan".
 
 .PARAMETER Playing
-With -Drag: start transport playback before the gesture (default is stopped).
+With -Drag: start playback before the gesture.
 
 .PARAMETER Toggles
-With -Drag: comma-separated A/B switches, quoted: -Toggles "NO_FIELD,NO_BG". Names:
-NO_FIELD (signal field drawArrays becomes a no-op), NO_WIRES_CANVAS (.live-wires
-hidden), NO_OVERLAY (.live-overlay hidden), NO_BG (.react-flow__background hidden),
-NO_MINIMAP (.react-flow__minimap hidden), NO_EDGES (.react-flow__edges hidden),
-plus NO_PROFILE / NO_TRACE to skip the CPU profile / trace (both perturb timing).
-REACT adds the React commit/fiber counter (one extra reload of the empty app,
-about 0.7 s). They are exported as LOOM_<name>=1 for the run. LOOM_DRAG_SECONDS
-and LOOM_DRAG_CADENCE_MS in the environment override the gesture length and spacing.
+With -Drag, quoted "NO_FIELD,NO_BG". Names: NO_FIELD, NO_WIRES_CANVAS, NO_OVERLAY,
+NO_BG, NO_MINIMAP, NO_EDGES, NO_PROFILE, NO_TRACE, REACT.
+Exported as LOOM_<name>=1.
 
 .PARAMETER FastStart
-With -Drag: Loom itself needs 4.6 s (ASIO device configured in Settings.xml) to 6-8 s
-(ASIO, measured) before its window and the debugging port exist, which leaves too little of
-the 10 s budget. This temporarily blanks audioOutputDeviceName/audioDeviceType in
-%APPDATA%\Loom\Settings.xml so Loom opens the default device instead, and restores the
-file byte for byte (backup in build\perf\<Label>\Settings.orig.xml) after Loom exits.
+With -Drag: ASIO startup eats the budget.
+Temporarily blanks the audio device in %APPDATA%\Loom\Settings.xml.
+Restored byte for byte after exit.
 #>
 param(
     [int]$Chains = 12,
@@ -131,7 +80,7 @@ if (Get-Process Loom -ErrorAction SilentlyContinue) { throw 'A Loom process is a
 $out = Join-Path $root "build\perf\$Label"
 New-Item -ItemType Directory -Force $out | Out-Null
 
-# Wait for any WebView2 process from a previous run to release the port.
+# Wait for a previous WebView2 to release the port.
 for ($i = 0; $i -lt 30; $i++) {
     $c = New-Object System.Net.Sockets.TcpClient
     try { $c.Connect('127.0.0.1', 9222); $c.Close(); Start-Sleep -Milliseconds 500 } catch { break }
@@ -148,7 +97,7 @@ if ($FastStart -and (Test-Path $settingsPath)) {
 }
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $proc = Start-Process $exe -PassThru
-# PowerShell 5.1 turns any native stderr line into a terminating error under 'Stop'.
+# PowerShell 5.1 treats native stderr as terminating under 'Stop'.
 $ErrorActionPreference = 'Continue'
 $verifyExit = 0
 $toggleEnv = @()

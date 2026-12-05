@@ -10,12 +10,11 @@ namespace loom
 
 namespace
 {
-    // Share of the progress bar the render pass gets. The encode pass only
-    // reads one float file and writes another, a small fraction of the time.
+    // Render's share of the progress bar.
     constexpr float renderWeight = 0.95f;
 
     constexpr int encodeChunkSamples = 16384;
-    constexpr int exportChannels = 2;   // the Output node's stereo pair
+    constexpr int exportChannels = 2;   // the Output node's stereo pair.
 }
 
 SongExporter::SongExporter (juce::AudioProcessorGraph& g, TransportState& t, ModulationRouter& r)
@@ -29,8 +28,7 @@ SongExporter::~SongExporter()
     cancel();
     stopThread (10000);
 
-    // Quit mid-export: the posted completion will never run, so put the
-    // graph back here. The device is being closed by the caller anyway.
+    // Quit mid-export: release here, completion won't run.
     if (running.exchange (false, std::memory_order_relaxed))
         release();
 }
@@ -78,7 +76,7 @@ bool SongExporter::start (const SongExportSettings& s, int modulationBlockSample
     if (error.isNotEmpty())
         return false;
 
-    // The previous run posts its completion just before its thread exits.
+    // The last run posts completion before thread exit.
     if (isThreadRunning())
         waitForThreadToExit (2000);
 
@@ -132,8 +130,7 @@ bool SongExporter::prepare (juce::String& error)
     encoding.store (false, std::memory_order_relaxed);
     progress.store (0.0f, std::memory_order_relaxed);
 
-    // Prepared here, on the message thread, so the render sequence is built
-    // synchronously before the worker starts.
+    // Prepared on the message thread, before the worker.
     previousSampleRate = offline::begin (graph, transport, numOutputs, settings.sampleRate, renderBlockSize);
 
     transport.setSongRegion (true, settings.endBeats, false, 0.0, 0.0);
@@ -219,7 +216,7 @@ SongExportResult SongExporter::renderAndEncode()
             LoomAudioEngine::renderGraphPasses (graph, transport, router, block.getArrayOfWritePointers(),
                                                 numOutputs, n, modulationBlock, midi);
 
-            // The first `latency` samples are the plugins' own delay, not music.
+            // The first `latency` samples are plugin delay.
             const int skip = (int) juce::jlimit<int64_t> (0, n, latency - done);
             if (n > skip)
             {
@@ -262,8 +259,7 @@ SongExportResult SongExporter::renderAndEncode()
     else
         format = std::make_unique<juce::WavAudioFormat>();
 
-    // Written beside the target and swapped in at the end, so a failed or
-    // cancelled export never leaves a half file where the old one was.
+    // Written beside the target, swapped in at end.
     juce::TemporaryFile output (settings.file);
 
     {

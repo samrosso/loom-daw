@@ -1,5 +1,5 @@
 :root {
-  /* Neutral (gray) scale */
+  /* Neutral gray scale */
   --loom-color-neutral-50: 98.5% 0 none;
   --loom-color-neutral-100: 97% 0 none;
   --loom-color-neutral-200: 92.2% 0 none;
@@ -12,10 +12,8 @@
   --loom-color-neutral-900: 20.5% 0 none;
   --loom-color-neutral-950: 14.5% 0 none;
 
-  /* Accent: selection, focus and every "on" state. One OKLCH hue at the
-     lightness and chroma of the emerald scale below, so any hue the user
-     picks in Settings > Visual reads the same. App.tsx writes
-     --loom-accent-hue on the root from VisualSettings.accentHue. */
+  /* Accent for selection, focus and "on" states.
+     App.tsx sets --loom-accent-hue from VisualSettings.accentHue. */
   --loom-accent-hue: 163;
   --loom-color-accent-300: 84.5% .143 var(--loom-accent-hue);
   --loom-color-accent-400: 76.5% .177 var(--loom-accent-hue);
@@ -23,15 +21,13 @@
   --loom-color-accent-600: 59.6% .145 var(--loom-accent-hue);
   --loom-color-accent-700: 50.8% .118 var(--loom-accent-hue);
   --loom-color-accent-900: 37.8% .077 var(--loom-accent-hue);
-  /* The 500 step's lightness and chroma alone, for a swatch of any hue,
-     and the spectrum the hue slider runs over. */
+  /* Lightness and chroma, for hue swatches and the slider. */
   --loom-accent-lc: 69.6% .17;
   --loom-hue-spectrum: linear-gradient(to right,
     oklch(69.6% .17 0), oklch(69.6% .17 60), oklch(69.6% .17 120),
     oklch(69.6% .17 180), oklch(69.6% .17 240), oklch(69.6% .17 300), oklch(69.6% .17 360));
 
-  /* Emerald: status only now, a passing check, a healthy level, a
-     finished export. Selection and focus use the accent above. */
+  /* Emerald means status only. Selection uses the accent. */
   --loom-color-emerald-300: 84.5% .143 164.978;
   --loom-color-emerald-400: 76.5% .177 163.223;
   --loom-color-emerald-500: 69.6% .17 162.48;
@@ -55,17 +51,14 @@
   --loom-color-red-900: 39.6% .141 25.723;
   --loom-color-red-950: 25.8% .092 26.042;
 
-  /* Purple: the one hue of Control signals and modulation alike, the
-     control port, its cables, the mod ring and the "active" chip. Violet
-     used to stand for modulation beside it; the two were merged. */
+  /* Purple: control signals and modulation only. */
   --loom-color-purple-200: 90.2% .063 306.703;
   --loom-color-purple-300: 82.7% .119 306.383;
   --loom-color-purple-400: 71.4% .203 305.504;
   --loom-color-purple-500: 62.7% .265 303.9;
   --loom-color-purple-900: 38.1% .176 304.987;
 
-  /* Violet: decor only, one of a Note's color swatches (NoteNode.tsx).
-     Never a meaning: control and modulation are purple. */
+  /* Violet: decor only, a Note color. Never meaning. */
   --loom-color-violet-400: 70.2% .183 293.541;
 
   /* Cyan */
@@ -78,24 +71,16 @@
   --loom-color-sky-400: 74.6% .16 232.661;
   --loom-color-sky-700: 50% .134 242.749;
 
-  /* Yellow (distinct from the Amber scale above) — buttonStyles.ts's
-     chip-button "warn" variant is the only consumer. Originally added as a
-     stopgap directly in primitives.css because this token survey (Task 1)
-     didn't anticipate it; moved here during the final migration review so
-     tokens.css stays the sole source of --loom-color-* tokens with no
-     exceptions. Values copied verbatim from
-     ui/node_modules/tailwindcss/theme.css, same convention as every other
-     scale above. */
+  /* Yellow: only the "warn" chip variant uses it. */
   --loom-color-yellow-400: 85.2% .199 91.936;
   --loom-color-yellow-500: 79.5% .184 86.047;
 
-  /* Radius. One corner for every box, button, field and popup. Full is for
-     round things only: a dot, a switch, a scrollbar thumb. */
+  /* One corner everywhere. Full radius is for round things. */
   --loom-radius: 2px;
   --loom-radius-full: 9999px;
 
-  /* Spacing. Every gap, padding and margin is one of these steps. A 1px
-     nudge and 0 stay literal. */
+  /* Every gap, padding and margin uses these steps.
+     A 1px nudge and 0 stay literal. */
   --loom-space-2xs: 2px;
   --loom-space-xs: 4px;
   --loom-space-sm: 6px;
@@ -105,19 +90,18 @@
   --loom-space-2xl: 24px;
   --loom-space-3xl: 32px;
 
-  /* Control heights. A chip button, a compact field: sm. A dialog button,
-     a toolbar button, a tab strip button: md. */
+  /* sm: chips and compact fields. md: dialog and toolbar buttons. */
   --loom-control-h-sm: 20px;
   --loom-control-h: 24px;
 
-  /* Font sizes. A dense micro-type scale; 9px is the floor. */
+  /* Dense micro type scale. 9px is the floor. */
   --loom-font-size-xs: 9px;
   --loom-font-size-sm: 10px;
   --loom-font-size-base: 11px;
   --loom-font-size-md: 12px;
   /* Dialog and window titles. */
   --loom-font-size-lg: 14px;
-  /* Big live readouts: a tracked note, a pitch shift. */
+  /* Big live readouts. */
   --loom-font-size-xl: 18px;
 
   /* Font weights */
@@ -125,23 +109,17 @@
   --loom-font-weight-medium: 500;
   --loom-font-weight-semibold: 600;
 
-  /* Tracking of every uppercase label (a group title, a table head, a
-     meter caption). */
+  /* Tracking for every uppercase label. */
   --loom-letter-spacing-caps: .06em;
 
-  /* Font family. Sans for every word. Mono only for numbers: a value, a
-     time, a count, a dB scale. A caption beside a number stays sans.
-     Self-hosted via @fontsource (see main.tsx's imports), not
-     linked to fonts.googleapis.com: the app has no other runtime network
-     dependency and must render correctly fully offline. */
+  /* Sans for words, mono only for numbers.
+     Self hosted, since the app must render offline. */
   --loom-font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --loom-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo,
     Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
-  /* Semantic layer. Components ask for a role, not a shade: text from
-     strong to faint, surfaces from sunken to raised, borders from subtle to
-     strong. Same raw L C H triples as the palette, so a rule still writes
-     oklch(var(--loom-text-muted) / .5) for an alpha. */
+  /* Components ask for a role, not a shade.
+     Raw triples, so oklch alpha still works. */
   --loom-text-strong: var(--loom-color-neutral-100);
   --loom-text: var(--loom-color-neutral-200);
   --loom-text-soft: var(--loom-color-neutral-300);
@@ -157,34 +135,29 @@
   --loom-border: var(--loom-color-neutral-700);
   --loom-border-strong: var(--loom-color-neutral-600);
 
-  /* Elevation and stacking. Flat: nothing on the page casts a shadow. Only
-     a layer floating over it does, a menu, a popup or a dialog, and all of
-     them cast the same one. A popup always sits above a dialog, so a
-     Select opened inside Settings shows over it. */
+  /* Only floating layers cast a shadow, all the same.
+     Popups sit above dialogs. */
   --loom-shadow-overlay: 0 6px 16px rgb(0 0 0 / .4);
   --loom-scrim: rgb(0 0 0 / .6);
 
-  /* Alpha steps. A tint, a wash or a dimmed color takes one of these and
-     nothing between: oklch(var(--x) / .2). css-audit.ps1 enforces it. */
+  /* Tints use only these alpha steps. css-audit.ps1 enforces it. */
   /* .1 .2 .35 .5 .7 .85 */
   --loom-z-dock: 10;
   --loom-z-dropdown: 20;
   --loom-z-dialog: 40;
   --loom-z-popup: 50;
 
-  /* State. Every disabled control dims the same way. */
+  /* Every disabled control dims the same way. */
   --loom-disabled-opacity: .4;
 
-  /* Node widths. Small, medium, and large, the 4-column one. Extra small
-     is for single-purpose nodes like Output. */
+  /* Node widths. xs is for single purpose nodes. */
   --loom-node-width-xs: 9.5rem;
   --loom-node-width-sm: 12rem;
   --loom-node-width-md: 14rem;
   --loom-node-width-lg: 16rem;
 
-  /* Node body layout. One set of spacings and rules for every node's
-     control zones, titled groups and row lists (nodes.css's shared shell).
-     A full rule separates zones, a soft rule separates rows of a list. */
+  /* Shared spacing and rules for node body zones.
+     Full rules separate zones, soft rules separate rows. */
   --loom-node-pad-x: var(--loom-space-md);
   --loom-node-pad-y: var(--loom-space-sm);
   --loom-node-gap: var(--loom-space-md);
@@ -195,14 +168,11 @@
   --loom-node-rule-soft: oklch(var(--loom-color-neutral-800) / .5);
   --loom-node-zone-bg: oklch(var(--loom-color-neutral-950) / .5);
 
-  /* Node visualizers (lib/viz/). One well color behind every visualizer;
-     what is drawn inside takes its colors from lib/viz/vizStyle.ts. */
+  /* One well color behind every visualizer. */
   --loom-viz-bg: oklch(16.5% .005 255);
 
-  /* Sequencer rows. One hue per per-step value, read by the node's step
-     lane, its lens tabs and the editor's rows (SequencerLane.tsx,
-     SequencerEditor.tsx), so the same row is the same colour everywhere.
-     Amber stays MIDI and purple stays control, as in portColors.ts. */
+  /* One color per step value, in node and editor.
+     Amber stays MIDI and purple stays control. */
   --loom-seq-gate: var(--loom-color-accent-500);
   --loom-seq-velocity: var(--loom-color-accent-500);
   --loom-seq-decay: var(--loom-color-sky-400);

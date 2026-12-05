@@ -1,24 +1,9 @@
 /**
- * The Envelope Follower node: modulation system, bespoke component for a
- * scrolling level history. Audio In, Mod Out, see
- * Source/Nodes/EnvelopeFollowerProcessor.h.
- *
- * The history is drawn on the live overlay from the "envelopeFollowerStates"
- * channel: the backend writes one display hop every 5 ms (that header's
- * "display history" DESIGN NOTE) and each tick carries only the hops new
- * since the previous one, so the history lives in this component's closure,
- * never in the store (PitchTrackerNode.tsx's trail, same scheme). The input
- * level is the audio, the follower output the control signal, both on one
- * dB axis whose bottom sits a little under Floor: Floor is where Mod Out is
- * 0, the top line is 0 dBFS where it is 1. Gain lifts the output above the
- * input; Attack and Release show as the output's rise and fall.
- *
- * The params sit in two titled groups following the backend's chain:
- * Detector (RMS as its title chip, Attack, Release) then Output (Gain,
- * Floor, Quality).
- *
- * Param ids are EnvelopeFollowerProcessor.h's constexpr ids, hand-synced (no
- * shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * Envelope Follower node with a scrolling level history.
+ * Each tick carries only new hops, 5 ms apart.
+ * So history lives in this closure, not the store.
+ * Floor is Mod Out 0; 0 dBFS is 1.
+ * Param ids are hand-synced with EnvelopeFollowerProcessor.h.
  */
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -38,26 +23,24 @@ const GAIN_PARAM_ID = 2;
 const ATTACK_PARAM_ID = 3;
 const RELEASE_PARAM_ID = 4;
 const FLOOR_PARAM_ID = 5;
-// Source/Graph/GraphTypes.h kControlSourceQualityParamId.
+// GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
 
 // EnvelopeFollowerProcessor::defaultFloorDb.
 const DEFAULT_FLOOR_DB = -60;
 
 const HISTORY_SECONDS = 3;
-// Hops kept: HISTORY_SECONDS at the processor's 200 hops/s, with headroom.
+// HISTORY_SECONDS at 200 hops/s, with headroom.
 const HISTORY = 1024;
 
-// Keeps the 0 dBFS line, and a trace at it, off the top border.
+// Keeps the 0 dBFS line off the border.
 const TOP_MARGIN = 3;
-// FilterNode.tsx's input spectrum fill.
+// Matches FilterNode.tsx's input spectrum.
 const INPUT_FILL_ALPHA = 0.2;
 
-// DESIGN NOTE: the axis runs from a little under Floor to 0 dBFS rather than
-// over a fixed dB range. Mod Out is linear in dB between those two, so the
-// output trace's height IS the modulation value, and turning Floor visibly
-// rescales the input the way it rescales the output. The margin under Floor
-// shows the input dropping out of the range, where the output sits at 0.
+// DESIGN NOTE: axis runs from under Floor to 0 dBFS.
+// So trace height is the modulation value.
+// The margin shows input dropping out of range.
 function axisBottomDb(floorDb: number): number {
   return floorDb - Math.max(6, -floorDb * 0.2);
 }
@@ -101,7 +84,7 @@ function axisLabels(ctx: CanvasRenderingContext2D, box: VizBox, floorDb: number)
 function FollowerHistory({ nodeId, floorDb }: { nodeId: number; floorDb: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hovered = useRef(false);
-  // Read by the live draw, which outlives this render.
+  // Read by the live draw after this render.
   const floor = useRef(floorDb);
   floor.current = floorDb;
   const history = useRef<History>({
@@ -138,15 +121,14 @@ function FollowerHistory({ nodeId, floorDb }: { nodeId: number; floorDb: number 
       const fps = liveStore.get("envelopeFollowerStates", nodeId)?.fps || 200;
       const span = Math.min(HISTORY, Math.round(fps * HISTORY_SECONDS));
 
-      // One point per layout px column, each the loudest hop under it, so a
-      // transient keeps its peak however many hops share the column.
+      // Each column takes its loudest hop, keeping transients.
       const cols = Math.max(1, Math.round(box.w));
       const perCol = span / cols;
       const colW = box.w / cols;
       const inXy: number[] = [];
       const outXy: number[] = [];
       for (let c = 0; c < cols; c++) {
-        // Ages run back from the newest hop, which sits at the right edge.
+        // Newest hop sits at the right edge.
         const newest = Math.floor((cols - 1 - c) * perCol);
         const oldest = Math.max(newest + 1, Math.floor((cols - c) * perCol));
         if (newest >= h.count) continue;
@@ -164,8 +146,7 @@ function FollowerHistory({ nodeId, floorDb }: { nodeId: number; floorDb: number 
       }
 
       if (inXy.length > 0) {
-        // The input is the backdrop the output reads against, the Filter
-        // node's input spectrum alpha.
+        // Input is the backdrop for the output.
         vizShape(ctx, "audio", linePaths(inXy, box.y + box.h), { fillAlpha: INPUT_FILL_ALPHA });
         vizShape(ctx, "control", linePaths(outXy, floorY));
       }
@@ -174,7 +155,7 @@ function FollowerHistory({ nodeId, floorDb }: { nodeId: number; floorDb: number 
     debug: () => history.current.lastSeq,
   });
 
-  // Floor sets the axis: redraw the history on it even with the audio stopped.
+  // Redraw on Floor change, even with audio stopped.
   useEffect(() => invalidate(), [invalidate, floorDb]);
 
   return (
@@ -241,17 +222,13 @@ function EnvelopeFollowerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="envelope-follower-node__params node-box__params">
-        {/* Detector: Peak or RMS (the chip), then one-pole ballistics,
-            Attack while the input rises above the envelope, Release while
-            it falls below. */}
+        {/* Detector: Peak or RMS, then Attack and Release. */}
         <ParamGroup title="Detector" extra={rmsParam && <ParamGroupToggle nodeId={nodeId} param={rmsParam} label="RMS" />}>
           {knob(byId(ATTACK_PARAM_ID))}
           {knob(byId(RELEASE_PARAM_ID))}
         </ParamGroup>
 
-        {/* Output stage: Gain shifts the level in dB, then Floor..0 dBFS
-            maps to 0..1. Quality: Low (per-block delivery) vs High
-            (per-sample), see GraphTypes.h's kControlSourceQualityParamId. */}
+        {/* Output: Gain, Floor..0 dBFS to 0..1, Quality. */}
         <ParamGroup title="Output">
           {knob(byId(GAIN_PARAM_ID))}
           {knob(byId(FLOOR_PARAM_ID))}

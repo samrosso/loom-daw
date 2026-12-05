@@ -1,22 +1,9 @@
 /**
- * The Noise node: modulation system, bespoke component for a scrolling
- * scope and for rows that depend on another param (Rate swaps between a Hz
- * knob and a beat LengthField with Sync, like LfoNode.tsx).
- *
- * The params sit in titled groups that follow the backend's chain
- * (Source/Nodes/NoiseModulatorProcessor.h's "chain" DESIGN NOTE): Clock,
- * Random, Shape, Loop beside Layers, Output, then Out B and Gate Out behind
- * a Show chip. Sync and Freeze are title chips, like Oscillator's Always On.
- *
- * The scope is drawn entirely on the live overlay from the backend's
- * "noiseScopes" push (that header's "scope readout" DESIGN NOTE): the noise
- * is a deterministic hash of Seed and the position, and the backend
- * evaluates it so the frontend never mirrors the hash. Past cycles sit left
- * of the playhead, the next two right. Out B shows as a line and Gate Out
- * as ticks along the bottom, each only while its port is wired.
- *
- * Param and port ids are NoiseModulatorProcessor.h's constexpr ids,
- * hand-synced (no shared schema, see AGENTS.md's ui/src/types.ts gotcha).
+ * Noise node with a scrolling scope.
+ * Groups follow the backend chain.
+ * The scope paints from "noiseScopes" on the overlay.
+ * The backend evaluates the hash; never mirror it.
+ * Param and port ids are hand-synced with NoiseModulatorProcessor.h.
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -68,7 +55,7 @@ const GATE_LENGTH_PARAM_ID = 23;
 const ROOT_PARAM_ID = 24;
 const RANGE_PARAM_ID = 25;
 const FREEZE_PASS_PARAM_ID = 27;
-// Source/Graph/GraphTypes.h kControlSourceQualityParamId.
+// GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
 
 // NoiseModulatorProcessor::outBPortId / gateOutPortId.
@@ -83,11 +70,11 @@ const SCOPE_CYCLES = SCOPE_CYCLES_BEFORE + SCOPE_CYCLES_AFTER;
 const MAX_SEED = 9999;
 const MAX_FREEZE_PASS = 16777215;
 
-const VIS_MARGIN = 3; // matches LfoNode.tsx's own VIS_MARGIN
-// Gate Out's tick lane along the bottom of the scope, in screen px.
+const VIS_MARGIN = 3; // matches LfoNode.tsx
+// Gate Out tick lane, screen px.
 const GATE_TICK = 2;
 const GATE_GAP = 2;
-// Out B's line, fainter than Mod Out's edge so the two read apart.
+// Fainter than Mod Out, so both read.
 const OUT_B_ALPHA = 0.5;
 
 function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
@@ -103,7 +90,7 @@ function NoiseScope({ nodeId, showB, showGates }: { nodeId: number; showB: boole
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastPosition = useRef(0);
   const hovered = useRef(false);
-  // Read by the live draw, which outlives this render.
+  // Read by the live draw after this render.
   const show = useRef({ b: showB, gates: showGates });
   show.current = { b: showB, gates: showGates };
 
@@ -129,7 +116,7 @@ function NoiseScope({ nodeId, showB, showGates }: { nodeId: number; showB: boole
       const amp = (box.h - lane) / 2 - VIS_MARGIN;
       const mid = box.y + (box.h - lane) / 2;
 
-      // Loop pass starts, as grid lines under the curve.
+      // Loop pass starts.
       for (const start of scope.loopStarts) vizVLine(ctx, box, xOf(start));
 
       const points = (values: number[]) => {
@@ -156,7 +143,7 @@ function NoiseScope({ nodeId, showB, showGates }: { nodeId: number; showB: boole
       }
       ctx.restore();
 
-      // The live position, fixed where the past meets the next cycles.
+      // The live position, between past and future.
       vizMarker(ctx, box, box.x + (SCOPE_CYCLES_BEFORE / SCOPE_CYCLES) * box.w, { width: 1.5 });
       if (hovered.current) noiseLabels(ctx, box);
     },
@@ -182,8 +169,7 @@ function NoiseScope({ nodeId, showB, showGates }: { nodeId: number; showB: boole
   );
 }
 
-// Freeze in the Loop title. Switching it on also stores the pass playing
-// now, the one Freeze then keeps (the processor's "chain" DESIGN NOTE).
+// Switching Freeze on stores the pass now playing.
 function FreezeChip({
   nodeId,
   freeze,
@@ -228,7 +214,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputs = portsByDirection(data.ports, "out");
   const canExposeToGroup = data.parentGroupId !== 0;
 
-  // Out B and Gate Out draw on the scope only while wired.
+  // Drawn only while wired.
   const outBWired = useGraphStore((s) => s.edges.some((e) => e.source === id && e.sourceHandle === String(OUT_B_PORT_ID)));
   const gateWired = useGraphStore((s) => s.edges.some((e) => e.source === id && e.sourceHandle === String(GATE_OUT_PORT_ID)));
 
@@ -262,7 +248,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       />
     );
 
-  // A fresh seed, never the current one. Undo-tracked like a knob commit.
+  // Never the current seed. Undo-tracked.
   const reroll = () => {
     const current = Math.round(seedParam?.value ?? 0);
     const next = (current + 1 + Math.floor(Math.random() * MAX_SEED)) % (MAX_SEED + 1);
@@ -297,9 +283,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="noise-node__params node-box__params">
-        {/* Clock: one Rate slot, two params, a Hz knob free-running and a
-            beat length synced, the same swap as LfoNode.tsx. Jitter moves
-            the cycle boundaries; Retrig picks what a Note On does. */}
+        {/* Clock: Rate slot, Jitter and Retrig. */}
         <ParamGroup title="Clock" extra={syncParam && <ParamGroupToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
           {synced
             ? rateParam && <SyncLengthRow nodeId={nodeId} param={rateParam} canExposeToGroup={canExposeToGroup} />
@@ -308,8 +292,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {knob(byId(RETRIG_PARAM_ID))}
         </ParamGroup>
 
-        {/* Random: Chance a cycle draws a new value; Spread pulls values
-            in or pushes them out; Bias pushes them up or down. */}
+        {/* Random: Chance, Spread and Bias. */}
         <ParamGroup title="Random">
           {knob(byId(CHANCE_PARAM_ID))}
           {knob(byId(SPREAD_PARAM_ID))}
@@ -317,9 +300,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {knob(seedParam)}
         </ParamGroup>
 
-        {/* Shape: Smooth 0 holds each value (Sample & Hold), 1 glides
-            across the whole cycle; Curve and Rise/Fall shape the glide;
-            Steps quantizes the values. */}
+        {/* Shape: Smooth, Curve, Rise/Fall and Steps. */}
         <ParamGroup title="Shape">
           {knob(byId(SMOOTH_PARAM_ID))}
           {knob(byId(CURVE_PARAM_ID))}
@@ -328,8 +309,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </ParamGroup>
 
         <ParamSide>
-          {/* Loop: Length replays the last cycles, Mutate is the chance a
-              cycle draws anew instead. Freeze keeps the pattern. */}
+          {/* Loop: Length, Mutate, Freeze. */}
           <ParamGroup
             title="Loop"
             extra={
@@ -341,17 +321,14 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {knob(byId(LENGTH_PARAM_ID))}
             {knob(byId(MUTATE_PARAM_ID), !looping || frozen)}
           </ParamGroup>
-          {/* Layers: faster copies summed on top, weighted by Rough. */}
+          {/* Layers: faster copies summed, weighted by Rough. */}
           <ParamGroup title="Layers">
             {knob(byId(OCTAVES_PARAM_ID))}
             {knob(byId(ROUGH_PARAM_ID), !layered)}
           </ParamGroup>
         </ParamSide>
 
-        {/* Output stage: Unipolar maps to 0..1, then value * Amount + Offset,
-            clamped to -1..1, the LFO's own output stage. Quality: Low
-            (per-block delivery) vs High (per-sample), see
-            Source/Graph/GraphTypes.h's kControlSourceQualityParamId. */}
+        {/* Output: Unipolar, Amount, Offset, Quality. */}
         <ParamGroup title="Output">
           {knob(byId(UNIPOLAR_PARAM_ID))}
           {knob(byId(AMOUNT_PARAM_ID))}
@@ -359,8 +336,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {knob(byId(QUALITY_PARAM_ID))}
         </ParamGroup>
 
-        {/* Out B mirrors or follows Mod Out by Corr B; Gate Out plays a note
-            per drawn cycle, Gate Len long, from Root up to Root + Range. */}
+        {/* Out B follows Mod Out; Gate Out plays notes. */}
         <CollapsibleParamGroup nodeId={nodeId} title="Out B · Gate">
           {knob(byId(CORR_B_PARAM_ID))}
           {knob(byId(GATE_LENGTH_PARAM_ID))}

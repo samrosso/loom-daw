@@ -1,9 +1,6 @@
 /**
- * The dock header's two slots. BottomDock.tsx owns the header row; the tab
- * showing in the body fills the slots through portals, so every panel's
- * readouts and tools land in the same place with the same look, while the
- * state behind them (Follow, Paint, the selected clips...) stays in the
- * panel component that owns it.
+ * The dock header's two portal slots.
+ * Panels fill them but keep ownership of their state.
  */
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";

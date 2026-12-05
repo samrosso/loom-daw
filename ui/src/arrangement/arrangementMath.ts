@@ -1,20 +1,14 @@
 /**
- * Pure helpers for the Arrangement panel: layout math, snapping, and every
- * edit as a function from one Arrangement to the next. No React, no store,
- * no bridge. Each edit returns a fresh object; the caller previews it
- * locally and commits it once through store.commitArrangement, which hands
- * it to ProjectController::setArrangement for normalization.
+ * Pure Arrangement helpers: layout, snapping and edits.
+ * Edits return fresh objects. No React, store or bridge.
+ * Commit via store.commitArrangement. The backend normalizes.
  *
- * Model: switch lanes (one per switch, gaps are Off) and automation lanes
- * (one per knob, each clip a curve, gaps keep the knob value) in one
- * ordered list, free clips on each, an explicit song end, and purely
- * visual named markers. A lane is addressed by its key (laneKey), since a
- * node can own a switch lane and several automation lanes.
+ * Switch and automation lanes share one ordered list.
+ * Gaps mean Off, or the knob value on automation.
+ * Lanes are addressed by laneKey: nodes can own several.
  *
- * Beats everywhere. Bars follow the meter map (beatsPerBar for bar 1, then
- * meterChanges), N/4 only, so every bar line is a whole beat. Time follows
- * the tempo map (the project tempo at beat 0, then tempoPoints), the same
- * math TempoMap.h does on the backend.
+ * All positions are beats. Time follows TempoMap.h's math.
+ * Bars follow the meter map.
  */
 import { reframePoints } from "@/arrangement/automationMath";
 import { NODE_COLOR_PALETTE } from "@/lib/nodeColor";
@@ -30,13 +24,12 @@ import {
   type ArrangementTempoPoint,
 } from "@/types";
 
-/** The song end a project with no song gets: mirrors defaultArrangementSongBars. */
+/** Mirrors defaultArrangementSongBars. */
 export const DEFAULT_SONG_BARS = 8;
 
 /**
- * Colors a new marker cycles through: the node color palette without
- * violet, too close to the purple of control and modulation. Same rule as the backend's
- * pickArrangementLaneColour.
+ * Marker cycle: node colors minus violet, reserved for modulation.
+ * Mirrors pickArrangementLaneColour.
  */
 const MARKER_COLOURS = NODE_COLOR_PALETTE.filter((c) => c !== "#8b5cf6");
 
@@ -64,13 +57,11 @@ export function snapCeil(beats: number, step: number): number {
   return Math.ceil(beats / step - EPS) * step;
 }
 
-// --- meter --------------------------------------------------------------------
-// Mirrors ArrangementTypes.h's arrangementBeatOfBar/arrangementBarAt: walk the
-// changes in order, skipping any at or before the bar already reached.
+// --- meter ---
+// Mirrors arrangementBeatOfBar and arrangementBarAt in ArrangementTypes.h.
 
-// Beats are quarter notes in every meter: a 7/8 bar is 3.5 beats long. Only
-// the beat grid, the snap's "1 beat" and the beat dots count in the meter's
-// own unit, 4 / denominator beats (TempoMap.h's DESIGN NOTE).
+// Beats are quarter notes: a 7/8 bar is 3.5.
+// Only grid, snap and dots use the meter unit.
 
 export type MeterSource = Pick<Arrangement, "beatsPerBar" | "beatUnit" | "meterChanges">;
 
@@ -80,20 +71,20 @@ export function clampNumerator(n: number): number {
   return Math.max(ARRANGEMENT_LIMITS.minNumerator, Math.min(ARRANGEMENT_LIMITS.maxNumerator, v));
 }
 
-/** The nearest of 2, 4, 8 and 16, like tempoMapLimits::clampDenominator. Absent reads as 4. */
+/** Like tempoMapLimits::clampDenominator. Absent reads as 4. */
 export function clampDenominator(d: number | undefined): number {
   const v = Math.round(d ?? 4);
   if (!Number.isFinite(v)) return 4;
   return v >= 12 ? 16 : v >= 6 ? 8 : v >= 3 ? 4 : 2;
 }
 
-/** The meters offered first in the time signature menus, as [numerator, denominator]. */
+/** Offered first in menus, as [numerator, denominator]. */
 export const COMMON_METERS: readonly (readonly [number, number])[] = [
   [2, 4], [3, 4], [4, 4], [5, 4], [7, 4],
   [3, 8], [5, 8], [6, 8], [7, 8], [9, 8], [11, 8], [12, 8],
 ];
 
-/** A meter as people write it: "7/8". */
+/** As written: "7/8". */
 export function formatMeter(numerator: number, denominator: number): string {
   return `${numerator}/${denominator}`;
 }
@@ -119,7 +110,7 @@ export interface BarInfo {
   unit: number;         // one count of the meter, in beats: 0.5 in 7/8
 }
 
-/** Where bar `bar` (0-based) starts. */
+/** `bar` is 0-based. */
 export function beatOfBar(a: MeterSource, bar: number): number {
   let fromBar = 0;
   let fromBeat = 0;
@@ -134,7 +125,7 @@ export function beatOfBar(a: MeterSource, bar: number): number {
   return fromBeat + (Math.max(0, bar) - fromBar) * length;
 }
 
-/** The bar `beats` lies in. A hair short of a bar line counts as that bar. */
+/** A hair short of a line counts as that bar. */
 export function barAt(a: MeterSource, beats: number): BarInfo {
   const b = Math.max(0, beats);
   let fromBar = 0;
@@ -159,13 +150,13 @@ export function barAt(a: MeterSource, beats: number): BarInfo {
   };
 }
 
-/** The first bar line at or after `beats`. */
+/** First bar line at or after `beats`. */
 export function barCeil(a: MeterSource, beats: number): number {
   const bar = barAt(a, beats);
   return bar.start >= beats - EPS ? bar.start : bar.start + bar.beats;
 }
 
-/** A bar position for people: "bar 5", fractional when off a line ("bar 5.5"). */
+/** 1-based, fractional off a line: 5.5. */
 export function barNumberAt(a: MeterSource, beats: number): number {
   const bar = barAt(a, beats);
   return Math.round((bar.bar + 1 + (beats - bar.start) / bar.beats) * 100) / 100;
@@ -186,7 +177,7 @@ function segmentOf(startBar: number, start: number, numerator: number, denominat
   return { startBar, start, beats: m.length, numerator: m.numerator, denominator: m.denominator, unit: 4 / m.denominator, end: Infinity };
 }
 
-/** The meter map as runs of equal bars, for the grid and the ruler. */
+/** Runs of equal bars, for grid and ruler. */
 export function meterSegments(a: MeterSource): MeterSegment[] {
   const segs: MeterSegment[] = [segmentOf(0, 0, a.beatsPerBar, a.beatUnit)];
   for (const m of a.meterChanges) {
@@ -199,7 +190,7 @@ export function meterSegments(a: MeterSource): MeterSegment[] {
   return segs;
 }
 
-/** Snap step at `beats` for ArrangementState.snap: a bar, half a bar, one count of the meter, then halves of a count down to a 16th. */
+/** Bar, half bar, meter count, then halves to 16ths. */
 export function snapStepAt(a: MeterSource & Pick<Arrangement, "snap">, beats: number): number {
   return stepInBar(a.snap, barAt(a, beats));
 }
@@ -216,19 +207,14 @@ function stepInBar(snap: number, bar: Pick<BarInfo, "beats" | "unit">): number {
   }
 }
 
-/**
- * The grid the panel snaps to: snap steps counted from each bar's own
- * start, so "1/2 bar" in 3/4 is every 1.5 beats and every bar line is on
- * the grid whatever the meter.
- */
+/** Steps count from each bar's start, in any meter. */
 export interface SnapGrid {
   step: number;                       // the step at bar 1, for minimum lengths
   stepAt: (beats: number) => number;
   snap: (beats: number) => number;    // nearest
   floor: (beats: number) => number;
   ceil: (beats: number) => number;
-  // Nearest line of the step split in `divisions`, also counted from the
-  // bar's start: automation points snap to quarter steps.
+  // The step split in `divisions`, for automation points.
   snapFine: (beats: number, divisions: number) => number;
 }
 
@@ -265,16 +251,15 @@ export function snapGrid(a: MeterSource & Pick<Arrangement, "snap">): SnapGrid {
   };
 }
 
-/** The furthest beat the song may reach: maxSongBars bars, through the meter. */
+/** maxSongBars bars, through the meter. */
 export function maxSongBeats(a: MeterSource): number {
   return beatOfBar(a, ARRANGEMENT_LIMITS.maxSongBars);
 }
 
-// --- time -------------------------------------------------------------------
-// Mirrors TempoMap.h: the project tempo at beat 0, then each tempo point
-// either jumps (held) or ramps linearly in beats from the previous point.
+// --- time ---
+// Mirrors TempoMap.h: points either jump or ramp linearly.
 
-/** One project tempo, no tempo map: beats convert to seconds linearly. */
+/** Single tempo only, ignoring the map. */
 export function beatsToSeconds(beats: number, tempo: number): number {
   return tempo > 0 ? (beats * 60) / tempo : 0;
 }
@@ -305,7 +290,7 @@ function segmentSeconds(seg: TempoSegment, beatsIn: number): number {
   return (beatsIn * 60) / seg.bpm0;
 }
 
-/** `points` sorted by start, every start > 0 (the backend's normalization guarantees both). */
+/** `points` must be sorted, all starts above 0. */
 export function buildTempoMap(baseBpm: number, points: readonly ArrangementTempoPoint[]): TempoMap {
   const base = baseBpm > 0 && Number.isFinite(baseBpm) ? baseBpm : 120;
   const segs: TempoSegment[] = [{ start: 0, seconds: 0, bpm0: base, bpm1: base, end: Infinity }];
@@ -354,18 +339,17 @@ export function buildTempoMap(baseBpm: number, points: readonly ArrangementTempo
 }
 
 /**
- * The tempo points the transport is playing: all of them while the song
- * plays its arrangement, none with no song or while Live (same gate as
- * ProjectController::republishArrangement).
+ * Empty with no song or while Live.
+ * Same gate as ProjectController::republishArrangement.
  */
 export function tempoPointsInEffect(a: Arrangement, liveMode: boolean): readonly ArrangementTempoPoint[] {
   return hasSong(a) && !liveMode ? a.tempoPoints : NO_TEMPO_POINTS;
 }
 
-// One shared empty list, so a memo keyed on the points stays put.
+// Shared, so memos keyed on points hold.
 const NO_TEMPO_POINTS: readonly ArrangementTempoPoint[] = [];
 
-/** m:ss, or m:ss.d with `tenths`. Negative input reads as 0. */
+/** m:ss or m:ss.d. Negative reads as 0. */
 export function formatClock(seconds: number, tenths = false): string {
   const total = Math.max(0, seconds);
   if (tenths) {
@@ -378,10 +362,7 @@ export function formatClock(seconds: number, tenths = false): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-/**
- * Playhead readout: bar.count from 1 through the meter map, counted in the
- * meter's own unit (1 to 7 in 7/8), then m:ss.d through the tempo map.
- */
+/** bar.count from 1 in meter units, then m:ss.d. */
 export function formatPosition(ppq: number, a: MeterSource, map: TempoMap): string {
   const beats = Math.max(0, ppq);
   const bar = barAt(a, beats);
@@ -389,20 +370,18 @@ export function formatPosition(ppq: number, a: MeterSource, map: TempoMap): stri
   return `${bar.bar + 1}.${Math.min(count, bar.numerator)}  ${formatClock(map.secondsAt(beats), true)}`;
 }
 
-// Below a second the labels read in tenths (formatClock's `tenths`).
+// Sub-second steps label in tenths.
 const CLOCK_STEPS_SECONDS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
 
-/** The smallest "round" time step whose labels sit at least `minPx` apart. */
+/** Smallest round step with labels `minPx` apart. */
 export function clockStepSeconds(pxPerBeat: number, tempo: number, minPx: number): number {
   const pxPerSecond = tempo > 0 ? (pxPerBeat * tempo) / 60 : 0;
   if (pxPerSecond <= 0) return CLOCK_STEPS_SECONDS[CLOCK_STEPS_SECONDS.length - 1];
   return CLOCK_STEPS_SECONDS.find((s) => s * pxPerSecond >= minPx) ?? CLOCK_STEPS_SECONDS[CLOCK_STEPS_SECONDS.length - 1];
 }
 
-// Every grid division, finest first, with its opacity once fully faded in:
-// bars stand out from counts, every 4 bars from single bars. Count levels
-// are in counts of the meter (an eighth in 7/8) and bar levels in bars, so
-// both scale with the meter and every line lands on the bar grid.
+// Divisions finest first, with full opacity.
+// Counts and bars scale with the meter.
 const GRID_LEVELS = [
   { counts: 1 / 16, bars: 0, alpha: 0.02 },
   { counts: 1 / 8, bars: 0, alpha: 0.025 },
@@ -418,9 +397,7 @@ const GRID_MIN_PX = 8;     // closer than this, a division is hidden
 const GRID_FULL_PX = 28;   // this far apart, it is at full opacity
 
 /**
- * The time grid drawn behind the lanes at this zoom: each division fades in
- * as its lines spread out, so zooming never pops lines in or out, and a far
- * zoom-out stays a few coarse lines instead of a solid block.
+ * Divisions fade in with zoom, so lines never pop.
  */
 export function gridLevels(pxPerBeat: number, beatsPerBar = 4, unitBeats = 1): { px: number; alpha: number }[] {
   return GRID_LEVELS.flatMap(({ counts, bars, alpha }) => {
@@ -430,10 +407,7 @@ export function gridLevels(pxPerBeat: number, beatsPerBar = 4, unitBeats = 1): {
   });
 }
 
-/**
- * "nodeId" for a switch or Audio Loop lane (a node is one kind or the
- * other), "nodeId:paramId" for an automation lane. Same keys as arrangement-live.
- */
+/** "nodeId", or "nodeId:paramId" for automation. Matches arrangement-live. */
 export function laneKey(lane: Pick<ArrangementLane, "kind" | "nodeId" | "paramId">): string {
   return lane.kind === "automation" ? automationLaneKey(lane.nodeId, lane.paramId) : String(lane.nodeId);
 }
@@ -466,7 +440,7 @@ export function hasSong(a: Arrangement): boolean {
   return a.songEnd > 0;
 }
 
-/** Furthest point anything reaches: song end, a clip end, a marker, a tempo point or a meter change. */
+/** Furthest point anything reaches. */
 export function contentEndBeats(a: Arrangement): number {
   let end = songLengthBeats(a);
   for (const lane of a.lanes) for (const c of lane.clips) end = Math.max(end, clipEnd(c));
@@ -476,7 +450,7 @@ export function contentEndBeats(a: Arrangement): number {
   return end;
 }
 
-/** The loop region the transport plays, in beats: loopEnd 0 is the whole song. */
+/** In beats. loopEnd 0 means the whole song. */
 export function resolvedLoop(a: Arrangement): { start: number; end: number } {
   const song = songLengthBeats(a);
   if (a.loopEnd <= 0 || a.loopEnd <= a.loopStart) return { start: 0, end: song };
@@ -489,7 +463,7 @@ export interface MarkerSpan {
   end: number;
 }
 
-/** Each marker reaches the next one, or the song end, or one bar when past it. */
+/** Each runs to the next marker or song end. */
 export function markerSpans(a: Arrangement): MarkerSpan[] {
   const sorted = [...a.markers].sort((x, y) => x.start - y.start);
   return sorted.map((marker, i) => {
@@ -499,7 +473,7 @@ export function markerSpans(a: Arrangement): MarkerSpan[] {
   });
 }
 
-/** The free span around `beat` on a lane: from the previous clip's end to the next clip's start. Null inside a clip. */
+/** Free span around `beat`. Null inside a clip. */
 export function gapAt(lane: ArrangementLane, beat: number, ignoreClipId?: number): { start: number; end: number } | null {
   let start = 0;
   let end = Infinity;
@@ -512,7 +486,7 @@ export function gapAt(lane: ArrangementLane, beat: number, ignoreClipId?: number
   return { start, end };
 }
 
-// --- edits -----------------------------------------------------------------
+// --- edits ---
 
 function clone(a: Arrangement): Arrangement {
   return JSON.parse(JSON.stringify(a)) as Arrangement;
@@ -547,10 +521,8 @@ export function canAddClip(a: Arrangement, key: string): boolean {
 }
 
 /**
- * A new clip over [start, end), clamped into the free gap at `start`: Auto
- * on a switch lane, a flat curve at `value` on an automation lane. The
- * first clip of a project with no song end also sets the end, rounded up
- * to a whole bar, so the song is playable at once.
+ * Clamped into the free gap at `start`.
+ * A project's first clip also sets the song end.
  */
 export function addClip(
   a: Arrangement,
@@ -584,10 +556,8 @@ export function addClip(
 }
 
 /**
- * Drag clips' bodies by `delta` beats as one block: each keeps its length
- * and its spacing to the others. The block stops at beat 0 only, so it can
- * pass over other clips. The result may overlap: it is a preview until
- * landClips() cuts what ends up underneath.
+ * Moves clips as a block, stopping only at beat 0.
+ * May overlap: preview only until landClips().
  */
 export function moveClips(a: Arrangement, refs: ClipRef[], delta: number): Arrangement {
   const moving = new Set(refs.map(clipRefKey));
@@ -607,11 +577,8 @@ export function moveClips(a: Arrangement, refs: ClipRef[], delta: number): Arran
 }
 
 /**
- * Drag one edge of a clip. The other edge stays put; the clip stops at
- * beat 0 and never gets shorter than `minLength`. It can run over its
- * neighbours: the result is a preview until landClips() cuts them. An
- * automation clip's curve stays where it was in the song: trimming cuts
- * it, with a point at the new edge so the shape inside is unchanged.
+ * Drags one edge. May overlap until landClips().
+ * Automation curves keep their song position.
  */
 export function resizeClip(a: Arrangement, key: string, clipId: number, edge: "start" | "end", beat: number, minLength: number): Arrangement {
   const lane = findLane(a, key);
@@ -644,7 +611,7 @@ function withClips(a: Arrangement, refs: ClipRef[], edit: (c: ArrangementClip, l
   return next;
 }
 
-/** Switch lanes only: a clip on an automation lane has a curve, not a value. */
+/** Switch lanes only. */
 export function setClipsValue(a: Arrangement, refs: ClipRef[], kind: ArrangementSegmentKind, port: number): Arrangement {
   return withClips(a, refs, (c, lane) => {
     if (lane.kind === "automation") return;
@@ -653,7 +620,7 @@ export function setClipsValue(a: Arrangement, refs: ClipRef[], kind: Arrangement
   });
 }
 
-/** An automation clip's whole point list, replaced. Normalization sorts and clamps it. */
+/** Normalization sorts and clamps. */
 export function setClipPoints(a: Arrangement, ref: ClipRef, points: ArrangementAutomationPoint[]): Arrangement {
   return withClips(a, [ref], (c, lane) => {
     if (lane.kind === "automation") c.points = points.map((p) => ({ ...p }));
@@ -679,9 +646,9 @@ export function deleteClips(a: Arrangement, refs: ClipRef[]): Arrangement {
   return next;
 }
 
-// --- copy, paste, duplicate ------------------------------------------------
+// --- copy, paste, duplicate ---
 
-/** Clips lifted out of the arrangement, each with its lane and its offset from the earliest one. */
+/** Copied clips with lane and offset. */
 export interface ClipClipboard {
   items: { lane: string; offset: number; clip: ArrangementClip }[];
   start: number;   // the earliest clip's start where it was copied, beats
@@ -708,10 +675,8 @@ export function copyClips(a: Arrangement, refs: ClipRef[]): ClipClipboard | null
 }
 
 /**
- * Make room over [s, e) on a lane of `a`: clips inside go, a clip across
- * one edge is cut at it, a clip across both is split around the span. A
- * cut curve keeps its shape in place, same as resizeClip. `spared` clips
- * are left alone.
+ * Clears [s, e): inside clips go, straddling ones are cut.
+ * `spared` clips stay.
  */
 function clearSpan(a: Arrangement, lane: ArrangementLane, s: number, e: number, spared?: (c: ArrangementClip) => boolean) {
   const automation = lane.kind === "automation";
@@ -740,10 +705,8 @@ function clearSpan(a: Arrangement, lane: ArrangementLane, s: number, e: number, 
 }
 
 /**
- * End of a move or resize: `after` is the preview, `refs` the dragged
- * clips. Whatever lies under them is cut away, same as a paste. Returns
- * `before` when nothing changed, or when a split would push a lane past
- * its clip limit, which cancels the whole drop.
+ * Ends a drag by cutting what lies underneath.
+ * Returns `before` if unchanged or over the clip limit.
  */
 export function landClips(before: Arrangement, after: Arrangement, refs: ClipRef[]): Arrangement {
   if (after === before) return before;
@@ -759,10 +722,8 @@ export function landClips(before: Arrangement, after: Arrangement, refs: ClipRef
 }
 
 /**
- * Paste `board` with its earliest clip at `at`, each clip back on the lane
- * it came from. Overwrites: whatever lies under a pasted clip is cut away
- * first. A lane that is gone or full, or a clip past the song limit, is
- * skipped. Returns the pasted clips' refs.
+ * Pastes onto original lanes, overwriting.
+ * Skips missing or full lanes and out of song clips.
  */
 export function pasteClips(a: Arrangement, board: ClipClipboard, at: number): { next: Arrangement; pasted: ClipRef[] } {
   const next = clone(a);
@@ -787,11 +748,7 @@ export function pasteClips(a: Arrangement, board: ClipClipboard, at: number): { 
   return { next, pasted };
 }
 
-/**
- * Ctrl+D: the selected clips as one block, copied right after the block's
- * own end, lanes and spacing kept. Overwrites what is there. Returns the
- * copies' refs.
- */
+/** Ctrl+D: copies the block right after itself, overwriting. */
 export function duplicateClips(a: Arrangement, refs: ClipRef[]): { next: Arrangement; copies: ClipRef[] } {
   const board = copyClips(a, refs);
   if (!board) return { next: a, copies: [] };
@@ -799,7 +756,7 @@ export function duplicateClips(a: Arrangement, refs: ClipRef[]): { next: Arrange
   return { next, copies: pasted };
 }
 
-/** Shift+click: split a clip at `at`. Both halves keep its name, color and value; a curve is cut in two in place. */
+/** Halves keep name, color and value. Curves split in place. */
 export function splitClip(a: Arrangement, key: string, clipId: number, at: number): Arrangement {
   const clip = findClip(a, key, clipId);
   if (!clip || at <= clip.start + EPS || at >= clipEnd(clip) - EPS || !canAddClip(a, key)) return a;
@@ -821,7 +778,7 @@ export function splitClip(a: Arrangement, key: string, clipId: number, at: numbe
   return next;
 }
 
-// --- markers -----------------------------------------------------------------
+// --- markers ---
 
 export function canAddMarker(a: Arrangement, start: number): boolean {
   return a.markers.length < ARRANGEMENT_LIMITS.maxMarkers && !a.markers.some((m) => Math.abs(m.start - start) < EPS);
@@ -837,7 +794,7 @@ export function addMarker(a: Arrangement, start: number): Arrangement {
   return next;
 }
 
-/** Drag a marker. Refused when another marker already sits at the target. */
+/** Refused onto another marker. */
 export function moveMarker(a: Arrangement, id: number, start: number): Arrangement {
   const s = Math.max(0, start);
   if (a.markers.some((m) => m.id !== id && Math.abs(m.start - s) < EPS)) return a;
@@ -871,16 +828,16 @@ export function deleteMarker(a: Arrangement, id: number): Arrangement {
   return next;
 }
 
-// --- song, loop, lanes ---------------------------------------------------------
+// --- song, loop, lanes ---
 
-/** 0 clears the song end: no auto-stop, no lane following, Loop off. */
+/** 0 clears it: no auto-stop, following or Loop. */
 export function setSongEnd(a: Arrangement, beats: number): Arrangement {
   const next = clone(a);
   next.songEnd = Math.max(0, Math.min(maxSongBeats(a), beats));
   return next;
 }
 
-// --- tempo lane ------------------------------------------------------------------
+// --- tempo lane ---
 
 export function clampBpm(bpm: number): number {
   return Math.max(ARRANGEMENT_LIMITS.minBpm, Math.min(ARRANGEMENT_LIMITS.maxBpm, bpm));
@@ -890,9 +847,7 @@ function sortTempoPoints(a: Arrangement) {
   a.tempoPoints.sort((x, y) => x.start - y.start);
 }
 
-// A tempo point means nothing without a song (the transport ignores the
-// lane then): the first one gives the project a default song end, like
-// the first clip does.
+// Tempo points are ignored without a song: make one.
 function ensureSong(a: Arrangement, reach: number) {
   if (a.songEnd > 0) return;
   a.songEnd = Math.max(beatOfBar(a, DEFAULT_SONG_BARS), barCeil(a, reach + EPS));
@@ -916,7 +871,7 @@ export function addTempoPoint(a: Arrangement, start: number, bpm: number, ramp =
   return { next, id };
 }
 
-/** Drag a point. Refused when another point already sits at the target. */
+/** Refused onto another point. */
 export function moveTempoPoint(a: Arrangement, id: number, start: number, bpm: number): Arrangement {
   const s = Math.max(1 / 64, start);
   if (a.tempoPoints.some((p) => p.id !== id && Math.abs(p.start - s) < EPS)) return a;
@@ -944,7 +899,7 @@ export function deleteTempoPoint(a: Arrangement, id: number): Arrangement {
   return next;
 }
 
-/** Shows or hides the tempo lane. Hiding deletes its points, like removing a knob's lane. */
+/** Hiding deletes its points. */
 export function setTempoLaneShown(a: Arrangement, shown: boolean): Arrangement {
   const next = clone(a);
   next.tempoLaneShown = shown;
@@ -952,7 +907,7 @@ export function setTempoLaneShown(a: Arrangement, shown: boolean): Arrangement {
   return next;
 }
 
-/** Shows or hides the time signature row. Hiding deletes its changes; bar 1's meter stays. */
+/** Hiding deletes changes. Bar 1's meter stays. */
 export function setMeterRowShown(a: Arrangement, shown: boolean): Arrangement {
   const next = clone(a);
   next.meterRowShown = shown;
@@ -960,7 +915,7 @@ export function setMeterRowShown(a: Arrangement, shown: boolean): Arrangement {
   return next;
 }
 
-// --- time signature ---------------------------------------------------------------
+// --- time signature ---
 
 /** Bar 1's meter. */
 export function setBaseMeter(a: Arrangement, numerator: number, denominator: number): Arrangement {
@@ -970,7 +925,7 @@ export function setBaseMeter(a: Arrangement, numerator: number, denominator: num
   return next;
 }
 
-/** A change at bar `bar` (0-based): replaces one already there; bar 0 sets bar 1's meter. */
+/** Replaces a change there. Bar 0 sets bar 1. */
 export function setMeterAtBar(a: Arrangement, bar: number, numerator: number, denominator: number): Arrangement {
   if (bar <= 0) return setBaseMeter(a, numerator, denominator);
   const next = clone(a);
@@ -987,7 +942,7 @@ export function setMeterAtBar(a: Arrangement, bar: number, numerator: number, de
   return next;
 }
 
-/** Drag a change to another bar. Refused onto bar 1 or onto another change. */
+/** Refused onto bar 1 or another change. */
 export function moveMeterChange(a: Arrangement, id: number, bar: number): Arrangement {
   if (bar <= 0 || a.meterChanges.some((m) => m.id !== id && m.bar === bar)) return a;
   const next = clone(a);
@@ -1020,17 +975,15 @@ export function moveLane(a: Arrangement, from: number, to: number): Arrangement 
   return next;
 }
 
-// Mirrors arrangementLimits::minLaneHeightPx/maxLaneHeightPx.
+// Mirrors arrangementLimits::minLaneHeightPx and maxLaneHeightPx.
 export const LANE_MIN_HEIGHT = 18;
 export const LANE_MAX_HEIGHT = 320;
 export const SWITCH_LANE_HEIGHT = 26;       // .arrangement-timeline__row
-export const AUTOMATION_LANE_HEIGHT = 56;   // the curve needs room
-// An Audio Loop lane is a header row plus one row per track of the node.
-// Its height and the resize handle are per track: every track row shares it.
+export const AUTOMATION_LANE_HEIGHT = 56;   // room for the curve
+// Audio Loop height is per track row, plus a header.
 export const AUDIO_LOOP_HEADER_HEIGHT = 26;
 export const AUDIO_LOOP_TRACK_HEIGHT = 56;   // room for the waveform
-// A Piano Roll lane is the same header row plus one note grid, its height
-// the lane's own.
+// Piano Roll: header plus a grid of lane height.
 export const PIANO_ROLL_LANE_HEIGHT = 120;
 
 export function laneDefaultHeight(lane: Pick<ArrangementLane, "kind">): number {
@@ -1039,23 +992,20 @@ export function laneDefaultHeight(lane: Pick<ArrangementLane, "kind">): number {
   return lane.kind === "automation" ? AUTOMATION_LANE_HEIGHT : SWITCH_LANE_HEIGHT;
 }
 
-// The height a lane is drawn at: the minimum while collapsed, else its own.
+// Minimum while collapsed.
 export function laneHeight(lane: Pick<ArrangementLane, "kind" | "height" | "collapsed">): number {
   if (lane.collapsed) return LANE_MIN_HEIGHT;
   return lane.height > 0 ? lane.height : laneDefaultHeight(lane);
 }
 
-// The height a lane takes in the panel. An Audio Loop lane is its header
-// plus `trackCount` rows of laneHeight(); a Piano Roll lane its header plus
-// one grid; collapsed, the header alone.
+// Whole panel height, header and track rows included.
 export function laneDrawnHeight(lane: Pick<ArrangementLane, "kind" | "height" | "collapsed">, trackCount: number): number {
   if (lane.kind === "pianoRoll") return AUDIO_LOOP_HEADER_HEIGHT + (lane.collapsed ? 0 : laneHeight(lane));
   if (lane.kind !== "audioLoop") return laneHeight(lane);
   return AUDIO_LOOP_HEADER_HEIGHT + (lane.collapsed ? 0 : trackCount * laneHeight(lane));
 }
 
-// Setting a height expands a collapsed lane: dragging it open is the
-// natural way out of the collapsed state.
+// Setting a height expands a collapsed lane.
 export function setLaneHeight(a: Arrangement, key: string, height: number): Arrangement {
   const next = clone(a);
   const lane = findLane(next, key);
@@ -1073,10 +1023,7 @@ export function setLaneCollapsed(a: Arrangement, key: string, collapsed: boolean
   return next;
 }
 
-/**
- * Recolor a lane. Clips still on the lane's old color follow it; a clip
- * the user recolored on its own keeps its color.
- */
+/** Clips on the old color follow. Custom ones stay. */
 export function setLaneColour(a: Arrangement, key: string, colour: string): Arrangement {
   const next = clone(a);
   const lane = findLane(next, key);

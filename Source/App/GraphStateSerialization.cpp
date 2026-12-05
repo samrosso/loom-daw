@@ -33,30 +33,22 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
     obj->setProperty ("x", static_cast<double> (d.canvasPosition.x));
     obj->setProperty ("y", static_cast<double> (d.canvasPosition.y));
 
-    // Node grouping: every node has a scope, not just one kind. See
-    // NodeDescriptor::parentGroupId's comment.
+    // Every node has a scope, see parentGroupId.
     obj->setProperty ("parentGroupId", static_cast<int64_t> (d.parentGroupId));
 
-    // Generic node rename: every kind, not just Group/Macro. See
-    // NodeDescriptor::name's comment in GraphTypes.h. Only sent when
-    // non-empty, so a node with no custom name falls back to its per-kind
-    // default label on the frontend (ui/src/types.ts's `name?: string`),
-    // matching ProjectState's persistence gate.
+    // Only sent when non-empty, matching persistence.
     if (d.name.isNotEmpty())
         obj->setProperty ("name", d.name);
 
-    // Node background color: any kind, same "only sent when non-empty"
-    // contract as `name` above. Absent means no override; toFlowNode
-    // (store.ts) treats it that way.
+    // Same contract as `name`. Absent means no override.
     if (d.nodeColor.isNotEmpty())
         obj->setProperty ("nodeColor", d.nodeColor);
 
-    // Editor panel view state, same "only sent when non-empty" contract.
+    // Same only-when-non-empty contract.
     if (d.editorView.isNotEmpty())
         obj->setProperty ("editorView", d.editorView);
 
-    // Subgraph freeze: only sent when frozen. `freeze` rides on the target
-    // alone. startBar is 1-based here, as the UI shows it.
+    // Only sent when frozen. startBar is 1-based here.
     if (d.isFrozen())
     {
         obj->setProperty ("frozenBy", static_cast<int64_t> (d.frozenBy));
@@ -71,10 +63,7 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
         }
     }
 
-    // Overview panel: only sent when true, matching `name`'s "only sent
-    // when meaningful" contract. A node never in the Overview keeps
-    // inOverview?/overviewX?/overviewY? absent rather than round-tripping a
-    // meaningless {0, 0}.
+    // Overview fields only when in Overview.
     if (d.inOverview)
     {
         obj->setProperty ("inOverview", true);
@@ -82,9 +71,7 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
         obj->setProperty ("overviewY", static_cast<double> (d.overviewPosition.y));
     }
 
-    // Kind-specific fields (plugin identity, notes, curves, sections,
-    // switch schedules, sizes...): the kind's own writeBridgeState hook, see
-    // NodeKindTraits.
+    // Kind-specific fields, see NodeKindTraits.
     if (const auto write = nodeKindTraits (d.kind).writeBridgeState)
         write (d, *obj, crashed);
 
@@ -97,8 +84,7 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
         portObj->setProperty ("kind", portKindToString (p.kind));
         portObj->setProperty ("direction", portDirectionToString (p.direction));
         portObj->setProperty ("channels", p.channels);
-        // A Control source's native output range: the knob's modulation
-        // ring (ui Knob.tsx) needs it to draw a [0, 1] source's reach.
+        // Knob.tsx's modulation ring needs the source range.
         if (p.kind == PortKind::Control && p.direction == PortDirection::Out)
         {
             portObj->setProperty ("controlRangeMin", static_cast<double> (p.controlRangeMin));
@@ -122,10 +108,7 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
         paramObj->setProperty ("stepped", p.stepped);
         paramObj->setProperty ("logarithmic", p.logarithmic);
 
-        // Modulation system: absent (not false/null) when unmapped.
-        // ui/src/types.ts declares this an optional `number`, so omitting
-        // it for the common case matches every other "only present when
-        // meaningful" field here.
+        // Absent when unmapped; types.ts declares it optional.
         if (p.mappedControlPort.has_value())
             paramObj->setProperty ("mappedControlPort", static_cast<int> (*p.mappedControlPort));
 
@@ -243,8 +226,8 @@ juce::var topologyDeltaToVar (const ProjectController& controller, const Topolog
         addedEdges.append (edgeToVar (*edge));
     }
 
-    // Survivors only: an added node is already in addedNodes, a removed one
-    // has nothing to send.
+    // Survivors only. Added nodes are in addedNodes.
+    // Removed ones have nothing to send.
     juce::var updatedNodes { juce::Array<juce::var>{} };
     std::unordered_set<NodeId> updatedSeen;
     for (const auto id : updatedNodeIds)
@@ -274,7 +257,7 @@ std::vector<NodeId> ancestorGroupIds (const ProjectController& controller, NodeI
     std::vector<NodeId> ids;
     const auto& graphModel = controller.getGraphModel();
     const auto* desc = graphModel.getNodeDescriptor (id);
-    // Bounded by the node count, so a corrupt parent cycle can't spin forever.
+    // Bounded, so corrupt parent cycles can't spin.
     const auto maxDepth = graphModel.getAllNodes().size();
     while (desc != nullptr && desc->parentGroupId != invalidNodeId && ids.size() < maxDepth)
     {
@@ -302,7 +285,7 @@ juce::var nodePatchToVar (const ProjectController& controller, NodeId id, const 
             extraNodes.append (nodeDescriptorToVar (*extra, controller.hasPluginCrashed (extraId)));
     }
 
-    // Edges only, no param walk: cheap even on a heavy-plugin graph.
+    // No param walk, cheap even on huge graphs.
     juce::var edges { juce::Array<juce::var>{} };
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (patched.count (edge.fromNode) != 0 || patched.count (edge.toNode) != 0)

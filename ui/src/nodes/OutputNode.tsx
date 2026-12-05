@@ -1,15 +1,8 @@
 /**
- * The Output node: the project's final audio destination. Bespoke (not
- * DeviceNode's generic path) so it can show the L/R AdvancedDbMeter
- * (ui/src/nodes/meterShared.tsx) in its compact form: gauges plus the MAX
- * peak and CLIP readouts only. No Scale/Ballistics selects, no Target line;
- * those stay Meter-node features. The backend still owns the Scale and
- * Ballistics params on this node; the UI ignores them and draws with their
- * defaults (-60 scale, PPM ballistics, NodeTraitsSupport.cpp).
- *
- * Sourced from the level tap on whichever edge feeds Output's one "Audio In"
- * port (same edge-tap lookup MeterNode.tsx uses). Output's own processor is
- * just AudioGraphIOProcessor(audioOutputNode), which has nothing to read.
+ * Output node with a compact L/R meter.
+ * Backend Scale and Ballistics params are ignored here.
+ * Reads the level tap on its input edge.
+ * Its own processor has nothing to read.
  */
 import { memo } from "react";
 import { useGraphStore, type LoomNode } from "@/store";

@@ -13,59 +13,36 @@ namespace loom
 {
 
 /**
-    The transport's click track: a short synthesized blip on every beat while
-    the transport plays, higher and louder on each bar's downbeat. Toggled
-    from the toolbar, persisted in AppSettings (a per-machine preference, like
-    the minimap toggle, not a project setting).
+    Click on every beat while playing, accented downbeats.
+    Clicks meter counts, via TempoMap::clickAtOrAfter.
 
-    DESIGN NOTE, outside the graph: the click is not a node. It is mixed
-    straight into the device output by LoomAudioEngine, after each render
-    pass, the same additive post-graph path SamplePreviewPlayer takes. So it
-    never reaches a Meter, a Resampler or a recording, and it is never in a
-    song export or a freeze: SongExporter and FreezeRenderer call
-    renderGraphPasses with no metronome at all.
+    DESIGN NOTE: not a node. Mixed into device output,
+    so never recorded, exported or frozen.
 
-    DESIGN NOTE, per pass, not per callback: renderPass runs once per render
-    pass inside renderGraphPasses, with that pass's start sample, before the
-    transport advances. Passes already stop exactly on loop end, song end and
-    tempo points, so a click lands on its exact sample across a loop wrap and
-    every pass sits inside one tempo segment. Inside a ramp, beat positions
-    are interpolated linearly across the pass, off by far less than a sample
-    at any real buffer size.
+    DESIGN NOTE: runs per pass. So loop wraps
+    and tempo points hit exact samples.
 
-    DESIGN NOTE, no beat fires twice: a pass owns the beats in
-    [start - eps, end - eps), so consecutive passes tile the timeline. On
-    top of that, a beat at or before the last fired one is skipped until the
-    clock jumps (seek, loop wrap, song end: TransportState::getJumpCount) or
-    play restarts.
+    DESIGN NOTE: passes own `[start - eps, end - eps)`.
+    Fired beats are skipped until a jump or restart.
 
-    It clicks the meter's own counts, not quarter notes: seven eighths in
-    7/8, three halves in 3/2 (TempoMap::clickAtOrAfter). Bar lines and
-    counts come from the live tempo map, so meter changes accent correctly.
-
-    RT-safe: renderPass touches only plain members and relaxed atomics, and
-    the voice is computed per sample with no table and no allocation.
-    Audio thread only, apart from setEnabled/isEnabled.
+    RT-safe. Audio thread only, except setEnabled/isEnabled.
 */
 class Metronome
 {
 public:
     static constexpr double clickFrequency = 1000.0;
     static constexpr double accentFrequency = 1600.0;
-    static constexpr float clickGain = 0.35f;      // about -9 dBFS peak
-    static constexpr float accentGain = 0.5f;      // about -6 dBFS peak
-    static constexpr double decaySeconds = 0.008;  // exponential time constant
-    static constexpr double lengthSeconds = 0.06;  // tail ends at about -66 dB
+    static constexpr float clickGain = 0.35f;      // about -9 dBFS peak.
+    static constexpr float accentGain = 0.5f;      // about -6 dBFS peak.
+    static constexpr double decaySeconds = 0.008;  // exponential time constant.
+    static constexpr double lengthSeconds = 0.06;  // tail ends at about -66 dB.
 
-    // Any thread. Turning it off lets a click already sounding finish its
-    // 60 ms tail instead of cutting it mid-cycle.
+    // Any thread. A sounding click finishes its tail.
     void setEnabled (bool shouldBeEnabled) noexcept { enabled.store (shouldBeEnabled, std::memory_order_relaxed); }
     [[nodiscard]] bool isEnabled() const noexcept { return enabled.load (std::memory_order_relaxed); }
 
-    // Audio thread, once per render pass, after the graph rendered it and
-    // before transport.advance(). `passStart` is the clock sample the pass
-    // started at; `channels` points at the WHOLE callback's output and
-    // [offset, offset + numSamples) is this pass's slice of it.
+    // Audio thread, after rendering, before advance().
+    // `channels` is the whole callback; `offset` selects the pass.
     void renderPass (const TransportState& transport, int64_t passStart,
                      float* const* channels, int numChannels, int offset, int numSamples) noexcept
     {
@@ -73,8 +50,7 @@ public:
             return;
 
         const double sampleRate = transport.getSampleRate();
-        // The held segment view during a phased segment's post phase, see
-        // TransportState::holdPassView. The live state otherwise.
+        // Held view during phased post, else live state.
         const auto view = transport.getReaderView();
         const bool playing = view.playing;
         const auto jumps = view.jumpCount;

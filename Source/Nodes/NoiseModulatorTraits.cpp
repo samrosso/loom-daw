@@ -22,8 +22,7 @@ ParamDescriptor plainParam (uint32_t id, const juce::String& name, float value, 
     return { id, name, value, range, true };
 }
 
-// Sample In's depth target: its Control In port is part of the node, like
-// a Math input, so no knob and no "mod" toggle (NoiseModulatorProcessor.h).
+// Port is built in: no knob, no "mod" toggle.
 ParamDescriptor sampleInParam()
 {
     ParamDescriptor p { Noise::sampleInParamId, "Sample In", 0.0f, { -1.0f, 1.0f }, false };
@@ -31,14 +30,13 @@ ParamDescriptor sampleInParam()
     return p;
 }
 
-// The pass Freeze plays. Hidden: NoiseNode.tsx sets it with Freeze.
+// Hidden: NoiseNode.tsx sets it.
 ParamDescriptor freezePassParam()
 {
     return { Noise::freezePassParamId, "Freeze Pass", 0.0f, { 0.0f, (float) Noise::maxFreezePass }, false };
 }
 
-// Every param the Noise v2 chain added (NoiseModulatorProcessor.h's
-// "chain" DESIGN NOTE). Each default is the stage's no-op.
+// v2 chain params, each defaulting to no-op.
 std::vector<ParamDescriptor> chainParams()
 {
     return {
@@ -70,11 +68,7 @@ std::vector<PortDescriptor> chainPorts()
     };
 }
 
-// Modulation system: a free-running/tempo-synced deterministic noise
-// source, see NoiseModulatorProcessor.h. Lfo's port shape (one Control
-// "Mod Out", one real MIDI "Retrigger" in) plus Out B, Gate Out and Sample
-// In. The synced length is named "Rate" like Lfo's, for the same shared
-// Rate slot.
+// Length is named "Rate" to share LFO's slot.
 void buildNoiseModulator (NodeDescriptor& d)
 {
     d.ports.push_back ({ Noise::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
@@ -147,15 +141,12 @@ void setStepped (NodeDescriptor& d, uint32_t id)
             p.stepped = true;
 }
 
-// Shape and output params arrived after the node shipped. Every backfill
-// reproduces the old sound except the seed, which had no equivalent: the
-// old output was a fresh random sequence every pass anyway.
+// Backfills keep the old sound, except the seed.
 void loadNoiseModulator (NodeDescriptor& d, const juce::ValueTree&)
 {
     if (! hasParam (d, Noise::smoothParamId))
     {
-        // Sync used to hard-wire the shape: synced was Sample & Hold,
-        // free-running the full-cycle wander.
+        // Sync used to dictate the shape.
         float synced = 0.0f;
         for (const auto& p : d.params)
             if (p.id == Noise::syncEnabledParamId)
@@ -180,8 +171,7 @@ void loadNoiseModulator (NodeDescriptor& d, const juce::ValueTree&)
     addParamIfMissing (d, Noise::amountParamId, "Amount", 1.0f, { -1.0f, 1.0f });
     addParamIfMissing (d, Noise::offsetParamId, "Offset", 0.0f, { -1.0f, 1.0f });
 
-    // The v2 chain: whole descriptors, so stepped/exposed/mapped port come
-    // along. Each default is a no-op, so an old project sounds the same.
+    // Whole descriptors, so flags and ports come along.
     for (auto& param : chainParams())
         if (! hasParam (d, param.id))
         {

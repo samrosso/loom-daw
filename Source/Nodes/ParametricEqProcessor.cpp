@@ -9,9 +9,7 @@ namespace loom
 
 namespace
 {
-    // Butterworth section Qs, lowest first, for the 24 and 48 dB/oct cut
-    // cascades: Q_k = 1 / (2 cos ((2k - 1) pi / 2N)) for order N = 4 and 8.
-    // See ParametricEqProcessor.h's cut slopes DESIGN NOTE.
+    // Butterworth Qs for 24 and 48 dB/oct.
     constexpr double butterworthQ4[] = { 0.54119610, 1.30656296 };
     constexpr double butterworthQ8[] = { 0.50979558, 0.60134489, 0.89997622, 2.56291545 };
     constexpr double butterworthQ2 = 0.70710678;
@@ -78,8 +76,7 @@ int ParametricEqProcessor::designBand (int type, int slope, double freq, double 
         case BandType::LowShelf:
         case BandType::HighShelf:
         {
-            // juce::dsp::IIR::Coefficients::makeLowShelf/makeHighShelf's own
-            // form, which is RBJ with beta = 2 sqrt(A) alpha.
+            // JUCE's shelf form: RBJ with beta = 2 sqrt(A) alpha.
             const double A = std::pow (10.0, gainDb / 40.0);
             const double beta = sinW0 * std::sqrt (A) / qq;
             const double am1 = A - 1.0, ap1 = A + 1.0;
@@ -101,8 +98,7 @@ int ParametricEqProcessor::designBand (int type, int slope, double freq, double 
 
             for (int s = 0; s < count; ++s)
             {
-                // 12 dB/oct uses the band's own Q directly; a cascade uses
-                // Butterworth Qs with the last section scaled by Q/0.7071.
+                // Cascades scale the last section by Q/0.7071.
                 double sectionQ = table == nullptr ? qq : table[s];
                 if (table != nullptr && s == count - 1)
                     sectionQ *= qq / butterworthQ2;
@@ -179,7 +175,7 @@ void ParametricEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         const int slope = band.slope.load (std::memory_order_relaxed);
         if (on != band.appliedOn || type != band.appliedType || slope != band.appliedSlope)
         {
-            // Hard switch - see the flat bands DESIGN NOTE.
+            // Hard switch, see the flat bands DESIGN NOTE.
             band.appliedOn = on;
             band.appliedType = type;
             band.appliedSlope = slope;
@@ -213,8 +209,7 @@ void ParametricEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         for (auto& band : bands)
         {
-            // One value per chunk; the rest of the chunk is walked so the
-            // smoother and any router ramp stay in lockstep with the block.
+            // One value per chunk; skip keeps smoothers in step.
             const float f = band.freq.getNextValue();
             const float g = band.gain.getNextValue();
             const float q = band.q.getNextValue();
@@ -267,8 +262,7 @@ void ParametricEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             }
         }
 
-        // Throttled: see the Auto Gain DESIGN NOTE. The first evaluation
-        // after prepare or after switching on is never held back.
+        // Throttled. The first evaluation is never delayed.
         samplesSinceAutoGain += len;
         if (appliedAutoGain != 0 && autoGainDirty && (autoGainSnap || samplesSinceAutoGain >= autoGainInterval))
         {
@@ -279,8 +273,7 @@ void ParametricEqProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         for (int i = 0; i < len; ++i)
         {
-            // Unity Auto Gain multiplies by exactly 1, so the default (off)
-            // stays bit-identical.
+            // Off multiplies by exactly 1: bit-identical.
             const float gainValue = outputGain.getNextValue() * autoGainRamp.getNextValue();
             for (int ch = 0; ch < numChannels; ++ch)
                 buffer.getWritePointer (ch)[start + i] *= gainValue;

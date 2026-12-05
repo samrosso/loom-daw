@@ -1,26 +1,8 @@
 /**
- * GLSL source for the Signal Field background — one full-canvas
- * fragment pass rendering every live cable as a soft fluid dye emitted
- * from the wire: color densest on the centerline, radiating out along the
- * wire's own normal, breaking into uneven lumps that ride ALONG the wire
- * from the output end toward the input end. Per-edge scroll speed (how fast
- * the lumps travel) comes from the signal's frequency; per-edge emission
- * (row 1 alpha) drives both the brightness and the plume half-width, so a
- * quiet cable shrinks to a hairline. Color is fixed per kind — the wire's
- * own port color. A slow curl noise only adds organic wisp motion. See
- * this feature's design doc (the plan this was built from) for the overall
- * concept; this file is just the shader math.
- *
- * Segment data (one row-triple per edge-curve-sample, up to MAX_SEGMENTS)
- * comes in via a data texture rather than a uniform array — WebGL2 only
- * guarantees 256 vec4 fragment uniforms by spec minimum, nowhere near
- * enough for a large graph's worth of edges, while a texture has no such
- * practical ceiling.
- *
- * A pixel does not loop over every segment. SignalField.tsx bins the
- * segments into FIELD_TILE_SIZE-pixel screen tiles each frame (tileBins.ts)
- * and uploads two integer textures; main() reads its tile's header and loops
- * over that tile's segment indices only, skipping empty tiles outright.
+ * Fragment shader for the Signal Field dye.
+ * Segments come from a data texture, not uniforms.
+ * WebGL2 only guarantees 256 vec4 fragment uniforms.
+ * Each pixel loops only over its tile's segments.
  */
 import {
   DYE_ALONG_WIRE_SCALE,
@@ -47,22 +29,14 @@ import {
   HALO_RADIUS_FLOW_UNITS,
 } from "@/signalField/constants";
 
-// GLSL ES 3.00 float literals must carry a decimal point or exponent - a
-// bare `26` is an int literal, not a float one. JS's default number-to-
-// string stringifies a whole number like 26.0 as "26", so interpolating
-// one of this file's constants directly into the shader source below can
-// silently produce an int literal where a float is expected. Routing every
-// numeric constant through this first avoids relying on GLSL's implicit
-// int->float conversion rules holding in every expression they end up in
-// (including as arguments to a built-in like smoothstep(), where overload
-// resolution is stricter than plain arithmetic).
+// GLSL ES floats need a decimal point or exponent.
+// JS prints 26.0 as "26", which becomes an int.
+// smoothstep overloads would then fail to resolve.
 function glslFloat(n: number): string {
   return Number.isInteger(n) ? `${n}.0` : `${n}`;
 }
 
-// The app's canvas background (the colour <Background> used to paint under a
-// transparent field). The field canvas is opaque, so it owns this colour: the
-// shader composites the dye over it, and SignalField.tsx clears to it.
+// App canvas background. The opaque field canvas owns it.
 export const FIELD_BACKGROUND = 10 / 255;
 
 export const VERTEX_SHADER_SOURCE = `#version 300 es

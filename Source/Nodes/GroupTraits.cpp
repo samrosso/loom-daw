@@ -6,14 +6,8 @@ namespace loom
 
 namespace
 {
-// Node grouping: never created via this generic path — see
-// ProjectController::createGroup/addGroupPort, the only real
-// creation routes for these three kinds. Falls through to the
-// same empty-ports/params default every other unimplemented kind
-// gets; listed explicitly here (rather than silently relying on
-// `default`) so "why is Group missing from this switch" has an
-// answer right at the point a future reader would ask it.
-// No ports or params to build.
+// Created only by createGroup and addGroupPort.
+// Listed so the missing case is explained.
 } // namespace
 
 const NodeKindTraits& groupTraits()

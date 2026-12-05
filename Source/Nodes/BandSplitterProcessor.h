@@ -13,52 +13,13 @@
 namespace loom
 {
 
-/** Stereo in -> three independent stereo outs (Low/Mid/High), backing
-    NodeKind::BandSplitter. Two crossover points (Low/Mid Freq, Mid/High
-    Freq) split the input into three bands; Slope sets how many matched-Q
-    Butterworth biquad stages are cascaded per crossover (steeper with more
-    stages — see this class's own DESIGN NOTE); Low/Mid/High Gain are
-    independent smoothed post-split output gains, one per band.
+/** Stereo in, three band outs, NodeKind::BandSplitter.
 
-    DESIGN NOTE, crossover topology: each crossover point is realized as a
-    cascade of `slopeOrder` (1..maxSlopeOrder) matched low-pass/high-pass
-    juce::dsp::IIR::Filter<float> pairs, every stage of a pair sharing the
-    same Butterworth Q (0.7071) and cutoff. slopeOrder == 2 is the classic
-    Linkwitz-Riley-4 crossover (two cascaded 2-pole Butterworth stages per
-    branch, -6dB at the crossover point, phase-matched so Low+High sums back
-    to flat) — the default. Other orders trade that exact flat-sum property
-    for a shallower (order 1, ~12dB/oct) or steeper (order 3/4, ~36/48dB/oct)
-    transition, which is the whole point of the Slope knob — a deliberate,
-    documented tradeoff for a creative/musical control, not an attempt at a
-    mastering-grade crossover.
-
-    DESIGN NOTE, Low band phase compensation: Mid and High both pass
-    through the Mid/High crossover, whose summed LP + HP response is an
-    allpass at the default slope, but Low never did. So the three bands
-    summed with a phase mismatch near Mid/High Freq (about -2.7 dB with
-    crossovers an octave apart). Low now also runs through that crossover's
-    LP and HP cascades, summed, so all three bands share its response and
-    Low + Mid + High equals the two crossovers' own sums in series: flat at
-    slope 2. Low's magnitude is unchanged at slope 2 (an allpass); at other
-    slopes it picks up the same sum response the Mid/High pair already has.
-
-    DESIGN NOTE, block-rate coefficients: like CompressorProcessor/
-    ChorusProcessor/ReverbProcessor (and unlike FilterProcessor's TPT path —
-    see that class's own header comment), juce::dsp::IIR::Coefficients aren't
-    designed for fast per-sample modulation, so Low/Mid Freq and Curves are
-    only re-applied once per block, not per-sample. Each cascade owns one
-    coefficient object built in prepareToPlay and overwritten in place, so
-    a frequency change never allocates on the audio thread.
-
-    DESIGN NOTE, multi-output buses: the first node in this codebase with
-    more than one audio OUTPUT bus (Compressor's Sidechain precedent is
-    multi-INPUT) — GraphModel::audioChannelRangeForPort already handles this
-    generically (declaration-order cumulative sum, direction-filtered), so no
-    GraphModel changes were needed; see that function's own comment. Output
-    bus 0 (Low) aliases the same process-block buffer channels as the main
-    input bus, same as any ordinary in-place effect — processBlock() reads
-    the input into scratch buffers before writing any output, so that
-    aliasing is never a hazard here. */
+    DESIGN NOTE: Butterworth stages cascade per Slope.
+    Order 2 sums flat.
+    DESIGN NOTE: Low is phase-matched, avoiding dips.
+    DESIGN NOTE: coefficients update in place, no allocation.
+    DESIGN NOTE: Low's output aliases the input. */
 class BandSplitterProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -100,15 +61,12 @@ public:
 private:
     static constexpr int numChannels = 2;
 
-    // One cascade of up to maxSlopeOrder matched Butterworth biquad stages,
-    // for one channel — see this class's "crossover topology" DESIGN NOTE.
+    // Cascaded biquad stages for one channel.
     struct Cascade
     {
         std::array<juce::dsp::IIR::Filter<float>, (size_t) maxSlopeOrder> stages;
 
-        // Message thread (prepareToPlay). One biquad coefficient object
-        // shared by every stage, at its final order, so the audio thread
-        // only ever overwrites it in place.
+        // Message thread. Stages share one coefficient object.
         void prepare (double sampleRate, int samplesPerBlock)
         {
             const juce::dsp::IIR::Coefficients<float>::Ptr shared = new juce::dsp::IIR::Coefficients<float> (
@@ -127,8 +85,7 @@ private:
             *stages[0].coefficients = biquad;
         }
 
-        // Audio thread. Clears stages [first, end): ones that sat idle while
-        // Slope was lower and would otherwise replay stale state.
+        // Audio thread. Clears idle stages [first, end).
         void resetFrom (int first) noexcept
         {
             for (int s = juce::jmax (0, first); s < maxSlopeOrder; ++s)
@@ -142,11 +99,7 @@ private:
                     data[i] = stages[(size_t) stage].processSample (data[i]);
         }
 
-        // Same cascade as process(), but its first stage reads from a
-        // separate source buffer instead of `dst` - fuses the "copy the
-        // shared starting point into this destination" step into the
-        // first biquad stage's own pass, instead of paying for a separate
-        // copyFrom before filtering in place.
+        // First stage reads `src`, saving a copy pass.
         void processFrom (const float* src, float* dst, int numSamples, int order)
         {
             if (order <= 0)
@@ -163,29 +116,24 @@ private:
 
     Cascade lowMidLowPass[numChannels], lowMidHighPass[numChannels];
     Cascade midHighLowPass[numChannels], midHighHighPass[numChannels];
-    // The Mid/High crossover again, applied to Low - see the phase
-    // compensation DESIGN NOTE.
+    // Mid/High crossover applied to Low for phase.
     Cascade lowCompLowPass[numChannels], lowCompHighPass[numChannels];
 
-    // Scratch copies of the signal at each split stage — sized once in
-    // prepareToPlay, never reallocated on the audio thread (same precedent
-    // SaturationProcessor::dryBuffer already established).
+    // Sized in prepareToPlay, never reallocated.
     juce::AudioBuffer<float> lowScratch, midHighScratch, midScratch, highScratch, lowCompScratch;
 
     std::atomic<float> lowMidFreqHz { 250.0f };
     std::atomic<float> midHighFreqHz { 2500.0f };
     std::atomic<float> slopeValue { 2.0f };
 
-    // Store post-decibelsToGain LINEAR gain, same as before ModulatableParam.
-    // An incoming modulation ramp is in this param's descriptor dB units, so
-    // setParamValueRamp() converts through dbToGainScratch before pushRamp().
+    // Linear gain. Modulation ramps arrive in dB.
     ModulatableParam lowGain { 1.0f };
     ModulatableParam midGain { 1.0f };
     ModulatableParam highGain { 1.0f };
     std::vector<float> dbToGainScratch;   // sized in prepareToPlay, audio-thread only
 
     double currentSampleRate = 44100.0;
-    float appliedLowMidFreqHz = -1.0f;    // audio-thread only — forces a (re-)apply on the first block
+    float appliedLowMidFreqHz = -1.0f;    // audio only. -1 forces apply.
     float appliedMidHighFreqHz = -1.0f;
     int appliedSlopeOrder = -1;
 

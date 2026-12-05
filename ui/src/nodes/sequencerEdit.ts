@@ -1,21 +1,9 @@
 /**
- * Pure pattern edits behind SequencerNode.tsx's step lane and
- * SequencerEditor.tsx: gate paint, per-row Randomize, Euclid, Shift,
- * Reverse, Invert, Clear and Copy/Paste over a step range. Every function
- * takes the node's notes and returns a new array for one setSequencerSteps
- * call (one undo step). Nothing here touches the backend; the processor
- * only ever sees the resulting notes.
- *
- * A row is one of the step lanes the node shows: Gate (step on/off) or one
- * per-step value (Velocity, Decay, Pitch, Chance, Ratchet, Condition).
- * Values are handled in
- * display units (MIDI velocity, percent, semitones) so fields, bars and the
- * stored note fields convert in one place (ROW_SPECS).
- *
- * Value rows only touch active steps: an inactive step holds no value.
- * Shift and Reverse on a value row move the values among the active steps
- * in the range, gates staying put. On the Gate row they move whole steps,
- * all values with them. Both wrap inside the range.
+ * Pure step edits for SequencerLane and SequencerEditor.
+ * Each returns notes for one setSequencerSteps undo step.
+ * Values are in display units, converted via ROW_SPECS.
+ * Value rows only touch active steps.
+ * On Gate, Shift and Reverse move whole steps.
  */
 import type { MidiNoteDescriptor } from "@/types";
 import {
@@ -61,12 +49,11 @@ export interface ValueRowSpec {
   label: string;
   min: number;
   max: number;
-  // A fresh step's value, and what double-click or Reset restores.
+  // Also what Reset restores.
   defaultValue: number;
-  // Bars grow from the zero line instead of the bottom.
+  // Bars grow from zero.
   bipolar: boolean;
-  // How a cell draws: a bar, stacked hit segments, or a text label. A
-  // label row is edited by clicking (cycle) rather than drawing.
+  // Label rows are edited by click-cycling.
   display: "bar" | "segments" | "label";
   get: (note: MidiNoteDescriptor, stepLengthBeats: number) => number;
   set: (note: MidiNoteDescriptor, value: number, stepLengthBeats: number) => MidiNoteDescriptor;
@@ -103,7 +90,7 @@ export const ROW_SPECS: Record<ValueRow, ValueRowSpec> = {
     bipolar: false,
     display: "bar",
     get: (n, len) => decayFractionToPercent(decayFractionOf(n, len)),
-    // 0.01 floor: a zero gate would end on its own note-on's sample.
+    // 0.01 floor: zero gates end on note-on's sample.
     set: (n, v, len) => ({ ...n, lengthBeats: Math.max(0.01, percentToDecayFraction(Math.round(v))) * len }),
     format: (v) => `${v}%`,
   },
@@ -129,8 +116,7 @@ export const ROW_SPECS: Record<ValueRow, ValueRowSpec> = {
     set: (n, v) => ({ ...n, chance: percentToChance(Math.round(v)) }),
     format: (v) => `${v}%`,
   },
-  // Ratchet and Condition are left off the note when at their default,
-  // the same "absent means default" rule chance follows on the backend.
+  // Omitted at default, as chance is.
   ratchet: {
     label: "Ratchet",
     min: 1,
@@ -155,8 +141,7 @@ export const ROW_SPECS: Record<ValueRow, ValueRowSpec> = {
   },
 };
 
-// Sets an optional integer field, dropping it at its default so an
-// untouched step stays byte-identical to one saved before the field.
+// Dropped at default, keeping old steps byte-identical.
 function withField(
   n: MidiNoteDescriptor,
   field: "ratchet" | "condition" | "link",
@@ -175,7 +160,7 @@ export function stepIndexOf(note: MidiNoteDescriptor, stepLengthBeats: number): 
   return Math.round(note.startBeat / stepLengthBeats);
 }
 
-/** A freshly lit step: the node's defaults, the same as a click on its gate. */
+/** A lit step with node defaults. */
 export function newStep(step: number, stepLengthBeats: number): MidiNoteDescriptor {
   return {
     pitch: FIXED_PITCH,
@@ -199,7 +184,7 @@ function inRange(step: number, range: StepRange): boolean {
   return step >= range.from && step <= range.to;
 }
 
-/** Sets every step in `values` on or off. A step that stays on keeps its values. */
+/** Steps staying on keep values. */
 export function paintGates(
   notes: MidiNoteDescriptor[],
   values: Map<number, boolean>,
@@ -233,7 +218,7 @@ export function setRowValues(
   });
 }
 
-// A uniform integer in [min, max] (either order), from a 0..1 source.
+// Uniform integer in [min, max], either order.
 export function randomInt(min: number, max: number, rand: () => number): number {
   const lo = Math.ceil(Math.min(min, max));
   const hi = Math.floor(Math.max(min, max));
@@ -241,7 +226,7 @@ export function randomInt(min: number, max: number, rand: () => number): number 
   return Math.min(hi, lo + Math.floor(rand() * (hi - lo + 1)));
 }
 
-/** Rolls a fresh value in [min, max] for every active step of `row` in range. */
+/** Rolls [min, max] on active `row` steps. */
 export function randomizeRow(
   notes: MidiNoteDescriptor[],
   row: ValueRow,
@@ -260,9 +245,8 @@ export function randomizeRow(
 }
 
 /**
- * Re-rolls the on/off state of every step in range: each step is on with
- * probability densityPercent/100. A step that stays on keeps its values; a
- * newly lit one gets the node's own defaults, same as ticking its switch.
+ * Re-rolls gates at densityPercent.
+ * Kept steps retain values; new ones get defaults.
  */
 export function randomizeGates(
   notes: MidiNoteDescriptor[],
@@ -278,23 +262,21 @@ export function randomizeGates(
 }
 
 /**
- * Bjorklund's even spread of `hits` onsets over `steps` slots, as the
- * Euclidean rhythm literature writes it: E(3, 8) is x..x..x. Rotation moves
- * the whole pattern right by that many slots. Pure, exposed for tests.
+ * Bjorklund spread: E(3, 8) is x..x..x.
+ * Rotation shifts right.
  */
 export function euclidPattern(hits: number, steps: number, rotation = 0): boolean[] {
   const n = Math.max(0, Math.floor(steps));
   const k = clamp(Math.floor(hits), 0, n);
   if (n === 0) return [];
-  // Bresenham form: slot i is a hit when floor(i*k/n) steps up. The same
-  // necklace as Bjorklund's recursion, rotated so slot 0 is a hit.
+  // Bresenham form, rotated so slot 0 hits.
   const base = Array.from({ length: n }, (_, i) => k > 0 && Math.floor((i * k) / n) !== Math.floor(((i - 1) * k) / n));
   if (k > 0) base[0] = true;
   const r = ((Math.floor(rotation) % n) + n) % n;
   return base.map((_, i) => base[(i - r + n) % n]);
 }
 
-/** Lays E(hits, range length) over the range. Steps that stay on keep their values. */
+/** E(hits, range) over the range, keeping values. */
 export function euclidGates(
   notes: MidiNoteDescriptor[],
   range: StepRange,
@@ -314,7 +296,7 @@ function wrapStep(step: number, delta: number, range: StepRange): number {
   return range.from + ((((step - range.from + delta) % span) + span) % span);
 }
 
-// Active steps in range, left to right, as indices into `notes`.
+// Indices into `notes`, left to right.
 function activeSlots(notes: MidiNoteDescriptor[], range: StepRange, stepLengthBeats: number) {
   return notes
     .map((n, i) => ({ i, step: stepIndexOf(n, stepLengthBeats) }))
@@ -322,7 +304,7 @@ function activeSlots(notes: MidiNoteDescriptor[], range: StepRange, stepLengthBe
     .sort((a, b) => a.step - b.step);
 }
 
-// Rewrites the value row so slot k takes the value the mapping picks.
+// Slot k takes the mapped value.
 function permuteValues(
   notes: MidiNoteDescriptor[],
   row: ValueRow,
@@ -343,9 +325,8 @@ function permuteValues(
 }
 
 /**
- * Lateral shift by `delta` steps (negative = left), wrapping inside the
- * range. Gate moves whole steps. A value row rotates its values among the
- * active steps in range, so the on/off pattern stays exactly where it is.
+ * Wrapping shift. Value rows rotate among active steps.
+ * The gate pattern stays put.
  */
 export function shiftRow(
   notes: MidiNoteDescriptor[],
@@ -364,7 +345,7 @@ export function shiftRow(
     });
   }
 
-  // Value from k - delta lands on slot k: delta > 0 moves values right.
+  // delta > 0 moves values right.
   return permuteValues(notes, row, range, stepLengthBeats, (k, count) => (((k - delta) % count) + count) % count);
 }
 
@@ -377,10 +358,8 @@ export function reverseRow(
 ): MidiNoteDescriptor[] {
   if (range.to <= range.from) return notes;
   if (row === "gate") {
-    // A tie joins a step to the one after it, so a mirror moves it to the
-    // step before: a -> a+1 becomes mirror(a+1) -> mirror(a). Moving the
-    // link with its note would point every tie the wrong way. The range's
-    // last step ties outward, so it keeps that position's own tie.
+    // Mirrored ties move to the preceding step.
+    // The last step keeps its outward tie.
     const tiedAt = new Set(notes.filter((n) => isTied(n)).map((n) => stepIndexOf(n, stepLengthBeats)));
     return notes.map((n) => {
       const step = stepIndexOf(n, stepLengthBeats);
@@ -394,9 +373,8 @@ export function reverseRow(
 }
 
 /**
- * Gate: every step in range flips on or off, a lit one getting defaults.
- * A value row mirrors each value around the middle of its range; Pitch,
- * being bipolar, mirrors around 0.
+ * Gate: flips steps. Values mirror around mid-range.
+ * Pitch mirrors around 0.
  */
 export function invertRow(
   notes: MidiNoteDescriptor[],
@@ -422,9 +400,8 @@ export function clearRange(notes: MidiNoteDescriptor[], range: StepRange, stepLe
 }
 
 /**
- * A copied range: its length in steps and each lit step at its offset.
- * Decay is kept as a fraction of a step, so a paste into a node at another
- * Rate keeps each gate's shape.
+ * Copied range. Decay is a step fraction.
+ * So gate shape survives other Rates.
  */
 export interface StepClip {
   length: number;
@@ -444,8 +421,8 @@ export function copyRange(notes: MidiNoteDescriptor[], range: StepRange, stepLen
 }
 
 /**
- * Lands the clip at step `at`, wrapping past the pattern's end. Every step
- * the clip covers is replaced, lit or not, so an empty clip slot clears.
+ * Pastes at `at`, wrapping.
+ * Covered steps are replaced, so empty slots clear.
  */
 export function pasteClip(
   notes: MidiNoteDescriptor[],

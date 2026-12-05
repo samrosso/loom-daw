@@ -12,8 +12,7 @@ namespace
 {
 using Noise = NoiseModulatorProcessor;
 
-// Independent hash streams over the same (seed, cycle) pair. A branch and
-// layer offset is added to each, see the "chain" DESIGN NOTE.
+// Hash streams, offset per branch and layer.
 constexpr uint32_t valueStream = 0x243f6a88u;
 constexpr uint32_t chanceStream = 0x85a308d3u;
 constexpr uint32_t baseStream = 0x13198a2eu;
@@ -50,8 +49,7 @@ double loopU (const Noise::Shape& shape, uint32_t stream, int64_t j) noexcept
     if (shape.frozen)
         j = shape.freezePass * length + floorMod (j, length);
 
-    // Walk back one pass at a time to the latest cycle on this step that
-    // fired Mutate. Bounded; past it, a fixed per-step value stands in.
+    // Walk back to the latest Mutate hit. Bounded.
     const double threshold = (double) shape.mutate;
     for (int pass = 0; pass < Noise::loopLookbackPasses; ++pass)
     {
@@ -89,8 +87,7 @@ float NoiseModulatorProcessor::targetValue (const Shape& shape, uint32_t stream,
     }
     else
     {
-        // The latest cycle at or before this one that fired Chance holds
-        // the target. Bounded walk, see the "chain" DESIGN NOTE.
+        // Latest cycle that fired Chance. Bounded walk.
         const double threshold = juce::jmax (0.0, (double) shape.chance);
         for (int back = 0; back < chanceLookbackCycles; ++back)
         {
@@ -112,8 +109,7 @@ float NoiseModulatorProcessor::distribute (const Shape& shape, double u) noexcep
 {
     if (shape.spread != 0.5f)
     {
-        // A power curve around the centre: under 50% pulls values in (0%
-        // is a flat centre), over 50% pushes them out to the extremes.
+        // Power curve around the centre.
         const double x = 2.0 * u - 1.0;
         const double exponent = std::exp2 ((0.5 - (double) shape.spread) * 4.0);
         const double gain = juce::jmin (1.0, (double) shape.spread * 4.0);
@@ -126,8 +122,7 @@ float NoiseModulatorProcessor::distribute (const Shape& shape, double u) noexcep
 
     if (shape.steps >= 2)
     {
-        // Equal-width bins, so every level is equally likely, endpoints
-        // included. Level 0 is -1, the top level is +1.
+        // Equal bins keep levels equally likely.
         const int n = shape.steps;
         const int level = juce::jlimit (0, n - 1, (int) std::floor (u * n));
         return (float) (2.0 * level / (double) (n - 1) - 1.0);
@@ -148,8 +143,7 @@ int64_t NoiseModulatorProcessor::locateCycle (const Shape& shape, uint32_t strea
     if (shape.jitter <= 0.0f)
         return whole;
 
-    // Jitter <= 0.9 moves a boundary by under half a cycle, so the cycle is
-    // whole - 1, whole or whole + 1.
+    // Jitter <= 0.9 limits the cycle to neighbours.
     if (frac < boundaryOffset (shape, stream, whole))
         return whole - 1;
     if (frac >= 1.0 + boundaryOffset (shape, stream, whole + 1))
@@ -191,8 +185,7 @@ float NoiseModulatorProcessor::glide (const Shape& shape, float start, float end
     {
         case Curve::Linear: e = u; break;
         case Curve::Exp:    e = (1.0 - std::exp (-5.0 * u)) / (1.0 - std::exp (-5.0)); break;
-        // Smoothstep (3u^2 - 2u^3) so consecutive cycles join with zero
-        // slope instead of a corner at every target.
+        // Smoothstep joins cycles with zero slope.
         case Curve::Ease:
         default:            e = u * u * (3.0 - 2.0 * u); break;
     }
@@ -245,8 +238,7 @@ float NoiseModulatorProcessor::Evaluator::target (uint32_t stream, bool sampled,
     if (! sampled)
         return targetValue (shape, stream, k);
 
-    // Sample In leads by one cycle: cycle k glides from k - 1's sample to
-    // its own, see the "Sample In" DESIGN NOTE.
+    // Sample In leads by one cycle.
     float u = 0.5f;
     (void) sampler->historyValue (k - 1, u);
     return distribute (shape, u);
@@ -334,7 +326,7 @@ NoiseModulatorProcessor::Eval NoiseModulatorProcessor::Evaluator::evaluate (int6
 // --- Processor ---------------------------------------------------------------
 
 NoiseModulatorProcessor::NoiseModulatorProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - see LfoProcessor.cpp's identical constructor
+    : juce::AudioProcessor (BusesProperties())   // no audio buses
 {
 }
 
@@ -404,9 +396,7 @@ void NoiseModulatorProcessor::lockToPosition (bool synced, double lengthBeats, d
     phase = base - whole;
     retrigOverride.active = false;
 
-    // A seek or loop wrap can land back in the cycle just played. It is a
-    // new pass through that cycle: its gate fires again and Sample In
-    // samples again, so the cached cursors must be dropped too.
+    // A seek may replay this cycle: drop cursors.
     gateCycle = noCycle;
     lastRecordedCycle = noCycle;
     evaluator.invalidate();
@@ -414,8 +404,7 @@ void NoiseModulatorProcessor::lockToPosition (bool synced, double lengthBeats, d
 
 void NoiseModulatorProcessor::jumpToCycle (const Shape& shape, int64_t cycle) noexcept
 {
-    // Cycle `cycle` starts at cycle + its Jitter offset, possibly in the
-    // previous whole cycle.
+    // A cycle may start in the previous whole cycle.
     const double off = boundaryOffset (shape, branchA, cycle);
     if (off < 0.0)
     {
@@ -455,9 +444,7 @@ bool NoiseModulatorProcessor::historyReg (int64_t cycle, float& reg) const noexc
 
 void NoiseModulatorProcessor::recordSample (const Shape& shape, int64_t cycle, float input) noexcept
 {
-    // See the "Sample In" DESIGN NOTE: the loop register takes the input
-    // unless it replays the cycle one Length back, then Chance decides
-    // whether the cycle takes the register or holds.
+    // See the "Sample In" DESIGN NOTE.
     const float fresh = juce::jlimit (0.0f, 1.0f, (input + 1.0f) * 0.5f);
     float reg = fresh;
     if (shape.loopLength >= 2)
@@ -489,8 +476,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     if (numSamples <= 0 || currentSampleRate <= 0.0)
         return;
 
-    // Falls back to 120 BPM with no host position - see LfoProcessor.cpp's
-    // identical rationale.
+    // No host position: 120 BPM.
     double bpm = 120.0;
     bool havePosition = false;
     bool isPlayingNow = true;
@@ -535,8 +521,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     hz = juce::jlimit (0.001, 100.0, hz);
     const double increment = hz / currentSampleRate;
 
-    // Sampled once per block, like Lfo's own params. The evaluator's cached
-    // cycles stay valid until a param moves.
+    // Cached cycles stay valid until a param moves.
     const Shape shape = currentShape();
     const bool sampling = isSampling();
     if (sampling != wasSampling)
@@ -557,12 +542,8 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
     const auto retrigMode = (Retrig) juce::jlimit (0, 2, retrig.load (std::memory_order_relaxed));
 
-    // See the "transport" DESIGN NOTE: stopped locks the cycle index onto
-    // the stop position and pins phase to 0, so Play resumes without a
-    // jump. It locks again whenever that position moves, a seek while
-    // stopped or a Rate change. Between locks a Note On may move the clock,
-    // and that move stays. Playing locks on the first block and after a
-    // jump.
+    // Stopped locks to the stop position, phase 0.
+    // Moves relock; a Note On's move stays.
     const bool transportStopped = havePosition && ! isPlayingNow;
     const bool rateEdited = syncRelock.update (synced, lengthBeats);
 
@@ -581,8 +562,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     else
     {
         lockedWhileStopped = false;
-        // A user edit of the synced Rate or Sync re-locks like a jump, with a
-        // short crossfade on both outputs. See SyncRelock.h.
+        // Rate or Sync edits relock with a crossfade.
         const bool relockForEdit = rateEdited && havePosition && phaseLockedToTransport && ! jumped;
         if (havePosition && (! phaseLockedToTransport || jumped || relockForEdit))
         {
@@ -608,8 +588,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     auto midiIt = midi.begin();
     const auto midiEnd = midi.end();
 
-    // Every sample's value is published, not just the block's final one -
-    // see LfoProcessor.cpp's identical comment.
+    // Publish every sample, as LfoProcessor does.
     const int cellCapacity = outputCell != nullptr ? SourceValueBlock::maxSamples : 0;
     const int cellCapacityB = outputCellB != nullptr ? SourceValueBlock::maxSamples : 0;
     const bool wantB = outputCellB != nullptr;
@@ -672,8 +651,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
         if (retriggered)
         {
-            // Blend layer 0's start toward the last output by Smooth. With
-            // layers, the shift is scaled so the sum starts from there.
+            // Blend toward the last output by Smooth.
             const Eval pure = evaluator.evaluate (cycleIndex, phase, Override {}, false);
             float start;
             if (shape.octaves <= 1)
@@ -695,8 +673,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         if (i < cellCapacityB)
             outputCellB->samples[(size_t) i] = outB;
 
-        // Gate Out: a note at the start of every cycle that fired Chance,
-        // for Gate Len of it. A cycle entered past its gate stays silent.
+        // A cycle entered past its gate stays silent.
         if (! transportStopped)
         {
             if (e.baseCycle != gateCycle)
@@ -731,8 +708,7 @@ void NoiseModulatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     liveOverrideStart.store (retrigOverride.start, std::memory_order_relaxed);
     liveOverrideActive.store (retrigOverride.active, std::memory_order_relaxed);
 
-    // Retrigger input is consumed, never passed through. Copy rather than
-    // swapWith(): see ScaleFitProcessor::processBlock.
+    // Retrigger input is consumed. No swapWith().
     midi.clear();
     midi.addEvents (scratchOutput, 0, -1, 0);
 }
@@ -747,7 +723,7 @@ void NoiseModulatorProcessor::computeScope (Scope& scope) const
     live.cycle = liveOverrideCycle.load (std::memory_order_relaxed);
     live.start = liveOverrideStart.load (std::memory_order_relaxed);
 
-    // Fast layers need a finer grid to read as more than aliasing.
+    // Fast layers need a finer grid to avoid aliasing.
     const int64_t perCycle = shape.octaves >= 3 ? 2 * scopeSamplesPerCycle : scopeSamplesPerCycle;
     const auto first = static_cast<int64_t> (std::floor ((position - scopeCyclesBefore) * (double) perCycle));
     const auto last = sampling ? static_cast<int64_t> (std::floor (position * (double) perCycle))

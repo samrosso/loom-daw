@@ -7,8 +7,7 @@ namespace loom
 
 namespace
 {
-    // Same per-sample one-pole as GateProcessor.cpp: reaches ~0.1% of the
-    // starting error after `seconds`.
+    // Reaches ~0.1% of the error after `seconds`.
     float onePoleCoeff (double sampleRate, float seconds) noexcept
     {
         if (sampleRate <= 0.0 || seconds <= 0.0f)
@@ -17,9 +16,7 @@ namespace
         return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
     }
 
-    // A cascade of two identical 2nd-order bandpasses is 3 dB down where
-    // each stage is 1.5 dB down, which is 0.6426 of one stage's bandwidth.
-    // Each stage's Q is scaled by this so the pair keeps the bandwidth asked for.
+    // Scales each Q so cascaded pairs keep bandwidth.
     constexpr float cascadeQScale = 0.6426f;
 
     constexpr float minQ = 0.3f;
@@ -101,8 +98,7 @@ void VocoderProcessor::updateCoefficients() noexcept
     if (count == activeBands && low == coeffLow && high == coeffHigh && w == coeffWidth && formant == coeffFormant)
         return;
 
-    // A new band count moves every band, so the old filter state and
-    // envelopes no longer belong to the band they sit in.
+    // A new count moves bands: old state is stale.
     if (count != activeBands)
         resetFilters();
 

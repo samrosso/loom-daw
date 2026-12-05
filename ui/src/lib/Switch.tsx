@@ -1,9 +1,6 @@
 /**
- * An on/off switch: a small track with a sliding thumb, in the accent when on.
- * Every on/off preference in the app is one, in a node or in Settings.
- * The boolean control of a node's param grid (ParamKnob's one-step stepped
- * branch, DeviceNode.tsx), sized to sit on the same line as a knob's dial.
- * Same dependency-free shape as lib/Checkbox.tsx.
+ * The on/off switch for preferences and one-step params.
+ * Sized to align with a knob's dial.
  */
 export interface SwitchProps {
   checked: boolean;

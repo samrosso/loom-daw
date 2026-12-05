@@ -39,21 +39,14 @@ namespace
         return juce::var (obj);
     }
 
-    // Enough for any search worth reading, small enough to stay smooth when
-    // a single letter matches half a sample library.
+    // Enough for any search, still smooth in the UI.
     constexpr int maxFileSearchResults = 500;
 }
 
 namespace
 {
-    // Group presets: listPresetsInGroup() (PresetListing.cpp) hardcodes its
-    // root-tag check to "LoomPreset". A group preset's root tag is the
-    // distinct "LoomGroupPreset" (ProjectController::saveGroupAsPreset), so
-    // it would silently list nothing for the Group bucket. Rather than
-    // parameterize that tag in PresetListing.h (shared by every other kind,
-    // and by PresetListingTests.cpp's own literal), this is a local minimal
-    // re-implementation scoped to this one bridge call: same extension
-    // filter, same sort-by-name-case-insensitive, just the other tag.
+    // listPresetsInGroup() hardcodes the "LoomPreset" root tag.
+    // Group presets use "LoomGroupPreset" and would list nothing.
     std::vector<PresetEntry> listGroupPresetsInGroup (const juce::File& groupFolder)
     {
         std::vector<PresetEntry> entries;
@@ -81,15 +74,13 @@ namespace
 FilesBridge::FilesBridge (BridgeContext& context)
     : BridgeModule (context)
 {
-    // No catalogue to build: the browser lists a folder on demand
-    // (handleListFileFolder). Still needs its own decoder for previewSample.
+    // Needed to decode for previewSample.
     sampleFormatManager.registerBasicFormats();
 }
 
 FilesBridge::~FilesBridge()
 {
-    // Stops a running file search so fileBrowserPool's destructor needn't
-    // wait out a walk of a whole sample library.
+    // Stop a running search so the pool destructor needn't wait.
     ++*fileSearchGeneration;
 }
 
@@ -185,10 +176,7 @@ juce::var FilesBridge::handleListFileFolder (const juce::Array<juce::var>& args)
 
     juce::Array<juce::var> result;
 
-    // The virtual "Favorites" folder itself always sorts first at the
-    // browser's root, ahead of every real configured folder regardless of
-    // alphabetical order — and only shown once there's actually something
-    // starred to put in it.
+    // Favorites sorts first at root. Shown only when non-empty.
     if (path.isEmpty() && ! favoritePaths.isEmpty())
     {
         auto* favObj = new juce::DynamicObject();
@@ -201,13 +189,9 @@ juce::var FilesBridge::handleListFileFolder (const juce::Array<juce::var>& args)
         result.add (juce::var (favObj));
     }
 
-    // The "Records" folder is always pinned at the root, right after
-    // Favorites: every Recorder/Mixer take, Resampler session and AudioLoop
-    // slice lands in recordingsFolderForCurrentProject(), so this is the one
-    // place to find them all. Unlike Favorites it is a real directory path,
-    // re-derived per call so it follows the current project's save location,
-    // and browsed via plain listFolderContents. Shown even before the
-    // first recording creates it on disk; a missing folder lists as empty.
+    // Records is pinned at root, after Favorites.
+    // It is a real folder, re-derived to follow the project.
+    // Shown before it exists. A missing folder lists empty.
     const auto recordsPath = path.isEmpty() ? controller.recordingsFolderForCurrentProject().getFullPathName()
                                             : juce::String();
     if (path.isEmpty())
@@ -224,8 +208,7 @@ juce::var FilesBridge::handleListFileFolder (const juce::Array<juce::var>& args)
 
     for (const auto& e : entries)
     {
-        // A configured folder that IS the Records folder would otherwise
-        // show twice at the root, with a duplicate path the UI keys rows by.
+        // Avoid a duplicate path. The UI keys rows by it.
         if (path.isEmpty() && e.path == recordsPath)
             continue;
 
@@ -246,9 +229,8 @@ juce::var FilesBridge::handlePreviewSample (const juce::Array<juce::var>& args)
     if (! file.existsAsFile())
         return juce::var (false);
 
-    // A click along the preview strip's waveform lands here every time, so
-    // the file already in the player is not decoded again. The modification
-    // time catches a take recorded over the same path.
+    // Don't re-decode on every waveform click.
+    // Modification time catches a take recorded over the path.
     const auto modified = file.getLastModificationTime();
     if (path == samplePreviewPath && modified == samplePreviewModified)
     {
@@ -351,13 +333,9 @@ juce::var FilesBridge::handleSavePreset (const juce::Array<juce::var>& args)
     return juce::var (obj);
 }
 
-// Right-click "Make Default Preset": saves the node's current state as the
-// fixed-name "default" preset for its kind (or, for a plugin, that exact
-// plugin), overwriting any previous one. See
-// ProjectController::saveNodeAsPreset's forcedName path. Every later fresh
-// node of that kind is materialized from it (handleAddNode ->
-// addNodeWithDefaultPreset, or finishInstantiatePlugin for a plugin). Same
-// {ok,name,path,error} shape as handleSavePreset above.
+// Saves the node as the "default" preset, overwriting.
+// Later fresh nodes of that kind load from it.
+// Replies like handleSavePreset.
 juce::var FilesBridge::handleMakeDefaultPreset (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 1))
@@ -384,9 +362,7 @@ juce::var FilesBridge::handleListPresets (const juce::Array<juce::var>& args) co
 
     juce::Array<juce::var> result;
 
-    // Node grouping: group presets bypass nodeKindFromString entirely
-    // (deliberately no "group" case there) rather than gaining a
-    // creation-capable case just for this lookup.
+    // Group presets bypass nodeKindFromString, which refuses "group".
     if (! isPlugin && groupKey == "group")
     {
         for (const auto& entry : listGroupPresetsInGroup (presetGroupFolder (presetsRootFolder(), NodeKind::Group, {})))
@@ -485,9 +461,7 @@ juce::var FilesBridge::handleAddNodeFromPreset (const juce::Array<juce::var>& ar
                                         static_cast<float> (static_cast<double> (args[2])) };
     const auto parentGroupId = static_cast<NodeId> (static_cast<int64_t> (args[3]));
 
-    // Same delta-plus-newNodeId shape as handleAddNode (see its comment), so
-    // a preset drop skips the full getGraphState() refetch too. Bare `0` on
-    // failure, same as before.
+    // Delta plus newNodeId, like handleAddNode. Bare 0 on failure.
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
     const auto before = snapshotGraphTopology();
     const auto newId = controller.createNodeFromPreset (presetFile, position, parentGroupId, sampleRate, blockSize);
@@ -516,10 +490,7 @@ juce::var FilesBridge::handleSaveGroupPreset (const juce::Array<juce::var>& args
     return juce::var (obj);
 }
 
-// Same GraphDelta-plus-groupId shape handleCreateGroup uses (see its
-// comment). graphDeltaToVar's diff is generic in node/edge count, so an
-// N-node/M-edge group restore needs no bespoke patch-building beyond what
-// handleCreateGroup's fixed 3-node case established.
+// Same GraphDelta plus groupId shape as handleCreateGroup.
 juce::var FilesBridge::handleAddGroupFromPreset (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 4))
@@ -568,8 +539,7 @@ juce::var FilesBridge::handleStageDroppedMidi (const juce::Array<juce::var>& arg
     if (! hasArgs (args, 2))
         return juce::var (juce::String());
 
-    // A dragged-out pattern can carry any name, or none. Keep only a legal
-    // base name and force a MIDI extension.
+    // Dragged names can be anything. Force a legal MIDI name.
     auto baseName = juce::File::createLegalFileName (
         juce::File (args[0].toString()).getFileNameWithoutExtension()).trim();
     if (baseName.isEmpty())
@@ -590,8 +560,7 @@ juce::var FilesBridge::handleStageDroppedMidi (const juce::Array<juce::var>& arg
     if (! dir.createDirectory())
         return juce::var (juce::String());
 
-    // Same name twice in a row (Phoscyon reuses its export name) just
-    // overwrites: the previous drop is already parsed into a node.
+    // Overwriting is fine. The previous drop is already parsed.
     const auto file = dir.getChildFile (baseName + ".mid");
     if (! file.replaceWithData (bytes.getData(), bytes.getDataSize()))
         return juce::var (juce::String());
@@ -738,10 +707,7 @@ void FilesBridge::handleLoadSample (const juce::Array<juce::var>& args, std::fun
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
 
-    // Open on the currently loaded sample's folder, with that file
-    // preselected, rather than the OS default location. Falls back to the
-    // folder alone if the file has since moved, and to the default if the
-    // folder is gone too.
+    // Open on the loaded sample, preselected, when it exists.
     juce::File initialLocation;
     if (const auto* desc = controller.getGraphModel().getNodeDescriptor (nodeId);
         desc != nullptr && desc->samplePath.isNotEmpty()

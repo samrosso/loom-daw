@@ -1,34 +1,14 @@
-// Liveness check for the UI's tick-rate visuals. Launch Loom with
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222 first
-// (run-perf.ps1 -Verify does that).
+// Liveness check for tick-rate visuals. Needs port 9222.
+// run-perf.ps1 -Verify runs it.
+// Samples window.__loomLiveOverlay.stats() and asserts visuals keep changing.
+// Catches visuals frozen by rewiring, which benchmarks miss.
+// Also asserts zero DOM mutations under .react-flow__nodes.
 //
-// Builds a small graph with real signal, plays it, then samples the live
-// overlay's debug API (window.__loomLiveOverlay.stats(): per-slot draw counts
-// and last drawn values) every 250ms for two seconds and asserts that each
-// category of live visual keeps changing. Its job is to catch a visual that
-// froze because its data path or its slot was rewired, which a frame-rate
-// benchmark cannot see.
-//
-// Categories (slot kinds): dB meters (Meter node and Mixer strip), the Meter
-// node's own digits, the compressor GR gauge, the Filter spectrum, LFO and Curve
-// LFO playheads, the piano roll / sequencer playhead, the knob modulation dot,
-// the wire layer's levels, and, after switching the Meter node's tab, the
-// Spectrum, Scope, Goniometer, Loudness and Correlation views. The toolbar's
-// transport time and beat indicator stay DOM (outside the canvas) and are
-// checked there. One docked editor panel (the Custom Curve editor) proves the
-// DOM fallback path: its playhead is a DOM write, not an overlay slot.
-//
-// Not asserted live: Recorder, MidiRecorder and Resampler elapsed text and
-// capture waveforms, the Sampler and AudioLoop playheads and the Envelope
-// playhead. Each needs recorded audio, a loaded sample or notes, and arming a
-// recorder writes a file. They are covered by verify-renders (they mount and
-// render nothing per tick) and by the visual parity pass.
-//
-// Also checks DOM stillness: a MutationObserver over .react-flow__nodes during
-// two seconds of steady playback must see zero mutations.
+// Not asserted: recorder, Sampler, AudioLoop and Envelope visuals.
+// They need recordings, samples or notes.
 //
 // Usage: node verify-live.mjs
-// Exit code 0 when every item passes, 1 when any fails, 2 on a harness error.
+// Exit 0 pass, 1 fail, 2 harness error.
 import { setTimeout as sleep } from "node:timers/promises";
 import { open, waitForApp } from "./cdp.mjs";
 
@@ -47,12 +27,8 @@ async function main() {
   const { evaluate, call } = c;
   await waitForApp(c);
 
-  // The app launches on a blank unsaved project, which run-perf.ps1 -Verify
-  // relies on: nothing else is in the graph.
-  // oscillator > gain > filter > compressor > meter, an LFO modulating the gain's
-  // level and the filter's first continuous param (so wires and meters move and
-  // the filter knob shows a modulation dot), a Custom Curve LFO, and a sequencer
-  // feeding a piano roll for the playhead.
+  // Assumes the blank project's graph.
+  // Builds a signal chain plus modulation and playhead sources.
   const ids = {};
   const kinds = ["oscillator", "gain", "filter", "compressor", "meter", "lfo", "curveLfo", "sequencer", "pianoroll"];
   for (const [i, kind] of kinds.entries()) {
@@ -75,9 +51,7 @@ async function main() {
   const node = (id) => state.nodes.find((n) => n.id === id);
   const port = (id, dir, kind, mapped) =>
     node(id).ports.find((p) => p.direction === dir && p.kind === kind && (mapped === undefined || p.id === mapped));
-  // The blank project already has a Mixer wired into Output. Cut that edge so
-  // nothing reaches the speakers, and feed the Mixer from the meter instead:
-  // its first input strip then has a real signal to meter.
+  // Disconnect Mixer from Output for silence, then feed it.
   const mixer = state.nodes.find((n) => n.kind === "mixer");
   const mixerOutEdge = state.edges.find((e) => e.fromNode === mixer.id);
   if (mixerOutEdge) await call("disconnectEdge", mixerOutEdge.id);
@@ -93,11 +67,11 @@ async function main() {
     const edgeId = await call("connectEdge", ids.lfo, lfoOut.id, ids[kind], inPort.id);
     await call("setEdgeAmount", edgeId, 1);
   }
-  // 3 Hz so the LFO sweeps several cycles inside the sampling window.
+  // 3 Hz: several LFO cycles per sampling window.
   await call("setParam", ids.lfo, 1, 3);
   // The compressor needs a threshold low enough to work.
   await call("setParam", ids.compressor, 1, -45);
-  // Always On (OscillatorProcessor alwaysOnParamId): real audio without MIDI.
+  // Always On gives real audio without MIDI.
   await call("setParam", ids.oscillator, 16, 1);
 
   await evaluate(`location.reload()`);
@@ -109,9 +83,7 @@ async function main() {
   await sleep(1000);
   await evaluate(`document.querySelector('.react-flow__controls-fitview')?.click()`);
   await sleep(500);
-  // The fit view of this many nodes can sit below the zoom where the overlay
-  // stops drawing (LiveOverlay's STILL_BELOW_ZOOM). The slot checks need it
-  // drawing; the cutoff itself is checked at the end.
+  // Overlay stops below a zoom cutoff. Disable it here.
   await evaluate(`window.__loomLiveOverlay?.tune({ stillZoom: 0 })`);
 
   await call("play");
@@ -147,9 +119,8 @@ async function main() {
   };
   const spanSeconds = ((SAMPLES - 1) * SAMPLE_INTERVAL_MS) / 1000;
 
-  // A slot kind passes when at least one of its slots drew more than once during
-  // the window and, if it publishes a value, that value took two or more distinct
-  // readings. `needValues` is false for a visual whose debug value is constant.
+  // Pass: a slot redraws and its value changes.
+  // `needValues` false for constant debug values.
   const checkKind = (samples, kind, label, { needValues = true, minDraws = 5 } = {}) => {
     const first = samples[0].kinds[kind] ?? [];
     if (first.length === 0) return report(label, false, `no "${kind}" slot registered`);
@@ -176,8 +147,7 @@ async function main() {
   checkKind(samples, "playhead.pianoRoll", "Piano roll / sequencer playhead column");
   checkKind(samples, "knob.mod", "Knob modulation dot (filter, gain)", { minDraws: 5 });
 
-  // Partial frames clear only a slot's part, so a playhead painted outside it
-  // leaves a trail. Read the overlay's real pixels after a few pattern passes.
+  // A playhead outside its part would leave trails.
   await sleep(10000);
   const trail = await evaluate(`(() => {
     const canvas = document.querySelector('canvas.live-overlay');
@@ -202,7 +172,7 @@ async function main() {
   report("Sequencer playhead leaves no trail", trail.visible >= 2 && trail.painted <= 1, `${trail.painted} of ${trail.visible} visible columns painted`);
   report("Piano roll playhead stays inside its node", trail.outside === 0, `${trail.outside} painted samples below the node`);
 
-  // Zoomed out past the cutoff, the overlay clears and stops drawing.
+  // Past the zoom cutoff, the overlay stops drawing.
   const overlayState = () => evaluate(`(() => {
     const canvas = document.querySelector('canvas.live-overlay');
     const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -219,7 +189,7 @@ async function main() {
   report("Zoomed out: overlay clears and stops drawing", z1.lit === 0 && z1.visible === 0 && z1.frames === z0.frames, `${z1.lit} lit pixels, ${z1.visible} visible slots, ${z1.frames - z0.frames} frames in 1s`);
   await evaluate(`window.__loomLiveOverlay.tune({ stillZoom: 0 })`);
 
-  // The modulated knobs are the only ones with a value; some other knobs register no slot at all.
+  // Only modulated knobs report values. Some register no slot.
   const levels = samples.map((s) => s.levels);
   const wireCount = levels[0].length;
   let movingWires = 0;
@@ -231,8 +201,7 @@ async function main() {
   const beats = samples.map((s) => s.beat);
   report("Beat indicator (toolbar DOM)", distinct(beats) >= 3, `${distinct(beats)} distinct states`);
 
-  // Meter node views: click each tab, wait for its backend data to start flowing,
-  // then sample its slot.
+  // Click each Meter tab, wait for data, sample.
   const meterSel = `.react-flow__node[data-id="${ids.meter}"]`;
   const probeView = async (tab, kind, name, opts) => {
     await evaluate(`document.querySelector(${JSON.stringify(meterSel + ' .meter-node__view-tab[title="' + tab + '"]')})?.click()`);
@@ -256,7 +225,7 @@ async function main() {
   })`);
   report("DOM stillness: .react-flow__nodes over 2s of playback", still.count === 0, `${still.count} mutations ${still.what.join(", ")}`);
 
-  // The DOM fallback: a docked editor has no overlay, so its playhead is still a DOM write.
+  // Docked editors have no overlay: playhead is DOM.
   await evaluate(`document.querySelector(${JSON.stringify(`.react-flow__node[data-id="${ids.curveLfo}"] .curve-lfo-node__edit-button`)})?.click()`);
   await sleep(1500);
   const editorX = [];
@@ -266,9 +235,7 @@ async function main() {
   }
   report("DOM fallback: Custom Curve editor panel playhead", distinct(editorX) >= 3, `${distinct(editorX)} distinct x1 values`);
 
-  // Signal field liveness (window.__loomSignalField, tile-binned shader): while
-  // playing it keeps drawing with a non-zero binned segment count, and once
-  // stopped and the peak-held emission has decayed it stops drawing altogether.
+  // Signal field draws while playing, then stops when decayed.
   const fieldStats = () => evaluate(`window.__loomSignalField?.stats() ?? null`);
   const f0 = await fieldStats();
   await sleep(1000);

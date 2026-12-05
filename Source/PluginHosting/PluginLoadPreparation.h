@@ -12,39 +12,23 @@ namespace loom
 {
 
 /**
-    The outcome of the slow, blocking half of loading a plugin — an isolated
-    child-process scan (PluginScanner::scanIsolated) for an in-process load,
-    or a sandboxed worker-process launch+handshake (SandboxedPluginNode::
-    create) for a sandboxed one — produced by prepareLoadPlugin() below
-    before any graph/project state is touched.
-
-    Deliberately touches nothing but PluginScanner/SandboxedPluginNode,
-    neither of which knows GraphModel or ProjectState exist, so building one
-    is safe from any thread — see PluginInstantiationWorker, which runs
-    prepareLoadPlugin() on a background thread precisely so this multi-
-    second cost stops blocking MainComponent's WebView while a plugin loads.
-    ProjectController::finishLoadPluginInto()/finishInstantiatePlugin()
-    consume the result; both are message-thread-only (they touch
-    graphModel/projectState).
+    Outcome of the slow, blocking half of a plugin load.
+    Touches no graph or project state, so any thread works.
+    ProjectController's finish calls consume it on the message thread.
 */
 struct PreparedPluginLoad
 {
-    juce::String format;                               // resolved from the path; empty means unrecognized
-    juce::String error;                                 // set on failure, empty on success
-    std::unique_ptr<SandboxedPluginNode> sandboxedNode; // non-null only for a successful sandboxed load
+    juce::String format;                               // From the path. Empty means unrecognized.
+    juce::String error;                                 // Set only on failure.
+    std::unique_ptr<SandboxedPluginNode> sandboxedNode; // Only for successful sandboxed loads.
 
-    // In-process load only: the plugin type the isolated scan found, so
-    // PluginHost::loadPlugin() can skip its own findAllTypesForFile() on
-    // the message thread. Empty means "scan in-process as before".
+    // In-process only: lets loadPlugin() skip rescanning.
+    // Empty means scan in-process.
     std::optional<juce::PluginDescription> description;
 };
 
-// Runs PluginScanner::scanIsolated (in-process case) or SandboxedPluginNode::
-// create (sandboxed case) — the multi-second child-process cost. Safe to
-// call from any thread: touches no graph/project state, only `scanner`
-// (caller-owned, so a background caller can use its own instance rather
-// than sharing one with the message thread — same "one PluginScanner per
-// concurrent user" precedent PluginDirectoryScanner already set).
+// The multi-second child-process cost. Any thread.
+// Background callers pass their own scanner.
 PreparedPluginLoad prepareLoadPlugin (const juce::String& path, bool sandboxed,
                                        double sampleRate, int blockSize, PluginScanner& scanner);
 

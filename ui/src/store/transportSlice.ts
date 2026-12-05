@@ -7,11 +7,9 @@ import type { StopResult } from "@/types";
 
 export interface TransportSlice {
   tempo: number;   // M10
-  // Transport play/stop — mirrors TransportState::isPlaying(), refreshed the
-  // same way tempo is (refresh() after every play()/stop() call).
+  // Mirrors TransportState::isPlaying().
   isPlaying: boolean;
-  // The toolbar's click toggle, mirrored from the engine (Metronome.h).
-  // Per machine, written through to AppSettings by the backend.
+  // Click toggle, stored per machine.
   metronomeEnabled: boolean;
 
   setTempo: (bpm: number) => Promise<void>;
@@ -19,7 +17,7 @@ export interface TransportSlice {
   // Transport play/stop
   play: () => Promise<void>;
   stop: () => Promise<void>;
-  // Ctrl+Space: pause while playing, resume from the stop spot otherwise.
+  // Ctrl+Space: pause, or resume from the stop spot.
   togglePause: () => Promise<void>;
   fetchMetronome: () => Promise<void>;
   toggleMetronome: () => Promise<void>;
@@ -36,33 +34,26 @@ export const createTransportSlice = (set: StoreSet, get: StoreGet): TransportSli
   tempo: 120,
   isPlaying: false,  // matches TransportState's own default
   metronomeEnabled: false,   // AppSettings' default
-  // syncState(), not refresh(): tempo is one of syncState's own scalars (and
-  // it reads back the backend's 20..300 clamp), and no node descriptor
-  // carries anything tempo-derived.
+  // syncState() suffices: it reads back the clamped tempo.
   setTempo: async (bpm) => {
     await bridge.setTempo(bpm);
     await get().syncState();
   },
 
-  // syncState(), not refresh(): play() changes no node descriptor, and a
-  // full getGraphState() refetch on a large graph froze the UI for as long
-  // as the walk took, on every Play click.
+  // syncState(): a full refetch froze large graphs.
   play: async () => {
     set({ isPlaying: true });
     await bridge.play();
     await get().syncState();
   },
 
-  // No full refresh(): stop() reports a NodePatch over the nodes it edited
-  // (a MidiRecorder take, a Resampler section). An automation or switch
-  // take only touches the arrangement, refetched whenever a take landed.
+  // stop() patches edited nodes. Takes also refetch arrangement.
   stop: async () => {
     set({ isPlaying: false });
     await applyStopResult(await bridge.stop(), set, get);
   },
 
-  // Same bookkeeping as play() and stop(): pause is a Stop that keeps
-  // the play head, resume a Play from the spot the last Stop left.
+  // Pause keeps the play head.
   togglePause: async () => {
     if (get().isPlaying) {
       set({ isPlaying: false });
@@ -78,8 +69,7 @@ export const createTransportSlice = (set: StoreSet, get: StoreGet): TransportSli
     set({ metronomeEnabled: await bridge.getMetronomeEnabled() });
   },
 
-  // Optimistic, then the backend's answer wins. No refresh: nothing in the
-  // graph or the project changes.
+  // Optimistic, then the backend wins.
   toggleMetronome: async () => {
     const next = !get().metronomeEnabled;
     set({ metronomeEnabled: next });

@@ -1,20 +1,13 @@
 /**
- * The one record-arm control every recording surface shares: Mixer's
- * per-channel button (icon only), Recorder, MidiRecorder and Resampler
- * (dot + label). Before this existed each node drew its own arm button with
- * its own shape, dot treatment and animation, so the four ways to record
- * looked like four different features. Purely presentational: callers own
- * the param writes and pass the resolved state in.
+ * The one record-arm control for every recording surface.
+ * Presentational: callers own param writes and state.
  *
- * States, identical everywhere:
- *   idle      - neutral chip, grey dot
- *   armed     - tinted chip, solid dot
- *   waiting   - outlined chip, hollow dot (Ctrl+click armed, next bar line)
- *   recording - solid chip, no pulse (the user prefers static over a pulse)
+ *   idle: neutral chip, grey dot.
+ *   armed: tinted chip, solid dot.
+ *   waiting: outlined chip, hollow dot, until next bar.
+ *   recording: solid chip, never pulses.
  *
- * `accent` picks the color family. Red is recording; Resampler keeps its
- * own amber so a feedback-safe capture still reads as its own workflow.
- * Styles: ui/src/styles/primitives.css's "RecordArmButton.tsx" section.
+ * Recording is red. Resampler keeps amber.
  */
 import type { MouseEvent, ReactNode } from "react";
 
@@ -40,7 +33,7 @@ export function RecordArmButton({
   title: string;
   ariaLabel?: string;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
-  /** The label. Omit for the icon-only form (Mixer channel rows). */
+  /** Omit for icon only. */
   children?: ReactNode;
 }) {
   const classes = [

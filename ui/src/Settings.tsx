@@ -1,18 +1,7 @@
 /**
- * App-level Settings panel — §8, M10 polish, reorganized into tabs in a
- * later pass. Six tabs, each fetching its own data when first opened:
- * General (default new-project tempo + autosave — a later addition), Visual
- * (page zoom, canvas grid, minimap, Signal Field, wire visualizer
- * intensity: everything about how the UI looks rather than what it does),
- * Audio (output/input device, sample rate, buffer size), MIDI (input device selection, M-MIDI.2 — one active
- * device; mapping UI itself lives in the bottom MIDI panel, M-MIDI.7. A
- * mid-session unplug is shown here as a "Reconnecting…" note rather than a
- * bare "None" — M-MIDI.11 auto-reopens the same device the instant it's
- * plugged back in, no re-selection needed), Sync (Ableton Link or an
- * external MIDI clock leading the tempo, sync/SyncTab.tsx), Plugins (scan folders), and
- * Samples (browse folders). All machine-level (AppSettings), not part of
- * any one project, except General's time signature, which edits the open
- * project's arrangement.
+ * App-level Settings dialog, one tab per area.
+ * Each tab fetches its data when first opened.
+ * Machine-level, except General's time signature.
  */
 import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -83,11 +72,8 @@ const NUMERATOR_OPTIONS = Array.from({ length: ARRANGEMENT_LIMITS.maxNumerator }
 
 const DENOMINATOR_OPTIONS = ARRANGEMENT_LIMITS.denominators.map((d) => ({ value: d as number, label: `${d}` }));
 
-// Bar 1's time signature, moved here from the toolbar. Unlike every other
-// setting in this dialog it belongs to the open project: an arrangement
-// edit, so it saves with the project and undoes like one. Later changes
-// live on the Arrangement panel's time signature row, shown or hidden by
-// the checkbox below (the toolbar field's old right-click item).
+// Bar 1's time signature belongs to the project.
+// It saves and undoes as an arrangement edit.
 function TimeSignatureSetting() {
   const arrangement = useGraphStore((s) => s.arrangement);
   const commitArrangement = useGraphStore((s) => s.commitArrangement);
@@ -271,8 +257,7 @@ function GeneralTab() {
   );
 }
 
-// A value off the Chromium ladder (clamped server-side, say) still shows,
-// as its own entry.
+// Off-ladder values still show as their own entry.
 function pageZoomOptions(current: number) {
   const steps = PAGE_ZOOM_STEPS.some((z) => Math.abs(z - current) < 1e-3)
     ? PAGE_ZOOM_STEPS
@@ -287,6 +272,7 @@ function VisualTab() {
   const setVisualSettings = useGraphStore((s) => s.setVisualSettings);
   const fetchVisualSettings = useGraphStore((s) => s.fetchVisualSettings);
   const signalFieldEnabled = useGraphStore((s) => s.signalFieldEnabled);
+  const stillWhenZoomedOut = useGraphStore((s) => s.stillWhenZoomedOut);
   const meterIntensity = useGraphStore((s) => s.meterIntensity);
   const setMeterIntensity = useGraphStore((s) => s.setMeterIntensity);
   const accentHue = useGraphStore((s) => s.accentHue);
@@ -378,6 +364,17 @@ function VisualTab() {
         <p className="settings-dialog__hint">
           The animated glow behind the canvas that reacts to cable activity. Turn this off on a lower-end GPU, or if
           you'd rather have a plain background. The wires' own glow is unaffected either way.
+        </p>
+      </div>
+
+      <div className="settings-dialog__divider-block">
+        <label className="settings-dialog__field-label">
+          <span>Pause node animations when zoomed out</span>
+          <Switch checked={stillWhenZoomedOut} onChange={(v) => void setVisualSettings({ stillWhenZoomedOut: v })} />
+        </label>
+        <p className="settings-dialog__hint">
+          Meters, scopes and other live node visuals stop drawing when the canvas is zoomed far out. Keeps big
+          projects smooth. Turn off to keep them moving at every zoom.
         </p>
       </div>
 

@@ -10,65 +10,17 @@
 namespace loom
 {
 
-/** Stereo in -> stereo out delay backing NodeKind::Delay, modeled on
-    Ableton Live's own "Delay" device (Sync/Time, Stereo Link, per-channel
-    Offset, Feedback, an in-feedback-loop band-pass Filter, Ping Pong,
-    Freeze, Mix). Not to be confused with NodeKind::FeedbackDelay
-    (FeedbackDelayProcessor.h) - a completely different, bare one-block-
-    latency utility meant to sit inside a graph-level feedback *cycle*
-    (hence its Tap/Capture split, since AudioProcessorGraph can't render a
-    real cycle). This node's feedback is entirely internal to processBlock -
-    no graph-level cycle, no Tap/Capture split needed - so it's a single
-    ordinary juce::AudioProcessor, the same shape as FilterProcessor/
-    CompressorProcessor/ReverbProcessor.
+/** Stereo delay modeled on Ableton's, NodeKind::Delay.
+    Unrelated to FeedbackDelay, which closes graph cycles.
 
-    Built on juce::dsp::DelayLine<float, Linear> - already used in this same
-    role by ReverbProcessor's own pre-delay line - but as two independent
-    single-channel instances (delayLine[0]/delayLine[1]) rather than one
-    shared stereo instance the way ReverbProcessor's pre-delay is: a real
-    DelayLine's setDelay() is a single scalar shared by every channel inside
-    that instance (only its read/write positions are per-channel), so
-    Link-off's independent L/R times need genuinely separate instances, not
-    one instance driven with two different "channel" indices.
+    Two mono DelayLines: setDelay() is shared per instance.
+    Time changes ramp, giving a repitch glide.
 
-    Each channel's read position is a SmoothedValue-ramped target rather
-    than a hard setDelay() jump - see DelayLine::setDelay's own doc comment,
-    which explicitly warns it jumps instantly unless the caller smooths it
-    themselves. Ramping the read position this way produces a "repitch"/
-    tape-glide style pitch-bend during a time change - deliberate: this is
-    the only real-time-safe option available, and the most common default a
-    musical delay actually wants. Ableton's own Repitch/Fade/Jump smoothing-
-    mode selector is not exposed; every time change behaves like Repitch.
-
-    DESIGN NOTE, scope: the Modulation section Ableton's own Delay device
-    has (a full LFO - multiple waveforms, a Rate-mode select, a Morph knob,
-    independent modulation amounts for time and filter frequency) is
-    deliberately not implemented here at all - a scope decision confirmed
-    with the user before implementing, to avoid roughly doubling this node's
-    param count/complexity for a section most people rarely touch. Every
-    other section of the real device (Sync/Time/Link/Offset, Feedback,
-    Filter, Ping Pong, Freeze, Mix) is implemented.
-
-    DESIGN NOTE, Ping Pong: input is summed to mono and enters the Left
-    delay line only; the Right line receives nothing but Left's own
-    (optionally filtered) feedback, and Left's line in turn receives Right's
-    feedback - the standard ping-pong topology, producing a true alternating
-    L/R/L/R bounce rather than two independently cross-faded channels.
-    Freeze overrides both Ping Pong and ordinary stereo feedback: each
-    channel simply feeds its own (optionally filtered) read back into itself
-    undamped, with no new input mixed in at all, for as long as Freeze stays
-    on - "endlessly cycle the audio in the device's buffer," per Ableton's
-    own manual wording.
-
-    DESIGN NOTE, Sync divisions: the Division param reuses LfoProcessor.cpp's
-    own beatsPerDivision table verbatim (same 10 values/order), plus a
-    separate 3-way Straight/Dotted/Triplet Mod param that multiplies the
-    resolved beat length, rather than one combined dropdown - reusing an
-    already-battle-tested table rather than inventing new combined
-    ordering. Whatever Sync/Division/Mod/Offset resolve to is always
-    clamped to the same [1, maxDelayMs] range Free-mode Time itself uses, so
-    a slow tempo + a large division + Dotted can never demand a delay time
-    longer than this node actually allocates a buffer for. */
+    DESIGN NOTE: no Modulation section, agreed with user.
+    DESIGN NOTE: Ping Pong feeds mono input to Left.
+    Freeze overrides it, looping each channel.
+    DESIGN NOTE: Division reuses Lfo's table plus Mod.
+    Times clamp to [1, maxDelayMs]. */
 class DelayProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -90,9 +42,7 @@ public:
     static constexpr uint32_t freezeParamId = 16;
     static constexpr uint32_t dryWetParamId = 17;
 
-    // Declaration order matches ProjectController::buildDescriptor's Mod
-    // param range (0..2) and ui/src/nodes/DeviceNode.tsx's
-    // STEPPED_OPTION_LABELS["delay"]["L Mod"/"R Mod"] lists exactly.
+    // Order matches buildDescriptor and DeviceNode.tsx labels.
     enum class NoteMod { Straight = 0, Dotted = 1, Triplet = 2 };
 
     static constexpr float maxDelayMs = 5000.0f;
@@ -122,18 +72,12 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
-    // Resolves one channel's Sync/Time/Division/Mod/Offset params into a
-    // final delay time in ms, clamped to [1, maxDelayMs]. A free function of
-    // its inputs (no member access) purely for testability/clarity - both
-    // channels call it with their own param set.
+    // One channel's delay in ms, clamped.
     static float resolveDelayMs (bool synced, float freeMs, int division, int noteMod, float offsetMs, double bpm) noexcept;
 
     void pushParameters();
 
-    // Default-constructed (no initial capacity) - prepareToPlay's
-    // setMaximumDelayInSamples() call sizes both properly before any real
-    // use; MSVC rejects a `{ { 1 }, { 1 } }` array-member initializer here
-    // as copy-list-initialization through DelayLine's explicit constructor.
+    // MSVC rejects a braced array initializer here.
     juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> delayLine[2];
     juce::dsp::IIR::Filter<float> feedbackFilter[2];
 
@@ -158,9 +102,9 @@ private:
     std::atomic<float> dryWet { 0.35f };
 
     double currentSampleRate = 44100.0;
-    float appliedFilterFreqHz = -1.0f;   // audio-thread only - forces a (re-)apply on the first block
+    float appliedFilterFreqHz = -1.0f;   // audio thread; -1 forces apply
     float appliedFilterWidth = -1.0f;
-    bool filterWasOn = false;            // audio-thread only - resets the filter state on enable
+    bool filterWasOn = false;            // audio only. Resets on enable.
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DelayProcessor)
 };

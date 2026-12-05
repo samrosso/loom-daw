@@ -1,20 +1,9 @@
 /**
- * Per-node running state for the Meter node, kept outside its views.
- *
- * Each view used to own its running state: the Level view's max-peak latch,
- * clip baseline and peak holds, the Loudness history, the Spectrogram bitmap,
- * the Correlation hold. A tab switch unmounts the view, so all of it was lost:
- * max reset, clip read 0 on return, histories started empty.
- *
- * Now one session per Meter node owns that state. MeterNode retains it while
- * mounted (useMeterSession) and the session steps itself on every
- * meterNodeState push, whichever view is showing. Views only read and draw.
- * The session is dropped when the last MeterNode for its id unmounts and the
- * node is gone from the graph, so a node hidden inside a collapsed group keeps
- * its session.
- *
- * Nothing here is persisted. Latches and histories are session-only, like the
- * backend's own clip counter.
+ * Per-node Meter state, kept outside its views.
+ * Tab switches unmount views, which would lose latches.
+ * One session per node steps on every push.
+ * Dropped only once unmounted and removed from graph.
+ * Collapsed groups therefore keep it. Nothing persists.
  */
 import { useLayoutEffect } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -28,18 +17,14 @@ import {
   type LevelSource,
 } from "@/nodes/meterShared";
 
-// Loudness history: 240 buckets of 500ms, two minutes. A bucket holds the
-// latest short-term reading inside it (short-term is already a 3s window, so
-// nothing is lost by sampling it). A bucket with no push in it holds NaN and
-// draws as a gap: the node was off screen (no pushes, see setLiveVisibility)
-// or nothing changed.
+// 240 buckets of 500ms: two minutes of short-term.
+// Buckets without a push hold NaN, drawn as gaps.
 export const LOUDNESS_BUCKET_MS = 500;
 export const LOUDNESS_BUCKETS = 240;
 
 export interface LoudnessHistory {
   values: Float32Array;
-  // Ring index of the newest bucket, and that bucket's absolute number
-  // (time / LOUDNESS_BUCKET_MS). -1 before the first reading.
+  // Newest ring index and absolute bucket number. -1 when empty.
   head: number;
   bucket: number;
 }
@@ -76,16 +61,12 @@ export function pushLoudness(h: LoudnessHistory, nowMs: number, lufs: number): v
   h.bucket = b;
 }
 
-/** Bucket `i` counted from the oldest (0) to the newest (LOUDNESS_BUCKETS - 1). */
+/** Bucket `i`, counted from the oldest. */
 export function loudnessAt(h: LoudnessHistory, i: number): number {
   return h.values[(h.head + 1 + i) % LOUDNESS_BUCKETS];
 }
 
-/**
- * Correlation hold. Tracks the LOWEST recent reading, not the loudest: for
- * correlation a drop toward -1 is what an engineer watches for (a phase or
- * polarity problem). Snaps to a new minimum, holds, then relaxes back up.
- */
+/** Holds the LOWEST correlation: drops reveal phase problems. */
 export function createCorrelationHold(holdMs = 1500, relaxPerSec = 0.3): (value: number) => number {
   let held = Number.NaN;
   let heldAt = performance.now();
@@ -111,10 +92,8 @@ export function createCorrelationHold(holdMs = 1500, relaxPerSec = 0.3): (value:
   };
 }
 
-// Spectrogram colour ramp, band value 0..1 to rgb, built from the theme's
-// tokens: the sunken ground, the user accent from dark to mid, amber, then
-// near-white at the top. A 256-entry table, rebuilt only when the accent
-// changes (tokenColor's cache is cleared on a theme or accent change).
+// Spectrogram color ramp from theme tokens.
+// The table rebuilds only when the accent changes.
 const RAMP_STOPS: [number, string][] = [
   [0, "neutral-950"],
   [0.3, "accent-900"],
@@ -148,8 +127,7 @@ function spectrogramRamp(): Uint8ClampedArray {
   return ramp;
 }
 
-// Size of the off-screen spectrogram bitmap before any view has asked for
-// one. A view resizes it to its own pixel size (resizeSpectrogram).
+// Bitmap size until a view resizes it.
 const SPECTROGRAM_DEFAULT_W = 256;
 const SPECTROGRAM_DEFAULT_H = 128;
 
@@ -160,10 +138,9 @@ export interface MeterSession {
   loudness: LoudnessHistory;
   correlationHold: (value: number) => number;
   correlationHeld: number;
-  // Off-screen scrolling bitmap, one column per bands push. Created on the
-  // first bands push. The Spectrogram view copies it to its own canvas.
+  // Off-screen scrolling bitmap, created on first push.
   spectrogram: HTMLCanvasElement | null;
-  // Bumped on each new spectrogram column, so a view knows to copy.
+  // Bumped per new column, signalling views to copy.
   spectrogramColumns: number;
   // The reusable 1px column image.
   column: ImageData | null;
@@ -209,8 +186,7 @@ function paintSpectrogramColumn(s: MeterSession, bands: readonly number[]): void
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const { width, height } = canvas;
-  // Scroll left one pixel, then write the new column on the right as one
-  // 1px-wide image. Low frequency (band 0) at the bottom.
+  // Scroll left 1px. Band 0 goes at the bottom.
   ctx.drawImage(canvas, 1, 0, width - 1, height, 0, 0, width - 1, height);
   if (s.column === null || s.column.height !== height) s.column = ctx.createImageData(1, height);
   const px = s.column.data;
@@ -229,10 +205,7 @@ function paintSpectrogramColumn(s: MeterSession, bands: readonly number[]): void
   s.spectrogramColumns++;
 }
 
-/**
- * Matches the off-screen bitmap to a view's pixel size. The old history is
- * scaled into the new size rather than dropped, so a resize keeps it.
- */
+/** Resizes the bitmap, scaling history rather than dropping it. */
 export function resizeSpectrogram(s: MeterSession, width: number, height: number): void {
   const w = Math.max(2, Math.round(width));
   const h = Math.max(2, Math.round(height));
@@ -256,10 +229,8 @@ export function stepMeterSession(s: MeterSession): void {
 }
 
 /**
- * Keeps the node's session stepping until the returned release is called.
- * Reference counted, so a double mount (StrictMode, a remount during a group
- * toggle) never double-subscribes. The last release drops the session only if
- * the node is gone from the graph.
+ * Ref-counted, so double mounts never double-subscribe.
+ * The last release drops only removed nodes.
  */
 export function retainMeterSession(nodeId: number): () => void {
   const s = getMeterSession(nodeId);

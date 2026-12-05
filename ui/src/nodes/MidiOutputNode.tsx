@@ -1,20 +1,9 @@
 /**
- * The MIDI Output node: a hardware MIDI destination. One MIDI In, no
- * outputs. Everything arriving on MIDI In goes to the juce::MidiOutput
- * device picked here. See Source/Nodes/MidiOutputProcessor.h.
- *
- * The device list is midiDeviceOptions.outputDevices, the same catalogue
- * Piano Input reads its inputs from, kept live across hot-plug by the
- * store's onMidiDeviceUpdate subscription. The node's own choice is
- * data.midiOutputDeviceId, persisted per node.
- *
- * Channel, Clock and Panic on Stop are ordinary stepped params, so the
- * shared ParamKnob draws a select and two switches. Offset is a plain knob
- * in ms, a trim on top of the automatic latency compensation. Param ids are
- * MidiOutputProcessor.h's, hand-synced (AGENTS.md gotcha 8).
- *
- * Opening a device can take most of a second, so it runs in the background
- * and the picker shows "Opening…" until the call resolves.
+ * MIDI Output node: a hardware destination.
+ * Device list is shared with Piano Input.
+ * Offset trims on top of latency compensation.
+ * Opening a device can take most of a second.
+ * Param ids are hand-synced with MidiOutputProcessor.h.
  */
 import { memo, useEffect, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
@@ -53,7 +42,7 @@ function MidiOutputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   async function changeDevice(identifier: string) {
     setOpening(identifier === "" ? null : identifier);
     const result = await setMidiOutputDevice(nodeId, identifier);
-    // A newer pick owns the outcome, and its own call clears `opening`.
+    // A newer pick owns the outcome and `opening`.
     if (result.superseded) return;
     setOpening(null);
     setDeviceError(result.ok ? null : (result.error ?? "Failed to open device"));

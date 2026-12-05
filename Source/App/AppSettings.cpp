@@ -8,11 +8,11 @@ namespace
 {
     constexpr const char* pluginFolderTag = "PLUGIN_FOLDER";
     constexpr const char* fileFolderTag = "FILE_FOLDER";
-    // What this list was written as back when it only held sample folders.
-    // Read, never written: the next save moves a file over to the new tag.
+    // Legacy tag: read, never written.
     constexpr const char* legacySampleFolderTag = "SAMPLE_FOLDER";
     constexpr const char* favoritePluginTag = "FAVORITE_PLUGIN";
     constexpr const char* favoriteSampleTag = "FAVORITE_SAMPLE";
+    constexpr const char* recentProjectTag = "RECENT_PROJECT";
     constexpr const char* pathAttribute = "path";
     constexpr const char* idAttribute = "id";
     constexpr const char* meterIntensityAttribute = "meterIntensity";
@@ -39,6 +39,7 @@ namespace
     constexpr const char* canvasGridVisibleAttribute = "canvasGridVisible";
     constexpr const char* minimapVisibleAttribute = "minimapVisible";
     constexpr const char* signalFieldEnabledAttribute = "signalFieldEnabled";
+    constexpr const char* stillWhenZoomedOutAttribute = "stillWhenZoomedOut";
     constexpr const char* accentHueAttribute = "accentHue";
     constexpr const char* metronomeEnabledAttribute = "metronomeEnabled";
     constexpr const char* powerSchemeToRestoreAttribute = "powerSchemeToRestore";
@@ -90,11 +91,12 @@ void AppSettings::load()
     for (auto* child : xml->getChildWithTagNameIterator (favoriteSampleTag))
         favoriteFilePaths.add (child->getStringAttribute (pathAttribute));
 
-    // Missing attribute (a settings file written before this existed) falls
-    // back to the same 1.0 default the in-class initializer gives a fresh
-    // AppSettings, via getDoubleAttribute's default parameter.
-    // Clamped the way each setter clamps: a hand-edited file holding, say,
-    // an autosave interval of 0 would otherwise autosave on every tick.
+    for (auto* child : xml->getChildWithTagNameIterator (recentProjectTag))
+        if (recentProjectPaths.size() < maxRecentProjects)
+            recentProjectPaths.add (child->getStringAttribute (pathAttribute));
+
+    // Missing attributes take the in-class default.
+    // Clamp like the setters; files may be hand-edited.
     meterIntensity = juce::jlimit (0.0f, 2.0f, static_cast<float> (xml->getDoubleAttribute (meterIntensityAttribute, 1.0)));
 
     audioDeviceType = xml->getStringAttribute (audioDeviceTypeAttribute);
@@ -103,8 +105,7 @@ void AppSettings::load()
     audioSampleRate = xml->getDoubleAttribute (audioSampleRateAttribute, 0.0);
     audioBufferSize = xml->getIntAttribute (audioBufferSizeAttribute, 0);
 
-    // Default 128, not 0: a settings file written before this attribute
-    // existed should load the real default sub-block, not "off".
+    // Missing means 128, not 0, i.e. off.
     modulationBlockSize = xml->getIntAttribute (modulationBlockSizeAttribute, 128);
     modulationBlockSize = modulationBlockSize <= 0 ? 0 : juce::jlimit (32, 4096, modulationBlockSize);
     audioThreadCount = juce::jlimit (0, maxAudioThreadCount(), xml->getIntAttribute (audioThreadCountAttribute, 0));
@@ -134,6 +135,7 @@ void AppSettings::load()
     canvasGridVisible = xml->getBoolAttribute (canvasGridVisibleAttribute, true);
     minimapVisible = xml->getBoolAttribute (minimapVisibleAttribute, true);
     signalFieldEnabled = xml->getBoolAttribute (signalFieldEnabledAttribute, true);
+    stillWhenZoomedOut = xml->getBoolAttribute (stillWhenZoomedOutAttribute, true);
     accentHue = wrapAccentHue (xml->getDoubleAttribute (accentHueAttribute, defaultAccentHue));
     metronomeEnabled = xml->getBoolAttribute (metronomeEnabledAttribute, false);
 }
@@ -163,6 +165,12 @@ void AppSettings::save() const
     for (const auto& path : favoriteFilePaths)
     {
         auto* child = root.createNewChildElement (favoriteSampleTag);
+        child->setAttribute (pathAttribute, path);
+    }
+
+    for (const auto& path : recentProjectPaths)
+    {
+        auto* child = root.createNewChildElement (recentProjectTag);
         child->setAttribute (pathAttribute, path);
     }
 
@@ -201,6 +209,7 @@ void AppSettings::save() const
     root.setAttribute (canvasGridVisibleAttribute, canvasGridVisible);
     root.setAttribute (minimapVisibleAttribute, minimapVisible);
     root.setAttribute (signalFieldEnabledAttribute, signalFieldEnabled);
+    root.setAttribute (stillWhenZoomedOutAttribute, stillWhenZoomedOut);
     root.setAttribute (accentHueAttribute, accentHue);
     root.setAttribute (metronomeEnabledAttribute, metronomeEnabled);
 
@@ -258,6 +267,12 @@ void AppSettings::setSignalFieldEnabled (bool value)
     save();
 }
 
+void AppSettings::setStillWhenZoomedOut (bool value)
+{
+    stillWhenZoomedOut = value;
+    save();
+}
+
 double AppSettings::wrapAccentHue (double value) noexcept
 {
     if (! std::isfinite (value))
@@ -295,6 +310,21 @@ void AppSettings::setFileFavorite (const juce::String& path, bool favorite)
     else
         favoriteFilePaths.removeString (path);
 
+    save();
+}
+
+void AppSettings::addRecentProject (const juce::String& path)
+{
+    // Windows paths are case-insensitive.
+    recentProjectPaths.removeString (path, true);
+    recentProjectPaths.insert (0, path);
+    recentProjectPaths.removeRange (maxRecentProjects, recentProjectPaths.size());
+    save();
+}
+
+void AppSettings::clearRecentProjects()
+{
+    recentProjectPaths.clear();
     save();
 }
 
@@ -348,8 +378,7 @@ int AppSettings::resolveAudioThreadCount (int setting) noexcept
 
 void AppSettings::setModulationBlockSize (int value)
 {
-    // 0 passes through untouched (means "off"); every other value is
-    // clamped to a sane sub-block range. §2.3: clamp, don't reject.
+    // 0 means off; other values are clamped.
     modulationBlockSize = value <= 0 ? 0 : juce::jlimit (32, 4096, value);
     save();
 }

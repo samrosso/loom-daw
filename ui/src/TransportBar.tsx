@@ -1,18 +1,6 @@
 /**
- * Toolbar-level transport cluster — Play/Stop, the elapsed-time readout, the
- * BPM field, and the snap-to-grid magnet toggle. The time signature moved
- * to Settings > General. Play/Stop and BPM used to
- * live in Canvas.tsx's own top-right React Flow `Panel`; moved into the
- * app's header (App.tsx) so transport control isn't tied to the canvas
- * being on screen at a particular scroll/zoom/group scope, the same
- * reasoning that already pulled Save/Open/Undo/Redo/Settings/Shortcuts into
- * the header (MenuBar.tsx) and BeatIndicator.tsx before this.
- *
- * SnapToGridButton is its own exported component/box rather than sharing
- * TransportControls' — the two used to be fused into one bordered group
- * purely because they happened to sit in the same canvas corner, despite
- * one being a transport action and the other an unrelated canvas
- * node-placement preference.
+ * Toolbar transport: Play/Stop, time, BPM and snap.
+ * In the header, so it doesn't depend on the canvas.
  */
 import { memo, useRef, type ReactElement } from "react";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
@@ -25,11 +13,8 @@ import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { setTempoLaneShown } from "@/arrangement/arrangementMath";
 import { useSyncStore } from "@/sync/syncStore";
 
-// The BPM field's right-click menu: shows or hides the tempo lane in the
-// Arrangement panel, the same item a knob's menu carries (Knob.tsx). The
-// lane is hidden until added here. Removing it deletes its points. An
-// arrangement edit, so it undoes like one. The time signature row's toggle
-// lives in Settings > General, next to the time signature itself.
+// BPM right-click menu toggling the tempo lane.
+// Removing the lane deletes its points. Undoable.
 function ArrangementRowMenu({ shown, onToggle, children }: { shown: boolean; onToggle: () => void; children: ReactElement }) {
   return (
     <RadixContextMenu.Root>
@@ -45,17 +30,14 @@ function ArrangementRowMenu({ shown, onToggle, children }: { shown: boolean; onT
   );
 }
 
-// Drags like a knob, or click to type (DragNumberInput). Tempo isn't an
-// undo step, so each drag step goes straight to the backend: the change is
-// heard while dragging.
+// Tempo isn't undoable: every drag step goes to the backend.
 export function TempoField() {
   const tempo = useGraphStore((s) => s.tempo);
   const setTempo = useGraphStore((s) => s.setTempo);
   const arrangement = useGraphStore((s) => s.arrangement);
   const commitArrangement = useGraphStore((s) => s.commitArrangement);
-  // Settings > Sync: while Link or a MIDI clock leads, the field shows its
-  // tempo. A MIDI clock can't be told a tempo, so the field locks then.
-  // A change under Link sets the project tempo and proposes it to the session.
+  // While Link or MIDI clock leads, shows their tempo.
+  // MIDI clock locks the field. Link accepts proposals.
   const syncSource = useSyncStore((s) => s.state?.source ?? "internal");
   const syncTempo = useSyncStore((s) => s.state?.tempo ?? 0);
   const shown = syncSource !== "internal" && syncTempo > 0 ? syncTempo : tempo;
@@ -93,10 +75,7 @@ export function TempoField() {
   );
 }
 
-// SVG, not the ▶/■ text glyphs: those take their size from the font, so the
-// two never matched each other or the Record dot. Sized by eye against the
-// 10px dot (layout.css): a triangle needs more height and a square less for
-// all three to read as equal.
+// SVG, as text glyphs never matched in size.
 function PlayIcon() {
   return (
     <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden className="toolbar-icon-button__svg">
@@ -113,14 +92,8 @@ function StopIcon() {
   );
 }
 
-// Transport play/stop — a two-button transport (not play/pause): Stop always
-// resets the position to the top, same semantics as TransportState::stop().
-// The currently-active button is highlighted rather than disabled, since
-// both play() and stop() are idempotent no-ops when already in that state.
-//
-// Automation record: the Record button after Stop, in the same box. Armed
-// while stopped, recording while playing; knob moves and Clips picks are
-// written into the arrangement (the removed spec 2026-11-07-automation-record-design (git history)). Static like every record control.
+// Stop always rewinds. Active buttons highlight, not disable.
+// Record writes knob moves and Clips picks into the arrangement.
 export function TransportControls() {
   const isPlaying = useGraphStore((s) => s.isPlaying);
   const play = useGraphStore((s) => s.play);
@@ -158,8 +131,7 @@ export function TransportControls() {
   );
 }
 
-// Click toggle, a bare button: SnapToGridButton's box holds it, beside the
-// magnet, so the transport box keeps only Play/Stop/Record.
+// Lives in SnapToGridButton's box.
 function MetronomeButton() {
   const metronomeEnabled = useGraphStore((s) => s.metronomeEnabled);
   const toggleMetronome = useGraphStore((s) => s.toggleMetronome);
@@ -178,9 +150,7 @@ function MetronomeButton() {
   );
 }
 
-// Click toggle: a tapered metronome body with its pendulum swung right.
-// Engine side is Metronome.h: a click on every beat while playing, mixed
-// into the device output only, never into an export.
+// Metronome glyph. Clicks never reach an export.
 function MetronomeIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" className="toolbar-icon-button__svg">
@@ -191,10 +161,7 @@ function MetronomeIcon() {
   );
 }
 
-// mm:ss.ms — sub-second precision, matching "precise" over a coarser
-// mm:ss/hh:mm:ss readout. Clamped at 0 defensively (elapsedSeconds should
-// never go negative, but this is a display path, not a safety-critical one,
-// so it's a cheap guard rather than an assertion).
+// mm:ss.ms, clamped at 0.
 function formatElapsed(totalSeconds: number): string {
   const clamped = Math.max(0, totalSeconds);
   const minutes = Math.floor(clamped / 60);
@@ -205,24 +172,17 @@ function formatElapsed(totalSeconds: number): string {
 
 const ELAPSED_MIN_STEP_SECONDS = 0.1;
 
-// Real elapsed time since the transport last started from zero (launch, or
-// the most recent Stop) — the mm:ss.ms counterpart to BeatIndicator.tsx's
-// bars/beats readout, sourced from the same ~30Hz transport-position push
-// but reading its timeInSeconds field instead of ppqPosition (see
-// types.ts's TransportPositionEvent doc comment for why that field, not a
-// ppqPosition/tempo division, is what stays exactly correct across a live
-// tempo change mid-playback). Isolated in its own memoized component,
-// drawn imperatively from the live `elapsedSeconds` key, so the 30Hz tick
-// renders nothing — same approach BeatIndicator takes.
+// Elapsed time since start, from timeInSeconds.
+// That field stays exact across tempo changes.
+// Drawn imperatively, so 30Hz ticks render nothing.
 function ElapsedTimeFieldImpl() {
   const ref = useRef<HTMLDivElement>(null);
   const shownSeconds = useRef(Number.NEGATIVE_INFINITY);
 
   useLiveFrame([{ channel: "transport", key: "elapsedSeconds" }], () => {
     const seconds = liveStore.get("transport", "elapsedSeconds") ?? 0;
-    // Each text change costs a layout, and milliseconds are unreadable at 30Hz
-    // anyway. Forward steps smaller than this are skipped, while a Stop's jump
-    // back to zero always goes through at once.
+    // Skip tiny forward steps, saving layout.
+    // A reset to zero always shows.
     const step = seconds - shownSeconds.current;
     if (step >= 0 && step < ELAPSED_MIN_STEP_SECONDS) return;
     shownSeconds.current = seconds;
@@ -241,9 +201,7 @@ function ElapsedTimeFieldImpl() {
 
 export const ElapsedTimeField = memo(ElapsedTimeFieldImpl);
 
-// Snap-to-grid toggle, its own bordered box — see this file's own top
-// comment for why it's no longer fused into TransportControls above. The
-// metronome toggle shares the box, sitting left of the magnet.
+// Snap toggle, with the metronome in the same box.
 export function SnapToGridButton() {
   const snapToGridEnabled = useGraphStore((s) => s.snapToGridEnabled);
   const toggleSnapToGrid = useGraphStore((s) => s.toggleSnapToGrid);
@@ -255,8 +213,7 @@ export function SnapToGridButton() {
       <button
         type="button"
         onClick={(e) => {
-          // Ctrl/Cmd+click: one-shot "snap every node at this group level
-          // to the grid now" instead of toggling the live-snap flag.
+          // Ctrl+click snaps all nodes once.
           if (e.ctrlKey || e.metaKey) void snapAllToGrid();
           else toggleSnapToGrid();
         }}
@@ -270,9 +227,7 @@ export function SnapToGridButton() {
   );
 }
 
-// Horseshoe magnet, outlined in currentColor with filled pole tips. Same
-// thin-stroke, currentColor idiom as App.tsx's window-control glyphs, so it
-// follows the button's own --on/--default color states.
+// Horseshoe magnet in currentColor.
 function MagnetIcon() {
   return (
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" className="toolbar-icon-button__svg">
@@ -288,20 +243,9 @@ function MagnetIcon() {
   );
 }
 
-// M-MIDI.7: toggles the bottom MIDI mapping panel (MidiPanel.tsx), a text
-// label rather than a glyph since no single-character MIDI icon reads as
-// unambiguously as the magnet does for snapping. The three panel toggles
-// below render a bare button, no box of their own: App.tsx's Toolbar puts
-// all three in one shared .toolbar-box--panels segment.
-//
-// M-MIDI.8: a small activity LED sits to the label's left, lit straight off
-// the store's midiControllerActive (bridge.onMidiControllerUpdate, ~30Hz) —
-// no client-side timer of its own, since the backend already holds `active`
-// true for a short fixed window per message (MainComponent::
-// midiActivityHoldTicks) before reporting it false again. Fires on ANY
-// incoming controller message, independent of the dock's tab/MIDI Learn
-// state, so it's visible feedback that a device is actually sending data
-// even with the panel closed.
+// MIDI panel toggle, a bare button inside App's box.
+// The LED shows any incoming controller message.
+// The backend holds `active`, so no client timer.
 export function MidiPanelButton() {
   const isMidiPanelOpen = useGraphStore((s) => s.dockTab === "midi");
   const toggleDockTab = useGraphStore((s) => s.toggleDockTab);
@@ -324,12 +268,7 @@ export function MidiPanelButton() {
   );
 }
 
-// Toggles the bottom Overview panel (OverviewPanel.tsx) — shaped exactly
-// like MidiPanelButton just above: a ghost-button, --on while its tab
-// shows (see docs/agents/conventions.md's "shared-class composition"
-// rule). No
-// activity dot: unlike a MIDI device, there's no background activity for
-// this button to report.
+// Overview panel toggle.
 export function OverviewPanelButton() {
   const isOverviewOpen = useGraphStore((s) => s.dockTab === "overview");
   const toggleDockTab = useGraphStore((s) => s.toggleDockTab);
@@ -347,8 +286,7 @@ export function OverviewPanelButton() {
   );
 }
 
-// Toggles the bottom Arrangement panel (ArrangementPanel.tsx). Same shape
-// and classes as OverviewPanelButton just above.
+// Arrangement panel toggle.
 export function ArrangementPanelButton() {
   const isOpen = useGraphStore((s) => s.dockTab === "arrangement");
   const toggleDockTab = useGraphStore((s) => s.toggleDockTab);

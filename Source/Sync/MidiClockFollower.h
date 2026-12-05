@@ -6,8 +6,7 @@
 namespace loom
 {
 
-/** One MIDI realtime message that matters to clock following, stamped on
-    the host clock (Time::getMillisecondCounterHiRes() / 1000). */
+/** A clock related MIDI message, stamped in host seconds. */
 struct MidiClockEvent
 {
     enum class Type : uint8_t { pulse, start, resume, stop, songPosition };
@@ -18,21 +17,18 @@ struct MidiClockEvent
 };
 
 /**
-    The master's tempo and song position, rebuilt from incoming MIDI clock:
-    24 pulses a beat, Start, Continue, Stop and Song Position Pointer.
-    Message thread only, no locks, no allocation; MidiClockInput feeds it.
+    Master tempo and song position from MIDI clock.
+    24 pulses per beat.
+    Message thread only, no locks or allocation.
 
-    DESIGN NOTE, tempo is a least-squares line through the last
-    `windowPulses` pulse times, not the last interval. USB MIDI stamps
-    jitter by a millisecond or more, so one interval at 120 BPM (about
-    21 ms) reads anywhere from 114 to 126. Two beats of pulses read within a
-    few hundredths. The same line smooths the phase: beatAt() extrapolates
-    from where the fit puts the last pulse, not from its jittered stamp.
+    DESIGN NOTE: tempo is a least squares fit over `windowPulses`.
+    USB stamps jitter by a millisecond or more.
+    One interval at 120 BPM reads 114 to 126.
+    beatAt() extrapolates from the fitted last pulse too.
 
-    DESIGN NOTE, beats per the MIDI spec: after Start (or Continue) the
-    first pulse is the song position itself, each later one adds 1/24. Stop
-    parks the position on the next pulse a Continue would play. Song
-    Position Pointer, in sixteenths, only moves a stopped master.
+    DESIGN NOTE: after Start or Continue, pulse one is the position.
+    Stop parks on the pulse Continue would play.
+    Song Position Pointer, in sixteenths, moves only a stopped master.
 */
 class MidiClockFollower
 {
@@ -51,17 +47,15 @@ public:
     [[nodiscard]] double getBpm() const noexcept;
     [[nodiscard]] bool isRunning() const noexcept { return running; }
 
-    // The song position the master stopped on, or the beat of its last
-    // pulse while it runs.
+    // Where the master stopped, or its last pulse while running.
     [[nodiscard]] double getPosition() const noexcept { return position; }
 
-    // The master's song beat at host time `time`. The parked position while
-    // stopped or before any tempo is known. Before the first pulse after a
-    // Start it is negative: that pulse is still due.
+    // Song beat at host `time`. Parked while stopped or tempoless.
+    // Negative before the first pulse after Start is due.
     [[nodiscard]] double beatAt (double time) const noexcept;
 
-    // When the first pulse after a Start or Continue is due, or a negative
-    // value when that pulse already came (or no tempo is known yet).
+    // Due time of the first pulse after Start or Continue.
+    // Negative once it came, or without a tempo.
     [[nodiscard]] double firstPulseDueAt() const noexcept;
 
 private:
@@ -71,7 +65,7 @@ private:
 
     std::array<double, (size_t) windowPulses> times {};
     int head = 0;    // next write slot
-    int count = 0;   // valid entries, oldest at (head - count)
+    int count = 0;   // valid entries
     double slope = 0.0;       // seconds per pulse
     double intercept = 0.0;   // fitted time of the oldest pulse in the window
     double lastPulseTime = -1.0;
@@ -92,18 +86,14 @@ struct SyncCorrection
 };
 
 /**
-    The phase lock both sync sources share. `quantum` > 0 compares phase
-    within a bar of that many beats (Ableton Link); 0 compares absolute song
-    beats (MIDI clock).
+    The phase lock both sources share. `quantum` > 0 compares bar phase,
+    for Link. 0 compares absolute beats, for MIDI clock.
 
-    DESIGN NOTE, nudge the tempo, seek only when far off: an error under
-    seekThresholdSeconds is closed by playing up to maxNudge faster or
-    slower, so nothing audible jumps; at gainPerSecond 1 a 10 ms lag plays
-    1% fast and is gone in about a second. A larger error (a missed Start,
-    a seek, a loop wrap on Loom's side) is a seek, because nudging it in
-    would take seconds of audibly wrong time. Inside deadBandSeconds the
-    master tempo goes through untouched, so the tempo map is not
-    republished for noise.
+    DESIGN NOTE: small errors get a tempo nudge, so nothing jumps.
+    A 10 ms lag plays 1% fast, about a second.
+    Errors past seekThresholdSeconds seek: nudging takes too long.
+    Inside deadBandSeconds the tempo passes untouched.
+    So noise never republishes the tempo map.
 */
 struct SyncPll
 {

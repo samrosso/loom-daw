@@ -7,9 +7,7 @@ namespace loom
 
 namespace
 {
-// A hardware MIDI destination: one "MIDI In" port, no outputs. Spawns with
-// no device chosen; the user picks one afterward via setMidiOutputDevice(),
-// same flow as PianoInput. See MidiOutputProcessor.h.
+// Spawns with no device. See MidiOutputProcessor.h.
 void buildMidiOutput (NodeDescriptor& d)
 {
     using P = MidiOutputProcessor;
@@ -21,7 +19,7 @@ void buildMidiOutput (NodeDescriptor& d)
     d.params.push_back (P::makeOffsetParam());   // ms, also ProjectState's backfill
 }
 
-// Only once a device has actually been chosen.
+// Saved only once a device is chosen.
 void saveMidiOutput (const NodeDescriptor& d, juce::ValueTree& vt)
 {
     if (d.midiOutputDeviceId.isEmpty())

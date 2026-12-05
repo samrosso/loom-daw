@@ -1,8 +1,7 @@
 /**
- * Pure edit operations and view state for PianoRollEditor.tsx. Every
- * function takes the whole note list and returns a new one, so an edit is
- * one setPianoRollNotes call and one undo step. Notes are identified by
- * their `id` (lib/noteIds.ts), never by pitch and start.
+ * Pure Piano Roll edits and view state.
+ * Each edit returns a whole list: one undo step.
+ * Notes are identified by `id`.
  */
 import type { MidiNoteDescriptor } from "@/types";
 import { MIN_NOTE_LENGTH_BEATS, clamp } from "@/nodes/pianoRollShared";
@@ -27,7 +26,7 @@ export function foldPitches(notes: MidiNoteDescriptor[]): number[] {
   return FULL_PITCHES.filter((p) => used.has(p));
 }
 
-// ---- view state, saved in NodeDescriptor.editorView --------------------
+// --- view state, saved in NodeDescriptor.editorView ---
 
 export const GRID_OPTIONS: { label: string; stepsPerBeat: number }[] = [
   { label: "1/1", stepsPerBeat: 0.25 },
@@ -65,27 +64,24 @@ export interface PianoRollEditorView {
   stepsPerBeat: number;
   // Fold hides rows: those with no note, or those out of the scale.
   fold: FoldMode;
-  // Plays notes through the node while editing them (D6 A).
+  // Auditions notes while editing.
   audition: boolean;
   // Step input: played notes land at the cursor and move it on.
   step: boolean;
   // The computer keyboard's lowest C while step input is on.
   stepOctave: number;
-  // The node's scale (D3 A): root pitch class and an index into
-  // scaleFitShared's SCALE_INTERVALS, -1 for none. It only guides editing:
-  // rows out of key dim, pitch drags and transforms stay in key, the chord
-  // brush builds on it. Playback never reads it.
+  // Node scale; index -1 for none.
+  // Guides editing only. Playback never reads it.
   scaleRoot: number;
   scaleMode: number;
   // What one click places.
   chord: ChordShape;
-  // Quantize: how far toward the grid (0..1) and how late the off-beat
-  // steps land (0..1 of half a step).
+  // Quantize strength 0..1; swing in half-steps.
   quantizeStrength: number;
   quantizeSwing: number;
-  // The lane stack under the notes, top to bottom (pianoRollLanes.ts).
+  // Lanes under the notes, top down.
   lanes: LaneView[];
-  // Another Piano Roll whose notes show as outlines, null for none.
+  // Ghost outline source, null for none.
   ghostNodeId: number | null;
   // Absent until the user zooms: the editor then fits the pattern.
   pxPerBeat?: number;
@@ -111,7 +107,7 @@ export const DEFAULT_EDITOR_VIEW: PianoRollEditorView = {
   rowPx: DEFAULT_ROW_PX,
 };
 
-// Tolerant field by field, so a later field never breaks an older view.
+// Field-tolerant, so new fields never break old views.
 export function parseEditorView(raw: string | undefined): PianoRollEditorView {
   if (!raw) return DEFAULT_EDITOR_VIEW;
   let o: Record<string, unknown>;
@@ -148,9 +144,9 @@ export function parseEditorView(raw: string | undefined): PianoRollEditorView {
   };
 }
 
-// ---- scale ---------------------------------------------------------------
+// --- scale ---
 
-/** The 12-bit pitch-class set of the view's scale, or null with no scale. */
+/** The scale pitch classes as 12 bits, or null. */
 export function scaleMask(view: Pick<PianoRollEditorView, "scaleRoot" | "scaleMode">): number | null {
   const intervals = view.scaleMode >= 0 ? SCALE_INTERVALS[view.scaleMode] : null;
   if (!intervals) return null;
@@ -163,7 +159,7 @@ export function inScale(mask: number | null, pitch: number): boolean {
   return mask === null || (mask & (1 << (((pitch % 12) + 12) % 12))) !== 0;
 }
 
-/** The nearest in-key pitch, ties going `prefer` (+1 up, -1 down). */
+/** Nearest in-key pitch; ties go toward `prefer`. */
 export function snapToScale(mask: number | null, pitch: number, prefer = 1): number {
   if (inScale(mask, pitch)) return pitch;
   for (let d = 1; d < 12; d++) {
@@ -175,7 +171,7 @@ export function snapToScale(mask: number | null, pitch: number, prefer = 1): num
   return pitch;
 }
 
-/** `pitch` moved by `degrees` steps of the scale (semitones with no scale). */
+/** Moves by scale degrees, else semitones. */
 export function moveByDegrees(mask: number | null, pitch: number, degrees: number): number {
   if (mask === null) return clamp(pitch + degrees, LOWEST_MIDI, HIGHEST_MIDI);
   let p = snapToScale(mask, pitch, degrees >= 0 ? 1 : -1);
@@ -189,7 +185,7 @@ export function moveByDegrees(mask: number | null, pitch: number, degrees: numbe
   return p;
 }
 
-/** The pitches one click places for a chord shape on `root`. */
+/** Pitches a chord shape places. */
 export function chordPitches(shape: ChordShape, mask: number | null, root: number): number[] {
   if (shape === "off") return [root];
   if (shape === "octave") return [root, root + 12].filter((p) => p <= HIGHEST_MIDI);
@@ -216,7 +212,7 @@ export function chordPitches(shape: ChordShape, mask: number | null, root: numbe
   const base = snapToScale(mask, root);
   return [...new Set(degrees[shape].map((d) => moveByDegrees(mask, base, d)))];
 }
-// ---- edits --------------------------------------------------------------
+// --- edits ---
 
 export function snapTo(beats: number, step: number): number {
   return Math.round(beats / step) * step;
@@ -227,9 +223,8 @@ export function noteEnd(n: MidiNoteDescriptor): number {
 }
 
 /**
- * Drops every note outside `changed` that shares a pitch and overlaps one
- * inside it: two same-pitch notes sounding at once is not a state the
- * editor creates. Changed notes never remove each other.
+ * Drops outside notes overlapping a changed same-pitch note.
+ * Changed notes never remove each other.
  */
 export function dropOverlaps(notes: MidiNoteDescriptor[], changed: Set<number>): MidiNoteDescriptor[] {
   const byPitch = new Map<number, MidiNoteDescriptor[]>();
@@ -255,9 +250,8 @@ export interface DragDelta {
 }
 
 /**
- * The selection after a drag, clamped as a block so the notes keep their
- * shape against the pattern's edges and the pitch range. Moves go through
- * `pitches`, the visible rows, so a folded grid only offers shown pitches.
+ * Drag result, clamped as a block.
+ * Moves use visible `pitches`, respecting Fold.
  */
 export function dragNotes(
   notes: MidiNoteDescriptor[],
@@ -277,10 +271,7 @@ export function dragNotes(
     const minStart = Math.min(...sel.map((n) => n.startBeat));
     const maxEnd = Math.max(...sel.map(noteEnd));
     dBeats = clamp(dBeats, -minStart, Math.max(0, timelineBeats - maxEnd));
-    // A note folded out of view (Fold "key" hides out-of-key pitches, but
-    // Ctrl+A still selects it) has no row. It used to read as row 0 and
-    // land on the top visible pitch; it now keeps its pitch, moves in time
-    // only, and plays no part in the row clamp.
+    // Folded-out notes keep pitch and skip row clamping.
     const rows = sel.map((n) => rowOf.get(n.pitch)).filter((r): r is number => r !== undefined);
     if (rows.length > 0) dRows = clamp(dRows, -Math.min(...rows), pitches.length - 1 - Math.max(...rows));
   }
@@ -313,7 +304,7 @@ export function transposeNotes(notes: MidiNoteDescriptor[], ids: Set<number>, se
   return notes.map((n) => (ids.has(n.id ?? 0) ? { ...n, pitch: n.pitch + d } : n));
 }
 
-/** Shifts the selection in time, as a block within the timeline. */
+/** Shifts the selection in time as a block. */
 export function shiftNotes(notes: MidiNoteDescriptor[], ids: Set<number>, beats: number, timelineBeats: number): MidiNoteDescriptor[] {
   const sel = notes.filter((n) => ids.has(n.id ?? 0));
   if (sel.length === 0) return notes;
@@ -325,9 +316,8 @@ export function shiftNotes(notes: MidiNoteDescriptor[], ids: Set<number>, beats:
 }
 
 /**
- * Moves each selected note's start toward the grid, keeping its length.
- * `strength` 1 lands on the grid, 0.5 halfway. `swing` delays every second
- * grid step by up to half a step.
+ * Quantizes starts, keeping length.
+ * `swing` delays every second grid step.
  */
 export function quantizeNotes(
   notes: MidiNoteDescriptor[],
@@ -344,7 +334,7 @@ export function quantizeNotes(
   });
 }
 
-/** Small random nudges: start by up to a tenth of a step, velocity by up to 10. */
+/** Small random nudges to start and velocity. */
 export function humanizeNotes(notes: MidiNoteDescriptor[], ids: Set<number>, step: number, timelineBeats: number): MidiNoteDescriptor[] {
   return notes.map((n) => {
     if (!ids.has(n.id ?? 0)) return n;
@@ -354,7 +344,7 @@ export function humanizeNotes(notes: MidiNoteDescriptor[], ids: Set<number>, ste
   });
 }
 
-/** Transposes the selection by scale degrees (semitones with no scale). */
+/** Transposes by degrees, else semitones. */
 export function transposeByDegrees(
   notes: MidiNoteDescriptor[],
   ids: Set<number>,
@@ -364,7 +354,7 @@ export function transposeByDegrees(
   return notes.map((n) => (ids.has(n.id ?? 0) ? { ...n, pitch: moveByDegrees(mask, n.pitch, degrees) } : n));
 }
 
-/** Each selected note lasts until the next later start in the selection. */
+/** Each note lasts until the next start. */
 export function legatoNotes(notes: MidiNoteDescriptor[], ids: Set<number>): MidiNoteDescriptor[] {
   const starts = [...new Set(notes.filter((n) => ids.has(n.id ?? 0)).map((n) => n.startBeat))].sort((a, b) => a - b);
   return notes.map((n) => {
@@ -392,7 +382,7 @@ export function invertNotes(notes: MidiNoteDescriptor[], ids: Set<number>, mask:
   return notes.map((n) => (ids.has(n.id ?? 0) ? { ...n, pitch: snapToScale(mask, lo + hi - n.pitch) } : n));
 }
 
-/** Velocities ramp linearly by start time, from `from` to `to` (0..1). */
+/** Ramps velocity by start time, `from` to `to`. */
 export function rampVelocity(notes: MidiNoteDescriptor[], ids: Set<number>, from: number, to: number): MidiNoteDescriptor[] {
   const sel = notes.filter((n) => ids.has(n.id ?? 0));
   if (sel.length === 0) return notes;
@@ -414,10 +404,9 @@ export function setOnSelection(
   return notes.map((n) => (ids.has(n.id ?? 0) ? { ...n, ...patch(n) } : n));
 }
 
-// ---- clipboard ------------------------------------------------------------
+// --- clipboard ---
 
-// Notes relative to the copied block's first start. Module level, so a copy
-// pastes into any Piano Roll.
+// Module level, so copies paste across Piano Rolls.
 export interface NoteClip {
   notes: MidiNoteDescriptor[];
   spanBeats: number;
@@ -439,8 +428,7 @@ export function copyNotes(notes: MidiNoteDescriptor[], ids: Set<number>): NoteCl
 }
 
 /**
- * Places a clip at `atBeat`. Fresh ids; whatever the pasted notes land on
- * is dropped. Notes past the timeline's end are cut.
+ * Pastes with fresh ids, dropping overlapped notes.
  */
 export function pasteNotes(
   notes: MidiNoteDescriptor[],
@@ -461,7 +449,7 @@ export function pasteNotes(
   return { notes: dropOverlaps([...notes, ...added], ids), ids };
 }
 
-/** Copies the selection right after itself, its span rounded up to the grid. */
+/** Duplicates after itself, span rounded to grid. */
 export function duplicateNotes(
   notes: MidiNoteDescriptor[],
   ids: Set<number>,
@@ -477,7 +465,7 @@ export function duplicateNotes(
   return pasteNotes(notes, clip, minStart + span, timelineBeats);
 }
 
-// ---- selection summary for the sub-bar -------------------------------------
+// --- selection summary ---
 
 export interface SelectionSummary {
   count: number;

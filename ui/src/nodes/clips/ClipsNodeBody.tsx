@@ -1,19 +1,12 @@
 /**
- * The body shared by the MIDI Clips and Audio Clips nodes (NodeKind::
- * MidiSwitch / AudioSwitch; AudioSwitchNode.tsx and MidiSwitchNode.tsx are
- * thin wrappers). One input list of launch slots, a Mode chip row, and the
- * Sequence / Random / Trigger editors.
+ * Shared body of the Clips nodes: slots, Mode and editors.
  *
- * State language, the same on every row (no pulsing, see the record
- * controls): a filled accent triangle plays, an outlined one plays next.
- * When the moment of the switch is known (a queued pick landing on
- * Quantize, the next Sequence step), the row's bottom border fills up until
- * it lands, driven from the transport's ppqPosition outside React.
+ * Same state language on every row, no pulsing.
+ * Filled triangle plays. Outlined plays next.
+ * Known switch times fill the row's border, outside React.
  *
- * Sequence mode is anchored at bar 1 (clipsSequence.ts), so the step
- * highlight and playhead are exact. A manual pick there puts the node
- * "live" (the backend's isSequenceLive); the section's Live chip queues
- * SWITCH_RESUME_PORT_ID to follow the sequence again.
+ * Sequence mode is anchored at bar 1.
+ * A manual pick goes "live" until SWITCH_RESUME_PORT_ID.
  */
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
@@ -56,8 +49,7 @@ import type { MidiSwitchInputWeight, MidiSwitchRotationStep, ParamDescriptor, Po
 
 export type ClipsKind = "audio" | "midi" | "mod";
 
-// Source/Nodes/*SwitchProcessor.h: modeParamId, gridDivisionParamId (the
-// Quantize length in beats) and AudioSwitch's fadeMsParamId.
+// Mirrors param ids in Source/Nodes/*SwitchProcessor.h.
 const MODE_PARAM_ID = 1;
 const QUANTIZE_PARAM_ID = 2;
 const FADE_PARAM_ID = 3;
@@ -83,8 +75,7 @@ const KINDS = {
     rotation: audioRotation,
     weights: audioWeights,
   },
-  // Audio Clips' engine and bridge calls over Control ins/out, see
-  // GraphTypes.h's NodeKind::ModSwitch. Fade is named Glide here.
+  // Control ins and outs. Fade is named Glide here.
   mod: {
     title: "Mod Clips",
     article: "A Mod Clips",
@@ -114,8 +105,7 @@ const KINDS = {
 type Upcoming = { port: number; timing: "quantize" | "step" | "none" };
 
 function useClipsActions(kind: ClipsKind) {
-  // Mod Clips shares Audio Clips' bridge calls (same engine).
-  // Mod Clips shares Audio Clips' bridge calls (same engine).
+  // Mod Clips shares Audio Clips' bridge calls.
   const audio = kind !== "midi";
   return {
     queue: useGraphStore((s) => (audio ? s.queueAudioSwitchInput : s.queueMidiSwitchInput)),
@@ -196,7 +186,7 @@ function WeightBar({ weight, share, onChange, onCommit }: {
   onCommit: () => void;
 }) {
   const dragging = useRef(false);
-  // Up and cancel both commit, so a cancelled drag never leaves a live-only weight.
+  // Cancel commits too, so no live-only weight remains.
   const endDrag = (e: React.PointerEvent<HTMLSpanElement>) => {
     if (!dragging.current) return;
     dragging.current = false;
@@ -271,7 +261,7 @@ function InputRow({
           {...hover}
           className={`nodrag clips-node__row clips-node__row--${state}${timed ? " clips-node__row--count" : ""}`}
           onClick={(e) => {
-            // A click on the port handle starts a wire, not a pick.
+            // Port handle clicks start wires, not picks.
             if (renaming || (e.target as HTMLElement).closest(".react-flow__handle")) return;
             void queue(nodeId, port.id);
           }}
@@ -410,8 +400,7 @@ function ModeChips({ nodeId, param }: { nodeId: number; param: ParamDescriptor }
   );
 }
 
-// Sequence: a strip of steps at their real proportions, the playhead, and
-// an editor for the picked step.
+// Steps at real proportions, playhead and picked step editor.
 function SequenceEditor({
   inputs,
   steps,
@@ -444,7 +433,7 @@ function SequenceEditor({
   const update = (index: number, patch: Partial<MidiSwitchRotationStep>) =>
     steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
 
-  // Up and cancel both commit, so a cancelled resize never leaves draft steps behind.
+  // Cancel commits too, so no draft steps remain.
   const endResize = (e: React.PointerEvent<HTMLSpanElement>) => {
     const d = drag.current;
     if (!d) return;
@@ -578,7 +567,7 @@ function SequenceEditor({
   );
 }
 
-// Trigger: the same step list as a chain; each Trigger In note moves one link.
+// Trigger: steps as a chain. Each Trigger In note advances.
 function TriggerEditor({
   inputs,
   steps,
@@ -665,8 +654,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
 
   const savedRotation = cfg.rotation(data.rotation ?? [], data.ports);
   const savedWeights = cfg.weights(data.weights ?? [], data.ports);
-  // Edits in flight (a dragged step edge, a dragged weight) show before the
-  // backend round trip; cleared once committed.
+  // Uncommitted drags, shown before the backend round trip.
   const [draftSteps, setDraftSteps] = useState<MidiSwitchRotationStep[] | null>(null);
   const [draftWeights, setDraftWeights] = useState<MidiSwitchInputWeight[] | null>(null);
   const rotation = draftSteps ?? savedRotation;
@@ -678,7 +666,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
   const pending = liveState?.pendingInput ?? 0;
   const live = mode === MODE_SEQUENCE && (liveState?.live ?? false);
 
-  // Re-render only when the playing step changes, not on every tick.
+  // Re-render on playing step changes, not every tick.
   const playingIndex = useLiveSelector("transport", "ppqPosition", (ppq) =>
     mode === MODE_SEQUENCE ? (sequenceAt(steps, ppq ?? 0)?.index ?? -1) : -1,
   );

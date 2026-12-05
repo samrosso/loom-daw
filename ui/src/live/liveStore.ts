@@ -1,25 +1,13 @@
 /**
- * Keyed store for the ~30Hz push data (edge levels, LFO phases, meters,
- * playheads, transport position...). Lives outside zustand on purpose.
+ * Keyed store for the ~30Hz push data. Outside zustand on purpose:
+ * each set() there runs every selector in the app.
+ * A publish wakes only listeners of changed keys.
+ * Framework-free. React bindings are in useLive.ts.
  *
- * Why: a zustand set() runs every subscribed selector in the app. With a few
- * hundred knobs and ports mounted, one tick used to cost on the order of 100k
- * selector calls before React rendered anything, and a tick makes ~15 set()
- * calls. Here a publish touches only the listeners of keys whose value
- * actually changed, so a tick that moves one edge wakes one edge's consumers.
- *
- * Framework-free: no React import. The React bindings are in useLive.ts.
- *
- * Contract:
- * - A channel's snapshot is replaced wholesale by publish() and treated as
- *   immutable afterward. publish() takes ownership of the object it is given;
- *   never mutate it after the call.
- * - Per-key change detection uses Object.is. Channels whose values are
- *   objects (switch state, spectra, recorder state...) are compared by
- *   content one level deep instead, and an equal value keeps the OLD
- *   reference, so a payload that re-sends unchanged data wakes nobody.
- * - A key present in the old snapshot and absent from the new one counts as
- *   changed (its value goes to undefined).
+ * publish() takes ownership of its object. Never mutate it after.
+ * Change detection is Object.is per key.
+ * Object values compare one level deep, keeping old references.
+ * A key missing from the new snapshot counts as changed.
  */
 
 export interface SwitchLiveState {
@@ -29,23 +17,22 @@ export interface SwitchLiveState {
   live: boolean;
 }
 
-// One Arpeggiator's step strip (ArpeggiatorStateUpdateEvent, minus nodeId).
+// One Arpeggiator's step strip, minus nodeId.
 export interface ArpeggiatorLiveState {
   pitches: number[];
   step: number;
   octave: number;
 }
 
-// One Granular node's grain display (GranularStateUpdateEvent, minus nodeId).
+// One Granular node's grain display, minus nodeId.
 export interface GranularLiveState {
   grains: number[];
   live: boolean;
   livePeaks: number[] | null;
 }
 
-// One Pitch Tracker's tick (PitchTrackerStateUpdateEvent, minus nodeId).
-// `pitches`/`notes` are only the hops new since the previous tick; the node
-// keeps its own trail from them.
+// One Pitch Tracker tick, minus nodeId.
+// `pitches` and `notes` hold only new hops. The node keeps history.
 export interface PitchTrackerLiveState {
   note: number;
   confidence: number;
@@ -57,9 +44,8 @@ export interface PitchTrackerLiveState {
   notes: number[];
 }
 
-// One Envelope Follower's tick (EnvelopeFollowerUpdateEvent, minus nodeId).
-// `input`/`output` are only the hops new since the previous tick; the node
-// keeps its own history from them.
+// One Envelope Follower tick, minus nodeId.
+// `input` and `output` hold only new hops. The node keeps history.
 export interface EnvelopeFollowerLiveState {
   fps: number;
   seq: number;
@@ -67,7 +53,7 @@ export interface EnvelopeFollowerLiveState {
   output: number[];
 }
 
-// One Stereo Utility's tick (StereoUtilityUpdateEvent, minus nodeId).
+// One Stereo Utility tick, minus nodeId.
 export interface StereoUtilityLiveState {
   correlation: number;
   width: number;
@@ -75,8 +61,8 @@ export interface StereoUtilityLiveState {
   gonioY: number[];
 }
 
-// One Saturation node's meters (SaturationStateUpdateEvent, minus nodeId).
-// A Noise node's scrolling scope window, see types.ts's NoiseScopeUpdateEvent.
+// One Saturation node's meters, minus nodeId.
+// A Noise node's scope window, see types.ts's NoiseScopeUpdateEvent.
 export interface NoiseScopeLive {
   position: number;
   first: number;
@@ -153,8 +139,8 @@ export interface MixerRecordLiveState {
 }
 
 // Looper node transport readout, see LooperState in NodeStateSnapshot.h.
-// `state` is LooperProcessor::State: 0 empty, 1 waiting, 2 recording,
-// 3 playing, 4 overdubbing, 5 stopped.
+// `state`: 0 empty, 1 waiting, 2 recording. 3 playing,
+// 4 overdubbing. 5 stopped.
 export interface LooperLiveState {
   state: number;
   position: number;
@@ -164,7 +150,7 @@ export interface LooperLiveState {
   canRedo: boolean;
   synced: boolean;
   stopPending: boolean;
-  // Beats a fixed-length Sync take records towards; 0 for Auto or idle.
+  // A fixed length Sync take's target. 0 otherwise.
   targetBeats: number;
 }
 
@@ -200,9 +186,8 @@ export interface SamplePreviewLiveState {
 }
 
 /**
- * A recorder or resampler capture's min/max peak buckets, accumulated from
- * the pulled waveform deltas (store.ts's syncRecorderWaveform/
- * syncResamplerWaveform). Not a tick payload: it changes only while capturing.
+ * A capture's min/max peak buckets, built from pulled waveform deltas.
+ * Not a tick payload: it changes only while capturing.
  */
 export interface LiveWaveform {
   minPeaks: number[];
@@ -211,9 +196,8 @@ export interface LiveWaveform {
 }
 
 /**
- * Automation record: one open take, its points or changes accumulated from
- * the arrangement-recording push (store.ts). A take with nothing new keeps
- * its previous object, so an idle take wakes nobody.
+ * One open automation take, accumulated from the recording push.
+ * A take with nothing new keeps its object, waking nobody.
  */
 export interface LiveRecordingTake {
   id: number;
@@ -225,9 +209,9 @@ export interface LiveRecordingTake {
 }
 
 /**
- * A Drum Kit's per-pad readout, 16 entries each (DrumKitPadChange): a hit
- * counter that rises once per note-on, the last hit's velocity 0..1, and the
- * newest voice's playback fraction or -1.
+ * A Drum Kit's readout, 16 entries each: a hit counter,
+ * A Drum Kit readout, 16 entries each. Hit counter,
+ * last velocity 0..1. Playback fraction or -1.
  */
 export interface DrumKitPadsLive {
   triggers: number[];
@@ -235,9 +219,8 @@ export interface DrumKitPadsLive {
   positions: number[];
 }
 
-// One MIDI Transpose / MIDI Velocity tick (MidiNoteActivityUpdateEvent,
-// minus nodeId). `events` holds only the Note Ons new since the previous
-// tick, four numbers each; the node keeps its own fading markers from them.
+// One MIDI Transpose or Velocity tick, minus nodeId.
+// `events`: new Note Ons only, four numbers each.
 export interface MidiNoteActivityLive {
   seq: number;
   events: number[];
@@ -282,7 +265,7 @@ export interface LiveChannelMap {
   filterSpectra: { key: number; value: FilterSpectrumLive };
   // Parametric EQ post-EQ spectrum bands, [0, 1] each.
   eqSpectra: { key: number; value: number[] };
-  // Vocoder modulator band envelopes, one per active band, [0, 1] each.
+  // Vocoder modulator envelopes per active band, [0, 1].
   vocoderBands: { key: number; value: number[] };
   arpeggiatorStates: { key: number; value: ArpeggiatorLiveState };
   // MIDI Clock pulse LED, 1 lit, 0 dark.
@@ -307,7 +290,7 @@ export interface LiveChannelMap {
   resamplerWaveforms: { key: number; value: LiveWaveform };
   // The transport position push: two scalars under fixed keys.
   transport: { key: TransportKey; value: number };
-  // Automation record's open takes, keyed by lane key ("nodeId:paramId" or "nodeId").
+  // Open automation takes, keyed by lane key.
   recordingTakes: { key: string; value: LiveRecordingTake };
   // The one sample preview player, under a fixed key.
   samplePreview: { key: "current"; value: SamplePreviewLiveState };
@@ -320,9 +303,8 @@ export type LiveSnapshot<C extends LiveChannel> = Readonly<Partial<Record<LiveKe
 
 type Listener = () => void;
 
-// Content comparison for the object-valued channels: same own keys, and each
-// field either Object.is-equal or an array of equal primitives. Spectra, scope
-// and goniometer arrays are the only nested values in the payloads.
+// Same keys, values Object.is equal or equal primitive arrays.
+// The payloads nest nothing deeper.
 function contentEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
@@ -375,8 +357,7 @@ const STRUCTURAL_CHANNELS: ReadonlySet<LiveChannel> = new Set<LiveChannel>([
 
 interface ChannelState {
   snapshot: Record<string, unknown>;
-  // Number of own keys in `snapshot`, so publish can tell whether a key
-  // disappeared without a second pass over the old snapshot.
+  // Spots a removed key without a second pass.
   keyCount: number;
   keyListeners: Map<string, Set<Listener>>;
   channelListeners: Set<Listener>;
@@ -405,7 +386,7 @@ function callListener(l: Listener): void {
   try {
     l();
   } catch (err) {
-    // One consumer throwing must not starve the rest of the tick.
+    // One throwing consumer must not starve the rest.
     console.error("liveStore listener threw", err);
   }
 }
@@ -413,20 +394,18 @@ function callListener(l: Listener): void {
 function notifySet(set: Set<Listener> | undefined): void {
   if (set === undefined) return;
   if (set.size === 1) {
-    // The common case by far (one consumer per edge or node key). No copy.
-    // The set is only mutated by a listener that unsubscribes itself while
-    // running, which a single-element iteration is unaffected by.
+    // The common case, so no copy.
+    // A listener unsubscribing itself does not disturb this loop.
     for (const l of set) callListener(l);
     return;
   }
-  // Copy: a listener may unsubscribe (or subscribe) while we deliver.
+  // Copy: listeners may subscribe or unsubscribe during delivery.
   for (const l of Array.from(set)) callListener(l);
 }
 
 /**
- * Replaces a channel's whole snapshot. Notifies the listeners of every key
- * whose value changed (including keys that disappeared), then the channel's
- * wide listeners once if anything changed.
+ * Replaces a channel's snapshot. Notifies listeners of changed or
+ * removed keys. Wide listeners run once after.
  */
 export function publish<C extends LiveChannel>(channel: C, next: LiveSnapshot<C>): void {
   const state = stateOf(channel);
@@ -454,9 +433,7 @@ export function publish<C extends LiveChannel>(channel: C, next: LiveSnapshot<C>
     }
     (changed ??= []).push(k);
   }
-  // A key that disappeared is only possible when fewer of prev's keys were
-  // matched than prev had. Almost every tick matches them all, so the second
-  // pass over `prev` is skipped.
+  // Skip pass two unless a prev key went unmatched.
   if (incomingCount - fresh < state.keyCount) {
     for (const k in prev) {
       if (!(k in incoming)) (changed ??= []).push(k);
@@ -473,7 +450,7 @@ export function publish<C extends LiveChannel>(channel: C, next: LiveSnapshot<C>
   notifySet(state.channelListeners);
 }
 
-/** Current value of one key, or undefined when the channel has no entry for it. */
+/** One key's current value, or undefined. */
 export function get<C extends LiveChannel>(channel: C, key: LiveKey<C>): LiveValue<C> | undefined {
   return stateOf(channel).snapshot[key as string | number] as LiveValue<C> | undefined;
 }
@@ -501,7 +478,7 @@ export function subscribe<C extends LiveChannel>(channel: C, key: LiveKey<C>, cb
   };
 }
 
-/** Calls `cb` once per publish that changed anything in the channel. */
+/** Calls `cb` once per publish that changed the channel. */
 export function subscribeChannel<C extends LiveChannel>(channel: C, cb: Listener): () => void {
   const state = stateOf(channel);
   state.channelListeners.add(cb);

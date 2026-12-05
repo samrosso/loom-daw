@@ -1,30 +1,15 @@
 /**
- * The Arrangement panel's timeline: loop bar, ruler with the song end
- * marker, a marker row, lanes of free clips, and the playhead. A lane is a
- * switch lane (one MidiSwitch/AudioSwitch), an automation lane (one knob,
- * each clip a curve edited in place by AutomationClipCurve) or an Audio
- * Loop lane (one AudioLoop node, its tracks edited in place by the
- * embedded Audio Loop editor, AudioLoopLane.tsx) or a Piano Roll lane (one
- * PianoRoll node, its notes edited in place, PianoRollLane.tsx). See
- * the removed spec 2026-11-05-arrangement-panel-design (git history) and
- * the removed spec 2026-11-05-arrangement-automation-design (git history).
+ * The Arrangement timeline: loop bar, ruler, markers, lanes, playhead.
  *
- * Server-authoritative like the rest of the store: every gesture builds the
- * next Arrangement with a pure helper (arrangementMath.ts). A click commits
- * at once; a drag previews in the local `draft` and commits once on
- * release, so a drag is one undo step.
+ * Gestures build the next Arrangement with arrangementMath.ts helpers.
+ * Drags preview in `draft`. Release commits one undo step.
  *
- * The selection spans every lane kind: selectedClips for switch and
- * automation clips, audioSelection for the Audio Loop clips on their nodes.
- * groupSelection.ts holds the edits; a group edit commits as one undo step.
- * Ctrl+drag selects a zone and Ctrl+click toggles a clip, taken in the
- * capture phase so they work the same over any lane. Shift+click deletes,
- * Alt+click cuts, Alt while dragging ignores the grid: the app-wide
- * modifier convention (Ctrl adds, Shift removes, Alt frees).
+ * Selection spans lane kinds: selectedClips plus audioSelection.
+ * groupSelection.ts holds the group edits.
+ * Modifiers: Ctrl adds, Shift removes, Alt frees or cuts.
+ * Ctrl selection runs in the capture phase, over any lane.
  *
- * The playhead and Follow scrolling are driven imperatively from liveStore
- * (useLiveFrame), never through React state, per conventions.md's "~30Hz
- * live data is drawn imperatively" rule.
+ * Playhead and Follow are imperative via useLiveFrame.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore, useNodesIgnoringPosition, type LoomNode } from "@/store";
@@ -115,22 +100,22 @@ import {
   type ClipRef,
 } from "@/arrangement/arrangementMath";
 
-// Ctrl+C's clips. Module level so it outlives closing the panel.
+// Module level, so it outlives closing the panel.
 let clipClipboard: GroupClipboard | null = null;
 
 const LABEL_WIDTH = 150;
 const BASE_PX_PER_BEAT = 12;
 const ZOOM_STEP = 1.25;
-const TAIL_BEATS = 32;   // empty room after the content, so the song end stays grabbable
+const TAIL_BEATS = 32;   // keeps the song end grabbable
 const LOOP_ROW_PX = 12;
-const CLIP_INSETS_PX = 8;   // .arrangement-clip's 3px insets and 1px borders, top and bottom
+const CLIP_INSETS_PX = 8;   // .arrangement-clip insets plus borders
 const CLIP_MIN_PX = 2;
-const CLIP_LABEL_MIN_PX = 24;   // narrower, a clip drops its padding and label (the tooltip keeps them)
-const RULER_ROW_PX = 30;   // bar numbers on top, minutes:seconds below
+const CLIP_LABEL_MIN_PX = 24;   // narrower clips hide their label
+const RULER_ROW_PX = 30;   // bars on top, m:ss below
 const MIDI_TRIGGER_IN_PORT = 9;   // MidiSwitchOutputProcessor::triggerInPortId
 const MODE_NAMES = ["Manual", "Rotation", "Random", "Trigger"];
 const NO_AUDIO_IDS = new Set<string>();
-// Ctrl+press on these keeps its own meaning: only the lanes start a marquee.
+// Ctrl+press on these starts no marquee.
 const NO_MARQUEE_FROM =
   ".arrangement-timeline__header, .arrangement-timeline__label, .audio-loop-editor__track-labels, input, button, select";
 const CLIP_ELEMENTS = "[data-arrangement-clip], [data-audio-clip]";
@@ -169,23 +154,22 @@ interface LaneInfo {
   formatFraction: (fraction: number) => string;
 }
 
-// Custom properties for an inline style object, typed once here.
+// Typed once for inline CSS custom properties.
 function cssVars(vars: Record<string, string>): React.CSSProperties {
   return vars as unknown as React.CSSProperties;
 }
 
-// The color every one of `colours` shares, or null when they differ.
+// Null when the colours differ.
 function sharedColour(colours: string[]): string | null {
   return colours.length > 0 && colours.every((c) => c === colours[0]) ? colours[0] : null;
 }
 
-// A key typed into a field (a rename, a BPM) belongs to the field, never
-// to the timeline's shortcuts.
+// Keys typed into fields never trigger timeline shortcuts.
 function isTextEntry(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 
-// A clip element's identity, off the data attributes the clips carry.
+// Reads the clip elements' data attributes.
 function clipHitOf(el: Element | null): ClipHit | null {
   if (!(el instanceof HTMLElement)) return null;
   if (el.dataset.arrangementClip !== undefined)
@@ -195,9 +179,8 @@ function clipHitOf(el: Element | null): ClipHit | null {
   return { kind: "audio", nodeId: Number(owner.dataset.audioLoopNode), id: el.dataset.audioClip };
 }
 
-// `paint`: the panel's Paint toggle, see AutomationClipCurve.
-// `inspectorSlot`: the panel header's slot for the Audio Loop clip
-// inspector, shown while Audio Loop clips are selected.
+// `paint`: the Paint toggle, see AutomationClipCurve.
+// `inspectorSlot`: header slot for the Audio Loop clip inspector.
 export function ArrangementTimeline({
   follow,
   paint,
@@ -230,7 +213,7 @@ export function ArrangementTimeline({
 
   const [draft, setDraft] = useState<Arrangement | null>(null);
   const a = draft ?? stored;
-  // The selected clips are being dragged: they float over the others.
+  // Dragged clips float over the others.
   const [lifted, setLifted] = useState(false);
 
   const zoom = useGraphStore((s) => s.arrangementZoom);
@@ -238,12 +221,12 @@ export function ArrangementTimeline({
   const pxPerBeat = BASE_PX_PER_BEAT * zoom;
   const [selectedClips, setSelectedClips] = useState<ClipRef[]>([]);
   const [audioSelection, setAudioSelection] = useState<AudioSelection>(NO_AUDIO_SELECTION);
-  // A group drag's preview offset, drawn by the Audio Loop embeds.
+  // Group drag offset, drawn by the Audio Loop embeds.
   const [groupDragDelta, setGroupDragDelta] = useState(0);
-  // Ctrl+drag's zone, in px inside .arrangement-timeline__inner.
+  // In px inside .arrangement-timeline__inner.
   const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<number | null>(null);
-  // A tempo lane point: its id, 0 for the project tempo at beat 0.
+  // Point id. 0 is the project tempo at beat 0.
   const [selectedTempoPoint, setSelectedTempoPoint] = useState<number | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renaming, setRenaming] = useState<Renaming>(null);
@@ -256,27 +239,26 @@ export function ArrangementTimeline({
   const song = songLengthBeats(a);
   const songOn = hasSong(a);
   const loop = resolvedLoop(a);
-  // Snapping follows the meter: steps count from each bar's own start.
+  // Snap steps count from each bar's start.
   const grid = useMemo(() => snapGrid(a), [a]);
   const step = grid.step;
-  // The tempo map the transport plays, for every m:ss on screen.
+  // The tempo map the transport actually plays.
   const tempoPointsPlayed = tempoPointsInEffect(a, liveMode);
   const tempoMap = useMemo(() => buildTempoMap(tempo, tempoPointsPlayed), [tempo, tempoPointsPlayed]);
   const spans = useMemo(() => markerSpans(a), [a]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.data.id, n])), [nodes]);
   const tracksOf: TracksOf = useCallback((nodeId) => byId.get(nodeId)?.data.audioLoopTracks ?? [], [byId]);
-  // The whole selection, as it stands. Audio ids go stale on an undo, and a
-  // collapsed lane hides its clips, so nothing there stays selected unseen.
+  // Drop ids stale after undo.
+  // Collapsed lanes hide clips: never leave unseen selections.
   const liveAudio = useMemo(() => {
     const shown = (nodeId: number) => a.lanes.some((l) => l.kind === "audioLoop" && l.nodeId === nodeId && !l.collapsed);
     return liveAudioSelection(audioSelection, (nodeId) => (shown(nodeId) ? tracksOf(nodeId) : []));
   }, [audioSelection, tracksOf, a.lanes]);
   const selection: Selection = useMemo(() => ({ clips: selectedClips, audio: liveAudio }), [selectedClips, liveAudio]);
-  // Spans several places: only this timeline can act on it as a whole.
+  // Only the timeline can act on a spread selection.
   const isGroup = selectionPlaces(selection) > 1;
 
-  // --- Audio Loop clip inspector, in the panel header ---
-  // A knob drag on it previews through every embed, then commits once.
+  // --- Audio Loop clip inspector ---
   const [audioPreview, setAudioPreview] = useState<ClipEdit | null>(null);
   const selectedAudioClips = [...liveAudio].flatMap(([nodeId, ids]) =>
     tracksOf(nodeId).flatMap((t, i) => t.clips.filter((c) => ids.has(audioLoopClipId(i, c))))
@@ -291,7 +273,7 @@ export function ArrangementTimeline({
       return wf && wf !== "loading" && wf !== "error" ? wf.durationSeconds : null;
     },
   };
-  // Every selected Audio Loop clip, on every node, in one undo step.
+  // All nodes in one undo step.
   function editSelectedAudio(edit: ClipEdit) {
     const edits = [...liveAudio].map(([nodeId, ids]) => ({
       nodeId,
@@ -301,8 +283,7 @@ export function ArrangementTimeline({
     if (edits.length === 1) void setAudioLoopTracks(edits[0].nodeId, edits[0].tracks, edits[0].loopLengthBeats);
     else if (edits.length > 1) void commitArrangementAndAudioLoops(stored, edits);
   }
-  // Audio Loop and Piano Roll lanes keep their clips or notes on the node:
-  // count them in too.
+  // Audio Loop and Piano Roll content lives on nodes.
   let audioLoopEnd = 0;
   for (const lane of a.lanes)
     if (lane.kind === "audioLoop")
@@ -320,12 +301,12 @@ export function ArrangementTimeline({
     [commitArrangement, stored]
   );
 
-  // A Color submenu: a pick commits, the custom picker previews as a draft.
+  // Custom picker drags preview as a draft.
   function colorPicker(current: string | null, apply: (hex: string) => Arrangement): ArrangementColorPicker {
     return { current, onPick: (hex) => commit(apply(hex)), onPreview: (hex) => setDraft(apply(hex)) };
   }
 
-  // Drop selections that point at clips or markers that no longer exist.
+  // Drop selections of deleted clips or markers.
   useEffect(() => {
     setSelectedClips((sel) => {
       const kept = sel.filter((r) => findLane(stored, r.lane)?.clips.some((c) => c.id === r.clipId));
@@ -345,7 +326,7 @@ export function ArrangementTimeline({
     [pxPerBeat]
   );
 
-  // --- lane info: names, inputs and their sources, automated knobs ---
+  // --- lane info ---
   const lanes: LaneInfo[] = useMemo(
     () =>
       a.lanes.map((lane) => {
@@ -437,7 +418,7 @@ export function ArrangementTimeline({
 
   useEffect(() => redrawPlayhead(), [pxPerBeat, redrawPlayhead]);
 
-  // --- wheel: Ctrl zooms around the cursor, plain scrolls lanes, Shift scrolls time ---
+  // --- wheel: Ctrl zooms, Shift scrolls time ---
   const zoomAnchor = useRef<{ beat: number; cursorX: number } | null>(null);
   useEffect(() => {
     const anchor = zoomAnchor.current;
@@ -450,8 +431,7 @@ export function ArrangementTimeline({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    // Native and non-passive, same reason as AudioLoopEditor.tsx's
-    // handleWheelZoom: a React onWheel is passive and can't stop the page zoom.
+    // Non-passive: React onWheel cannot stop the page zoom.
     function onWheel(e: WheelEvent) {
       const scroller = scrollRef.current;
       if (!scroller) return;
@@ -459,16 +439,16 @@ export function ArrangementTimeline({
       if (e.ctrlKey) {
         const cursorX = e.clientX - scroller.getBoundingClientRect().left;
         zoomAnchor.current = { beat: (scroller.scrollLeft + cursorX - LABEL_WIDTH) / pxPerBeat, cursorX };
-        // Read fresh: two wheel ticks can land between renders.
+        // Read fresh: ticks can land between renders.
         const before = useGraphStore.getState().arrangementZoom;
         setZoom(before * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
-        // At a zoom limit nothing re-renders to consume the anchor; left
-        // set, it would yank the scroll on the next unrelated zoom change.
+        // At a zoom limit nothing consumes the anchor.
+        // Left set, it would yank a later scroll.
         if (useGraphStore.getState().arrangementZoom === before) zoomAnchor.current = null;
         return;
       }
       if (e.shiftKey) {
-        // Chromium may already have turned Shift+wheel into deltaX.
+        // Chromium may already map Shift+wheel to deltaX.
         scroller.scrollLeft += e.deltaX !== 0 ? e.deltaX : e.deltaY;
         return;
       }
@@ -490,18 +470,16 @@ export function ArrangementTimeline({
     setSelectedTempoPoint(null);
   }
 
-  // A tempo point is selected alone: selecting anything else drops it, so
-  // Delete never removes a point the user has moved on from.
+  // Selecting anything else drops the tempo point.
+  // Delete must never remove a stale one.
   useEffect(() => {
     if (selectedClips.length > 0 || audioSelection.size > 0 || selectedMarker !== null) setSelectedTempoPoint(null);
   }, [selectedClips, audioSelection, selectedMarker]);
 
-  // An embed pressed: the selection is left alone, the press may be a
-  // group drag. The embed's own onSelect clears it.
+  // Keep the selection: this press may start a group drag.
   const activateAudioLoop = useCallback(() => setSelectedMarker(null), []);
 
-  // An embed changed its selection by itself: a plain click or marquee
-  // there. That replaces everything else.
+  // An embed's own selection change replaces everything else.
   const selectInAudioLoop = useCallback((nodeId: number, update: (prev: Set<string>) => Set<string>) => {
     setSelectedClips((sel) => (sel.length === 0 ? sel : []));
     setSelectedMarker(null);
@@ -511,8 +489,7 @@ export function ArrangementTimeline({
     });
   }, []);
 
-  // What an action on `targets` covers: the whole selection when they are
-  // the selected clips, Audio Loop clips included.
+  // Selected targets widen to the whole selection.
   function scopeOf(targets: ClipRef[]): Selection {
     return targets === selectedClips ? selection : { clips: targets, audio: NO_AUDIO_SELECTION };
   }
@@ -548,13 +525,13 @@ export function ArrangementTimeline({
     applyGroupEdit(deleteGroup(stored, scopeOf(targets), tracksOf));
   }
 
-  // Pastes at the playhead, exactly where it is, off the grid or not.
+  // Pastes exactly at the playhead, even off grid.
   function pasteAtPlayhead() {
     if (!clipClipboard) return;
     applyGroupEdit(pasteGroup(stored, clipClipboard, tracksOf, liveStore.get("transport", "ppqPosition") ?? 0, secondsPerBeat));
   }
 
-  // Everything an embed needs to take part in the panel-wide selection.
+  // Lets an embed join the panel selection.
   function audioLoopSelectionProps(nodeId: number) {
     return {
       selectedIds: audioSelection.get(nodeId) ?? NO_AUDIO_IDS,
@@ -577,16 +554,14 @@ export function ArrangementTimeline({
         else duplicateSelected(selectedClips);
         return true;
       },
-      // A copy from one embed alone: Ctrl+V there must paste that, not an
-      // older group copy.
+      // Ctrl+V must paste this, not an older group copy.
       onOwnCopy: () => {
         if (clipClipboard?.audio.length) clipClipboard = null;
       },
     };
   }
 
-  // The selection's keys go to the one place that can act on it: the embed
-  // when it is all in one Audio Loop, else this timeline.
+  // Focus whoever can act on the whole selection.
   function focusSelection(sel: Selection) {
     const scroller = scrollRef.current;
     const nodeIds = [...sel.audio.keys()];
@@ -598,11 +573,9 @@ export function ArrangementTimeline({
     scroller?.querySelector<HTMLElement>(`[data-audio-loop-node="${single}"]`)?.focus({ preventScroll: true });
   }
 
-  // --- Ctrl+drag selects a zone, Ctrl+click toggles one clip ---
-  // In the capture phase, before any clip, lane or embed sees the press, so
-  // the gesture is the same over every lane kind. An Audio Loop track has
-  // no clip to draw, so a plain drag on its empty space selects a zone too,
-  // replacing the selection; a plain click there clears it.
+  // --- Ctrl+drag selects a zone, Ctrl+click toggles ---
+  // Capture phase, so it wins over every lane kind.
+  // On empty Audio Loop track space, plain drag selects too.
   function onTimelinePointerDownCapture(e: React.PointerEvent) {
     if (!fromTimeline(e)) return;
     const inner = innerRef.current;
@@ -612,9 +585,8 @@ export function ArrangementTimeline({
     const emptyAudioLane = pressed.classList.contains(AUDIO_TRACK_LANE);
     if (!additive && !emptyAudioLane) return;
     if (pressed.closest(NO_MARQUEE_FROM)) return;
-    // Inside an automation clip, Ctrl+drag selects a zone of its points
-    // (AutomationClipCurve), and a Ctrl+click without a drag comes back here
-    // through toggleClipFromCurve.
+    // Ctrl+drag in automation clips selects points instead.
+    // A plain Ctrl+click returns through toggleClipFromCurve.
     if (additive && pressed.closest(AUTOMATION_CURVE)) return;
     e.stopPropagation();
     setSelectedMarker(null);
@@ -667,8 +639,7 @@ export function ArrangementTimeline({
     );
   }
 
-  // An automation clip's Ctrl+click without a drag: the same toggle the
-  // capture handler above gives every other clip.
+  // The curve's Ctrl+click without drag lands here.
   function toggleClipFromCurve(ref: ClipRef) {
     const hit: ClipHit = { kind: "lane", ref };
     setSelectedMarker(null);
@@ -678,13 +649,8 @@ export function ArrangementTimeline({
     focusSelection(next);
   }
 
-  // --- Shift: what a click deletes, in red. Alt: where a click would split ---
-  // The timeline carries a --shift class while Shift is held, which turns a
-  // hovered automation point or clip red, and a --alt class while Alt is
-  // held: over a clip (not on a point) a thin cursor then marks the snapped
-  // beat Alt+click would split at. The pointer is tracked in a ref so a
-  // plain hover never re-renders this component; only a modifier or the
-  // snapped beat changing does.
+  // --- Shift marks deletes red, Alt previews cuts ---
+  // The pointer lives in a ref: hover never re-renders.
   const [shiftHeld, setShiftHeld] = useState(false);
   const [altHeld, setAltHeld] = useState(false);
   const [splitHover, setSplitHover] = useState<{ lane: string; clipId: number; beat: number } | null>(null);
@@ -722,7 +688,7 @@ export function ArrangementTimeline({
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Shift" && e.key !== "Alt") return;
-      // A keyup's own modifier flag is already off; a keydown's is on.
+      // A keyup's modifier flag is already off.
       const down = e.type === "keydown";
       noteModifiers(e.key === "Shift" ? down : e.shiftKey, e.key === "Alt" ? down : e.altKey);
       refreshSplitHoverRef.current(altRef.current);
@@ -731,7 +697,7 @@ export function ArrangementTimeline({
       noteModifiers(false, false);
       setSplitHover(null);
     }
-    // Shift+wheel scrolls time under a still pointer: the beat moves.
+    // Shift+wheel moves the beat under a still pointer.
     function onScroll() {
       if (altRef.current) refreshSplitHoverRef.current(true);
     }
@@ -751,7 +717,7 @@ export function ArrangementTimeline({
   function onClipPointerMove(e: React.PointerEvent, lane: string, clip: ArrangementClip) {
     hoverRef.current = { lane, clip, clientX: e.clientX, overPoint: (e.target as Element).closest(AUTOMATION_POINT) !== null };
     noteModifiers(e.shiftKey, e.altKey);
-    // Mid-drag the clip is moving under the pointer: no split preview.
+    // No split preview mid-drag.
     if (e.buttons !== 0) {
       setSplitHover(null);
       return;
@@ -764,9 +730,8 @@ export function ArrangementTimeline({
     setSplitHover(null);
   }
 
-  // A plain press on a clip of a selection spanning several places: the
-  // block moves as one, horizontally only since it spans different kinds of
-  // lane. `start0` is the pressed clip's start: it snaps, the rest follow.
+  // Drags a spread selection as one block, horizontally only.
+  // `start0` is the pressed clip's start: it snaps.
   function beginGroupDrag(e: React.PointerEvent, start0: number, onClick: () => void) {
     let delta = 0;
     const changed = changeGuard();
@@ -789,13 +754,11 @@ export function ArrangementTimeline({
     );
   }
 
-  // --- keyboard: Ctrl+C/V copy and paste, Ctrl+D duplicates, Delete removes ---
-  // Ctrl+C/V are always taken here, so they never reach the canvas's own.
-  // A selection spanning several places is handled on the way down, so an
-  // embed that has focus cannot act on its own part alone. Same for a paste
-  // of a clipboard holding audio clips.
-  // The header inspector is portaled out of this element but its React
-  // events still bubble here: only events from inside the timeline count.
+  // --- keyboard: copy, paste, duplicate, delete ---
+  // Ctrl+C/V never reach the canvas.
+  // Spread selections and audio pastes are caught in capture.
+  // So a focused embed cannot act on its part.
+  // The portaled inspector's events bubble here: ignore them.
   function fromTimeline(e: React.SyntheticEvent): boolean {
     return scrollRef.current?.contains(e.target as Node) ?? false;
   }
@@ -875,7 +838,7 @@ export function ArrangementTimeline({
     }
   }
 
-  // --- ruler: click to seek, right-click for the song end and markers ---
+  // --- ruler ---
   function onRulerPointerDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     const beat = grid.snap(beatAtClientX(e.clientX));
@@ -929,8 +892,7 @@ export function ArrangementTimeline({
     beginGesture(
       e,
       (dx) => {
-        // Edges land on the grid itself, so they stay on bar lines through
-        // any meter change.
+        // Edges snap to the grid, so they stay on bars.
         const moved = dx / pxPerBeat;
         let s = start0;
         let en = end0;
@@ -1039,7 +1001,7 @@ export function ArrangementTimeline({
     return { label: "Paste at playhead", detail: "Ctrl+V", disabled: clipClipboard === null, onSelect: pasteAtPlayhead };
   }
 
-  // The items every clip menu shares, after the lane-specific ones.
+  // Shared by every clip menu.
   function commonClipItems(info: LaneInfo, clip: ArrangementClip, targets: ClipRef[]): ArrangementMenuItem[] {
     return [
       { label: "Rename", detail: "Ctrl+R", separatorBefore: true, onSelect: () => setRenaming({ kind: "clip", lane: info.key, id: clip.id }) },
@@ -1090,9 +1052,8 @@ export function ArrangementTimeline({
       return;
     }
 
-    // The value items list this lane's inputs; targets on other lanes take
-    // Off and Auto, and an input by port id where it exists (normalization
-    // turns a port the node lacks into Auto). Automation targets ignore them.
+    // Items list this lane's inputs.
+    // Other lanes map by port id. Missing ports become Auto.
     const items: ArrangementMenuItem[] = [
       ...info.inputs.map((input) => ({
         label: `In ${input.index + 1}`,
@@ -1126,8 +1087,7 @@ export function ArrangementTimeline({
 
     const key = clipRefKey(ref);
     if (e.shiftKey) {
-      // Shift+click deletes: the whole selection when this clip is in it,
-      // as Shift+click on a selected automation point does.
+      // Shift+click on a selected clip deletes the selection.
       const inSelection = selectedClips.some((r) => clipRefKey(r) === key);
       deleteSelected(inSelection ? selectedClips : [ref]);
       return;
@@ -1138,8 +1098,7 @@ export function ArrangementTimeline({
       return;
     }
 
-    // Pressing a selected clip drags the whole selection; any other clip
-    // becomes the selection first. The pressed clip snaps, the rest follow.
+    // A selected clip drags the whole selection.
     const inSelection = selectedClips.some((r) => clipRefKey(r) === key);
     if (inSelection && isGroup) {
       beginGroupDrag(e, clip.start, () => selectClipsOnly([ref]));
@@ -1152,10 +1111,10 @@ export function ArrangementTimeline({
     dragClips(
       e,
       group,
-      // Alt while dragging ignores the grid.
+      // Alt ignores the grid.
       (dx, ev) => (ev.altKey ? start0 + dx / pxPerBeat : grid.snap(start0 + dx / pxPerBeat)) - start0,
       (delta) => moveClips(stored, group, delta),
-      // A click without a drag narrows a multi-selection to this clip.
+      // A click narrows a multi-selection to this clip.
       () => {
         if (group.length > 1) setSelectedClips([ref]);
       }
@@ -1164,7 +1123,7 @@ export function ArrangementTimeline({
 
   function onClipEdgePointerDown(e: React.PointerEvent, info: LaneInfo, clip: ArrangementClip, edge: "start" | "end") {
     if (e.button !== 0) return;
-    // Shift+click deletes anywhere on the clip, edges included.
+    // Shift+click deletes, edges included.
     if (e.shiftKey) {
       onClipPointerDown(e, info, clip);
       return;
@@ -1182,9 +1141,8 @@ export function ArrangementTimeline({
     );
   }
 
-  // Move or resize: `refs` float over the other clips as a preview, and
-  // only the drop cuts what lies under them. `target` is the snapped
-  // position the pointer asks for; `edit` only runs when it changes.
+  // Move or resize. Overlaps are cut only on drop.
+  // `edit` runs only when the snapped `target` changes.
   function dragClips(
     e: React.PointerEvent,
     refs: ClipRef[],
@@ -1214,9 +1172,8 @@ export function ArrangementTimeline({
     );
   }
 
-  // Press on empty lane space and drag: draws a new clip, snapped, kept
-  // inside the free gap the press landed in. An automation clip starts
-  // flat at the knob's current value.
+  // Drag on empty lane draws a clip in the gap.
+  // Automation clips start flat at the knob value.
   function onLanePointerDown(e: React.PointerEvent, info: LaneInfo) {
     if (e.button !== 0) return;
     clearSelection();
@@ -1254,7 +1211,7 @@ export function ArrangementTimeline({
     );
   }
 
-  // Double-click on empty lane space: a one-bar clip at the bar under the pointer.
+  // Double-click: a one bar clip.
   function onLaneDoubleClick(e: React.MouseEvent, info: LaneInfo) {
     const lane = findLane(stored, info.key);
     const beat = beatAtClientX(e.clientX);
@@ -1271,8 +1228,7 @@ export function ArrangementTimeline({
 
   function onLaneLabelPointerDown(e: React.PointerEvent, laneIndex: number, nodeId: number) {
     if (e.button !== 0) return;
-    // Lanes differ in height: find the slot under the pointer from the
-    // layout at press time, not from a fixed row height.
+    // Lane heights differ: use the layout at press time.
     const heights = stored.lanes.map((l) => laneDrawnHeight(l, byId.get(l.nodeId)?.data.audioLoopTracks?.length ?? 0));
     const tops: number[] = [];
     let top = 0;
@@ -1298,26 +1254,24 @@ export function ArrangementTimeline({
         if (dragged) commit(next);
         else {
           setDraft(null);
-          revealNodeInGraph(nodeId);   // a plain click selects the node on the canvas
+          revealNodeInGraph(nodeId);   // a click reveals the node
         }
       }
     );
   }
-  // Drag the bottom edge of a lane's label to resize it. A collapsed lane
-  // starts from the minimum and expands as it is dragged.
+  // Dragging a collapsed lane's edge expands it.
   function onLaneResizePointerDown(e: React.PointerEvent, info: LaneInfo) {
     if (e.button !== 0) return;
     e.stopPropagation();
     const start = info.collapsed ? LANE_MIN_HEIGHT : info.height;
-    // An Audio Loop lane's height is per track: spread the drag over its
-    // tracks so the group's bottom keeps pace with the pointer.
+    // Audio Loop height is per track: split the drag.
     const rows = info.audioLoop ? Math.max(1, info.node?.data.audioLoopTracks?.length ?? 1) : 1;
     let next = stored;
     const changed = changeGuard();
     beginGesture(
       e,
       (_dx, dy) => {
-        // setLaneHeight rounds and clamps: key on the height it will store.
+        // Key on the rounded, clamped height it stores.
         const height = Math.round(Math.max(LANE_MIN_HEIGHT, Math.min(LANE_MAX_HEIGHT, start + dy / rows)));
         if (!changed(height)) return;
         next = setLaneHeight(stored, info.key, height);
@@ -1332,7 +1286,7 @@ export function ArrangementTimeline({
 
   const detached = new Set(live.detachedNodeIds);
   const detachedAutomation = new Set(live.detachedAutomation);
-  // Automation record: lanes whose take is writing, and takes with no lane yet.
+  // Automation record: writing lanes and lane-less takes.
   const recordingKeys = new Set(recordingLanes.map((r) => r.lane));
   const provisionalLanes = recordingLanes.filter((r) => r.provisional);
 
@@ -1343,19 +1297,16 @@ export function ArrangementTimeline({
       tabIndex={0}
       onKeyDownCapture={onKeyDownCapture}
       onKeyDown={onKeyDown}
-      // Capture runs before an embed's own activation, so a press inside an
-      // embed still ends with that embed active.
+      // Capture first, so the pressed embed still ends active.
       onPointerDownCapture={onTimelinePointerDownCapture}
     >
       <div ref={innerRef} className="arrangement-timeline__inner" style={{ width: LABEL_WIDTH + contentWidth }}>
         {/* First in the DOM: every lane paints over it. */}
         <TimeGrid meter={a} pxPerBeat={pxPerBeat} contentBeats={contentBeats} left={LABEL_WIDTH} />
 
-        {/* Loop bar, ruler and markers stay pinned to the top while the
-            lanes scroll under them. The header draws its own playhead,
-            since it covers the lanes' one. */}
+        {/* Pinned header, with its own playhead. */}
         <div className="arrangement-timeline__header">
-        {/* Loop region bar, above the ruler. */}
+        {/* Loop region bar. */}
         <div className="arrangement-timeline__row arrangement-timeline__row--loop">
           <div className="arrangement-timeline__label arrangement-timeline__label--blank" />
           <div className="arrangement-loop">
@@ -1373,7 +1324,7 @@ export function ArrangementTimeline({
           </div>
         </div>
 
-        {/* Ruler: bar numbers from 1, click to seek, the song end marker. */}
+        {/* Ruler. */}
         <div className="arrangement-timeline__row arrangement-timeline__row--ruler">
           <div className="arrangement-timeline__label arrangement-timeline__label--blank" />
           <div
@@ -1396,7 +1347,7 @@ export function ArrangementTimeline({
           </div>
         </div>
 
-        {/* Marker row: named landmarks, no effect on playback. */}
+        {/* Marker row. */}
         <div className="arrangement-timeline__row arrangement-timeline__row--markers">
           <div className="arrangement-timeline__label">Markers</div>
           <div
@@ -1446,9 +1397,7 @@ export function ArrangementTimeline({
           </div>
         </div>
 
-        {/* Time signature changes, then the tempo lane: song-wide, so they
-            stay pinned with the ruler. Each shows only once added from the
-            toolbar's Sig or BPM field. */}
+        {/* Time signature and tempo rows. */}
         {a.meterRowShown && <MeterRow
           arrangement={a}
           stored={stored}
@@ -1486,7 +1435,7 @@ export function ArrangementTimeline({
         <div ref={headerPlayheadRef} className="arrangement-timeline__playhead arrangement-timeline__playhead--header" />
         </div>
 
-        {/* One lane of clips per switch or knob; one group of tracks per Audio Loop. */}
+        {/* Lanes. */}
         {lanes.map((info, laneIndex) => {
           if (info.pianoRoll) {
             return (
@@ -1700,8 +1649,7 @@ export function ArrangementTimeline({
                       onPointerLeave={onClipPointerLeave}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
-                        // On an automation clip a double-click adds a point
-                        // (AutomationClipCurve); rename is in the menu.
+                        // Double-click adds a point on automation clips.
                         if (!info.automation) setRenaming({ kind: "clip", lane: info.key, id: clip.id });
                       }}
                       onContextMenu={(e) => {
@@ -1803,13 +1751,12 @@ export function ArrangementTimeline({
           </div>
         )}
 
-        {/* Fills the rest of the height so the label column stays opaque
-            under the last lane too: the playhead never shows through it. */}
+        {/* Keeps the label column opaque below the lanes. */}
         <div className="arrangement-timeline__row arrangement-timeline__row--fill">
           <div className="arrangement-timeline__label arrangement-timeline__label--blank arrangement-timeline__label--fill" />
         </div>
 
-        {/* Everything past the song end is dimmed: clips there never play. */}
+        {/* Dims past the song end: never plays. */}
         {songOn && (
           <div
             className="arrangement-timeline__after-end"

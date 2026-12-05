@@ -1,9 +1,6 @@
 /**
- * Per-clip edits of an Audio Loop, shared by the docked editor and the
- * Arrangement panel's clip inspector so both change a clip the same way.
- * Pure: each edit maps one clip to its next version, and editClips applies
- * it to a set of clips by selection id. None of them moves a clip, so a
- * selection id (audioLoopClipId) survives every edit here.
+ * Pure per-clip edits, shared by editor and inspector.
+ * None moves a clip, so selection ids survive.
  */
 import { clamp } from "@/nodes/pianoRollShared";
 import { audioLoopClipId, effectiveStretchSecondsPerBeat } from "@/nodes/audioLoopShared";
@@ -12,7 +9,7 @@ import type { AudioLoopClipDescriptor, AudioLoopTrackDescriptor } from "@/types"
 export const MIN_CLIP_LENGTH_BEATS = 0.0625;
 export const MIN_STRETCH_BPM = 20;
 export const MAX_STRETCH_BPM = 400;
-export const MIN_GAIN_DB = -60; // AudioLoopClipDescriptor::gainDb's range; -60 is silence
+export const MIN_GAIN_DB = -60; // -60 is silence
 export const MAX_GAIN_DB = 12;
 export const MIN_PITCH_SEMITONES = -24;
 export const MAX_PITCH_SEMITONES = 24;
@@ -22,14 +19,13 @@ export const MAX_FADE_CURVE = 1;
 /** What an edit may need beyond the clip itself. */
 export interface ClipEditContext {
   secondsPerBeat: number;
-  boundBeats: number;                               // the furthest a clip may reach
+  boundBeats: number;                               // furthest a clip may reach
   fileDuration: (path: string) => number | null;    // null while unknown
 }
 
 export type ClipEdit = (clip: AudioLoopClipDescriptor, ctx: ClipEditContext) => AudioLoopClipDescriptor;
 
-// Each fade is clamped against the clip's own length and other fade, so the
-// two can never overlap whatever the selection holds.
+// Clamped so the two fades never overlap.
 export function clampFadeIn(clip: AudioLoopClipDescriptor, beats: number): number {
   return clamp(beats, 0, Math.max(0, clip.lengthBeats - clip.fadeOutBeats));
 }
@@ -37,8 +33,7 @@ export function clampFadeOut(clip: AudioLoopClipDescriptor, beats: number): numb
   return clamp(beats, 0, Math.max(0, clip.lengthBeats - clip.fadeInBeats));
 }
 
-// A stretch change keeps the clip's source span: the length in beats
-// follows the new rate, so the box grows or shrinks with it.
+// Stretch keeps the source span; length follows.
 function rescaleClipLength(c: AudioLoopClipDescriptor, updated: AudioLoopClipDescriptor, ctx: ClipEditContext): AudioLoopClipDescriptor {
   const oldSpb = effectiveStretchSecondsPerBeat(c, ctx.secondsPerBeat);
   const newSpb = effectiveStretchSecondsPerBeat(updated, ctx.secondsPerBeat);
@@ -60,9 +55,8 @@ export const clipEdits = {
   colour: (colour: string): ClipEdit => (c) => ({ ...c, colour }),
   stretchMode: (mode: number): ClipEdit => (c, ctx) => rescaleClipLength(c, { ...c, stretchMode: mode }, ctx),
   stretchBpm: (bpm: number): ClipEdit => (c, ctx) => rescaleClipLength(c, { ...c, stretchBpm: bpm }, ctx),
-  // The same audible window keeps playing, backward: a reversed clip reads
-  // a fully reversed copy of the file, so its offset mirrors. Left as is
-  // while the file's duration is unknown.
+  // Reversed reads a reversed copy, so offset mirrors.
+  // Unchanged while duration is unknown.
   reversed: (reversed: boolean): ClipEdit => (c, ctx) => {
     if (c.reversed === reversed) return c;
     const duration = ctx.fileDuration(c.samplePath);
@@ -72,7 +66,7 @@ export const clipEdits = {
   },
 };
 
-/** `tracks` with `edit` applied to every clip whose selection id is in `ids`. */
+/** Applies `edit` to clips named in `ids`. */
 export function editClips(
   tracks: AudioLoopTrackDescriptor[],
   ids: ReadonlySet<string>,
@@ -85,24 +79,21 @@ export function editClips(
   }));
 }
 
-/** The value every clip shares, or null when they differ or there are none. */
+/** The shared value, or null if mixed. */
 export function commonValue<T>(clips: AudioLoopClipDescriptor[], read: (c: AudioLoopClipDescriptor) => T): T | null {
   if (clips.length === 0) return null;
   const first = read(clips[0]);
   return clips.every((c) => read(c) === first) ? first : null;
 }
 
-// Mirrors AudioLoopProcessor::maxClipsPerTrack: setTracks drops anything
-// past it on the way to the audio thread, so every edit that can grow a
-// track checks it first. Hand-synced (AGENTS.md gotcha #8).
+// Mirrors AudioLoopProcessor::maxClipsPerTrack, hand-synced.
+// setTracks silently drops extras, so check first.
 export const MAX_CLIPS_PER_TRACK = 64;
 
 /**
- * `c` with `span` cut out of it, audio kept in place: fully inside is
- * removed, one edge crossed is trimmed back, both crossed leaves two
- * pieces. A trailing piece pulls its source offset forward by the beats
- * cut off its front, at the clip's own stretch rate. Slivers shorter than
- * MIN_CLIP_LENGTH_BEATS are dropped. A cut edge is new, so its fade resets.
+ * Cuts `span` out of `c`, keeping audio in place.
+ * Trailing pieces advance their source offset.
+ * Slivers are dropped. Cut edges reset their fade.
  */
 export function cutClipSpan(
   c: AudioLoopClipDescriptor,
@@ -134,11 +125,9 @@ export function cutClipSpan(
 }
 
 /**
- * Drop `landing` clips onto `tracks`, the Arrangement's overwrite rule
- * (arrangementMath.ts landClips): whatever lies under a landing clip on
- * its track is cut away first, then the clip is added. Landing clips never
- * cut each other. `tracks` must not hold the landing clips yet. Null when a
- * track would pass MAX_CLIPS_PER_TRACK.
+ * Overwrite-lands clips, like landClips.
+ * `tracks` must not already hold them.
+ * Null when a track would exceed MAX_CLIPS_PER_TRACK.
  */
 export function landAudioClips(
   tracks: AudioLoopTrackDescriptor[],

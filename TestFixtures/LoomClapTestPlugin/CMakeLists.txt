@@ -1,9 +1,5 @@
-# A tiny, real CLAP plugin built purely to exercise CLAP hosting in tests -
-# see PluginProcessor.cpp's class comment. Not a product; never packaged or
-# installed anywhere. No JUCE dependency at all (deliberate - see the
-# DESIGN NOTE in PluginProcessor.cpp), so this is a plain shared library
-# rather than going through juce_add_plugin() the way TestFixtures/
-# LoomTestPlugin (VST3) does.
+# CLAP hosting fixture. Never packaged.
+# No JUCE, so a plain shared library.
 
 add_library (LoomClapTestPlugin SHARED PluginProcessor.cpp)
 

@@ -24,9 +24,7 @@ void StereoSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const int numSamples = inBus.getNumSamples();
     const int channels = juce::jmin (2, inBus.getNumChannels());
 
-    // Read the input into an independent scratch copy BEFORE writing any
-    // output below - output bus 0 (Left) aliases these same buffer channels,
-    // same aliasing hazard BandSplitterProcessor's own DESIGN NOTE documents.
+    // Copy input first: output bus 0 aliases it.
     for (int ch = 0; ch < channels; ++ch)
         inputScratch.copyFrom (ch, 0, inBus, ch, 0, numSamples);
 

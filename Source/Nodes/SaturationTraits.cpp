@@ -9,12 +9,8 @@ namespace loom
 
 namespace
 {
-// Multi-mode saturation, see SaturationProcessor.h. "Audio In" (bus 0)
-// before "Key In" (bus 1): the same declaration-order contract Compressor's
-// sidechain relies on (GraphModel::audioChannelRangeForPort). Every param
-// comes from SaturationProcessor::paramSpecs, in id order. Stepped option
-// labels live in STEPPED_OPTION_LABELS["saturation"] (DeviceNode.tsx), in
-// each enum's declaration order.
+// "Audio In" must be declared before "Key In".
+// Option labels live in DeviceNode.tsx, in enum order.
 void buildSaturation (NodeDescriptor& d)
 {
     d.ports.push_back ({ SaturationProcessor::audioInPortId, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -28,10 +24,8 @@ void buildSaturation (NodeDescriptor& d)
     d.curvePoints = SaturationProcessor::defaultCustomCurve();
 }
 
-// The name heuristic catches "Emphasis Freq" only. Tone, Low Keep, Feedback
-// Tone and Crush Rate are Hz, Response is ms over two decades: all sweep
-// logarithmically. Drive, Emphasis, Gate and the gains are dB, already a
-// log scale, so they stay linear (isLogarithmicParamName's own rule).
+// Force log taper for names the heuristic misses.
+// dB params stay linear.
 void deriveSaturationFlags (NodeDescriptor& d)
 {
     for (auto& p : d.params)
@@ -39,17 +33,14 @@ void deriveSaturationFlags (NodeDescriptor& d)
             p.logarithmic = spec->logarithmic;
 }
 
-// Oversampling and OS Filter decide the latency the graph reads while
-// addNode() prepares the node, so both land before it joins the graph
-// (createLimiter's precedent): a loaded or duplicated FIR Saturation
-// reports the right latency with no second rebuild.
+// Set before joining the graph, which reads latency.
 std::unique_ptr<juce::AudioProcessor> createSaturation (const NodeDescriptor& d)
 {
     auto saturation = std::make_unique<SaturationProcessor>();
     for (const auto& param : d.params)
         if (param.id == SaturationProcessor::oversamplingParamId || param.id == SaturationProcessor::osFilterParamId)
             saturation->setParamValue (param.id, param.defaultValue);
-    // Reported from the start, not only once the graph prepares the node.
+    // Reported from the start, before the graph prepares.
     saturation->syncLatencyToSettings();
     return saturation;
 }
@@ -94,8 +85,7 @@ void saveSaturation (const NodeDescriptor& d, juce::ValueTree& vt)
     saveCurvePoints (vt, VT::CurvePoint, d.curvePoints);
 }
 
-// A node saved with fewer than two points (hand-edited file) keeps the
-// default curve rather than an unevaluable one.
+// Under two points keeps the default curve.
 void loadSaturation (NodeDescriptor& d, const juce::ValueTree& vt)
 {
     auto points = loadCurvePoints (vt, VT::CurvePoint);

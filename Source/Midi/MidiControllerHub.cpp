@@ -6,6 +6,7 @@ namespace loom
 MidiControllerHub::~MidiControllerHub()
 {
     closeDevice();
+    cancelPendingUpdate();
 }
 
 juce::Array<juce::MidiDeviceInfo> MidiControllerHub::getAvailableDevices()
@@ -17,8 +18,6 @@ bool MidiControllerHub::openDevice (const juce::String& identifier)
 {
     stopCurrentInput();
 
-    // M-MIDI.11: recorded even on a failed open below, deliberately; see
-    // this method's header comment.
     desiredDeviceIdentifier = identifier;
 
     midiInput = juce::MidiInput::openDevice (identifier, this);
@@ -42,11 +41,7 @@ void MidiControllerHub::closeDevice()
 
 void MidiControllerHub::stopCurrentInput()
 {
-    // Destroying the juce::MidiInput stops its callback thread first (its
-    // destructor's contract), safe to do even while a message is mid-flight
-    // through handleIncomingMidiMessage() below, same as any other JUCE
-    // device teardown here (e.g. deviceManager.removeAudioCallback() in
-    // MainComponent's destructor).
+    // Destroying MidiInput stops its callback thread first.
     midiInput.reset();
     openDeviceIdentifier.clear();
 }
@@ -105,14 +100,11 @@ void MidiControllerHub::handleDeviceListChanged()
 
 void MidiControllerHub::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
 {
-    // Nothing here routes SysEx, and one longer than MidiMessage's inline
-    // storage would heap-allocate on this thread when copied into the ring.
+    // Long SysEx would heap allocate on this thread.
     if (message.isSysEx())
         return;
 
-    // Clock (24 a beat) and active sensing (every 300 ms) would keep the
-    // activity light lit and eat ring space. Nothing reads them from here:
-    // the drain only feeds MIDI Learn and mappings, which ignore both.
+    // These would pin the activity light and fill the ring.
     if (message.isMidiClock() || message.isActiveSense())
         return;
 
@@ -120,7 +112,16 @@ void MidiControllerHub::handleIncomingMidiMessage (juce::MidiInput*, const juce:
     if (scope.blockSize1 > 0)
         ringBuffer[(size_t) scope.startIndex1] = message;
     else
-        droppedMessages.fetch_add (1, std::memory_order_relaxed);   // logged by the drain, never from here
+        droppedMessages.fetch_add (1, std::memory_order_relaxed);   // never log here
+
+    if (messagesArrived)
+        triggerAsyncUpdate();
+}
+
+void MidiControllerHub::handleAsyncUpdate()
+{
+    if (messagesArrived)
+        messagesArrived();
 }
 
 std::vector<juce::MidiMessage> MidiControllerHub::drainPendingMessages()

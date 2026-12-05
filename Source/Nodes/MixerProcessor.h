@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Graph/GraphTypes.h"
 #include "ModulatableParam.h"
 #include "ParameterizedNode.h"
 #include "StereoTakeWriter.h"
@@ -13,80 +14,41 @@ namespace loom
 {
 
 /**
-    Up to 16 stereo inputs -> one stereo output, one smoothed level per
-    input. Port/param ids match ProjectController::buildDescriptor's
-    NodeKind::Mixer case: input port 1 (id=1) -> channels 0/1, input port 2
-    (id=3) -> channels 2/3, every further input appended by
-    GraphModel::addMixerInput -> channels 4/5, 6/7, ... in port-array
-    order; output port (id=2) -> channels 0/1 of the result. Explicit +/-
-    input buttons pass: input ids are dense/positional (no gaps ever, see
-    minInputs below) — GraphModel::removeMixerInput fully renumbers every
-    input after a removed one, since this port-array-position-derived
-    channel/id scheme has no room for a stable-but-sparse id the way
-    MidiSwitch's own inputs can have.
+    Up to 16 stereo inputs to one output.
+    Input ids are dense; removal renumbers later ones.
 
-    M10 polish: the live bus is always fixed at *maximum* capacity (16
-    pairs = 32 channels), even though a freshly-added Mixer node's
-    NodeDescriptor only lists 2 input ports. This is deliberate — JUCE's
-    AudioProcessorGraph clears any input channel with no incoming connection
-    to silence before processBlock() runs (confirmed against
-    ThirdParty/JUCE's RenderSequenceBuilder::createRenderingOpsForNode), so
-    a wide mostly-unused bus costs nothing, and it means "another input
-    becomes available" (GraphModel::addMixerInput) never has to
-    renegotiate the live bus layout after prepareToPlay — just reveal one
-    more of the 16 pairs that were always there.
-
-    DESIGN NOTE: declared as a single 32-channel discrete input bus rather
-    than 16 separate stereo buses — see the original 4-channel version of
-    this same note for why (single flat channel space matches Loom's port
-    model directly, no per-bus JUCE machinery needed).
+    DESIGN NOTE: one fixed 32-channel discrete bus.
+    Unconnected channels are cleared, so spares cost nothing.
+    Adding inputs never renegotiates the layout.
 */
 class MixerProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
     static constexpr int maxInputs = 16;
 
-    // Explicit +/- input buttons pass: the floor GraphModel::
-    // removeMixerInput refuses to go below, matching the two input pairs
-    // ProjectController::buildDescriptor always creates for a fresh Mixer
-    // node - the same "minInputs equals the initial count" precedent
-    // MidiSwitchState::minInputs already established for that node.
+    // Floor for removeMixerInput: a fresh node's count.
     static constexpr int minInputs = 2;
 
-    // Mute param ids are muteParamBase+1..muteParamBase+maxInputs, matching
-    // input-port declaration order the same way Level's 1..maxInputs already
-    // do (mute N pairs with level N) — offset well clear of the level range
-    // so the two never collide. See ProjectController::buildDescriptor's
-    // NodeKind::Mixer case and GraphModel::addMixerInput, which both mint a
-    // "Mute N" ParamDescriptor at this same id alongside "Level N".
+    // Mute ids pair with Level ids, offset clear.
     static constexpr uint32_t muteParamBase = 100;
 
-    // Record-arm param ids ("Rec N"), recordArmParamBase+1..+maxInputs,
-    // same pairing/offset scheme as Mute above. Like RecorderProcessor's
-    // own Arm, setParamValue only flips a flag: opening and closing the
-    // take files is ProjectController's job (prepareChannelTake/
-    // finalizeChannelTake below), so a project load or undo that restores
-    // an armed channel never starts writing a file by itself.
+    // Same pairing for Rec. setParamValue only flags;
+    // ProjectController opens files, so restores never record.
     static constexpr uint32_t recordArmParamBase = 200;
 
-    // Bit depth of every channel take. Fixed rather than a param: 24-bit is
-    // the usual multitrack default, and a per-channel choice would crowd
-    // the strip for little gain.
+    // Post-mix gain, same dB range as Level.
+    static constexpr uint32_t outputLevelParamId = 300;
+
+    // Fixed 24-bit for every channel take.
     static constexpr int recordBitsPerSample = 24;
 
-    // dB fader pass: a Level param's VALUE is dB, not a raw 0..1 linear
-    // gain — setParamValue converts via juce::Decibels::decibelsToGain
-    // before storing into storedLevel/levels below, which stay linear gain
-    // internally (processBlock never changes). +3dB ceiling gives a little
-    // real headroom above unity, matching a real mixer channel strip;
-    // -60dB floor matches this app's own meter floor convention
-    // (nodes/meterShared.tsx's METER_FLOOR_DB) rather than true -inf, since
-    // Mute (a separate param) is already the real "silence this input"
-    // control. See ProjectController::buildDescriptor's NodeKind::Mixer
-    // case and GraphModel::addMixerInput, which both declare the Level
-    // ParamDescriptor's range as exactly this pair.
+    // Level params are dB, stored as linear gain.
+    // The -60 floor matches the meters. Mute silences.
     static constexpr float minLevelDb = -60.0f;
     static constexpr float maxLevelDb = 3.0f;
+
+    // Shared by buildDescriptor and the old-project migration.
+    static ParamDescriptor makeOutputLevelParam();
 
     MixerProcessor();
 
@@ -99,34 +61,25 @@ public:
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
     void setParamModulated (uint32_t paramId, int mode) override;
 
-    // Per-channel recording, message-thread only. `pairIndex` is 0-based
-    // (input N is pairIndex N-1). The take records input pair `pairIndex`
-    // PRE-fader (before Level and Mute), for as long as that channel is
-    // armed and transport is playing. prepareChannelTake opens `file`
-    // ahead of time so every channel armed before Play starts on the same
-    // sample; finalizeChannelTake closes it. See StereoTakeWriter.
+    // Message thread, 0-based pair. Records pre-fader.
+    // Prepare opens files early, so takes align.
     bool prepareChannelTake (int pairIndex, const juce::File& file);
     void finalizeChannelTake (int pairIndex);
     void finalizeAllChannelTakes();
     [[nodiscard]] bool hasChannelTakeInFlight (int pairIndex) const noexcept;
 
-    // Ctrl+click arm: the channel's next take starts on the next bar line
-    // (BarQuantizedStart). Call before arming. Disarming cancels it.
+    // Next take starts on a bar. Call before arming.
     void requestChannelStartAtNextBar (int pairIndex);
 
-    // Ctrl+click Mute, message thread: the next "Mute N" write for this
-    // pair switches on the next bar line instead of at once. Call right
-    // before that setParamValue, which consumes it. Any later plain write
-    // (a click, undo, a MIDI mapping) supersedes a switch still waiting.
-    // While stopped, or with no tempo to read, the switch is immediate.
+    // Message thread, before the Mute write it affects.
+    // Later plain writes cancel it. Immediate while stopped.
     void quantizeNextMute (int pairIndex, bool atNextBar = true);
 
     // Any thread.
     [[nodiscard]] bool isChannelRecordArmed (int pairIndex) const noexcept;
     [[nodiscard]] bool isChannelRecording (int pairIndex) const noexcept;
     [[nodiscard]] bool isChannelWaitingForBar (int pairIndex) const noexcept;
-    // The pair's Mute param differs from what is audible, waiting for the
-    // bar line (quantizeNextMute).
+    // True while the Mute waits for the bar.
     [[nodiscard]] bool isChannelMuteWaitingForBar (int pairIndex) const noexcept;
 
     const juce::String getName() const override { return "Mixer"; }
@@ -145,69 +98,48 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
-    // Level param ids are 1..maxInputs, matching input-port declaration
-    // order (level N controls input pair N) — see
-    // ProjectController::buildDescriptor's NodeKind::Mixer case and
-    // GraphModel::addMixerInput. This is the *effective* per-pair
-    // gain actually applied in processBlock — muting a pair ramps its
-    // target to 0 here without touching appliedLevel below, so unmuting
-    // restores exactly what the Level knob was last set to.
+    // Ids 1..maxInputs, in port order.
+    // Effective gains: mute ramps these, not appliedLevel.
     //
-    // DESIGN NOTE, Ctrl+click Mute: a bar-quantized mute switches on the
-    // audio thread, mid-block, so the audio thread became the only writer
-    // of these targets. The message thread publishes the knob value and
-    // the mute command through atomics (levelGain, muteCommand) and
-    // processBlock applies them before beginBlock(). That is the same
-    // point the old message-thread setTargetValue() took effect, so an
-    // unquantized change is still sample-identical (NodeBenchTests'
-    // Mixer parity test). Mute stays on the level smoother rather than a
-    // separate gain stage for the same reason.
+    // DESIGN NOTE: only audio writes these targets.
+    // Message thread publishes atomics, applied in processBlock.
     std::array<ModulatableParam, maxInputs> levels;
 
-    // dB -> linear conversion scratch for an incoming Level modulation ramp
-    // (a Level param's value is dB; `levels` stays linear gain). Sized once
-    // in prepareToPlay, audio-thread only afterwards.
+    // Audio only. dB to linear ramp scratch.
     std::vector<float> dbToGainScratch;
 
-    // processBlock scratch (audio-thread only, sized once in prepareToPlay):
-    // the running per-sample L/R sums, and one moving pair's per-sample gain
-    // curve. See processBlock's DESIGN NOTE.
+    // Audio only, see processBlock's DESIGN NOTE.
     std::vector<float> mixScratchL;
     std::vector<float> mixScratchR;
     std::vector<float> gainScratch;
 
-    // The Level knob's linear gain, independent of mute state. Written by
-    // setParamValue (message thread), read by processBlock.
+    // Knob gain. Message writes, audio reads.
     std::array<std::atomic<float>, maxInputs> levelGain;
 
-    // The "Mute N" params (muteParamBase+N): bit 0 = muted, bit 1 = switch
-    // on the next bar line. One atomic so the audio thread never sees the
-    // new state without its quantize bit. Written by setParamValue only.
+    // Same split as levels: atomic in, audio applies.
+    ModulatableParam outputLevel;
+    std::atomic<float> outputGain { 1.0f };
+    float appliedOutputGain = 1.0f;
+
+    // Bit 0 muted, bit 1 at next bar.
+    // One atomic keeps them consistent.
     static constexpr uint8_t muteBit = 1;
     static constexpr uint8_t atNextBarBit = 2;
     std::array<std::atomic<uint8_t>, maxInputs> muteCommand {};
 
-    // quantizeNextMute's flag, consumed by the next Mute write. Message
-    // thread only.
+    // Message thread only.
     std::array<bool, maxInputs> nextMuteAtBar {};
 
-    // What processBlock last applied to `levels`: the knob gain, and
-    // whether the pair is audibly muted. Audio thread, except prepareToPlay
-    // (which syncs them) and the cross-thread read of muteApplied by
-    // isChannelMuteWaitingForBar.
+    // Last applied. Audio thread, except prepareToPlay
+    // and muteApplied's cross-thread read.
     std::array<float, maxInputs> appliedLevel;
     std::array<std::atomic<bool>, maxInputs> muteApplied {};
 
-    // processBlock scratch: the sample a waiting mute switches on this
-    // block, -1 for none. Audio thread only.
+    // Audio only. Switch sample, -1 none.
     std::array<int, maxInputs> muteSwitchAt;
 
-    // Per-channel recording. Record-arm flags are written by setParamValue
-    // (message thread) and read by processBlock, hence atomic, like
-    // muteCommand above. One background writer thread serves every channel's
-    // take; it is started lazily by the first take so a Mixer that never
-    // records never spawns it. Declared before `channelTakes` so it
-    // outlives every ThreadedWriter that references it.
+    // Arm flags: message writes, audio reads.
+    // Declared before channelTakes, to outlive its writers.
     std::array<std::atomic<bool>, maxInputs> recordArmed {};
     juce::TimeSliceThread takeWriterThread { "Mixer recorder" };
     std::array<StereoTakeWriter, maxInputs> channelTakes;

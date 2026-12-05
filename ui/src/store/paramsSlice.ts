@@ -1,5 +1,4 @@
-// Parameter edits, Control targets, Group exposure and modulation edge
-// amounts.
+// Params, Control targets, Group exposure and modulation amounts.
 
 import * as bridge from "@/bridge";
 import { nodePatchState } from "./flow";
@@ -7,48 +6,30 @@ import type { StoreSet, StoreGet } from "./storeTypes";
 
 export interface ParamsSlice {
   setParamValue: (nodeId: number, paramId: number, value: number) => Promise<void>;
-  // M10 polish: fires on every pointer-move tick of a knob drag — patches
-  // the store optimistically (same shape as the onParamChanged push-event
-  // handler below) and fires bridge.previewParam without a full refresh(),
-  // so dragging a knob doesn't cost a getGraphState() round trip per pixel.
-  // setParamValue (above) is still what runs once on release.
+  // Per drag tick: optimistic, preview only.
   setParamValueLive: (nodeId: number, paramId: number, value: number) => void;
-  // Ctrl+click on a record-arm button: arms it with its next take starting
-  // on the next bar line (bridge.armRecordAtNextBar). The param is patched
-  // to 1 locally, without setParamValueLive's previewParam, which would arm
-  // the live processor before the bar wait is in place.
+  // Patched without previewParam, which would arm too early.
   armRecordAtNextBar: (nodeId: number, paramId: number) => Promise<void>;
-  // Ctrl+click on a Mixer Mute: same local patch, no previewParam (which
-  // would switch the live processor at once), then bridge.setMuteAtNextBar.
+  // Same, for Mute.
   setMuteAtNextBar: (nodeId: number, paramId: number, muted: boolean) => Promise<void>;
   mapParameter: (nodeId: number, paramId: number, exposed: boolean) => Promise<void>;
 
-  // Modulation system: toggles whether a param has a Control input port
-  // (§6.2's "or, if the user wants it externally modulatable, also creates
-  // a Control input port" branch of "Map parameter") — see
-  // ParamKnob's modulation-target toggle in DeviceNode.tsx.
+  // Adds or removes a param's Control input port.
   setControlTarget: (nodeId: number, paramId: number, enabled: boolean) => Promise<void>;
 
-  // Node grouping: toggles whether a member node's param is mirrored as a
-  // knob on its parent Group's own box — the "grp" button next to "mod" in
-  // ParamKnob (DeviceNode.tsx).
+  // Mirrors a member's param on its Group.
   exposeGroupParam: (nodeId: number, paramId: number, enabled: boolean) => Promise<void>;
 
-  // Sets a Control edge's additive depth (undo-tracked commit).
+  // Undoable commit of a Control edge's depth.
   setEdgeAmount: (edgeId: number, amount: number) => Promise<void>;
-  // setEdgeAmount's live-drag counterpart — same optimistic-patch-then-
-  // preview shape as setParamValueLive, for the amount knob's own drag ticks.
+  // Drag-tick preview.
   setEdgeAmountLive: (edgeId: number, amount: number) => void;
-  // Sets a Control edge's polarity (undo-tracked) — a single discrete toggle
-  // click, not a drag gesture, so there's no *Live counterpart the way
-  // setEdgeAmount has.
+  // Undoable polarity toggle.
   setEdgeUnipolar: (edgeId: number, unipolar: boolean) => Promise<void>;
 }
 
-// Node kinds whose Arm (param 1) merges the captured take into the node's
-// notes on disarm, backend side (finalizePianoRollTakes,
-// finalizeMidiRecorderTakes). setParam returns no descriptor, so a disarm
-// fetches the node back, or the editor shows no notes until a refresh.
+// Disarming these merges the take into notes.
+// setParam returns no descriptor, so refetch the node.
 export const TAKE_ARM_KINDS: ReadonlySet<string> = new Set(["pianoroll", "midiRecorder"]);
 export const TAKE_ARM_PARAM_ID = 1;
 
@@ -63,11 +44,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
         return;
       }
     }
-    // syncState(), not refresh() — setParamValueLive already patched this
-    // param's (and, for a group-exposed mirror, a second node's) value
-    // optimistically on every drag tick, so by the time this commit fires
-    // nodes/edges already reflect the result; only canUndo/canRedo actually
-    // needs confirming.
+    // Already patched on drag ticks.
     await get().syncState();
   },
 
@@ -76,12 +53,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
       const sourceNode = s.nodes.find((n) => Number(n.id) === nodeId);
       const sourceParam = sourceNode?.data.params.find((p) => p.id === paramId);
 
-      // Node grouping: a param write can affect a SECOND node's descriptor
-      // too — either the real source behind a Group's mirrored knob, or
-      // (the other direction) the Group's own mirrored copy of a member
-      // param being dragged directly — see GraphModel::setParam's two-way
-      // sync comment. Patch both optimistically here so neither knob waits
-      // for the commit's refresh() to catch up mid-drag.
+      // Patch the mirrored or source node too, mid-drag.
       let otherNodeId: number | undefined;
       let otherParamId: number | undefined;
       if (sourceParam?.groupExposedFromNode !== undefined) {
@@ -137,7 +109,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
     await get().syncState();
   },
 
-  // NodePatch, not refresh(): only this param's `exposed` flag changes.
+  // NodePatch: only `exposed` changes.
   mapParameter: async (nodeId, paramId, exposed) => {
     const patch = await bridge.mapParameter(nodeId, paramId, exposed);
     if (!patch) {
@@ -147,8 +119,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
     set((s) => nodePatchState(patch, s.nodes, s.edges));
   },
 
-  // NodePatch, not refresh(): only this node's Control port and the param's
-  // mappedControlPort change, plus any wire a disable dropped.
+  // NodePatch: port, mapping and dropped wires.
   setControlTarget: async (nodeId, paramId, enabled) => {
     const patch = await bridge.setControlTarget(nodeId, paramId, enabled);
     if (!patch) {
@@ -163,7 +134,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
   },
 
   exposeGroupParam: async (nodeId, paramId, enabled) => {
-    // NodePatch over two nodes: the member and its parent Group's mirror.
+    // Patch covers the member and Group mirror.
     const patch = await bridge.setGroupParamExposed(nodeId, paramId, enabled);
     if (!patch) {
       set({
@@ -174,14 +145,13 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // Removing a mirror can drop an automation lane that targeted it.
+    // A removed mirror can drop an automation lane.
     if (!enabled) void get().fetchArrangement();
   },
 
   setEdgeAmount: async (edgeId, amount) => {
     await bridge.setEdgeAmount(edgeId, amount);
-    // syncState(), not refresh() — same rationale as setParamValue above:
-    // setEdgeAmountLive already patched this edge's amount optimistically.
+    // Already patched by setEdgeAmountLive.
     await get().syncState();
   },
 

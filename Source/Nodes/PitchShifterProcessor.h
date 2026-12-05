@@ -13,43 +13,13 @@
 namespace loom
 {
 
-/** Stereo in -> stereo out pitch shifter backing NodeKind::PitchShifter.
-    Shifts by Semitones plus Fine cents without changing timing, in one of
-    two engines picked by the stepped Mode param.
+/** Stereo pitch shifter, NodeKind::PitchShifter.
 
-    DESIGN NOTE, custom: JUCE has no pitch shifter, and AudioLoopStretch's
-    WsolaEngine/PhaseVocoderEngine read a stored sample at random positions.
-    A live input needs a streaming engine, so both are written here.
-
-    DESIGN NOTE, Live mode: a delay line read by two taps whose delays ramp
-    across Window at (1 - ratio) samples per sample, half a period apart.
-    Each tap fades in and out with sin^2 / cos^2, so the gains always sum
-    to 1 and each tap's jump back to the other end of the window happens at
-    gain 0. Its delay sweeps 0..Window instead of sitting at one value, so
-    no latency is reported: there is nothing fixed to compensate. Short
-    windows warble less on transients, long ones less on low notes.
-
-    DESIGN NOTE, HQ mode: a streaming phase vocoder (fftSize 2048, hop 512,
-    periodic Hann analysis and synthesis windows). Each bin's true frequency
-    comes from its phase drift over one hop, its magnitude moves to bin
-    round(k * ratio) at frequency * ratio (the strongest source decides the
-    frequency where several land on one bin), and the synthesis phase
-    accumulates that frequency. Latency is exactly fftSize, reported to the
-    graph, and the dry path is delayed by the same amount so Mix stays
-    aligned. The ratio is read once per hop.
-
-    DESIGN NOTE, mode switch: Mode is stepped, so only GraphModel::setParam
-    writes it, and syncLatencyToMode() re-reports the latency there (the
-    Limiter's Lookahead precedent). The audio thread resets both engines on
-    a switch and fades the output in over modeFadeSamples.
-
-    DESIGN NOTE, feedback: the shifted output is summed back into the
-    engine's input, so each pass shifts again (rising or falling cascades).
-    The loop delay is the engine's own delay, at least minDelaySamples in
-    Live and fftSize in HQ. Both engines are unity gain at ratio 1, so the
-    loop is stable below maxFeedback.
-
-    Semitones, Fine, Window, Feedback and Mix are ModulatableParams. */
+    DESIGN NOTE: custom, since stored-sample engines can't stream.
+    DESIGN NOTE: Live mode crossfades two delay taps; zero latency.
+    DESIGN NOTE: HQ is a phase vocoder, latency fftSize.
+    DESIGN NOTE: Mode switches report latency and fade in.
+    DESIGN NOTE: feedback reshifts; stable below maxFeedback. */
 class PitchShifterProcessor final : public juce::AudioProcessor, public ParameterizedNode
 {
 public:
@@ -87,11 +57,10 @@ public:
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
     void setParamModulated (uint32_t paramId, int mode) override;
 
-    // The latency Mode `mode` reports: 0 for Live, fftSize for HQ.
+    // 0 for Live, fftSize for HQ.
     static int latencyForMode (int mode) noexcept;
 
-    // Re-reports the latency for the current Mode. True when it moved.
-    // Message thread only (NodeKindTraits::syncLatency).
+    // Message thread. True if latency moved.
     bool syncLatencyToMode();
 
     const juce::String getName() const override { return "Pitch Shifter"; }
@@ -112,9 +81,9 @@ public:
 private:
     struct VocoderChannel
     {
-        std::array<float, (size_t) fftSize> input {};        // the last fftSize engine inputs, oldest first
-        std::array<float, (size_t) fftSize> accum {};        // overlap-add of synthesized frames
-        std::array<float, (size_t) hop> ready {};            // finished output for the current hop
+        std::array<float, (size_t) fftSize> input {};        // oldest first
+        std::array<float, (size_t) fftSize> accum {};        // overlap-add
+        std::array<float, (size_t) hop> ready {};            // current hop's output
         std::array<float, (size_t) numBins> lastPhase {};
         std::array<float, (size_t) numBins> sumPhase {};
     };
@@ -132,21 +101,18 @@ private:
     ModulatableParam feedback { 0.0f };
     ModulatableParam mix { 1.0f };
 
-    // Audio thread only after prepareToPlay.
+    // Audio only after prepareToPlay.
     double currentSampleRate = 44100.0;
     int activeMode = -1;
     int fadeRemaining = 0;
 
-    // Live: power-of-two ring per channel, one shared write index and
-    // window phase so both channels stay coherent.
+    // Live rings share index and phase, for coherence.
     std::array<std::vector<float>, 2> lines;
     int lineMask = 0;
     int writeIndex = 0;
     double livePhase = 0.0;
 
-    // HQ: per-channel vocoder state, shared FFT plan and bin scratch, and
-    // a dry ring that delays Mix's dry side by fftSize. The ring is fed in
-    // both modes, so a switch to HQ has the right dry history at once.
+    // HQ state, and a dry ring fed in both modes.
     juce::dsp::FFT fft { fftOrder };
     std::array<float, (size_t) fftSize> window {};
     std::array<VocoderChannel, 2> vocoder;

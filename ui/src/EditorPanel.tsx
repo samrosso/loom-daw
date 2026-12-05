@@ -1,18 +1,8 @@
 /**
- * EditorPane — the dock tab (dock/BottomDock.tsx) holding the open node's
- * advanced editor: PianoRoll, Sequencer, AudioLoop, CurveLfo, Oscillator's
- * Custom waveform or Saturation's Custom curve. The rest of the app stays
- * usable while it is open.
- *
- * Single slot: store.ts's `openEditor` names at most one node's editor at a
- * time. BottomDock keys this pane by `${kind}:${nodeId}`, so switching which
- * node is edited remounts it cleanly (flushes any in-flight drag in the
- * outgoing editor, resets its local UI state) rather than reusing state
- * across a different node, the same rationale each editor's own
- * dragCleanupRef unmount effect relies on.
- *
- * Every editor fills the pane edge to edge and puts its readouts and tools
- * in the dock header (dockSlots.tsx), so the six read as one family.
+ * Dock tab holding the open node's advanced editor.
+ * store.openEditor names one at a time.
+ * Keyed `${kind}:${nodeId}`, so switching remounts cleanly.
+ * Tools go in the dock header.
  */
 import { useGraphStore } from "@/store";
 import { PianoRollEditorPanel } from "@/nodes/PianoRollEditor";

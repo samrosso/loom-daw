@@ -15,7 +15,7 @@ constexpr float minHighCutHz = 500.0f;
 constexpr float maxHighCutHz = 20000.0f;
 constexpr float halfPi = 1.5707963267948966f;
 
-// Same table and order as DelayProcessor's: 1/32 .. 16/1, in beats.
+// DelayProcessor's table: 1/32 .. 16/1, in beats.
 constexpr float beatsPerDivision[10] = { 0.125f, 0.25f, 0.5f, 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f };
 constexpr float noteModMultiplier[3] = { 1.0f, 1.5f, 2.0f / 3.0f };   // Straight, Dotted, Triplet
 
@@ -55,7 +55,7 @@ std::vector<ParamDescriptor> ReverbProcessor::makeParams()
 
 float ReverbProcessor::legacyParamValue (uint32_t id, float freshDefault) noexcept
 {
-    // Before Early existed the tank was heard alone.
+    // Early didn't exist before: legacy is 0.
     return id == earlyParamId ? 0.0f : freshDefault;
 }
 
@@ -160,8 +160,7 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const auto tankMode = static_cast<FdnReverb::Mode> (juce::jlimit (0, FdnReverb::numModes - 1, mode.load (std::memory_order_relaxed)));
     const float semitones = intervalSemitones[(size_t) juce::jlimit (0, 3, interval.load (std::memory_order_relaxed))];
 
-    // Synced Pre-Delay: resolved from the host tempo once per block. A
-    // switch into Sync glides from wherever the free Pre-Delay was.
+    // Synced Pre-Delay from host tempo, once per block.
     const bool synced = syncOn.load (std::memory_order_relaxed);
     if (synced)
     {
@@ -171,7 +170,7 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 if (const auto bpmOpt = position->getBpm(); bpmOpt.hasValue() && *bpmOpt > 0.0)
                     bpm = *bpmOpt;
 
-        // Mid glide out of Sync, the read position is already syncedDelayMs.
+        // Leaving Sync, read position is already syncedDelayMs.
         if (! wasSynced && ! leavingSync)
             syncedDelayMs.setCurrentAndTargetValue (preDelayMs.getCurrentValue());
         const auto target = resolveSyncedPreDelayMs (division.load (std::memory_order_relaxed),
@@ -182,8 +181,7 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     }
     else if (wasSynced)
     {
-        // The mirror of the switch in: glide from the synced time to the
-        // free one rather than jumping the pre-delay read position.
+        // Glide back to free time, avoiding a jump.
         syncedDelayMs.setTargetValue (juce::jlimit (0.0f, maxPreDelayMs, preDelayMs.getTargetValue()));
         leavingSync = true;
     }
@@ -201,7 +199,7 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     {
         const int len = juce::jmin (controlChunk, numSamples - start);
 
-        // Control-rate params: one read per chunk, the cursor kept in step.
+        // Control-rate params: one read per chunk.
         auto readChunk = [len] (ModulatableParam& param)
         {
             const float v = param.getNextValue();
@@ -230,9 +228,7 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const float duckAmountDb = juce::jlimit (0.0f, maxDuckDb, readChunk (duckDb));
         const float releaseMs = juce::jlimit (minDuckReleaseMs, maxDuckReleaseMs, readChunk (duckReleaseMs));
 
-        // Ducking: follow the detector across this chunk before the wet
-        // signal overwrites the sidechain channels, then ramp the gain to
-        // the level it implies.
+        // Detect before wet overwrites the sidechain channels.
         const bool duckOn = duckAmountDb > 0.0f || duckGain != 1.0f;
         float duckStep = 0.0f;
         float duckTarget = 1.0f;
@@ -278,8 +274,7 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             wetR[i] = preDelayLine.popSample (1);
         }
 
-        // Early reflections run parallel to the tank, from the same
-        // pre-delayed input. Idle (and cleared on wake) while Early is 0.
+        // Early reflections parallel the tank. Idle at 0.
         const bool earlyOn = earlyTarget > 0.0f || earlyGain > 0.0f;
         if (earlyOn)
         {
@@ -339,19 +334,18 @@ void ReverbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             right[n] = right[n] * cachedDryGain + wr * cachedWetGain;
         }
 
-        // Land exactly on the target, so a released duck is exactly unity.
+        // Land exactly, so released duck is unity.
         if (duckOn)
             duckGain = duckTarget;
     }
 
     currentDuckDb.store (blockPeakDuckDb, std::memory_order_relaxed);
 
-    // A channel count above the two stereo buses never happens with this
-    // layout, but any extra channel would otherwise carry garbage.
+    // Clear any unexpected extra channels.
     for (int ch = 4; ch < numChannels; ++ch)
         buffer.clear (ch, 0, numSamples);
 
-    // See NonFiniteGuard.h. Freeze would otherwise hold the NaN forever.
+    // See NonFiniteGuard.h. Freeze would hold NaN forever.
     if (! bufferIsFinite (buffer))
     {
         tank.reset();

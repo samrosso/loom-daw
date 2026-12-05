@@ -6,11 +6,8 @@ namespace loom
 {
 
 /**
-    Arrangement panel, phase 1: seek, loop region, end of song and the jump
-    counter on TransportState, driven by hand the way LoomAudioEngine drives
-    it (applyPendingSeek, then samplesUntilBoundary, advance,
-    handleBoundaryAfterAdvance). LoomAudioEngineTests.cpp covers the same
-    rules through the real engine loop.
+    Seek, loop, song end and jump counter.
+    Driven by hand like LoomAudioEngine.
 */
 class TransportStateTests final : public juce::UnitTest
 {
@@ -60,7 +57,7 @@ public:
         {
             TransportState t;
             makeTransport (t);
-            t.setSongRegion (true, 16.0, true, 0.0, 1.0);   // a one-beat loop
+            t.setSongRegion (true, 16.0, true, 0.0, 1.0);   // a one-beat loop.
 
             // A device buffer larger than the loop itself.
             int total = 0;
@@ -96,7 +93,7 @@ public:
         {
             TransportState t;
             makeTransport (t);
-            t.advance (10 * samplesPerBeat);   // beat 10 at 48k
+            t.advance (10 * samplesPerBeat);   // beat 10 at 48k.
 
             t.setSampleRate (44100.0);
             expectEquals ((int) t.getJumpCount(), 0, "nothing moves until the next pass");

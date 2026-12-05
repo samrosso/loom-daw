@@ -45,8 +45,7 @@ juce::var SyncBridge::stateToVar() const
     const auto s = sync.getStatus (hostNow());
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("source", ExternalSync::sourceToString (s.source));
-    // Two decimals: finer than any readout, coarse enough that the batch's
-    // unchanged-payload skip holds while the phase lock breathes.
+    // Two decimals, so a breathing phase lock still dedupes.
     obj->setProperty ("tempo", s.tempo > 0.0 ? std::round (s.tempo * 100.0) / 100.0 : 0.0);
     obj->setProperty ("linkPeers", s.linkPeers);
     obj->setProperty ("linkPlaying", s.linkPlaying);

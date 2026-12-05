@@ -1,32 +1,15 @@
-/* Vanilla CSS for every ui/src/lib/* shared primitive component, one
-   section per source file, plus a couple of genuinely cross-cutting shared
-   classes (below) used well beyond ui/src/lib/*. Consumes tokens from
-   ./tokens.css. */
+/* Styles for shared ui/src/lib primitives and shared classes. */
 
 /* === No browser focus ring ===
-   WebView2 draws its own white accessibility ring around any focused
-   control (Select triggers, buttons, inputs). Loom never wants it. Zero
-   specificity via :where, so a component's own deliberate :focus-visible
-   style (switch, knob, drum pad) still wins over this reset. */
+   Hides WebView2's ring. :where lets components override it. */
 :where(*):focus,
 :where(*):focus-visible {
   outline: none;
 }
 
 /* === Shared popup surface ===
-   Byte-identical floating-box chrome (z-index, border-radius, border,
-   background, box-shadow) that every Radix-portalled menu/dropdown/
-   context-menu across this app shares — Select's/SearchableSelect's/
-   Knob's/LengthField's/NoteLengthMenu's own menus here, DeviceNode's/
-   AudioSwitchNode's/MidiSwitchNode's/ButtonMacroNode's/PluginDeviceNode's/
-   SamplerNode's context menus and picker popovers in nodes.css, MenuBar's
-   and ContextMenu's own menu content in layout.css — found duplicated
-   13 ways (13 surfaces + 9 companion item rows) in the final whole-branch
-   migration review. Each caller's own JSX composes this class alongside
-   its own component-specific class, for whatever position/sizing/padding/
-   font/color genuinely differs (min-width vs. a fixed width, the three
-   "stretch to trigger width" dropdowns' own radius/position/max-height) —
-   same composition pattern as nodes.css's "Shared node shell". */
+   Chrome for every portalled menu, dropdown and context menu.
+   Callers add their own sizing classes. */
 .popup-surface {
   z-index: var(--loom-z-popup);
   border-radius: var(--loom-radius);
@@ -37,8 +20,7 @@
   box-shadow: var(--loom-shadow-overlay);
 }
 
-/* A list of commands on a popup surface: every context menu, the menu
-   bar's menus, the Arrangement menus. One padding, one type size. */
+/* A list of commands on a popup surface. */
 .popup-menu {
   min-width: 140px;
   padding: var(--loom-space-xs);
@@ -47,10 +29,13 @@
   color: oklch(var(--loom-text));
 }
 
-/* MenuBar's/ContextMenu's own menu content only — wider than every other
-   popup-surface consumer's 140px (or fixed-width) default. */
+/* Menu bar and context menus only. */
 .popup-surface--wide {
   min-width: 190px;
+}
+
+.menu-bar__content--recent {
+  max-width: 20rem;
 }
 
 .popup-surface__item {
@@ -67,8 +52,7 @@
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* Radix marks a disabled item with data-disabled; a plain button uses
-   :disabled or the --disabled modifier. */
+/* Radix uses data-disabled, plain buttons use :disabled. */
 .popup-surface__item[data-disabled],
 .popup-surface__item:disabled,
 .popup-surface__item--disabled {
@@ -83,12 +67,9 @@
 }
 
 /* === Buttons ===
-   Two shapes, one grammar. A bordered button: .chip-button inside a node
-   or a dense bar (control-h-sm), .panel-button in a dialog, a panel or a
-   dock toolbar (control-h). A ghost button: .ghost-button, no border, for
-   an icon or a quiet text action. All of them share the corner, the
-   transition, the hover fill and the disabled dim below. The "on" or
-   chosen state of any of them is the accent at the .1 tint, .2 on hover. */
+   .chip-button for nodes, .panel-button for panels.
+   .ghost-button is borderless, for icons and quiet actions.
+   "On" uses the accent at .1, .2 on hover. */
 .chip-button,
 .panel-button,
 .ghost-button {
@@ -128,9 +109,7 @@
   background-color: oklch(var(--loom-surface-raised));
 }
 
-/* Borderless: an icon, a disclosure arrow, a "Reset" link. Muted until
-   hovered. Size comes from the caller or its content; --square makes a
-   control-h-sm square for a lone icon. */
+/* Size comes from the caller. --square suits lone icons. */
 .ghost-button {
   border: none;
   padding-inline: var(--loom-space-xs);
@@ -158,9 +137,7 @@
   color: oklch(var(--loom-color-red-400));
 }
 
-/* Toggled on (a toolbar toggle, an open dock tab): the selected chip's
-   tint. Held: Stop while the transport is stopped. Compound selectors so
-   they beat a container's transparent button reset. */
+/* Compound selectors beat containers' transparent button reset. */
 .ghost-button.ghost-button--on {
   background-color: oklch(var(--loom-color-accent-500) / .1);
   color: oklch(var(--loom-color-accent-400));
@@ -175,7 +152,7 @@
   color: oklch(var(--loom-text-strong));
 }
 
-/* The one action a dialog is for (Export, Confirm), in the accent. */
+/* The one action a dialog is for. */
 .panel-button--primary {
   border-color: oklch(var(--loom-color-accent-500));
   background-color: oklch(var(--loom-color-accent-500) / .1);
@@ -201,11 +178,9 @@
   background-color: transparent;
 }
 
-/* === Shared text, field and state classes ===
-   One look per kind of thing, wherever it sits. */
+/* === Shared text, field and state classes === */
 
-/* One line of text that shrinks and ellipsizes inside a flex row: node
-   titles, port and row names, list labels. */
+/* One shrinking, ellipsized line in a flex row. */
 .truncate-fill {
   min-width: 0;
   flex: 1 1 0%;
@@ -214,10 +189,8 @@
   white-space: nowrap;
 }
 
-/* Every bordered text or number field: renames, values, searches. A
-   component rule only adds its own width, font size or alignment. Fields
-   that sit flush in a bar (the toolbar tempo, the palette search, a title
-   being renamed) stay borderless on purpose. */
+/* Every bordered text or number field.
+   Fields flush in a bar stay borderless on purpose. */
 .field-input {
   min-width: 0;
   border-radius: var(--loom-radius);
@@ -246,8 +219,7 @@
   opacity: var(--loom-disabled-opacity);
 }
 
-/* A message box: an error, a warning, a finished job. --compact inside a
-   node. */
+/* Error, warning or done box. --compact inside nodes. */
 .status-banner {
   border-radius: var(--loom-radius);
   border: 1px solid;
@@ -278,9 +250,7 @@
   color: oklch(var(--loom-color-red-400));
 }
 
-/* A tab of a panel or dialog tab strip: the palette, the bottom dock,
-   Settings. Underlined in the accent when active. A choice inside a node
-   is a chip group instead (.param-chips, the meter view tabs). */
+/* Panel and dialog tabs. Nodes use chip groups instead. */
 .tab {
   position: relative;
   display: flex;
@@ -313,8 +283,7 @@
 
 /* === buttonStyles.ts === */
 
-/* Shape only; the base is in "Buttons" above. Flat: sits on whatever
-   surface holds it. Variants that want a fill set their own. */
+/* Shape only, base is under "Buttons". */
 .chip-button {
   border-width: 1px;
   border-style: solid;
@@ -325,9 +294,7 @@
   height: var(--loom-control-h-sm);
 }
 
-/* Icon-only chip (ParamKnob's mod and grp toggles): a tight square, no
-   text padding, no border. Compound selector so it beats every variant's
-   border-color, hover included. */
+/* Compound selector beats every variant's border color. */
 .chip-button.chip-button--icon,
 .chip-button.chip-button--icon:hover {
   border-color: transparent;
@@ -361,7 +328,7 @@
   background-color: oklch(var(--loom-color-purple-500) / .1);
 }
 
-/* The accent, same as the Knob's own arc. */
+/* Same accent as the Knob arc. */
 .chip-button--selected {
   border-color: oklch(var(--loom-color-accent-500));
   background-color: oklch(var(--loom-color-accent-500) / .1);
@@ -383,9 +350,7 @@
   background-color: oklch(var(--loom-color-red-500) / .35);
 }
 
-/* MixerNode.tsx's Mute after Ctrl+click: the switch waits for the next
-   bar line. Outlined, unfilled, the same "waiting" reading as
-   .rec-arm--waiting below. */
+/* Mute waiting for the next bar line. */
 .chip-button.mute-waiting {
   border-color: oklch(var(--loom-color-red-500));
   background-color: transparent;
@@ -407,10 +372,7 @@
 }
 
 /* === RecordArmButton.tsx ===
-   Shared by Mixer, Recorder, MidiRecorder and Resampler. Builds on
-   .chip-button's shape; the accent family lives in three custom
-   properties so .rec-arm--amber only swaps colors, never shapes. Compound
-   .chip-button.rec-arm--* selectors so state colors win over any variant. */
+   Compound selectors let state colors beat variants. */
 
 .rec-arm {
   --rec-arm-300: var(--loom-color-red-300);
@@ -451,7 +413,7 @@
   background-color: oklch(var(--rec-arm-400));
 }
 
-/* Ctrl+click armed, waiting for the next bar line: outlined chip, hollow dot. */
+/* Waiting for the bar line: hollow dot. */
 .chip-button.rec-arm--waiting {
   border-color: oklch(var(--rec-arm-500));
   color: oklch(var(--rec-arm-300));
@@ -466,7 +428,7 @@
   box-shadow: inset 0 0 0 1.5px oklch(var(--rec-arm-400));
 }
 
-/* Static on purpose: the user prefers solid color over a pulse. */
+/* Static on purpose: the user prefers no pulse. */
 .chip-button.rec-arm--recording {
   border-color: oklch(var(--rec-arm-500));
   background-color: oklch(var(--rec-arm-500) / .5);
@@ -477,7 +439,7 @@
   background-color: oklch(var(--rec-arm-500) / .5);
 }
 
-/* Running take time/counter beside a labeled arm button. */
+/* Take time beside a labeled arm button. */
 .rec-elapsed {
   font-family: var(--loom-font-mono);
   font-size: var(--loom-font-size-sm);
@@ -489,7 +451,6 @@
   color: oklch(var(--loom-color-amber-300));
 }
 
-/* The row holding a labeled arm button and its readout. */
 .rec-arm-row {
   display: flex;
   align-items: center;
@@ -502,8 +463,7 @@
   padding-block: var(--loom-space-sm);
 }
 
-/* A list's "+ Add ..." footer: a full-width neutral chip. Solid like every
-   other button; dashed is kept for an empty slot, never for an action. */
+/* Solid on purpose. Dashed means an empty slot. */
 .add-row-button {
   display: flex;
   width: 100%;
@@ -534,8 +494,7 @@
 
 /* === toolbarBox.ts === */
 
-/* Flat segments, the arrangement panel's look: no box of its own, the
-   full header height, split from its neighbour by one 1px line. */
+/* Flat segments split by 1px lines. */
 .toolbar-box {
   display: flex;
   height: 100%;
@@ -650,8 +609,7 @@
 
 /* === Select.tsx === */
 
-/* min-width: 0 lets a select shrink inside a flex row or grid cell, so a
-   long label ellipsizes instead of pushing past the node's edge. */
+/* min-width: 0 lets long labels ellipsize. */
 .select {
   position: relative;
   min-width: 0;
@@ -673,9 +631,7 @@
   background-color: oklch(var(--loom-surface));
 }
 
-/* Fields and dropdowns share the button heights: control-h beside a
-   panel-button, control-h-sm inside a node, beside its chips. :where keeps
-   the node scope at one class, so a component's own height still wins. */
+/* :where keeps component heights able to win. */
 :where(.react-flow__node) .field-input,
 :where(.react-flow__node) .select__trigger {
   height: var(--loom-control-h-sm);
@@ -721,8 +677,7 @@
   transform: rotate(180deg);
 }
 
-/* A dropdown inside a dense row: a meter footer, a node header, a mapping
-   row. Same control, smaller type and no vertical padding. */
+/* For dense rows. */
 .select--compact .select__trigger {
   height: var(--loom-control-h-sm);
   padding-inline: var(--loom-space-xs);
@@ -730,10 +685,10 @@
 }
 
 /* === AnchoredPopup.tsx ===
-   Portaled to body; left/top/min-width come from the anchor's client rect. */
+   Portaled to body, positioned from the anchor. */
 .anchored-popup {
   position: fixed;
-  /* A Radix modal (Settings) sets pointer-events:none on body; the popup is its child. */
+  /* Radix modals set pointer-events:none on body. */
   pointer-events: auto;
   max-width: 20rem;
   overflow-y: auto;
@@ -782,7 +737,7 @@
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Options compose .select__option; only the keyboard cursor is extra. */
+/* Only the keyboard cursor is extra. */
 .searchable-select__option--active {
   background-color: oklch(var(--loom-surface-raised));
 }
@@ -797,8 +752,11 @@
   box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-400));
 }
 
-/* SVG parts. --knob-color is a full color a caller may set (a mod
-   amount knob takes its source's port color); the arc defaults to the accent. */
+.knob--ring {
+  border-radius: var(--loom-radius-full);
+}
+
+/* --knob-color is a full color callers may set. */
 .knob__track {
   stroke: oklch(var(--loom-border));
 }
@@ -836,7 +794,7 @@
   animation: loom-pulse 2s steps(3) infinite;
 }
 
-/* Edits the value text in place, so it keeps the text's height. */
+/* Keeps the text's height. */
 .knob__value-input {
   height: auto;
   padding-block: 0;
@@ -844,8 +802,7 @@
   text-align: center;
 }
 
-/* === drag/DragNumberInput.tsx ===
-   Drags vertically until clicked into, then types like any field. */
+/* === drag/DragNumberInput.tsx === */
 
 .drag-number-input--draggable:not(:focus) {
   cursor: ns-resize;
@@ -941,10 +898,8 @@
   font-family: var(--loom-font-mono);
 }
 
-/* Portaled through AnchoredPopup, which places it and sets min-width to
-   the trigger's. Its own width fits a row's label and N/./T buttons: a
-   one-column ParamCell trigger is narrower than that. Tall enough for all
-   ten rows; AnchoredPopup still caps it to the room it has. */
+/* Wider than narrow triggers, to fit N/./T buttons.
+   AnchoredPopup still caps the height. */
 .note-length-menu__menu {
   max-height: 14rem;
   border-radius: var(--loom-radius);

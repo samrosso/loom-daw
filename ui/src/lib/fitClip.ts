@@ -1,28 +1,19 @@
 /**
- * Drops the overflow clip of ellipsis text that fits inside graph nodes.
+ * Removes overflow clips from node text that already fits.
+ * Every clip costs relayerizing on each pan or zoom frame.
+ * `data-fits` makes them visible via nodes.css.
  *
- * Each `overflow: hidden` text span (param names, readouts, titles, select
- * labels) is a clip node in Chromium's paint property tree, and every pan,
- * zoom or node-drag frame re-layerizes all of them. Text that fits is never
- * clipped, so the clip draws nothing: this marks such elements with
- * `data-fits` and nodes.css's "Paint property budget" rule makes them
- * `overflow: visible`. Text that overflows keeps its clip and its ellipsis.
- *
- * Kept exact, not approximate:
- *  - Rechecked on text change (MutationObserver, before paint), on size change
- *    (ResizeObserver, before paint) and when web fonts finish loading.
- *  - A clipping box's automatic minimum size is zero in flex and grid. A
- *    visible one would grow to its text, so an `auto` min-width/min-height is
- *    pinned to 0 through the attribute's tokens.
- *  - Inline-level boxes are skipped: their baseline moves when overflow
- *    becomes visible.
+ * Rechecked on text, size and font changes, before paint.
+ * Visible flex boxes would grow to their text.
+ * So `auto` minimum sizes are pinned to 0.
+ * Inline boxes are skipped: their baseline would move.
  */
 
 import { useEffect, type RefObject } from "react";
 
 const ATTR = "data-fits";
 
-/** Runs installFitClip on a graph canvas container for its lifetime. */
+/** For a graph canvas container's lifetime. */
 export function useFitClip(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const el = ref.current;
@@ -38,7 +29,7 @@ function isCandidate(el: Element): el is HTMLElement {
   return !cs.display.startsWith("inline");
 }
 
-/** Tokens for the attribute: "w"/"h" pin an automatic min size to 0. */
+/** "w"/"h" pin an automatic min size to 0. */
 function minTokens(el: HTMLElement): string {
   const cs = getComputedStyle(el);
   const t: string[] = [];
@@ -51,7 +42,7 @@ export function installFitClip(root: HTMLElement): () => void {
   const tracked = new Map<HTMLElement, string>();
   const ro = new ResizeObserver((entries) => update(entries.map((e) => e.target as HTMLElement)));
 
-  // Reads first, then writes: one layout for the whole batch.
+  // Reads then writes: one layout per batch.
   function update(els: Iterable<HTMLElement>): void {
     const verdicts: [HTMLElement, boolean][] = [];
     for (const el of els) {
@@ -95,7 +86,7 @@ export function installFitClip(root: HTMLElement): () => void {
     }
   }
 
-  /** The tracked element a text or child change landed in, if any. */
+  /** Tracked element a change landed in. */
   function owner(node: Node): HTMLElement | null {
     for (let n: Node | null = node; n !== null && n !== root; n = n.parentNode) {
       if (tracked.has(n as HTMLElement)) return n as HTMLElement;

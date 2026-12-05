@@ -8,11 +8,8 @@ namespace
 {
 using P = PhaserProcessor;
 
-// Audio In -> Audio Out, plain params only. Sync and the synced "Rate"
-// (a beat length) share the Rate slot with the Hz Rate, the same pair
-// Lfo and NoiseModulator use; ui/src/nodes/ModFxNode.tsx swaps them.
-// Stages is a stepped index (2, 4 .. 12 stages), labelled in
-// DeviceNode.tsx's STEPPED_OPTION_LABELS.
+// Sync and Rate share a slot, see ModFxNode.tsx.
+// Stages labels live in DeviceNode.tsx.
 void buildPhaser (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

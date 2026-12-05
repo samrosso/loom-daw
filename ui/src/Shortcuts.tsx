@@ -1,25 +1,11 @@
 /**
- * Static reference for the canvas's classic node-editor shortcuts
- * (Blender-node-editor-inspired) — duplicate/copy/paste/select-all/dissolve,
- * the right-click menus, the Shift+click wire delete / Shift+drag
- * hot-swap gestures, Ctrl+drag box-select, Ctrl+click port auto-connect,
- * and Alt-on-drop to skip wire splicing.
+ * Static shortcut reference.
  *
- * One modifier convention runs through the whole app, and every editor
- * (canvas, Arrangement, Audio Loop, Piano Roll, Curve LFO, Oscillator
- * waveform) follows it:
- *   Ctrl  adds: Ctrl+click adds to / toggles a selection, Ctrl+drag box
- *         selects, Ctrl+click a port wires it.
- *   Shift removes: Shift+click deletes a wire, clip, note or point. While
- *         dragging a knob or a point, Shift is the fine (precise) drag.
- *   Alt   frees: Alt while dragging or dropping ignores the grid (and the
- *         wire splice on the canvas); Alt+click splits a clip; Alt-drag
- *         paints an automation curve.
- * Keep new gestures inside this table rather than inventing a fourth
- * meaning for any of the three keys.
- * Copies Settings.tsx's exact Radix Dialog
- * structure/styling verbatim; unlike Settings, this is pure static content
- * with no store wiring.
+ * One modifier convention, in every editor:
+ *   Ctrl adds: toggle selection, box select, wire a port.
+ *   Shift removes: delete wires and items. Fine drag on knobs.
+ *   Alt frees: ignore grid and splice, split, paint.
+ * New gestures must fit this table. No fourth meaning.
  */
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode } from "react";

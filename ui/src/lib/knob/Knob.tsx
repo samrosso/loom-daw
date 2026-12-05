@@ -1,35 +1,15 @@
 /**
- * A small, self-contained rotary knob primitive — no dependency beyond
- * React. Pure presentation + pointer-drag; a caller decides what a "value"
- * means (a plugin parameter, a project setting, anything numeric in a
- * min..max range) and how to label it — see ParamKnob (ui/src/nodes/
- * DeviceNode.tsx) for the DAW-parameter-specific wrapper around this.
+ * Rotary knob primitive: presentation and pointer drag only.
+ * ParamKnob in DeviceNode.tsx adds the DAW parameter wiring.
  *
- * Interaction is vertical-drag-to-adjust (drag up = increase), the standard
- * DAW knob gesture — not radial/angle-tracking, which is fiddly with a
- * mouse and isn't how any real DAW's knobs behave. Two-phase like the
- * slider this replaces: onChange fires continuously while dragging for
- * live visual feedback, onCommit fires once on release. Alt+wheel also
- * adjusts the value (Shift for fine), committing once the wheel is still.
+ * Vertical drag, up increases. Angle tracking is fiddly.
+ * onChange fires while dragging, onCommit once on release.
+ * Alt+wheel adjusts too, Shift for fine.
  *
- * Precise numeric entry: dragging is fine for "roughly there" but no drag
- * gesture can reliably land on an exact value (e.g. "-6.00 dB" or "440.0
- * Hz") — so the knob also supports typing one in directly, two ways: the
- * keyboard shortcut Enter while the knob has focus (it's a real tab-
- * stop, tabIndex=0, for this reason), or "Set Value…" in its right-click
- * context menu (nested Radix ContextMenu.Root/Trigger — Radix resolves a
- * right-click to whichever Root is innermost, so this correctly takes
- * priority over the app-wide canvas one in ContextMenu.tsx even though a
- * knob always lives inside a node inside that outer Root).
- *
- * The knob itself never turns into a text input — both entry points just
- * call the required `onRequestEdit` prop and leave the SVG dial exactly as
- * it was. The actual text box is the caller's job, rendered wherever that
- * caller already shows the knob's live numeric readout (right next to/
- * under the dial, never over it) — see the `useNumericValueEdit` hook and
- * `KnobValueText` helper exported below, which every call site in this repo
- * uses to do that with the same local-state-then-commit-on-blur/Enter,
- * cancel-on-Escape shape this file used to own directly.
+ * Exact entry: Enter or "Set Value…" calls `onRequestEdit`.
+ * The inner context menu wins over the canvas one.
+ * The caller shows the input by its readout.
+ * Use useNumericValueEdit and KnobValueText below.
  */
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
@@ -42,12 +22,10 @@ import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import { useGraphStore } from "@/store";
 
-// Modulation ring: a purple arc just outside the track, from the lowest to
-// the highest value modulation can reach, with the live dot riding on it.
-// A translucent wedge on the track itself spans base to live value, so the
-// motion reads even where the dot is small. The ring fills the knob's 3px
-// margin; the dot and its halo overflow it by about 4px, hence the SVG's
-// visible overflow and the slot's bleed.
+// Modulation ring: arc over the reachable range, live dot on it.
+// A wedge on the track spans base to live value.
+// The dot overflows the 3px margin by about 4px.
+// Hence the SVG's visible overflow and the slot's bleed.
 const MOD_RING_GAP = 2.6; // ring radius beyond the track's centerline
 const MOD_RING_WIDTH = 2;
 const MOD_DOT_RADIUS = 2.4;
@@ -56,21 +34,23 @@ const MOD_HALO_OPACITY = 0.35;
 const MOD_WEDGE_OPACITY = 0.55;
 const MOD_DOT_BLEED = 4;
 
-// Canvas angles start at 3 o'clock; this file's start at 12.
+// Canvas angles start at 3 o'clock, ours at 12.
 function canvasRadians(angleDeg: number): number {
   return ((angleDeg - 90) * Math.PI) / 180;
 }
 
 const START_ANGLE = -135; // degrees, 0 = straight up, clockwise positive
 const SWEEP_DEGREES = 270;
+const RING_START_ANGLE = -180;
+const RING_SWEEP_DEGREES = 360;
+const RING_STROKE = 1.5;
+// Pointer travel before a clickable knob starts dragging.
+const CLICK_SLOP_PX = 3;
 const DRAG_RANGE_PX = 150; // vertical pixels to sweep the full min..max range
-// Held while dragging (any modifier key works cross-platform — Shift is the
-// one every OS leaves free) for fine adjustment: the same DRAG_RANGE_PX
-// sweep is stretched over this many times the pixel travel, so a given
-// mouse movement moves the value proportionally less.
+// Shift stretches the same drag over this many times the travel.
 const PRECISE_DRAG_MULTIPLIER = 6;
-// Alt+wheel: one standard notch (deltaY 100) moves this fraction of the
-// range; Shift divides it by PRECISE_DRAG_MULTIPLIER, same as a drag.
+// Alt+wheel: range fraction per notch of deltaY 100.
+// Shift divides it by PRECISE_DRAG_MULTIPLIER.
 const WHEEL_NOTCH_FRACTION = 0.02;
 const WHEEL_NOTCH_DELTA = 100;
 // The wheel has no release event: commit once it has been still this long.
@@ -80,31 +60,13 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// A `logarithmic` knob still spans [min, max] but sweeps the value
-// exponentially rather than proportionally — matching how audio ears/eyes
-// perceive volume (dB) and frequency (octaves): most of the pixel travel
-// goes to the low end, where small absolute changes matter most. True
-// log() is undefined at 0, which real ranges hit constantly (a 0..1 linear-
-// amplitude Gain param bottoms out at exact silence) — LOG_FLOOR_RATIO
-// substitutes a small positive floor as log-space's effective zero, while
-// fraction 0 still snaps to the range's real `min` so the knob can still
-// reach true silence/off.
+// A `logarithmic` knob sweeps exponentially, like hearing.
+// log of 0 is undefined, so a floor stands in.
+// Fraction 0 still snaps to the real `min`.
 //
-// The floor is expressed as a dB span rather than a raw ratio: a param
-// whose range starts at 0 (Gain/Level/"...Gain" — see ParamDescriptor::
-// logarithmic, Source/Graph/GraphTypes.h, which decides which params get
-// the `logarithmic` prop below) has no dB reference of its own to skew
-// against, so this is the total sweep the *whole* knob rotation covers
-// below `max`, tuned by ear rather than derived from anything. This exact
-// -30dB floor is also reproduced server-side, in Source/Graph/
-// ModulationRouter.cpp, so a Control-rate modulation route sweeps the same
-// curve this knob visually draws — see that file's own comment. An earlier
-// version used a fixed
-// ~-60dB floor, which sounds "broken" on a gain/volume knob: since the
-// sweep is linear in dB, the first half of the rotation only ever covers
-// -60dB..-30dB (inaudibly quiet throughout), and every perceptible change
-// gets squeezed into the top half. -30dB spreads the audible range across
-// the knob's full travel instead.
+// The floor is in dB under `max`, tuned by ear.
+// A -60dB floor wastes half the travel on near silence.
+// ModulationRouter.cpp must use the same value, so routes match.
 const LOG_FLOOR_DB = -30;
 const LOG_FLOOR_RATIO = Math.pow(10, LOG_FLOOR_DB / 20);
 
@@ -112,7 +74,7 @@ function logFloor(min: number, max: number): number {
   return min > 0 ? min : max * LOG_FLOOR_RATIO;
 }
 
-// Exported for the arrangement's automation lanes, which draw in this same space.
+// Exported for automation lanes, which share this space.
 export function valueToFraction(value: number, min: number, max: number, logarithmic?: boolean): number {
   if (max <= min) return 0;
   if (!logarithmic) return clamp((value - min) / (max - min), 0, 1);
@@ -155,69 +117,44 @@ export interface KnobProps {
   onChange: (value: number) => void;
   onCommit?: (value: number) => void;
   disabled?: boolean;
-  // See valueToFraction/fractionToValue above — sweeps the drag/arc
-  // exponentially instead of proportionally, for volume/frequency-shaped
-  // parameters. Defaults to linear (existing behavior) when omitted.
+  // Exponential sweep for volume and frequency params. Default linear.
   logarithmic?: boolean;
-  // Double-click snaps straight to this value (both onChange and onCommit
-  // fire, same as a completed drag) — omit to leave double-click a no-op,
-  // for a caller with no meaningful "default" to offer (e.g. a stepped
-  // param's knob doesn't exist; a bipolar modulation-amount knob passes 0).
+  // Double-click snaps here, firing onChange and onCommit.
+  // Omitted, double-click does nothing.
   defaultValue?: number;
-  // Modulation system: when set, draws a dot on the ring at the live
-  // post-modulation value (base + every wired Control edge's contribution)
-  // of this live-store key (`${nodeId}:${paramId}` in the modulatedValues
-  // channel), and a translucent wedge on the track from `value` to it -
-  // distinct from `value` (the base, which is all dragging this knob ever
-  // changes) and from the arc/pointer those continue to represent. Both
-  // move by overlay paints or attribute writes from the live store, so a
-  // modulated knob costs no React render per tick; they stay hidden until
-  // the first value for the key arrives. Omit for a knob with nothing
-  // modulating it; see ParamKnob (DeviceNode.tsx) for where this is derived.
+  // Live store key `${nodeId}:${paramId}` in modulatedValues.
+  // Draws a live dot, and a wedge from `value`.
+  // Dragging only ever changes `value`, the base.
+  // Updates cost no React render. Hidden until a value arrives.
   modulatedKey?: string;
-  // How far modulation can push this knob below and above `value`, as
-  // [down, up] fractions of its travel (store.ts's modulationSpan). Drawn as
-  // the purple ring the live dot rides on; omit or [0, 0] for no ring.
+  // Modulation reach as [down, up] travel fractions. Omit for no ring.
   modulationSpan?: readonly [number, number];
-  // Quantizes drag/double-click output to the nearest multiple of `step`
-  // (e.g. 1 for a whole-semitone transpose knob) — distinct from the
-  // backend `stepped` concept (DeviceNode.tsx), which renders a dropdown of
-  // named discrete choices instead of a knob. This stays a knob, just one
-  // that can only land on integers; still a continuous param server-side.
-  // Omit for unquantized (existing) behavior.
+  // Snaps drag and double-click output to multiples of `step`.
+  // Unlike backend `stepped` params, which render a dropdown.
   step?: number;
   modulatedColor?: string;
-  // Precise numeric entry — see this component's own top-of-file comment.
-  // Called on Enter (while the knob has focus) and on the context menu's
-  // "Set Value…"; the knob owns neither the edit state nor the text input
-  // itself, both live with whichever caller-side value readout
-  // useNumericValueEdit/KnobValueText (below) are wired into.
+  // Called on Enter or "Set Value…". The caller owns the edit state.
   onRequestEdit: () => void;
-  // MIDI Learn (M-MIDI.3): when provided, adds a "MIDI Learn"/"Cancel MIDI
-  // Learn" item to the right-click menu (label driven by `learning` below)
-  // and toggles the current learn session for whatever param this knob
-  // represents — the knob itself has no opinion on nodeId/paramId, same
-  // division of responsibility as onRequestEdit above; see ParamKnob
-  // (DeviceNode.tsx) for the actual node/param-aware wiring.
+  // Adds the MIDI Learn menu item, labelled by `learning`.
+  // The caller owns nodeId and paramId.
   onRequestMidiLearn?: () => void;
-  // True while THIS knob is the current MIDI Learn target — draws a
-  // pulsing amber ring so "listening for a message" reads as a distinct
-  // state from dragging or the purple modulatedValue dot above.
+  // This knob is the Learn target: pulsing amber ring.
   learning?: boolean;
-  // Arrangement automation: when provided, adds "Add to Arrangement" /
-  // "Remove from Arrangement" (label from `inArrangement`) to the menu.
-  // Same division of responsibility as onRequestMidiLearn: ParamKnob
-  // (DeviceNode.tsx) owns the node/param wiring.
+  // Adds the arrangement menu item, labelled by `inArrangement`.
   onToggleArrangement?: () => void;
   inArrangement?: boolean;
-  // The value the arc grows from. Omitted, it grows from `min`. A bipolar
-  // amount knob (modulation depth) passes 0 so its arc grows from 12 o'clock.
+  // Where the arc grows from, default `min`. Bipolar knobs pass 0.
   arcOrigin?: number;
   // Extra right-click menu entries after the built-in ones.
   menuItems?: readonly { label: string; onSelect: () => void }[];
-  // Quick action: Alt+click, or the U key while focused. Alt+click does not
-  // start a drag. Used by the depth knob to flip uni/bipolar.
+  // Alt+click or U. Alt+click starts no drag.
   onQuickToggle?: () => void;
+  // "ring": full circle, origin at 12 o'clock, `glyph` inside.
+  variant?: "dial" | "ring";
+  glyph?: React.ReactNode;
+  // Small moves stay a click; a drag's click is cancelled.
+  // Lets a wrapping Popover.Trigger open on click only.
+  clickable?: boolean;
 }
 
 export function Knob({
@@ -243,49 +180,50 @@ export function Knob({
   arcOrigin,
   menuItems,
   onQuickToggle,
+  variant = "dial",
+  glyph,
+  clickable,
 }: KnobProps) {
   const [dragging, setDragging] = useState(false);
+  const ring = variant === "ring";
+  const startAngle = ring ? RING_START_ANGLE : START_ANGLE;
+  const sweep = ring ? RING_SWEEP_DEGREES : SWEEP_DEGREES;
 
-  // Automation record: while this knob's automation lane writes a take, its
-  // live dot turns red. Red, not purple: purple is control and modulation.
-  // The selector re-renders only when a take opens or closes, never per tick.
+  // The live dot turns red while this lane records.
+  // Not purple: purple means control and modulation.
+  // The selector re-renders only when a take opens or closes.
   const recording = useLiveSelector("recordingTakes", modulatedKey, (take) => take !== undefined);
-  // The overlay canvas paints the dot, and a canvas cannot read a CSS
-  // variable, so the token resolves here. accentHue is read only so a theme
-  // change repaints.
+  // A canvas can't read CSS variables. Resolve the token here.
+  // accentHue is read only so theme changes repaint.
   useGraphStore((s) => s.accentHue);
   const liveDotColor = recording ? tokenColor("red-400") : (modulatedColor ?? tokenColor("purple-400"));
 
-  // Drag state lives in a ref, not the `value` prop, so onCommit always
-  // reports the exact value this drag last computed — no dependency on the
-  // caller having already re-rendered this component with it by pointerup.
-  // Stored as a fraction (not raw value) so drag math is identical whether
-  // the knob is linear or logarithmic — only fractionToValue's conversion
-  // at the end differs. `precise` tracks whether Shift was held the last
-  // time this fraction was rebased (see handlePointerMove) — needed to
-  // detect the moment Shift is pressed/released mid-drag, not just its
-  // current state.
-  // `wrap` unwraps the pointer Y while the cursor wraps around the screen's
-  // vertical edges (lib/drag/wrapDrag.ts), so a drag never runs out of room.
+  // A ref, not the `value` prop. onCommit gets the exact last value.
+  // Stored as a fraction, so linear and log drag identically.
+  // `precise` detects Shift changing mid drag.
+  // `wrap` unwraps pointer Y across the cursor wrap, see wrapDrag.ts.
   const dragState = useRef<{
     startY: number;
     startFraction: number;
     lastValue: number;
     precise: boolean;
     wrap: VerticalWrapDrag;
+    moved: boolean;
   } | null>(null);
+  const suppressClick = useRef(false);
 
   const fraction = valueToFraction(value, min, max, logarithmic);
-  const valueAngle = START_ANGLE + fraction * SWEEP_DEGREES;
+  const valueAngle = startAngle + fraction * sweep;
 
   const cx = size / 2;
   const cy = size / 2;
-  const r = size / 2 - 3;
-  const strokeWidth = Math.max(2, size * 0.1);
+  const r = ring ? size / 2 - RING_STROKE / 2 : size / 2 - 3;
+  const strokeWidth = ring ? RING_STROKE : Math.max(2, size * 0.1);
 
-  const trackPath = arcPath(cx, cy, r, START_ANGLE, START_ANGLE + SWEEP_DEGREES);
+  // A full-circle arc is degenerate. The ring draws a circle.
+  const trackPath = ring ? "" : arcPath(cx, cy, r, startAngle, startAngle + sweep);
   const originAngle =
-    arcOrigin === undefined ? START_ANGLE : START_ANGLE + valueToFraction(arcOrigin, min, max, logarithmic) * SWEEP_DEGREES;
+    arcOrigin === undefined ? startAngle : startAngle + valueToFraction(arcOrigin, min, max, logarithmic) * sweep;
   const valuePath = arcPath(cx, cy, r, Math.min(originAngle, valueAngle), Math.max(originAngle, valueAngle));
   const pointerInner = polarToCartesian(cx, cy, r * 0.35, valueAngle);
   const pointerOuter = polarToCartesian(cx, cy, r * 0.85, valueAngle);
@@ -293,16 +231,12 @@ export function Knob({
   const modRingR = r + MOD_RING_GAP;
   const modLo = clamp(fraction + (modulationSpan?.[0] ?? 0), 0, 1);
   const modHi = clamp(fraction + (modulationSpan?.[1] ?? 0), 0, 1);
-  const modRingPath = arcPath(cx, cy, modRingR, START_ANGLE + modLo * SWEEP_DEGREES, START_ANGLE + modHi * SWEEP_DEGREES);
+  const modRingPath = arcPath(cx, cy, modRingR, startAngle + modLo * sweep, startAngle + modHi * sweep);
 
-  // Modulation system: the live dot on the ring and the wedge on the track,
-  // both independent of the drag pointer above - see modulatedKey's comment.
-  //
-  // Inside a graph canvas both are painted on the live overlay (the knob's own
-  // SVG is the slot's placeholder), so a modulated knob costs no DOM write per
-  // tick. Outside one (an editor panel) they are SVG elements placed
-  // imperatively: the live callback below writes the last value it saw, and
-  // the layout effect re-places them when the base, range or size changes.
+  // Dot and wedge. Inside a graph canvas the live overlay paints them.
+  // The SVG is then only the placeholder.
+  // Elsewhere they are SVG elements written imperatively.
+  // The layout effect repositions them on prop or size changes.
   const svgRef = useRef<SVGSVGElement>(null);
   const modSlot = useLiveSlot({
     kind: "knob.mod",
@@ -315,7 +249,7 @@ export function Knob({
       const k = part.w / size;
       const ox = part.x + cx * k;
       const oy = part.y + cy * k;
-      const angle = START_ANGLE + valueToFraction(modulated, min, max, logarithmic) * SWEEP_DEGREES;
+      const angle = startAngle + valueToFraction(modulated, min, max, logarithmic) * sweep;
       ctx.strokeStyle = liveDotColor;
       if (Math.abs(angle - valueAngle) > 0.01) {
         ctx.beginPath();
@@ -361,13 +295,13 @@ export function Knob({
       wedgeEl.setAttribute("visibility", "hidden");
       return;
     }
-    const angle = START_ANGLE + valueToFraction(modulated, min, max, logarithmic) * SWEEP_DEGREES;
+    const angle = startAngle + valueToFraction(modulated, min, max, logarithmic) * sweep;
     const dot = polarToCartesian(cx, cy, modRingR, angle);
     dotEl.setAttribute("transform", `translate(${dot.x} ${dot.y})`);
     dotEl.setAttribute("visibility", "visible");
     wedgeEl.setAttribute("d", arcPath(cx, cy, r, Math.min(angle, valueAngle), Math.max(angle, valueAngle)));
     wedgeEl.setAttribute("visibility", "visible");
-  }, [min, max, logarithmic, cx, cy, r, modRingR, valueAngle]);
+  }, [min, max, logarithmic, cx, cy, r, modRingR, valueAngle, startAngle, sweep]);
   useLiveEffect("modulatedValues", modSlot.active ? undefined : modulatedKey, (modulated) => {
     modValueRef.current = modulated;
     placeModDot();
@@ -376,8 +310,7 @@ export function Knob({
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
-      // Primary button only: a right-click opens the context menu, and
-      // starting a drag under it nudged the value and committed an edit.
+      // Right-click must not drag: that nudged and committed a value.
       if (disabled || e.button !== 0) return;
       if (e.altKey && onQuickToggle) {
         e.preventDefault();
@@ -391,6 +324,7 @@ export function Knob({
         lastValue: value,
         precise: e.shiftKey,
         wrap: new VerticalWrapDrag(e.clientY),
+        moved: false,
       };
       setDragging(true);
     },
@@ -402,12 +336,12 @@ export function Knob({
       const drag = dragState.current;
       if (!drag) return;
       const y = drag.wrap.update(e.clientY);
+      if (!drag.moved) {
+        if (clickable && Math.abs(y - drag.startY) < CLICK_SLOP_PX) return;
+        drag.moved = true;
+      }
 
-      // Rebase the instant Shift's held state changes, rather than just
-      // switching the divisor outright — otherwise the value would jump the
-      // moment Shift is pressed/released mid-drag (same deltaY, suddenly
-      // scaled differently). Rebasing means "continue smoothly from exactly
-      // where the knob is right now, just at the new sensitivity."
+      // Rebase when Shift changes, or the value jumps mid drag.
       if (e.shiftKey !== drag.precise) {
         drag.startY = y;
         drag.startFraction = valueToFraction(drag.lastValue, min, max, logarithmic);
@@ -421,34 +355,40 @@ export function Knob({
       drag.lastValue = next;
       onChange(next);
     },
-    [max, min, logarithmic, step, onChange]
+    [max, min, logarithmic, step, onChange, clickable]
   );
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent<SVGSVGElement>) => {
-      if (!dragState.current) return;
+      const drag = dragState.current;
+      if (!drag) return;
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-      dragState.current.wrap.end();
-      onCommit?.(dragState.current.lastValue);
+      drag.wrap.end();
+      if (!clickable || drag.moved) onCommit?.(drag.lastValue);
+      suppressClick.current = !!clickable && drag.moved;
       dragState.current = null;
       setDragging(false);
     },
-    [onCommit]
+    [onCommit, clickable]
   );
 
-  // Capture lost without a pointerup (pointercancel, alt-tab, a native
-  // window grabbing the mouse): end the drag here too. Otherwise dragState
-  // stayed set and plain hovering kept moving the value.
+  // Radix triggers skip their toggle on a prevented click.
+  const handleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
+    if (!suppressClick.current) return;
+    suppressClick.current = false;
+    e.preventDefault();
+  }, []);
+
+  // pointercancel or a lost grab gives no pointerup.
+  // Without this, plain hover keeps moving the value.
   const handleLostPointerCapture = handlePointerUp;
 
-  // Alt+wheel adjusts the value. Native listener, not React's onWheel: that
-  // one is passive, so it could not stop the canvas zoom or page scroll.
-  // Plain wheel is left alone, so the canvas still zooms over a knob.
-  // Props go through a ref so the listener attaches once.
+  // A native listener: React's onWheel is passive.
+  // It could not stop canvas zoom or page scroll.
+  // Plain wheel still zooms. The ref lets it attach once.
   const wheelProps = useRef({ value, min, max, logarithmic, step, disabled, onChange, onCommit });
   wheelProps.current = { value, min, max, logarithmic, step, disabled, onChange, onCommit };
-  // Ticks can land between renders, so the wheel tracks its own value
-  // until the commit fires.
+  // Ticks can land between renders, so track the value here.
   const wheelValue = useRef<number | null>(null);
   const wheelTimer = useRef(0);
   useLayoutEffect(() => {
@@ -469,7 +409,7 @@ export function Knob({
       const startFraction = valueToFraction(current, p.min, p.max, p.logarithmic);
       const nextFraction = clamp(startFraction + notches * perNotch, 0, 1);
       let next = quantize(fractionToValue(nextFraction, p.min, p.max, p.logarithmic), p.step, p.min, p.max);
-      // A coarse step can round a small move back to where it started.
+      // A coarse step can round a small move away.
       if (p.step && next === current) next = clamp(current + Math.sign(notches) * p.step, p.min, p.max);
       if (next === current) return;
       wheelValue.current = next;
@@ -498,11 +438,7 @@ export function Knob({
     onCommit?.(defaultValue);
   }, [disabled, defaultValue, onChange, onCommit]);
 
-  // Enter opens the same numeric-entry overlay as the context menu's "Set
-  // Value…" — the knob needs to be a real tab-stop (tabIndex below) for this
-  // to ever fire. Space/arrow keys are deliberately left alone: this is a
-  // custom control, not a native <input type="range">, and inventing
-  // arrow-key stepping here isn't something the user asked for.
+  // Enter opens numeric entry. Space and arrows are deliberately unused.
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<SVGSVGElement>) => {
       if (e.key === "Enter") {
@@ -531,10 +467,15 @@ export function Knob({
           onLostPointerCapture={handleLostPointerCapture}
           onDoubleClick={handleDoubleClick}
           onKeyDown={handleKeyDown}
-          className={`nodrag knob ${disabled ? "knob--disabled" : dragging ? "knob--dragging" : "knob--idle"}`}
+          onClick={clickable ? handleClick : undefined}
+          className={`nodrag knob${ring ? " knob--ring" : ""} ${disabled ? "knob--disabled" : dragging ? "knob--dragging" : "knob--idle"}`}
           style={{ touchAction: "none", overflow: "visible", ...(color === undefined ? null : { "--knob-color": color }) } as React.CSSProperties}
         >
-          <path d={trackPath} className="knob__track" strokeWidth={strokeWidth} fill="none" strokeLinecap="round" />
+          {ring ? (
+            <circle cx={cx} cy={cy} r={r} className="knob__track" strokeWidth={strokeWidth} fill="none" />
+          ) : (
+            <path d={trackPath} className="knob__track" strokeWidth={strokeWidth} fill="none" strokeLinecap="round" />
+          )}
           {valuePath !== "" && <path d={valuePath} className="knob__value" strokeWidth={strokeWidth} fill="none" strokeLinecap="round" />}
           {modulatedKey !== undefined && !modSlot.active && (
             <path
@@ -560,16 +501,22 @@ export function Knob({
               className="knob__learning-ring"
             />
           )}
-          <circle cx={cx} cy={cy} r={r * 0.55} className="knob__cap" />
-          <line
-            x1={pointerInner.x}
-            y1={pointerInner.y}
-            x2={pointerOuter.x}
-            y2={pointerOuter.y}
-            className="knob__value"
-            strokeWidth={strokeWidth * 0.6}
-            strokeLinecap="round"
-          />
+          {ring ? (
+            glyph
+          ) : (
+            <>
+              <circle cx={cx} cy={cy} r={r * 0.55} className="knob__cap" />
+              <line
+                x1={pointerInner.x}
+                y1={pointerInner.y}
+                x2={pointerOuter.x}
+                y2={pointerOuter.y}
+                className="knob__value"
+                strokeWidth={strokeWidth * 0.6}
+                strokeLinecap="round"
+              />
+            </>
+          )}
           {modulatedKey !== undefined && !modSlot.active && (
             <g ref={modDotRef} visibility="hidden">
               <circle r={MOD_HALO_RADIUS} fill="none" stroke={liveDotColor} strokeOpacity={MOD_HALO_OPACITY} strokeWidth={1} />
@@ -580,10 +527,8 @@ export function Knob({
       </RadixContextMenu.Trigger>
       {!disabled && (
         <RadixContextMenu.Portal>
-          {/* Without this, Radix returns focus to the SVG trigger right after
-              close, which blurs the "Set Value…" input onRequestEdit just
-              mounted — commitEdit() fires on that blur and the input closes
-              instantly. */}
+          {/* Otherwise Radix refocuses the SVG after close.
+              That blurs the new input, which commits and closes it. */}
           <RadixContextMenu.Content
             className="knob__menu popup-surface popup-menu"
             onCloseAutoFocus={(e) => e.preventDefault()}
@@ -613,13 +558,9 @@ export function Knob({
   );
 }
 
-// Precise numeric entry (see this file's top-of-file comment): the edit
-// state and commit/cancel logic every Knob call site needs, factored out
-// once rather than copied at each of the four call sites in this repo.
-// `onChange`/`onCommit` are deliberately the exact same callbacks already
-// passed to the Knob itself — a text-entry commit fires both, exactly like
-// a completed drag does, so the live processor and the undo-tracked store
-// commit both still happen on every edit, not just a visual-only update.
+// Numeric entry state shared by every Knob call site.
+// Pass the Knob's own onChange and onCommit.
+// A typed value then updates audio and undo too.
 export interface NumericValueEdit {
   editing: boolean;
   editText: string;
@@ -629,9 +570,8 @@ export interface NumericValueEdit {
   cancelEdit: () => void;
 }
 
-// `scale` (lib/paramFormat.ts's paramEditScale) lets the field show and
-// accept the displayed units, e.g. 35 for a 0.35 fraction shown as "35%".
-// `min`/`max`/`startEdit`'s value stay in stored units either way.
+// `scale` from paramEditScale shows display units, like 35 for 0.35.
+// `min`, `max` and `startEdit` stay in stored units.
 export function useNumericValueEdit(
   min: number,
   max: number,
@@ -666,12 +606,7 @@ export function useNumericValueEdit(
   return { editing, editText, setEditText, startEdit, commitEdit, cancelEdit };
 }
 
-// Drop-in replacement for a knob's own value-readout <span> — renders the
-// ordinary read-only text until `edit.editing` flips true (via the paired
-// Knob's onRequestEdit calling edit.startEdit), then swaps to exactly the
-// text input the knob itself used to render inline over its own dial,
-// same styling/keyboard handling, just relocated to wherever the caller
-// already shows the value instead of covering the dial.
+// Replaces the readout span, with a text input when editing.
 export function KnobValueText({
   edit,
   className,
@@ -689,7 +624,9 @@ export function KnobValueText({
     <input
       ref={(el) => el?.focus()}
       onFocus={(e) => e.currentTarget.select()}
-      type="number"
+      type="text"
+      inputMode="decimal"
+      spellCheck={false}
       value={edit.editText}
       onChange={(e) => edit.setEditText(e.target.value)}
       onBlur={edit.commitEdit}
@@ -701,15 +638,10 @@ export function KnobValueText({
           e.preventDefault();
           edit.cancelEdit();
         }
-        // Stop React Flow / Canvas.tsx's own global keydown listener
-        // (Ctrl+D, Delete, etc. — see Canvas.tsx's isTypingInInput guard,
-        // which only covers <input>/<textarea> elements already mounted
-        // when it reads the target) from also reacting to keystrokes meant
-        // for this field.
+        // Keeps React Flow and canvas shortcuts off these keystrokes.
         e.stopPropagation();
       }}
       className={`nodrag field-input knob__value-input ${className ?? ""}`}
-      style={{ MozAppearance: "textfield" }}
     />
   );
 }

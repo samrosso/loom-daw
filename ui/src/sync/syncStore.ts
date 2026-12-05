@@ -1,8 +1,6 @@
 /**
- * Settings > Sync state: what leads Loom's tempo (internal, Ableton Link or
- * an external MIDI clock) and its live status. Its own small store, fed by
- * the "sync-state" push, which SyncBridge only sends when it changes. The
- * Sync tab and the toolbar BPM field read it.
+ * Sync source and live status.
+ * "sync-state" pushes only when it changes.
  */
 import { create } from "zustand";
 import * as bridge from "@/bridge";

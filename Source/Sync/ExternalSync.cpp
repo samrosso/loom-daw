@@ -9,12 +9,11 @@ namespace loom
 
 namespace
 {
-    // How far ahead of "now" a start or a seek is aimed: the output latency
-    // (the audio a callback renders now is heard that much later) plus a
-    // margin for the next callback to come round.
+    // How far ahead a start or seek is aimed.
+    // Output latency plus a margin for the next callback.
     constexpr double startMarginSeconds = 0.02;
 
-    // A seek reaches the anchor one callback later at the earliest.
+    // A seek reaches the anchor a callback later.
     constexpr double correctionHoldSeconds = 0.15;
 }
 
@@ -57,7 +56,7 @@ void ExternalSync::setSource (Source next)
     {
         link.reset();
         transport.setStartGate (false);
-        // A Play still waiting on the gate starts now rather than never.
+        // A Play waiting on the gate starts now.
         if (transport.consumeStartRequest())
             transport.playNow();
     }
@@ -129,8 +128,8 @@ TempoMap::BarPosition ExternalSync::currentBar() const
     return transport.getActiveTempoMap().barAt (currentBeat(), 0.0);
 }
 
-// Through ProjectController's play, so armed recorders get their takes
-// ready, then held at the gate and armed for the exact moment.
+// Via ProjectController's play, so armed recorders prepare takes.
+// Then held at the gate for the exact moment.
 void ExternalSync::startTransportAt (double audibleHostSeconds)
 {
     if (transport.isPlaying())
@@ -235,7 +234,7 @@ bool ExternalSync::tickLink (double hostNow)
 
         if (c.seek)
         {
-            // Aimed at when the seek will be heard, not at now.
+            // Aimed at when the seek is heard.
             const double at = hostNow + audibleLead();
             double atBeat = loomBeat;
             (void) transport.beatAtHostTime (at, atBeat);
@@ -318,8 +317,7 @@ bool ExternalSync::processMidiClock (const std::vector<MidiClockEvent>& events, 
 
 void ExternalSync::applyMidiCorrection (double hostNow)
 {
-    // No pulses yet: the project tempo stands. Pulses gone quiet: the last
-    // tempo holds, so playback carries on rather than lurching.
+    // No pulses yet: keep project tempo. Gone quiet: keep the last.
     if (! follower.hasTempo())
         return;
 

@@ -1,28 +1,10 @@
 /**
- * The Piano Input node — a hardware MIDI controller source. No inputs of any
- * kind; one "MIDI Out" port. The dropdown picks a juce::MidiInput device (a
- * piano / pad controller) and every message it sends is forwarded, unchanged,
- * out that port — wire it into a Sampler, an Oscillator, a plugin's MIDI In,
- * a MIDI Switch, etc. See Source/Nodes/PianoInputProcessor.h.
- *
- * Deliberately independent of Settings > MIDI: that global device
- * (MidiControllerHub) exists only for MIDI Learn capture. This node opens its
- * OWN juce::MidiInput, so two Piano Input nodes may select the same device,
- * different devices, or the same device Settings also has open.
- *
- * The device catalogue itself is the SAME one Settings' MIDI tab lists from
- * (store.midiDeviceOptions, populated by fetchMidiDeviceOptions() and kept
- * live across hot-plug by the store's own global onMidiDeviceUpdate
- * subscription — see store.ts's initBridgeSubscriptions). This node calls
- * fetchMidiDeviceOptions() on mount so the list is populated even when that
- * tab was never opened. Which device THIS node forwards is its own persisted
- * per-node choice (data.midiInputDeviceId), unrelated to the tab's
- * openIdentifier.
- *
- * Timing is a stepped param (PianoInputProcessor::timingParamId): Direct
- * puts each message at the start of the next block, Stable places it at its
- * own time with one buffer of fixed latency, so a played phrase keeps its
- * feel. The shared ParamKnob draws it as a select.
+ * Piano Input node: a hardware MIDI controller source.
+ * Independent of Settings > MIDI, which serves MIDI Learn.
+ * It opens its own device, so sharing is fine.
+ * The device catalogue is shared with Settings.
+ * Fetched on mount, in case Settings never opened.
+ * Stable timing adds one buffer of fixed latency.
  */
 import { memo, useEffect, useState } from "react";
 import type { NodeProps } from "@xyflow/react";

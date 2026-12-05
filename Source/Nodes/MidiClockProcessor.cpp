@@ -7,17 +7,16 @@ namespace loom
 
 namespace
 {
-// A Rate floor of a 16th at 999 BPM is still hundreds of samples, so a
-// range never holds more than a couple of pulses. This only bounds the walk.
+// Only bounds the pulse walk.
 constexpr int maxPulsesPerRange = 64;
 
-// Sample-position rounding slack, same as the Arpeggiator's step walk.
+// Rounding slack, as in the Arpeggiator.
 constexpr double sampleEpsilon = 1.0e-6;
 constexpr double beatEpsilon = 1.0e-9;
 } // namespace
 
 MidiClockProcessor::MidiClockProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses - pure MIDI source
+    : juce::AudioProcessor (BusesProperties())   // pure MIDI source
 {
 }
 
@@ -41,7 +40,7 @@ void MidiClockProcessor::prepareToPlay (double sampleRate, int)
 
 void MidiClockProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    buffer.clear();   // defensive, even with no audio buses - same precedent ScaleFitProcessor sets
+    buffer.clear();   // defensive, even with no audio buses
 
     const int numSamples = buffer.getNumSamples();
     if (numSamples <= 0)
@@ -54,7 +53,7 @@ void MidiClockProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     s.pitch = juce::jlimit (0, 127, pitch.load (std::memory_order_relaxed));
     s.velocity = (float) juce::jlimit (minVelocity, maxVelocity, velocity.load (std::memory_order_relaxed)) / 127.0f;
 
-    // See this class's transport DESIGN NOTE.
+    // See the transport DESIGN NOTE.
     juce::Optional<juce::AudioPlayHead::PositionInfo> position;
     if (auto* head = getPlayHead())
         position = head->getPosition();
@@ -102,13 +101,12 @@ void MidiClockProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
         else if (s.sync && s.rateBeats != lastRateBeats)
         {
-            // New length: keep the anchor, skip to the first pulse at or
-            // after this block's start on the new grid. No burst.
+            // New length: keep anchor, no burst.
             lastPulseIndex = (int64_t) std::ceil ((blockBeat0 - anchorBeat) / s.rateBeats - beatEpsilon) - 1;
         }
         else if (! s.sync && s.periodSamples != lastPeriodSamples && lastPeriodSamples > 0.0)
         {
-            // Bend the countdown rather than restart it, see the rate DESIGN NOTE.
+            // Bend the countdown rather than restart it.
             const double remaining = nextPulseAbsolute - (double) blockStartAbsolute;
             nextPulseAbsolute = (double) blockStartAbsolute + remaining * (s.periodSamples / lastPeriodSamples);
         }
@@ -137,8 +135,7 @@ void MidiClockProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     blockStartAbsolute += numSamples;
     freeBeat = blockBeat0 + (double) numSamples * beatsPerSample;
 
-    // Reset input is consumed, never passed through. Copy rather than
-    // swapWith(): see ScaleFitProcessor::processBlock.
+    // Reset input is consumed. No swapWith().
     midi.clear();
     midi.addEvents (scratchOutput, 0, -1, 0);
 }
@@ -152,7 +149,7 @@ void MidiClockProcessor::relock (const Settings& s, bool playing, int64_t transp
         return;
     }
 
-    // ms: pulses at whole multiples of the interval from transport zero.
+    // ms: pulses at interval multiples from zero.
     double offset = 0.0;
     if (playing && s.periodSamples > 0.0)
     {
@@ -187,9 +184,7 @@ void MidiClockProcessor::renderRange (int from, int to, const Settings& s, juce:
     {
         if (beatsPerSample > 0.0 && s.rateBeats > 0.0)
         {
-            // The pulse at or before `from` fires at `from` if it never did:
-            // covers a pulse exactly on the block edge, and a ppq that landed
-            // a hair past the previous block's projection.
+            // Fire the pulse at or before `from` if unfired.
             const auto atOrBefore = (int64_t) std::floor ((beatAt (from) - anchorBeat) / s.rateBeats + beatEpsilon);
             auto k = juce::jmax (lastPulseIndex + 1, atOrBefore);
 
@@ -215,8 +210,7 @@ void MidiClockProcessor::renderRange (int from, int to, const Settings& s, juce:
             t = juce::jmax<int64_t> (t, from);
             firePulse ((int) t, s, out);
             nextPulseAbsolute += s.periodSamples;
-            // A countdown left far behind (rate bent sharply down) resumes
-            // one interval after this pulse instead of catching up.
+            // Far behind: resume, don't catch up.
             if (nextPulseAbsolute <= (double) (blockStartAbsolute + t))
                 nextPulseAbsolute = (double) (blockStartAbsolute + t) + s.periodSamples;
         }
@@ -230,7 +224,7 @@ void MidiClockProcessor::firePulse (int sample, const Settings& s, juce::MidiBuf
     const int64_t absolute = blockStartAbsolute + sample;
     flushOff (absolute, out);
 
-    // Still sounding (Gate 100%, or a Reset): Off first, same sample.
+    // Still sounding: Off first, same sample.
     silence (sample, out);
 
     out.addEvent (juce::MidiMessage::noteOn (channel, s.pitch, s.velocity), sample);

@@ -8,9 +8,7 @@ namespace loom
 
 namespace
 {
-// The audio device's input, see HardwareInputProcessor.h. No inputs, one
-// stereo Audio Out. Channel is stepped (one undo step per pick, never a
-// modulation target); Gain is a modulatable dB trim.
+// Channel is stepped, never modulated. Gain is modulatable.
 void buildHardwareInput (NodeDescriptor& d)
 {
     using P = HardwareInputProcessor;

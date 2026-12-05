@@ -1,38 +1,10 @@
 /**
- * The Spectrum view (the removed spec 2026-08-30-meter-node-views-design (git history)'s Phase 3, "Spectrum family") — 96 SVG bars (or, since Meter
- * node polish round 2, an optional filled curve — see SpectrumShape below)
- * over a log-frequency axis, sourced from MeterProcessor's own
- * SpectrumAnalyzer (Source/Nodes/Analysis/SpectrumAnalyzer.h), pushed at
- * ~30Hz as meter-node-update's optional `bands` field
- * (liveStore meterNodeState[id].bands), present only while this view is
- * active, whatever its shape. The Sono shape draws the same array as a
- * scrolling spectrogram (SpectrogramView.tsx).
- *
- * Same bar-layout convention FilterNode.tsx's own SpectrumBars already
- * establishes: bands are already log-spaced backend-side, so band i simply
- * occupies x [i/N, (i+1)/N] with no further log transform needed for the
- * bars themselves.
- *
- * SpectrumSlope, SpectrumHold, and (round 2) SpectrumShape
- * (kMeterSpectrumSlopeParamId/kMeterSpectrumHoldParamId/
- * kMeterSpectrumShapeParamId) are all purely frontend re-shapings of the
- * same already-pushed [0,1] band array, no backend DSP — same "the backend
- * already publishes it, the frontend just re-draws it" precedent
- * meterShared.tsx's Ballistics/createPeakHold already establish for the Level
- * view. Tilt is applied in dB space — undoing/redoing the backend's own
- * (db+100)/100 normalisation (bandValueToDb/dbToBandValue) — at
- * `slopeDbPerOctave * log2(freqHz / 1000)` relative to a 1kHz reference, the
- * standard spectral-tilt convention (so pink noise reads flat at 3dB/oct).
- *
- * SpectrumQuality (kMeterSpectrumQualityParamId) IS real backend behaviour
- * (selects which of MeterProcessor's two SpectrumAnalyzer instances feeds
- * `bands` — see that class's own comment) but is mirrored here as a plain
- * stepped select same as every other Meter select, since this component has
- * no reason to treat it differently from the purely-cosmetic ones above.
- *
- * The pointer readout (round 2) is frontend-only hover state — no push data
- * involved, just screen-fraction math against the same log-frequency/dB
- * axes the grid legend below already established.
+ * Spectrum view: 96 log-spaced bands as curve or bars.
+ * Sono shape draws them as a spectrogram.
+ * Bands arrive only while active.
+ * Slope, Hold and Shape are frontend-only reshaping.
+ * Quality picks one of MeterProcessor's two analyzers.
+ * Tilt applies in dB around 1kHz: pink reads flat at 3dB/oct.
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { liveStore } from "@/live/liveStore";
@@ -58,8 +30,7 @@ import { Select } from "@/lib/Select";
 import { SpectrogramView } from "@/nodes/meter/SpectrogramView";
 import type { MeterSession } from "@/nodes/meter/meterSession";
 
-// Source/Graph/GraphTypes.h's kMeterSpectrumSlopeParamId — stepped index
-// 0..3, in this exact order.
+// Order mirrors kMeterSpectrumSlopeParamId in GraphTypes.h.
 export const SPECTRUM_SLOPE_OPTIONS = [0, 3, 4.5, 6] as const;
 export type SpectrumSlope = (typeof SPECTRUM_SLOPE_OPTIONS)[number];
 
@@ -67,10 +38,7 @@ export function spectrumSlopeFromIndex(index: number): SpectrumSlope {
   return SPECTRUM_SLOPE_OPTIONS[Math.round(index)] ?? SPECTRUM_SLOPE_OPTIONS[0];
 }
 
-// Source/Graph/GraphTypes.h's kMeterSpectrumShapeParamId — stepped index
-// 0..2. Curve is the default (index 0) - a filled area under a line through
-// each band's own top, instead of a discrete bar per band. Sono is the
-// scrolling spectrogram (SpectrogramView.tsx), once a view of its own.
+// Order mirrors kMeterSpectrumShapeParamId. Curve is default.
 export const SPECTRUM_SHAPE_OPTIONS = ["Curve", "Bars", "Sono"] as const;
 export type SpectrumShape = (typeof SPECTRUM_SHAPE_OPTIONS)[number];
 
@@ -78,9 +46,7 @@ export function spectrumShapeFromIndex(index: number): SpectrumShape {
   return SPECTRUM_SHAPE_OPTIONS[Math.round(index)] ?? SPECTRUM_SHAPE_OPTIONS[0];
 }
 
-// Source/Graph/GraphTypes.h's kMeterSpectrumSpeedParamId, stepped 0..2: how
-// fast a band falls (MeterProcessor sets the analyzers' release, 0.35 / 1 /
-// 3 s for 60 dB).
+// Mirrors kMeterSpectrumSpeedParamId: band fall speed.
 export const SPECTRUM_SPEED_OPTIONS = ["Fast", "Medium", "Slow"] as const;
 export type SpectrumSpeed = (typeof SPECTRUM_SPEED_OPTIONS)[number];
 
@@ -99,14 +65,10 @@ export function spectrumRangeFromIndex(index: number): SpectrumRange {
 const FREQ_MIN = 20;
 const FREQ_MAX = 20000;
 
-// Full-grid legend (design: "Full grid"). Frequency decade ticks and dB
-// guide lines, placed in the same [0,1] screen fractions the bars use: x is
-// log-frequency across the width, y is the bar's own (db+100)/100
-// normalisation read back out. Grid LINES live inside the stretched bars
-// SVG (a horizontal/vertical line survives non-uniform scaling, text does
-// not); the LABELS are an HTML overlay on top.
+// Grid lines live in the stretched SVG.
+// Text would distort there, so labels are HTML.
 const FREQ_TICKS = [100, 1000, 10000] as const;
-// A guide every 20 dB down to the range's floor (excluded), at most four.
+// A guide every 20 dB above the floor, max four.
 const MAX_DB_LINES = 4;
 function dbLines(range: SpectrumRange): number[] {
   const lines: number[] = [];
@@ -118,18 +80,16 @@ function freqFrac(hz: number): number {
   return Math.log(hz / FREQ_MIN) / Math.log(FREQ_MAX / FREQ_MIN);
 }
 
-// Inverse of freqFrac - a screen x-fraction back to Hz, for the pointer
-// readout.
+// Inverse of freqFrac, for the pointer readout.
 function hzFromFreqFrac(frac: number): number {
   return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, frac);
 }
 
 function dbTopFrac(db: number, range: SpectrumRange): number {
-  return -db / range; // db 0 -> 0 (top), db -range -> 1 (bottom)
+  return -db / range; // 0 dB is top, -range bottom
 }
 
-// Inverse of dbTopFrac - a screen y-fraction back to dB, for the pointer
-// readout.
+// Inverse of dbTopFrac, for the pointer readout.
 function dbFromTopFrac(frac: number, range: SpectrumRange): number {
   return -frac * range;
 }
@@ -138,16 +98,12 @@ function freqTickLabel(hz: number): string {
   return hz >= 1000 ? `${hz / 1000}k` : `${hz}`;
 }
 
-// Band i's own log-spaced center frequency — mirrors
-// SpectrumAnalyzer::prepare's own 20Hz..min(20kHz,Nyquist) edge derivation
-// closely enough for a tilt reference (this is a display convenience, not a
-// sample-accurate readout of the live device's own Nyquist).
+// Approximate band center, good enough for tilt reference.
 function bandFrequencyHz(index: number, bandCount: number): number {
   return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, (index + 0.5) / bandCount);
 }
 
-// Inverse of MeterProcessor.cpp's/SpectrumAnalyzer.cpp's own
-// `jlimit(0, 1, (db + 100) / 100)` band normalisation.
+// Inverse of the backend's band normalization.
 function bandValueToDb(value: number): number {
   return value * 100 - 100;
 }
@@ -156,12 +112,12 @@ function dbToBandValue(db: number): number {
   return Math.max(0, Math.min(1, (db + 100) / 100));
 }
 
-// A band value (0..1 over -100..0 dB) as a height fraction over the range.
+// Maps a band value to height within the range.
 function toRange(value: number, range: SpectrumRange): number {
   return Math.max(0, Math.min(1, (bandValueToDb(value) + range) / range));
 }
 
-// The loudest band, refined by a parabola through it and its neighbours.
+// Loudest band, refined by a parabolic fit.
 function spectrumPeak(bands: readonly number[]): { hz: number; db: number } | null {
   let best = 0;
   for (let i = 1; i < bands.length; i++) if (bands[i] > bands[best]) best = i;
@@ -192,9 +148,7 @@ function applySlope(bands: number[], slope: SpectrumSlope): number[] {
   });
 }
 
-// Peak-hold per band: snaps up instantly to a new higher value, holds, then
-// falls — the array analogue of meterShared.tsx's createPeakHold, stepped once
-// per new `bands` array (the ~30Hz push cadence), no rAF loop of its own.
+// Per-band peak hold, stepped once per push.
 function createSpectrumHold(holdMs = 1500, fallPerSec = 0.5) {
   let held: number[] = [];
   let heldAt: number[] = [];
@@ -205,7 +159,7 @@ function createSpectrumHold(holdMs = 1500, fallPerSec = 0.5) {
     step(bands: number[]): number[] {
       const now = performance.now();
       if (held.length !== bands.length) {
-        // First call, or the band count changed (Quality switched): start over.
+        // First call or Quality switch changed band count.
         held = bands.slice();
         heldAt = bands.map(() => now);
         lastTick = now;
@@ -227,7 +181,7 @@ function createSpectrumHold(holdMs = 1500, fallPerSec = 0.5) {
     },
     /** The trace as of the last step. */
     current: (): number[] => held,
-    /** Forgets the trace, so the next step starts from the live bands. */
+    /** Forgets the trace. Next step starts from live. */
     reset(): void {
       held = [];
     },
@@ -270,11 +224,8 @@ export function SpectrumView({
   onChannelModeChange: (mode: MeterChannelMode) => void;
 }) {
   const lines = dbLines(range);
-  // Only whether bands exist at all is React state; the bands themselves are
-  // painted on the live overlay over the static grid canvas, with no render
-  // per tick. The legend labels sit ABOVE the data, so they are painted there
-  // too (the spans stay in the DOM, hidden, to keep their boxes), and only
-  // while the pointer is over the plot, like every visualizer's scale.
+  // Only band presence is React state. Bands paint on overlay.
+  // Hover labels paint there too, to sit above data.
   const hasBands = useLiveSelector("meterNodeState", nodeId, (m) => (m?.bands?.length ?? 0) > 0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -295,14 +246,14 @@ export function SpectrumView({
     draw(ctx, [peakHz, peakNote, peakDb, plot, ...allLabels]) {
       const m = liveStore.get("meterNodeState", nodeId);
       const bands = m?.bands;
-      // The loudest band of the raw spectrum (Mid in Mid/Side), no tilt.
+      // Loudest raw band, untilted. Mid in Mid/Side.
       const peak = bands === undefined ? null : spectrumPeak(bands);
       drawTextIn(ctx, peakHz, peak === null ? "−" : formatHz(peak.hz));
       drawTextIn(ctx, peakNote, peak === null ? "−" : noteOf(peak.hz));
       drawTextIn(ctx, peakDb, peak === null ? "−" : peak.db.toFixed(1));
       const labels = [...allLabels.slice(0, lines.length), ...allLabels.slice(MAX_DB_LINES, MAX_DB_LINES + FREQ_TICKS.length)];
       const box = plot === undefined ? { x: 0, y: 0, w: 0, h: 0 } : insideBorder(plot);
-      // Sono draws its own bitmap (SpectrogramView); nothing to paint here.
+      // Sono paints its own bitmap in SpectrogramView.
       if (shape === "Sono" || bands === undefined || bands.length === 0 || box.w <= 0) return;
       s.bandCount = bands.length;
       const tilted = applySlope(bands, slope).map((v) => toRange(v, range));
@@ -334,7 +285,7 @@ export function SpectrumView({
       }
 
       if (hold) {
-        // Step once per new array; a redraw for a prop change reuses the held trace.
+        // Step once per array. Prop redraws reuse it.
         const held = s.lastBands === bands ? s.hold.current() : s.hold.step(tilted);
         s.lastBands = bands;
         ctx.strokeStyle = vizPalette().marker;
@@ -342,7 +293,7 @@ export function SpectrumView({
         ctx.lineJoin = "round";
         ctx.stroke(linePaths(centers(held), null).line);
       } else {
-        // Off: the next time Hold is switched on it starts from the live bands.
+        // Off: Hold later restarts from live bands.
         s.hold.reset();
         s.lastBands = null;
       }
@@ -365,7 +316,7 @@ export function SpectrumView({
   });
   const { invalidate, remeasure } = slot;
   const overlayActive = slot.active;
-  // The SVG and labels mount with the first bands, and a prop changes how the same bands are drawn.
+  // Redraw on first bands or a prop change.
   useLayoutEffect(() => {
     remeasure();
     invalidate();

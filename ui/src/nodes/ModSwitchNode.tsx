@@ -1,8 +1,6 @@
 /**
- * The Mod Clips node (NodeKind::ModSwitch, Source/Nodes/
- * AudioSwitchProcessor.h in its Control signal mode): several modulation
- * inputs, one output that glides between them. Its whole body is shared
- * with the Audio and MIDI Clips nodes; see nodes/clips/ClipsNodeBody.tsx.
+ * Mod Clips node, AudioSwitch in Control mode.
+ * Body is shared: ClipsNodeBody.tsx.
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";

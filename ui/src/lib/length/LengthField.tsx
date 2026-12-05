@@ -1,25 +1,10 @@
 /**
- * LengthField — a three-segment Bars.Beat.16th control for picking a
- * musical length (pattern length, clip length, anything currently a raw
- * beat-count <input type="number">). Segmented like a DAW's own position/
- * length box (Ableton, Logic): each segment reads as a COUNT of that unit,
- * not a 1-indexed position, so "4.2.3" means "4 bars + 2 beats + 3
- * sixteenths," not "start at bar 4."
+ * Bars.Beat.16th control for a musical length.
+ * Segments are counts, so "4.2.3" is not a position.
  *
- * Interaction mirrors lib/knob/Knob.tsx's own contract, so it feels like
- * every other control in the app: vertical drag on a segment changes that
- * segment's own unit (up = increase, Shift = finer), mouse wheel nudges by
- * one unit, right-click opens "Set Value…" for exact keyboard entry of the
- * whole length at once (as "bars.beat.16th", e.g. "4.2.3"). Unlike a knob's
- * continuous drag, a segment only ever holds whole units, so onChange fires
- * once per discrete step actually crossed rather than once per pixel — a
- * caller can wire it straight to a bridge call the same way the plain
- * number inputs it replaces already did, no local-state throttling needed.
- *
- * Canonical value is beats (float), matching patternLengthBeats/lengthBeats
- * everywhere else in the app — this component just knows how to split beats
- * into bars/beat/16th and back and offers three ways to edit that split
- * precisely, down to a single sixteenth.
+ * Interaction mirrors Knob.tsx.
+ * onChange fires once per whole step crossed.
+ * The canonical value is beats, as a float.
  */
 import { useCallback, useRef, useState } from "react";
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
@@ -46,9 +31,7 @@ function decompose(ticks: number): { bars: number; beat: number; sixteenth: numb
   return { bars, beat, sixteenth };
 }
 
-// Pixel travel to move one unit of whichever segment is being dragged — same
-// "hold Shift for finer control" precedent as Knob.tsx, just discrete (a
-// step either happened or it hasn't) instead of a continuous fraction.
+// Pixel travel per unit of the dragged segment.
 const DRAG_PX_PER_STEP = 10;
 const PRECISE_DRAG_MULTIPLIER = 4;
 
@@ -63,11 +46,7 @@ const SEGMENTS: { kind: SegmentKind; label: string; unitTicks: number }[] = [
 export interface LengthFieldProps {
   beats: number;
   onChange: (beats: number) => void;
-  // Fires once when a drag/scroll gesture ends or a text edit commits —
-  // optional, for a caller that wants to group several onChange calls into
-  // one undo step the way ParamKnob's onCommit does. Omit to just use
-  // onChange for everything, the way the plain number inputs this replaces
-  // already did.
+  // Fires once per gesture or typed commit, for undo grouping.
   onCommit?: (beats: number) => void;
   min?: number;
   max?: number;
@@ -113,8 +92,7 @@ export function LengthField({
 
   const handlePointerDown = useCallback(
     (segment: (typeof SEGMENTS)[number]) => (e: React.PointerEvent<HTMLDivElement>) => {
-      // Primary button only: right-click opens the type-a-value menu, and a
-      // drag started under it could step the value. Same rule as Knob.tsx.
+      // Right-click opens the menu and must not drag.
       if (disabled || e.button !== 0) return;
       e.currentTarget.setPointerCapture(e.pointerId);
       dragState.current = {
@@ -136,9 +114,7 @@ export function LengthField({
       if (!drag) return;
       const y = drag.wrap.update(e.clientY);
 
-      // Rebase on a Shift transition mid-drag — same "continue smoothly from
-      // exactly where the value is right now" rationale as Knob.tsx's own
-      // handlePointerMove.
+      // Rebase on Shift changes so the value doesn't jump.
       if (e.shiftKey !== drag.precise) {
         drag.startY = y;
         drag.startTicks = drag.startTicks + drag.lastSteps * drag.unitTicks;
@@ -254,10 +230,8 @@ export function LengthField({
       </RadixContextMenu.Trigger>
       {!disabled && (
         <RadixContextMenu.Portal>
-          {/* Same fix as lib/knob/Knob.tsx's Content: without this, Radix's
-              post-close focus-return to the trigger blurs the "Set Value…"
-              input right after startEdit mounts it, and commitEdit() on
-              that blur closes it instantly. */}
+          {/* Radix focus-return would blur the new input.
+              That would commit and close it instantly. */}
           <RadixContextMenu.Content
             className="length-field__menu popup-surface popup-menu"
             onCloseAutoFocus={(e) => e.preventDefault()}

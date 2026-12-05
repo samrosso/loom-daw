@@ -1,15 +1,7 @@
 /**
- * The Meter node's view tabs: Level, Spectrum, Loudness, Stereo, Scope, as a
- * row of text chips under the ports (the shared .param-chips group: a choice
- * inside a node is a chip group, not a panel tab). When the node is too
- * narrow for all five labels, a container query swaps the row for one select
- * (see .meter-node__view-tabs in nodes.css), so a label is never cut.
- *
- * Order mirrors Source/Graph/GraphTypes.h's kMeterViewParamId stepped
- * indices (0..4) and MeterProcessor::View exactly. Hand-synced, same caveat
- * every other backend/frontend id pair in this codebase carries (AGENTS.md
- * gotcha #8). Seven views until the 2026-12 update: Spectrogram is now
- * Spectrum's Sono shape, Correlation and Gonio the Stereo view.
+ * Meter view chips. Narrow nodes swap them for a select.
+ * See .meter-node__view-tabs in nodes.css.
+ * Order mirrors kMeterViewParamId and MeterProcessor::View. Hand-synced.
  */
 import { Select } from "@/lib/Select";
 import { chipButtonClass } from "@/lib/buttonStyles";

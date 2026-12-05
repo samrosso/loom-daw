@@ -1,12 +1,10 @@
 /**
- * Visual regression director, mounted only with ?shot=1 (LOOM_SHOT=1, see
- * MainComponent.cpp). Steps through every palette node kind, every node
- * editor, the dock tabs and every dialog, and logs one cue per scene:
+ * Screenshot director, mounted only with ?shot=1.
+ * Logs one cue per scene:
  *
- *   SHOT <name> <x> <y> <w> <h>     device pixels, relative to the page
+ *   SHOT <name> <x> <y> <w> <h>     device pixels
  *
- * scripts/shots.ps1 tails loom.log, captures the window on each cue and
- * crops to the rect. Each scene holds still for HOLD_MS after its cue.
+ * scripts/shots.ps1 captures on each cue.
  */
 import { useEffect } from "react";
 import * as bridge from "@/bridge";
@@ -43,10 +41,8 @@ function escape() {
 
 const dialog = () => document.querySelector(".panel-dialog__content, [role=dialog]");
 
-// Synthetic Meter readings at time t (seconds): a moving stereo level, a
-// pink-ish spectrum, a two-tone scope trace and a fairly wide goniometer
-// cloud. The shot run has no reliable audio, and a fixed input makes the
-// before and after shots comparable.
+// Synthetic Meter readings at t seconds.
+// Fixed input keeps before and after shots comparable.
 function fakeMeterState(t: number, midSide = false): MeterNodeLiveState {
   const wobble = Math.sin(t * 2.1);
   const peak = 0.45 + 0.15 * wobble;
@@ -110,7 +106,7 @@ async function feedMeter(nodeId: number, ms: number, midSide = false) {
 
 const METER_VIEW_PARAM = 603;
 
-// One shot per Meter view, at the node's default size, fed synthetic data.
+// One shot per Meter view, default size, synthetic data.
 async function runMeterScenes() {
   const id = (await bridge.addNode("meter", 0, -2400, 0)).newNodeId;
   await store().refresh();
@@ -147,8 +143,7 @@ async function runMeterScenes() {
   await feedingMs;
 }
 
-// Hovers a menu row by its label, opening its submenu (React's
-// onPointerEnter listens for pointerover).
+// React's onPointerEnter listens for pointerover.
 function hoverMenuRow(label: string) {
   const row = Array.from(document.querySelectorAll(".arrangement-menu__row")).find(
     (r) => r.querySelector(":scope > .arrangement-menu__item .arrangement-menu__label")?.textContent === label
@@ -156,8 +151,7 @@ function hoverMenuRow(label: string) {
   row?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
 }
 
-// Odd time signatures: 7/8, then 3/2 at bar 3 and 13/16 at bar 5, on the
-// Arrangement panel, the time signature menu and Settings > General.
+// Odd time signature scenes.
 async function runTimeSignatureScenes() {
   const a = store().arrangement;
   await store().commitArrangement({
@@ -212,7 +206,7 @@ async function run() {
     return;
   }
 
-  // Every node kind in one grid, then one frame per node at zoom 1.
+  // All node kinds gridded, then each at zoom 1.
   const ids: { kind: string; id: number }[] = [];
   for (const [i, kind] of PALETTE_KINDS.entries()) {
     const id = (await bridge.addNode(kind, (i % 8) * 900, Math.floor(i / 8) * 1100, 0)).newNodeId;
@@ -220,7 +214,7 @@ async function run() {
   }
   await store().refresh();
   await wait(1500);
-  // Control heights, so a size rule that never applied shows in the log.
+  // Logs control heights, so an unapplied size rule shows.
   for (const sel of [".field-input", ".select__trigger", ".chip-button", ".panel-button", ".ghost-button"]) {
     const heights = new Set(
       Array.from(document.querySelectorAll<HTMLElement>(`.react-flow__node ${sel}`)).map((el) => el.offsetHeight)
