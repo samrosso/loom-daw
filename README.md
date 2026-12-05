@@ -64,17 +64,8 @@ privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io),
-certificate by [SignPath Foundation](https://signpath.org).
-
 Release binaries are built from this repository by GitHub Actions
-([release.yml](.github/workflows/release.yml)). Signing is not active
-yet. Once it is, each signing request needs manual approval.
-
-| Role | Members |
-|---|---|
-| Committers and reviewers | [Samuel Rosso](https://github.com/samrosso) |
-| Approvers | [Samuel Rosso](https://github.com/samrosso) |
+([release.yml](.github/workflows/release.yml)).
 
 Privacy: this program will not transfer any information to other
 networked systems unless specifically requested by the user or the person
