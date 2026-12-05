@@ -3362,23 +3362,6 @@ input.device-node__depth-readout {
   gap: var(--loom-space-md);
 }
 
-.sequencer-node__select-field {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--loom-space-xs);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
-}
-
-.sequencer-node__rate-select {
-  width: 3.25rem;
-}
-
-.sequencer-node__length-field {
-  flex-shrink: 0;
-}
-
 .sequencer-node__ports {
   flex-shrink: 0;
 }
@@ -3435,48 +3418,8 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-surface-raised) / .5);
 }
 
-.sequencer-node__select-field input.sequencer-node__seed {
-  width: 3.25rem;
-  border-radius: var(--loom-radius);
-  border: 1px solid oklch(var(--loom-border));
-  background-color: oklch(var(--loom-surface));
-  padding: 0.0625rem var(--loom-space-xs);
-  font-family: var(--loom-font-mono);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text));
-  -moz-appearance: textfield;
-}
-
-/* Three full width rows with their own layout. */
 .sequencer-node__footer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--loom-space-md);
   box-sizing: border-box;
-}
-
-.sequencer-node__selects {
-  display: grid;
-  grid-template-columns: 3.5rem 3.5rem minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: var(--loom-space-md);
-}
-
-.sequencer-node__cell {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--loom-space-2xs);
-}
-
-.sequencer-node__cell-label {
-  font-size: var(--loom-font-size-xs);
-  letter-spacing: var(--loom-letter-spacing-caps);
-  text-transform: uppercase;
-  color: oklch(var(--loom-text-subtle));
-}
-
-.sequencer-node__cell > .select {
-  width: 100%;
 }
 
 .sequencer-node__knobs {
@@ -3485,22 +3428,6 @@ input.device-node__depth-readout {
   grid-auto-columns: minmax(0, 1fr);
   align-items: start;
   justify-items: center;
-}
-
-.sequencer-node__playback-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--loom-space-lg);
-}
-
-.sequencer-node__playback-row > .sequencer-node__select-field {
-  min-width: 0;
-}
-
-.sequencer-node__playback-row input.sequencer-node__seed {
-  min-width: 0;
-  flex: 1 1 auto;
 }
 
 /* === SequencerLane.tsx === */

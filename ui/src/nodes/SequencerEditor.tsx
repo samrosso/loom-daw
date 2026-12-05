@@ -22,7 +22,6 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
 import { useLiveEffect, useLiveValue } from "@/live/useLive";
@@ -32,46 +31,29 @@ import { meterSegments, type MeterSegment } from "@/arrangement/arrangementMath"
 import { DockHeader } from "@/dock/dockSlots";
 import {
   DOCK_COMPACT_PX,
-  DockChoiceList,
   DockField,
   DockMenu,
   DockMenuItem,
   DockPopAction,
   DockPopRow,
   DockPopSection,
-  DockRootGrid,
   DockScope,
-  DockSegmented,
   useElementWidth,
 } from "@/dock/DockControls";
 import { PianoRollPlayhead } from "@/nodes/pianoRollShared";
-import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
 import {
   ONE_SHOT_PARAM_ID,
   RATE_PARAM_ID,
   DIRECTION_PARAM_ID,
   DIRECTION_FORWARD,
-  DIRECTION_LABELS,
-  KEY_PARAM_ID,
-  OCTAVE_PARAM_ID,
   SCALE_PARAM_ID,
   PITCH_MOD_PARAM_ID,
   SWING_PARAM_ID,
   VELOCITY_MOD_PARAM_ID,
   DECAY_MOD_PARAM_ID,
   CHANCE_MOD_PARAM_ID,
-  SEED_PARAM_ID,
-  DIRECTION_RANDOM,
-  chanceOf,
   playedStepOffset,
   scaleIntervalsForChoice,
-  KEY_NAMES,
-  MIN_OCTAVE,
-  MAX_OCTAVE,
-  MIN_STEPS,
-  MAX_STEPS,
-  SCALE_CHOICE_LABELS,
-  octaveLabel,
   clamp,
   findStep,
   numStepsFromPatternLength,
@@ -103,6 +85,7 @@ import {
   type ValueRow,
 } from "@/nodes/sequencerEdit";
 import { useSequencerView } from "@/nodes/sequencerView";
+import { SequencerKeyMenu, SequencerPatternMenu, intCommit } from "@/nodes/SequencerMenus";
 import { SequencerStepCell } from "@/nodes/SequencerStepCell";
 import { SequencerStepMenu } from "@/nodes/SequencerStepMenu";
 import { seamNear, useStepGestures, type StepGeometry } from "@/nodes/useStepGestures";
@@ -124,8 +107,6 @@ const TAIL_PARAM_IDS: Partial<Record<SequencerRow, number>> = {
   pitch: PITCH_MOD_PARAM_ID,
   chance: CHANCE_MOD_PARAM_ID,
 };
-const SEED_MIN = 0;
-const SEED_MAX = 9999;
 // Matches Piano Roll's keyboard column.
 const LABEL_W = 52;
 const RULER_H = 20;
@@ -201,14 +182,6 @@ function scrollSideways(e: ReactWheelEvent<HTMLDivElement>) {
   el.scrollLeft += e.deltaY;
 }
 
-// Bounded integer from a DockField.
-function intCommit(min: number, max: number, onCommit: (v: number) => void) {
-  return (text: string) => {
-    const parsed = Number(text.replace("%", ""));
-    if (Number.isFinite(parsed)) onCommit(clamp(Math.round(parsed), min, max));
-  };
-}
-
 const rowColor = (row: SequencerRow) => `oklch(var(--loom-seq-${row}))`;
 
 export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
@@ -218,7 +191,6 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
 
 function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode }) {
   const setSequencerSteps = useGraphStore((s) => s.setSequencerSteps);
-  const setSequencerRate = useGraphStore((s) => s.setSequencerRate);
   const anchorPpq = useLiveValue("sequencerAnchors", nodeId, 0);
   const clip = useSequencerView((s) => s.clip);
   const setClip = useSequencerView((s) => s.setClip);
@@ -289,14 +261,9 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const rateIndex = Math.round(paramValue(RATE_PARAM_ID, DEFAULT_RATE_DIVISION_INDEX));
   const isOneShot = paramValue(ONE_SHOT_PARAM_ID, 0) >= 0.5;
   const direction = Math.round(paramValue(DIRECTION_PARAM_ID, DIRECTION_FORWARD));
-  const keyRoot = Math.round(paramValue(KEY_PARAM_ID, 0));
-  const octave = Math.round(paramValue(OCTAVE_PARAM_ID, 0));
   const scaleChoice = Math.round(paramValue(SCALE_PARAM_ID, 0));
   const scaleIntervals = scaleIntervalsForChoice(scaleChoice);
   const pitchMod = paramValue(PITCH_MOD_PARAM_ID, 0);
-  const seed = Math.round(paramValue(SEED_PARAM_ID, 0));
-  const seedUsed =
-    direction === DIRECTION_RANDOM || paramValue(CHANCE_MOD_PARAM_ID, 0) < 0 || notes.some((n) => chanceOf(n) < 1);
   const tailParam = (row: SequencerRow) => data.params.find((p) => p.id === TAIL_PARAM_IDS[row]);
   // Non-Forward playhead follows the reported step.
   const forward = direction === DIRECTION_FORWARD;
@@ -328,12 +295,6 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const canDuplicate = selection !== null && activeInRange > 0 && range.to < numSteps - 1;
   const hits = clamp(euclidHits, 0, rangeLength);
   const rotation = clamp(euclidRotation, 0, Math.max(0, rangeLength - 1));
-
-  function changePatternLength(count: number) {
-    const steps = clamp(count, MIN_STEPS, MAX_STEPS);
-    const newLength = patternLengthFromNumSteps(steps, stepLengthBeats);
-    void setSequencerSteps(nodeId, notes.filter((n) => n.startBeat < newLength - 1e-9), newLength);
-  }
 
   function randomize() {
     if (targetRow === "gate") {
@@ -609,10 +570,6 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
 
   const targetName = ROW_LABELS[targetRow];
   const valueSpec = targetRow === "gate" ? null : ROW_SPECS[targetRow];
-  const rateLabel = NOTE_DIVISION_LABELS[rateIndex] ?? "1/16";
-  const patternValue = `${numSteps} ${numSteps === 1 ? "step" : "steps"} · ${rateLabel} · ${DIRECTION_LABELS[direction] ?? "Forward"}${isOneShot ? " · One-Shot" : ""}`;
-  const scaleLabel = SCALE_CHOICE_LABELS[scaleChoice] ?? "Off";
-  const keyValue = `${KEY_NAMES[keyRoot] ?? "C"}${octaveLabel(octave)}${scaleChoice > 0 ? ` ${scaleLabel}` : ""}`;
 
   return (
     <div ref={rootRef} tabIndex={-1} onKeyDown={handleKeyDown} className="curve-lfo-editor sequencer-editor">
@@ -620,75 +577,8 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
         meta={readout ? <span className="sequencer-editor__readout">{readout}</span> : undefined}
         tools={
           <>
-            <DockMenu label="Pattern" value={patternValue} compact={compact} hint="Length, Rate, Direction and playback. The node's own settings">
-              <DockPopSection title="Length">
-                <DockPopRow>
-                  <DockField
-                    value={String(numSteps)}
-                    width="3.25rem"
-                    suffix={`steps, ${MIN_STEPS} to ${MAX_STEPS}`}
-                    hint="How many steps the pattern has. Steps past a shorter length are dropped"
-                    onCommit={intCommit(MIN_STEPS, MAX_STEPS, changePatternLength)}
-                  />
-                </DockPopRow>
-              </DockPopSection>
-              <DockPopSection title="Rate">
-                <DockSegmented
-                  options={NOTE_DIVISION_LABELS.map((label, i) => ({ value: i, label }))}
-                  value={rateIndex}
-                  onChange={(i) => void setSequencerRate(nodeId, i)}
-                  hint="The note value one step stands for. The pattern keeps its steps"
-                />
-              </DockPopSection>
-              <DockPopSection title="Direction">
-                <DockSegmented
-                  options={DIRECTION_LABELS.map((label, i) => ({ value: i, label }))}
-                  value={direction}
-                  onChange={(i) => commitParam(nodeId, DIRECTION_PARAM_ID, i)}
-                />
-              </DockPopSection>
-              <DockPopSection title="Playback">
-                <DockSegmented
-                  options={[
-                    { value: 0, label: "Loop", hint: "Loop the pattern while the transport plays" },
-                    { value: 1, label: "One-Shot", hint: "Play one pass per Trigger or transport start, then stop" },
-                  ]}
-                  value={isOneShot ? 1 : 0}
-                  onChange={(v) => commitParam(nodeId, ONE_SHOT_PARAM_ID, v)}
-                />
-              </DockPopSection>
-              <DockPopSection title="Seed">
-                <div className={seedUsed ? undefined : "sequencer-editor__idle"}>
-                  <DockField
-                    value={String(seed)}
-                    width="3.5rem"
-                    hint="Seed of the Chance and Random rolls. Same seed, same rolls"
-                    onCommit={intCommit(SEED_MIN, SEED_MAX, (v) => commitParam(nodeId, SEED_PARAM_ID, v))}
-                  />
-                  <div className="dock-pop-note">Used by Chance below 100% and by Random direction.</div>
-                </div>
-              </DockPopSection>
-            </DockMenu>
-            <DockMenu label="Key" value={keyValue} compact={compact} hint="Root, octave and scale the steps play in. The node's own settings">
-              <DockPopSection title="Root">
-                <DockRootGrid names={KEY_NAMES} value={keyRoot} onChange={(k) => commitParam(nodeId, KEY_PARAM_ID, k)} />
-              </DockPopSection>
-              <DockPopSection title="Octave">
-                <DockSegmented
-                  options={Array.from({ length: MAX_OCTAVE - MIN_OCTAVE + 1 }, (_, i) => ({ value: MIN_OCTAVE + i, label: octaveLabel(MIN_OCTAVE + i) }))}
-                  value={octave}
-                  onChange={(v) => commitParam(nodeId, OCTAVE_PARAM_ID, v)}
-                />
-              </DockPopSection>
-              <DockPopSection title="Scale">
-                <DockChoiceList
-                  options={SCALE_CHOICE_LABELS.map((label, i) => ({ value: i, label }))}
-                  value={scaleChoice}
-                  onChange={(v) => commitParam(nodeId, SCALE_PARAM_ID, v)}
-                />
-                <div className="dock-pop-note">Played pitches snap to this scale.</div>
-              </DockPopSection>
-            </DockMenu>
+            <SequencerPatternMenu nodeId={nodeId} data={data} label="Pattern" compact={compact} detail />
+            <SequencerKeyMenu nodeId={nodeId} data={data} label="Key" compact={compact} />
             <button
               type="button"
               onClick={() => setCellW(nodeId, null)}
