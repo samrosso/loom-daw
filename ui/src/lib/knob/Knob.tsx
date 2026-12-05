@@ -624,7 +624,9 @@ export function KnobValueText({
     <input
       ref={(el) => el?.focus()}
       onFocus={(e) => e.currentTarget.select()}
-      type="number"
+      type="text"
+      inputMode="decimal"
+      spellCheck={false}
       value={edit.editText}
       onChange={(e) => edit.setEditText(e.target.value)}
       onBlur={edit.commitEdit}
@@ -640,7 +642,6 @@ export function KnobValueText({
         e.stopPropagation();
       }}
       className={`nodrag field-input knob__value-input ${className ?? ""}`}
-      style={{ MozAppearance: "textfield" }}
     />
   );
 }
