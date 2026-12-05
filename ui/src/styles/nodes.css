@@ -3871,6 +3871,12 @@ button.sequencer-editor__label--target:hover {
 .sequencer-editor__bar--chance { background-color: oklch(var(--loom-seq-chance) / .85); }
 .sequencer-editor__bar--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
 
+.sequencer-editor__bar--ghost {
+  background-color: transparent;
+  outline: 1px dashed oklch(var(--loom-seq-pitch) / .5);
+  outline-offset: -1px;
+}
+
 .sequencer-editor__cell-label {
   position: absolute;
   inset: 0;

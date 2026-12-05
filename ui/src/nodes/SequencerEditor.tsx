@@ -47,6 +47,9 @@ import {
   KEY_PARAM_ID,
   OCTAVE_PARAM_ID,
   SCALE_PARAM_ID,
+  PITCH_MOD_PARAM_ID,
+  playedStepOffset,
+  scaleIntervalsForChoice,
   KEY_NAMES,
   MIN_OCTAVE,
   MAX_OCTAVE,
@@ -202,6 +205,8 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const keyRoot = Math.round(paramValue(KEY_PARAM_ID, 0));
   const octave = Math.round(paramValue(OCTAVE_PARAM_ID, 0));
   const scaleChoice = Math.round(paramValue(SCALE_PARAM_ID, 0));
+  const scaleIntervals = scaleIntervalsForChoice(scaleChoice);
+  const pitchMod = paramValue(PITCH_MOD_PARAM_ID, 0);
   // Non-Forward playhead follows the reported step.
   const forward = direction === DIRECTION_FORWARD;
   const stepLengthBeats = stepLengthBeatsForRateIndex(rateIndex);
@@ -471,15 +476,21 @@ export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
     const span = spec.max - spec.min;
     // Bipolar bars grow from zero.
     const zero = spec.bipolar ? (0 - spec.min) / span : 0;
-    const pos = (value - spec.min) / span;
-    const bottom = Math.min(zero, pos);
-    const height = Math.max(Math.abs(pos - zero), 0.02);
-    return (
-      <div key={step} className={cellClass(step)} style={{ width: CELL_W }} data-hint={`Step ${step + 1}: ${spec.format(value)}`}>
+    const bar = (v: number, extra = "") => {
+      const pos = (v - spec.min) / span;
+      return (
         <div
-          className={`sequencer-editor__bar sequencer-editor__bar--${row}`}
-          style={{ bottom: `${bottom * 100}%`, height: `${height * 100}%` }}
+          className={`sequencer-editor__bar sequencer-editor__bar--${row}${extra}`}
+          style={{ bottom: `${Math.min(zero, pos) * 100}%`, height: `${Math.max(Math.abs(pos - zero), 0.02) * 100}%` }}
         />
+      );
+    };
+    const played = row === "pitch" ? playedStepOffset(value, pitchMod, scaleIntervals) : value;
+    const hint = played !== value ? `${spec.format(value)} > ${spec.format(played)}` : spec.format(value);
+    return (
+      <div key={step} className={cellClass(step)} style={{ width: CELL_W }} data-hint={`Step ${step + 1}: ${hint}`}>
+        {played !== value && bar(value, " sequencer-editor__bar--ghost")}
+        {bar(played)}
       </div>
     );
   }

@@ -53,6 +53,14 @@ export function snapOffset(offset: number, intervals: number[] | null): number {
   return offset;
 }
 
+// Offset as played. Pitch Mod moves the snap point.
+// Snapping is relative to Key, so step space math holds.
+export function playedStepOffset(offset: number, pitchMod: number, intervals: number[] | null): number {
+  if (!intervals) return offset;
+  const m = clamp(Math.round(pitchMod), MIN_STEP_PITCH, MAX_STEP_PITCH);
+  return snapOffset(offset + m, intervals) - m;
+}
+
 // MidiNoteDescriptor.link: 1 ties a step legato into the next one.
 export const LINK_TIE = 1;
 export function isTied(note: MidiNoteDescriptor | undefined): boolean {

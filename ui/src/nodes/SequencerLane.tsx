@@ -24,7 +24,7 @@ import {
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import { PianoRollPlayhead } from "@/nodes/pianoRollShared";
 import { KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
-import { CONDITION_LABELS, CONDITION_SHORT, clamp, findStep, isTied, snapOffset } from "@/nodes/sequencerShared";
+import { CONDITION_LABELS, CONDITION_SHORT, clamp, findStep, isTied, playedStepOffset } from "@/nodes/sequencerShared";
 import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, cycleCondition, paintGates, setRowValues, toggleTie, type ValueRow } from "@/nodes/sequencerEdit";
 import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
 import type { MidiNoteDescriptor } from "@/types";
@@ -258,6 +258,9 @@ export interface SequencerLaneProps {
   // Swing 0..1, scale intervals, Forward flag.
   swing: number;
   scaleIntervals: number[] | null;
+  // Pitch Mod set value, and whether a route drives it.
+  pitchMod: number;
+  pitchModulated: boolean;
   forward: boolean;
   onCommit: (notes: MidiNoteDescriptor[]) => void;
 }
@@ -275,6 +278,8 @@ function SequencerLaneImpl({
   oneShot,
   swing,
   scaleIntervals,
+  pitchMod,
+  pitchModulated,
   forward,
   onCommit,
 }: SequencerLaneProps) {
@@ -568,8 +573,9 @@ function SequencerLaneImpl({
     const v = valueAt(readStep);
     let text = lit && v !== null ? spec.format(v) : lit ? "on" : "off";
     if (lit && v !== null && snapping) {
-      const snapped = snapOffset(v, scaleIntervals);
-      if (snapped !== v) text = `${spec.format(v)} > ${spec.format(snapped)}`;
+      const played = playedStepOffset(v, pitchMod, scaleIntervals);
+      if (played !== v) text = `${spec.format(v)} > ${spec.format(played)}`;
+      if (pitchModulated) text += " at set Pitch Mod";
     }
     readout = `Step ${readStep + 1}  ${text}`;
   }
@@ -609,7 +615,7 @@ function SequencerLaneImpl({
               {Array.from({ length: numSteps }, (_, step) => {
                 const gatePreview = preview?.row === "gate" ? preview.values.get(step) : undefined;
                 const raw = gatePreview === false ? null : shown[step];
-                const snapped = raw !== null && snapping ? snapOffset(raw, scaleIntervals) : raw;
+                const snapped = raw !== null && snapping ? playedStepOffset(raw, pitchMod, scaleIntervals) : raw;
                 return (
                   <StepColumn
                     key={step}
