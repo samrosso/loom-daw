@@ -53,26 +53,32 @@ export const VizCanvas = forwardRef<HTMLCanvasElement, Props>(function VizCanvas
   const hoverChangeRef = useRef(onHoverChange);
   hoverChangeRef.current = onHoverChange;
 
-  const paint = useCallback(() => {
+  const measure = useCallback((): (() => void) | null => {
     const canvas = canvasRef.current;
-    if (canvas === null) return;
+    if (canvas === null) return null;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0) return null;
     // offsetWidth ignores canvas zoom. The bounding rect has it.
     const zoom = canvas.offsetWidth > 0 ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1;
     const scale = Math.min(MAX_SCALE, (window.devicePixelRatio || 1) * (zoom > 0 ? zoom : 1));
     const bw = Math.max(1, Math.round(w * scale));
     const bh = Math.max(1, Math.round(h * scale));
-    if (canvas.width !== bw) canvas.width = bw;
-    if (canvas.height !== bh) canvas.height = bh;
-    const ctx = canvas.getContext("2d", CONTEXT_OPTIONS);
-    if (ctx === null) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, bw, bh);
-    ctx.setTransform(bw / w, 0, 0, bh / h, 0, 0);
-    drawRef.current({ ctx, box: { x: 0, y: 0, w, h }, hover: hoverRef.current });
+    return () => {
+      if (canvas.width !== bw) canvas.width = bw;
+      if (canvas.height !== bh) canvas.height = bh;
+      const ctx = canvas.getContext("2d", CONTEXT_OPTIONS);
+      if (ctx === null) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, bw, bh);
+      ctx.setTransform(bw / w, 0, 0, bh / h, 0, 0);
+      drawRef.current({ ctx, box: { x: 0, y: 0, w, h }, hover: hoverRef.current });
+    };
   }, []);
+
+  const paint = useCallback(() => {
+    measure()?.();
+  }, [measure]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(paint, deps);
@@ -82,7 +88,7 @@ export const VizCanvas = forwardRef<HTMLCanvasElement, Props>(function VizCanvas
     if (canvas === null) return;
     const ro = new ResizeObserver(() => paint());
     ro.observe(canvas);
-    const unsub = subscribeVizRescale(paint);
+    const unsub = subscribeVizRescale(measure);
     const enter = () => {
       hoverRef.current = true;
       hoverChangeRef.current?.(true);
@@ -102,7 +108,7 @@ export const VizCanvas = forwardRef<HTMLCanvasElement, Props>(function VizCanvas
       canvas.removeEventListener("pointerenter", enter);
       canvas.removeEventListener("pointerleave", leave);
     };
-  }, [paint, hoverLabels]);
+  }, [paint, measure, hoverLabels]);
 
   return (
     <canvas

@@ -2,6 +2,7 @@
 
 import * as bridge from "@/bridge";
 import type { MidiLearnStateEvent, MidiMapping, MidiTakeoverMode } from "@/types";
+import { flushPreviews, queuePreview } from "./previewCoalescer";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
 export interface MidiSlice {
@@ -75,6 +76,7 @@ export const createMidiSlice = (set: StoreSet, get: StoreGet): MidiSlice => ({
   },
 
   setMidiMappingAmount: async (mappingId, amount) => {
+    flushPreviews();
     await bridge.setMidiMappingAmount(mappingId, amount);
     // Already patched optimistically by the live setter.
   },
@@ -83,7 +85,7 @@ export const createMidiSlice = (set: StoreSet, get: StoreGet): MidiSlice => ({
     set((s) => ({
       midiMappings: s.midiMappings.map((m) => (m.id !== mappingId ? m : { ...m, amount })),
     }));
-    void bridge.previewMidiMappingAmount(mappingId, amount);
+    queuePreview(`m${mappingId}`, () => void bridge.previewMidiMappingAmount(mappingId, amount));
   },
 
   setMidiMappingUnipolar: async (mappingId, unipolar) => {

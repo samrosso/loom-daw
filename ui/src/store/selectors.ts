@@ -8,8 +8,17 @@ import type { LoomNode, LoomEdge, GraphStore } from "./storeTypes";
 // Unchanged keys return the same array, keeping selectors stable.
 export const NO_EDGES: readonly LoomEdge[] = Object.freeze([]);
 export const NO_MIDI_MAPPINGS: readonly MidiMapping[] = Object.freeze([]);
-export const edgesByTargetIndex = new WeakMap<readonly LoomEdge[], Map<string, LoomEdge[]>>();
-export const midiMappingsByParamIndex = new WeakMap<readonly MidiMapping[], Map<string, MidiMapping[]>>();
+type Nested<T> = Map<number, Map<number, T[]>>;
+export const edgesByTargetIndex = new WeakMap<readonly LoomEdge[], Nested<LoomEdge>>();
+export const midiMappingsByParamIndex = new WeakMap<readonly MidiMapping[], Nested<MidiMapping>>();
+
+function pushNested<T>(index: Nested<T>, a: number, b: number, item: T) {
+  let inner = index.get(a);
+  if (inner === undefined) index.set(a, (inner = new Map()));
+  const list = inner.get(b);
+  if (list === undefined) inner.set(b, [item]);
+  else list.push(item);
+}
 
 /** Edges landing on `nodeId`'s input `port`. */
 export function edgesTargeting(
@@ -21,15 +30,10 @@ export function edgesTargeting(
   let index = edgesByTargetIndex.get(s.edges);
   if (index === undefined) {
     index = new Map();
-    for (const e of s.edges) {
-      const key = `${e.target}:${e.targetHandle}`;
-      const list = index.get(key);
-      if (list === undefined) index.set(key, [e]);
-      else list.push(e);
-    }
+    for (const e of s.edges) pushNested(index, Number(e.target), Number(e.targetHandle), e);
     edgesByTargetIndex.set(s.edges, index);
   }
-  return index.get(`${nodeId}:${port}`) ?? NO_EDGES;
+  return index.get(nodeId)?.get(port) ?? NO_EDGES;
 }
 
 /** MIDI mappings targeting this param. */
@@ -41,35 +45,44 @@ export function midiMappingsForParam(
   let index = midiMappingsByParamIndex.get(s.midiMappings);
   if (index === undefined) {
     index = new Map();
-    for (const m of s.midiMappings) {
-      const key = `${m.targetNodeId}:${m.targetParamId}`;
-      const list = index.get(key);
-      if (list === undefined) index.set(key, [m]);
-      else list.push(m);
-    }
+    for (const m of s.midiMappings) pushNested(index, m.targetNodeId, m.targetParamId, m);
     midiMappingsByParamIndex.set(s.midiMappings, index);
   }
-  return index.get(`${nodeId}:${paramId}`) ?? NO_MIDI_MAPPINGS;
+  return index.get(nodeId)?.get(paramId) ?? NO_MIDI_MAPPINGS;
 }
 
-// Control Out ranges keyed "nodeId:portId". Default is [-1, 1].
-export const controlSourceRangeIndex = new WeakMap<readonly LoomNode[], Map<string, readonly [number, number]>>();
-export const DEFAULT_CONTROL_RANGE: readonly [number, number] = [-1, 1];
+// Node drag replaces `nodes` every event but keeps each descriptor.
+// Per-descriptor caches survive that. Only the id index is rebuilt.
+const dataByIdIndex = new WeakMap<readonly LoomNode[], Map<number, LoomNode["data"]>>();
 
-export function controlSourceRange(s: Pick<GraphStore, "nodes">, nodeId: string, portId: string | null | undefined) {
-  let index = controlSourceRangeIndex.get(s.nodes);
+function nodeDataById(nodes: readonly LoomNode[], id: number): LoomNode["data"] | undefined {
+  let index = dataByIdIndex.get(nodes);
   if (index === undefined) {
     index = new Map();
-    for (const n of s.nodes) {
-      for (const p of n.data.ports) {
-        if (p.controlRangeMin !== undefined && p.controlRangeMax !== undefined) {
-          index.set(`${n.id}:${p.id}`, [p.controlRangeMin, p.controlRangeMax]);
-        }
+    for (const n of nodes) index.set(n.data.id, n.data);
+    dataByIdIndex.set(nodes, index);
+  }
+  return index.get(id);
+}
+
+export const DEFAULT_CONTROL_RANGE: readonly [number, number] = [-1, 1];
+const controlRangesByDescriptor = new WeakMap<LoomNode["data"], Map<number, readonly [number, number]>>();
+
+// Control Out ranges per output port. Default is [-1, 1].
+export function controlSourceRange(s: Pick<GraphStore, "nodes">, nodeId: string, portId: string | null | undefined) {
+  const data = nodeDataById(s.nodes, Number(nodeId));
+  if (data === undefined || portId === null || portId === undefined) return DEFAULT_CONTROL_RANGE;
+  let ranges = controlRangesByDescriptor.get(data);
+  if (ranges === undefined) {
+    ranges = new Map();
+    for (const p of data.ports) {
+      if (p.controlRangeMin !== undefined && p.controlRangeMax !== undefined) {
+        ranges.set(p.id, [p.controlRangeMin, p.controlRangeMax]);
       }
     }
-    controlSourceRangeIndex.set(s.nodes, index);
+    controlRangesByDescriptor.set(data, ranges);
   }
-  return index.get(`${nodeId}:${portId}`) ?? DEFAULT_CONTROL_RANGE;
+  return ranges.get(Number(portId)) ?? DEFAULT_CONTROL_RANGE;
 }
 
 /**
@@ -123,9 +136,9 @@ export function isParamAutomated(
   let param = paramId;
   for (let guard = 0; guard < 32; guard++) {
     if (set.has(`${node}:${param}`)) return true;
-    const desc = s.nodes.find((n) => n.data.id === node);
-    if (desc?.data.kind !== "group") return false;
-    const p = desc.data.params.find((x) => x.id === param);
+    const desc = nodeDataById(s.nodes, node);
+    if (desc?.kind !== "group") return false;
+    const p = desc.params.find((x) => x.id === param);
     if (p?.groupExposedFromNode === undefined || p.groupExposedFromParam === undefined) return false;
     node = p.groupExposedFromNode;
     param = p.groupExposedFromParam;
@@ -146,7 +159,7 @@ export function paramOptions(
   let node = nodeId;
   let param = paramId;
   for (let guard = 0; guard < 32; guard++) {
-    const p = nodes.find((n) => n.data.id === node)?.data.params.find((x) => x.id === param);
+    const p = nodeDataById(nodes, node)?.params.find((x) => x.id === param);
     if (p === undefined) return undefined;
     if (p.options !== undefined || p.groupExposedFromNode === undefined || p.groupExposedFromParam === undefined)
       return p.options;
