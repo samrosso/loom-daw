@@ -30,6 +30,7 @@ void EnvelopeProcessor::prepareToPlay (double sampleRate, int)
     stagePhase = 0.0;
     envelopeLevel = 0.0f;
     releaseStartLevel = 0.0f;
+    notePeak = 1.0f;
     heldPitches.reset();
 }
 
@@ -91,6 +92,7 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     const double releaseInc = releaseSec > 1.0e-9 ? 1.0 / (releaseSec * currentSampleRate) : 2.0;
 
     const float sustainLevelNow = juce::jlimit (0.0f, 1.0f, sustainLevel.load (std::memory_order_relaxed));
+    const float velocityAmountNow = juce::jlimit (0.0f, 1.0f, velocityAmount.load (std::memory_order_relaxed));
 
     // Once per block.
     const float attackExponent = curveExponent (attackCurve.load (std::memory_order_relaxed));
@@ -128,6 +130,7 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
             if (msg.isNoteOn())
             {
                 heldPitches.set ((size_t) juce::jlimit (0, 127, msg.getNoteNumber()));
+                notePeak = 1.0f - velocityAmountNow * (1.0f - msg.getFloatVelocity());
                 stage = EnvelopeStage::Attack;
                 stagePhase = 0.0;
             }
@@ -168,11 +171,11 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 {
                     stagePhase = 0.0;
                     stage = EnvelopeStage::Decay;
-                    value = 1.0f;
+                    value = notePeak;
                 }
                 else
                 {
-                    value = (float) std::pow (stagePhase, (double) attackExponent);
+                    value = notePeak * (float) std::pow (stagePhase, (double) attackExponent);
                 }
                 envelopeLevel = value;
                 break;
@@ -183,18 +186,19 @@ void EnvelopeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 {
                     stagePhase = 0.0;
                     stage = EnvelopeStage::Sustain;
-                    value = sustainLevelNow;
+                    value = notePeak * sustainLevelNow;
                 }
                 else
                 {
-                    value = 1.0f + (float) std::pow (stagePhase, (double) decayExponent) * (sustainLevelNow - 1.0f);
+                    value = notePeak
+                            * (1.0f + (float) std::pow (stagePhase, (double) decayExponent) * (sustainLevelNow - 1.0f));
                 }
                 envelopeLevel = value;
                 break;
 
             case EnvelopeStage::Sustain:
                 // Tracks the live Sustain knob.
-                value = sustainLevelNow;
+                value = notePeak * sustainLevelNow;
                 envelopeLevel = value;
                 break;
 
@@ -255,6 +259,7 @@ void EnvelopeProcessor::setParamValue (uint32_t paramId, float value)
         case attackCurveParamId:     attackCurve.store (juce::jlimit (-1.0f, 1.0f, value)); break;
         case decayCurveParamId:      decayCurve.store (juce::jlimit (-1.0f, 1.0f, value)); break;
         case releaseCurveParamId:    releaseCurve.store (juce::jlimit (-1.0f, 1.0f, value)); break;
+        case velocityParamId:        velocityAmount.store (juce::jlimit (0.0f, 1.0f, value)); break;
         default: break;
     }
 }

@@ -28,6 +28,7 @@ const ATTACK_CURVE_PARAM_ID = 12;
 const DECAY_CURVE_PARAM_ID = 13;
 const RELEASE_CURVE_PARAM_ID = 14;
 const SUSTAIN_LOG_PARAM_ID = 15;
+const VELOCITY_PARAM_ID = 16;
 // GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
 
@@ -237,6 +238,7 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const decayCurveParam = byId(DECAY_CURVE_PARAM_ID);
   const releaseCurveParam = byId(RELEASE_CURVE_PARAM_ID);
   const qualityParam = byId(QUALITY_PARAM_ID);
+  const velocityParam = byId(VELOCITY_PARAM_ID);
   const synced = (syncParam?.value ?? 0) >= 0.5;
 
   // Synced stage lengths in ms, for the visualizer.
@@ -338,6 +340,7 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {sustainLogParam && <ParamKnob {...paramKnobProps(sustainLogParam)} />}
         {curve(releaseCurveParam)}
 
+        {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
         {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
         {/* Quality: Low smooths per block, High per sample. */}
         {qualityParam && <ParamKnob {...paramKnobProps(qualityParam)} />}

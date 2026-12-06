@@ -39,6 +39,7 @@ void buildEnvelope (NodeDescriptor& d)
     d.params.push_back ({ EnvelopeProcessor::decayCurveParamId, "Decay Curve", 0.0f, { -1.0f, 1.0f }, true });
     d.params.push_back ({ EnvelopeProcessor::releaseCurveParamId, "Release Curve", 0.0f, { -1.0f, 1.0f }, true });
     d.params.push_back (makeControlQualityParam());
+    d.params.push_back ({ EnvelopeProcessor::velocityParamId, "Velocity", 0.0f, { 0.0f, 1.0f }, true });
 }
 
 // Sustain's taper comes from the toggle, not its name.

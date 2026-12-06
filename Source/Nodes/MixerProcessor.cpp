@@ -282,6 +282,15 @@ void MixerProcessor::setParamValueRamp (uint32_t paramId, const float* values, i
         return;
     }
 
+    // nextMuteAtBar is message thread only: skip setParamValue.
+    if (paramId > muteParamBase && paramId <= muteParamBase + (uint32_t) maxInputs)
+    {
+        if (numSamples > 0)
+            muteCommand[(size_t) (paramId - muteParamBase - 1)].store (
+                values[numSamples - 1] >= 0.5f ? muteBit : (uint8_t) 0, std::memory_order_release);
+        return;
+    }
+
     if (paramId < 1 || paramId > (uint32_t) maxInputs)
     {
         ParameterizedNode::setParamValueRamp (paramId, values, numSamples);

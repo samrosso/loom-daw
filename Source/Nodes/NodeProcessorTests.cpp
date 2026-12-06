@@ -151,8 +151,11 @@ public:
         beginTest ("Gain at 1.0 passes the signal through unchanged");
         runGainUnityTest();
 
-        beginTest ("Mixer sums two inputs at their set levels");
+        beginTest ("Mixer sums two inputs at their set levels; automated Mute silences");
         runMixerTest();
+
+        beginTest ("Envelope: Velocity scales the peak by note velocity");
+        runEnvelopeVelocityTest();
 
         beginTest ("FeedbackDelay ping-pong: a real cycle circulates, delayed by one loop length, attenuated per pass");
         runFeedbackDelayPingPongTest();
@@ -237,6 +240,46 @@ private:
         expectWithinAbsoluteError (scaled.getRMSLevel (0, 0, blockSize),
                                    sineRms (0.4f) * juce::Decibels::decibelsToGain (-6.0f), 0.01f,
                                    "Output Level should scale the summed mix");
+
+        // The router delivers automated Mute as a ramp.
+        const auto deliverMute = [param] (float v)
+        {
+            const std::array<float, 4> ramp { v, v, v, v };
+            param->setParamValueRamp (MixerProcessor::muteParamBase + 1, ramp.data(), (int) ramp.size());
+        };
+        deliverMute (1.0f);
+        expectLessThan (runSettled (graph).getRMSLevel (0, 0, blockSize), 1.0e-3f, "an automated Mute silences");
+        deliverMute (0.0f);
+        expectWithinAbsoluteError (runSettled (graph).getRMSLevel (0, 0, blockSize),
+                                   sineRms (0.4f) * juce::Decibels::decibelsToGain (-6.0f), 0.01f,
+                                   "an automated unmute restores the level");
+    }
+
+    // Peak of an instant Attack, per Velocity amount.
+    void runEnvelopeVelocityTest()
+    {
+        const auto peakFor = [] (float amount, juce::uint8 velocity)
+        {
+            EnvelopeProcessor env;
+            SourceValueBlock cell;
+            env.setOutputCell (&cell);
+            env.prepareToPlay (sampleRate, blockSize);
+            env.setParamValue (EnvelopeProcessor::attackMsParamId, 0.0f);
+            env.setParamValue (EnvelopeProcessor::decayMsParamId, 5000.0f);
+            env.setParamValue (EnvelopeProcessor::velocityParamId, amount);
+
+            juce::AudioBuffer<float> buffer (1, blockSize);
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, velocity), 0);
+            env.processBlock (buffer, midi);
+            return cell.samples[0];
+        };
+
+        expectWithinAbsoluteError (peakFor (0.0f, 32), 1.0f, 1.0e-3f, "Velocity 0 ignores velocity");
+        expectWithinAbsoluteError (peakFor (1.0f, 127), 1.0f, 1.0e-3f, "full velocity peaks at 1");
+        expectWithinAbsoluteError (peakFor (1.0f, 32), 32.0f / 127.0f, 1.0e-3f, "Velocity 1 peaks at velocity");
+        expectWithinAbsoluteError (peakFor (0.5f, 0x40), 1.0f - 0.5f * (1.0f - 64.0f / 127.0f), 1.0e-3f,
+                                   "half amount blends");
     }
 
     /**

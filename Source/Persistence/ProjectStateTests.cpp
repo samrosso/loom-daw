@@ -5,6 +5,7 @@
 #include "../Nodes/AudioSwitchProcessor.h"
 #include "../Nodes/CurveLfoProcessor.h"
 #include "../Nodes/DelayProcessor.h"
+#include "../Nodes/EnvelopeProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
 #include "../Nodes/SaturationProcessor.h"
@@ -53,6 +54,25 @@ public:
 
         beginTest ("Sampler: a node saved before the added params gets them back at their defaults");
         runMissingSamplerParamsTest();
+
+        beginTest ("Envelope: a node saved before Velocity gets it at 0");
+        {
+            NodeDescriptor e;
+            e.id = 1;
+            e.kind = NodeKind::Envelope;
+            e.params.push_back ({ EnvelopeProcessor::sustainLevelParamId, "Sustain", 0.5f, { 0.0f, 1.0f }, true });
+            ProjectState saved;
+            saved.addNode (e);
+
+            auto tree = juce::ValueTree::fromXml (saved.toXmlString());
+            expectEquals (ProjectState::migrateLegacyParams (tree), 1, "Velocity is backfilled");
+            expectEquals (ProjectState::migrateLegacyParams (tree), 0, "a second pass is a no-op");
+            bool found = false;
+            for (const auto& node : tree)
+                if (node.getType() == VT::Node)
+                    found = node.getChildWithProperty (VT::paramId, (int) EnvelopeProcessor::velocityParamId).isValid();
+            expect (found, "the Velocity param exists");
+        }
 
         beginTest ("Old Saturation: loads as the current Saturation in Soft mode, every reference renumbered");
         runRetiredSaturationMigrationTest();

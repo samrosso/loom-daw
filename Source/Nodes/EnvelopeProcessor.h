@@ -51,6 +51,10 @@ public:
     // It drives ParamDescriptor::logarithmic on Sustain.
     static constexpr uint32_t sustainLogParamId = 15;
 
+    // [0, 1]. At 1 the peak equals note velocity.
+    // Default 0 keeps older projects sounding the same.
+    static constexpr uint32_t velocityParamId = 16;
+
     // Matches DelayProcessor::NoteMod.
     enum class NoteMod { Straight = 0, Dotted = 1, Triplet = 2 };
 
@@ -104,6 +108,7 @@ private:
     std::atomic<float> attackCurve { 0.0f };    // [-1, 1], 0 = linear
     std::atomic<float> decayCurve { 0.0f };
     std::atomic<float> releaseCurve { 0.0f };
+    std::atomic<float> velocityAmount { 0.0f };
 
     SourceValueBlock* outputCell = nullptr;   // not owned
     std::atomic<float> currentPhase { 0.0f };   // [0, 1] layout position
@@ -114,6 +119,7 @@ private:
     double stagePhase = 0.0;          // [0, 1].
     float envelopeLevel = 0.0f;       // output, [0, 1].
     float releaseStartLevel = 0.0f;   // level at Release.
+    float notePeak = 1.0f;            // last Note On's peak.
     std::bitset<128> heldPitches;     // open Note Ons.
     double currentSampleRate = 44100.0;
 

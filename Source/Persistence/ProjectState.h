@@ -338,7 +338,7 @@ public:
     //  - Linear gains become dB.
     //  - Synced LFO and Noise Rate indices become beats.
     //  - Delay's "Dry/Wet" becomes "Mix".
-    //  - Reverb, Filter and EQ gain missing params.
+    //  - Reverb, Filter, EQ and Envelope gain missing params.
     // Group mirrors are resynced. Preset loaders share this.
     // Returns how many it rewrote.
     static int migrateLegacyParams (juce::ValueTree& root);

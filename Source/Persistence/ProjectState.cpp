@@ -2255,6 +2255,33 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
         ++converted;
     }
 
+    // Old Envelopes get Velocity at 0, ignoring velocity.
+    NodeDescriptor freshEnvelope;
+    freshEnvelope.kind = NodeKind::Envelope;
+    nodeKindTraits (NodeKind::Envelope).buildDescriptor (freshEnvelope);
+    for (auto node : root)
+    {
+        if (node.getType() != VT::Node
+            || static_cast<NodeKind> (static_cast<int> (node.getProperty (VT::kind))) != NodeKind::Envelope)
+            continue;
+
+        bool has = false;
+        for (const auto& child : node)
+            if (child.getType() == VT::Param
+                && static_cast<uint32_t> (static_cast<int> (child.getProperty (VT::paramId)))
+                       == EnvelopeProcessor::velocityParamId)
+                has = true;
+        if (has)
+            continue;
+
+        for (const auto& p : freshEnvelope.params)
+            if (p.id == EnvelopeProcessor::velocityParamId)
+            {
+                node.appendChild (paramDescriptorToVT (p), nullptr);
+                ++converted;
+            }
+    }
+
     return converted + resyncGroupMirrors (root, migrated);
 }
 
