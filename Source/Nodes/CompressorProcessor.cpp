@@ -1,5 +1,7 @@
 #include "CompressorProcessor.h"
 
+#include "FastDsp.h"
+
 #include <cmath>
 
 namespace loom
@@ -70,6 +72,8 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const auto detectorChannels = detectorBlock.getNumChannels();
 
     float peakGrDb = 0.0f;
+    // Under this the curve is 0 dB. Skips the log.
+    const auto skipLevel = juce::Decibels::decibelsToGain (thresh) * 0.98f;
 
     makeupGain.beginBlock();
 
@@ -94,15 +98,16 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             detectorLevel = detectorSample;
         }
 
-        const auto detectorDb = detectorLevel > 0.0f ? 20.0f * std::log10 (detectorLevel) : -100.0f;
-        const auto targetGrDb = staticCurveDb (detectorDb, thresh, ratioValue);
+        const auto targetGrDb = detectorLevel >= skipLevel
+                                    ? staticCurveDb (20.0f * std::log10 (detectorLevel), thresh, ratioValue)
+                                    : 0.0f;
 
         // Attack when reducing further, release when recovering.
         const auto coeff = targetGrDb > smoothedGainDb ? attackCoeff : releaseCoeff;
         smoothedGainDb += (targetGrDb - smoothedGainDb) * coeff;
         peakGrDb = juce::jmax (peakGrDb, smoothedGainDb);
 
-        const auto linearGain = juce::Decibels::decibelsToGain (-smoothedGainDb) * makeupGain.getNextValue();
+        const auto linearGain = fastdsp::fastDbToGain (-smoothedGainDb) * makeupGain.getNextValue();
         for (int ch = 0; ch < mainChannels; ++ch)
             mainBlock.setSample (ch, i, mainBlock.getSample (ch, i) * linearGain);
     }

@@ -81,8 +81,12 @@ void SaturationProcessor::rasterizeCustomCurve (const CurveLfoPoint* points, int
                                           evaluateOneShotCurve (points, count, (float) i / (float) customTableSize));
 }
 
-float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const float* customTable) noexcept
+namespace
 {
+template <SaturationProcessor::Mode M>
+float shapeFor (float x, float shapeAmount, const float* customTable) noexcept
+{
+    using Mode = SaturationProcessor::Mode;
     if (! (x == x))
         return 0.0f;   // NaN
 
@@ -92,7 +96,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
     const float a = std::abs (x);
     float y = 0.0f;
 
-    switch (mode)
+    switch (M)
     {
         case Mode::Soft:
         {
@@ -164,12 +168,35 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
         }
 
         case Mode::Custom:
-            y = customTable != nullptr ? sampleOneShotTable (customTable, customTableSize, (x + 1.0f) * 0.5f)
+            y = customTable != nullptr ? sampleOneShotTable (customTable, SaturationProcessor::customTableSize,(x + 1.0f) * 0.5f)
                                        : juce::jlimit (-1.0f, 1.0f, x);
             break;
     }
 
     return juce::jlimit (-1.0f, 1.0f, y);
+}
+} // namespace
+
+SaturationProcessor::ShapeFn SaturationProcessor::shapeFnFor (Mode mode) noexcept
+{
+    switch (mode)
+    {
+        case Mode::Soft:     return &shapeFor<Mode::Soft>;
+        case Mode::Hard:     return &shapeFor<Mode::Hard>;
+        case Mode::Tube:     return &shapeFor<Mode::Tube>;
+        case Mode::Fuzz:     return &shapeFor<Mode::Fuzz>;
+        case Mode::Fold:     return &shapeFor<Mode::Fold>;
+        case Mode::SineFold: return &shapeFor<Mode::SineFold>;
+        case Mode::Rectify:  return &shapeFor<Mode::Rectify>;
+        case Mode::Crush:    return &shapeFor<Mode::Crush>;
+        case Mode::Custom:   return &shapeFor<Mode::Custom>;
+    }
+    return &shapeFor<Mode::Soft>;
+}
+
+float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const float* customTable) noexcept
+{
+    return shapeFnFor (mode) (x, shapeAmount, customTable);
 }
 
 int SaturationProcessor::engineIndexFor (int osIndex, int filter) noexcept
@@ -615,6 +642,8 @@ void SaturationProcessor::runShaper (float* const* data, int numBaseSamples, int
     };
     pickUp (slotA, modeATarget);
     pickUp (slotB, modeBTarget);
+    slotA.bindShapers();
+    slotB.bindShapers();
 
     const float* table = activeCustomTable;
     const float subSampleNorm = 1.0f / (float) (factor * numChannels);
@@ -768,7 +797,7 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
             gateGainState = 1.0f;
             gateHoldCounter = 0;
         }
-        else if (gateEnv >= juce::Decibels::decibelsToGain (gateDb))
+        else if (gateEnv >= gateThresholdFor (gateDb))
         {
             gateHoldCounter = gateHoldSamples;
             gateGainState += (1.0f - gateGainState) * gateAttack;
@@ -883,7 +912,9 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
         }
 
         // Dry and low band through the same latency-matched delay.
-        const int readPos = (delayWrite - activeLatency + delayCapacity) % delayCapacity;
+        int readPos = delayWrite - activeLatency;
+        if (readPos < 0)
+            readPos += delayCapacity;
         float dryDelayed[numChannels];
         float wetSquares = 0.0f;
         for (int ch = 0; ch < numChannels; ++ch)
@@ -894,7 +925,8 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
             v[ch] += lowDelay[(size_t) ch][(size_t) readPos];
             wetSquares += v[ch] * v[ch];
         }
-        delayWrite = (delayWrite + 1) % delayCapacity;
+        if (++delayWrite >= delayCapacity)
+            delayWrite = 0;
 
         // Auto Gain: wet RMS chases input RMS, frozen in silence.
         wetMs += (wetSquares / (float) numChannels - wetMs) * rmsCoeff;

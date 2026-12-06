@@ -119,20 +119,25 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         // Sliding window minimum over the last `window` samples.
         while (queueSize > 0)
         {
-            const auto back = (queueHead + queueSize - 1) % queueCapacity;
+            auto back = queueHead + queueSize - 1;
+            if (back >= queueCapacity)
+                back -= queueCapacity;
             if (queueValue[(size_t) back] < required)
                 break;
             --queueSize;
         }
         {
-            const auto slot = (queueHead + queueSize) % queueCapacity;
+            auto slot = queueHead + queueSize;
+            if (slot >= queueCapacity)
+                slot -= queueCapacity;
             queueValue[(size_t) slot] = required;
             queueTime[(size_t) slot] = sampleCounter;
             ++queueSize;
         }
         while (queueTime[(size_t) queueHead] <= sampleCounter - window)
         {
-            queueHead = (queueHead + 1) % queueCapacity;
+            if (++queueHead >= queueCapacity)
+                queueHead = 0;
             --queueSize;
         }
         const auto held = queueValue[(size_t) queueHead];
@@ -146,11 +151,14 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         // Moving average smooths the attack.
         boxSum += (double) releaseEnvelope - (double) boxRing[(size_t) boxPos];
         boxRing[(size_t) boxPos] = releaseEnvelope;
-        boxPos = (boxPos + 1) % window;
+        if (++boxPos >= window)
+            boxPos = 0;
         const auto gain = juce::jlimit (0.0f, 1.0f, (float) (boxSum / (double) window));
         minGain = juce::jmin (minGain, gain);
 
-        const auto readPos = (delayWritePos - activeLookahead + capacity) % capacity;
+        auto readPos = delayWritePos - activeLookahead;
+        if (readPos < 0)
+            readPos += capacity;
         for (int ch = 0; ch < numChannels; ++ch)
         {
             auto& line = delayLine[ch];
@@ -159,7 +167,8 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             block.setSample (ch, i, juce::jlimit (-ceiling, ceiling, delayed * gain));
         }
 
-        delayWritePos = (delayWritePos + 1) % capacity;
+        if (++delayWritePos >= capacity)
+            delayWritePos = 0;
         ++sampleCounter;
     }
 

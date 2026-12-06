@@ -227,19 +227,30 @@ private:
         void reset() noexcept { z1.fill (0.0f); z2.fill (0.0f); }
     };
 
+    using ShapeFn = float (*) (float, float, const float*) noexcept;
+    [[nodiscard]] static ShapeFn shapeFnFor (Mode mode) noexcept;
+
     // A shaper slot with its switch crossfade.
     struct ModeSlot
     {
         Mode current = Mode::Soft;
         Mode previous = Mode::Soft;
         float fade = 1.0f;   // 1 = settled on `current`
+        ShapeFn currentFn = nullptr;
+        ShapeFn previousFn = nullptr;
+
+        void bindShapers() noexcept
+        {
+            currentFn = shapeFnFor (current);
+            previousFn = shapeFnFor (previous);
+        }
 
         float evaluate (float x, float shapeAmount, const float* table) const noexcept
         {
-            const auto now = shape (current, x, shapeAmount, table);
+            const auto now = currentFn (x, shapeAmount, table);
             if (fade >= 1.0f)
                 return now;
-            return now * fade + shape (previous, x, shapeAmount, table) * (1.0f - fade);
+            return now * fade + previousFn (x, shapeAmount, table) * (1.0f - fade);
         }
     };
 
@@ -321,6 +332,17 @@ private:
     float sagEnv = 0.0f, sagAttack = 1.0f, sagRelease = 1.0f;
     float gateEnv = 0.0f, gateGainState = 1.0f, gateEnvRelease = 1.0f;
     float gateAttack = 1.0f, gateRelease = 1.0f;
+    float cachedGateDb = 1.0e9f, cachedGateLinear = 0.0f;
+
+    float gateThresholdFor (float db) noexcept
+    {
+        if (db != cachedGateDb)
+        {
+            cachedGateDb = db;
+            cachedGateLinear = juce::Decibels::decibelsToGain (db);
+        }
+        return cachedGateLinear;
+    }
     int gateHoldSamples = 0, gateHoldCounter = 0;
     bool gateActive = false;
 
