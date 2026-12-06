@@ -764,6 +764,11 @@
   box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-400));
 }
 
+/* The svg owns every handler. Shapes only add hit-test work. */
+.knob > * {
+  pointer-events: none;
+}
+
 .knob--ring {
   border-radius: var(--loom-radius-full);
 }
