@@ -688,6 +688,9 @@ public:
     // One node pass per ~30Hz tick for all polls.
     [[nodiscard]] AllNodeStateSnapshot pollAllNodeState();
 
+    // Every modulated param's live value, no side effects.
+    [[nodiscard]] std::vector<ModulatedValueChange> pollModulatedValues() const;
+
     // Once per drag gesture, not per frame, §2.3.
     void moveNode (NodeId id, juce::Point<float> position);
 
@@ -1293,6 +1296,8 @@ private:
 
     // Restores audio, buses and devices. Live only.
     void rehydrateRestoredNode (const NodeDescriptor& desc, const juce::String& sourceName);
+
+    void appendModulatedValues (NodeId id, const NodeDescriptor& descriptor, std::vector<ModulatedValueChange>& out) const;
 
     // Recreates edges internal to `idMap` between copies,
     // keeping depth. Returns them for persisting.

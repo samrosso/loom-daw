@@ -385,6 +385,9 @@ export interface NodeDescriptor {
   frozenBy?: number;
   // Target only. `missing` means silence until unfrozen.
   freeze?: FreezeInfo;
+  // Plugins only. All params, not just the sent ones.
+  // Get the rest from getPluginParamList.
+  paramCount?: number;
   // Only for plugins with extra input buses.
   pluginInputBuses?: PluginBusDescriptor[];
   // pianoroll, sequencer, midiRecorder.

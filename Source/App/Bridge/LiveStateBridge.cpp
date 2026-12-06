@@ -155,6 +155,7 @@ void LiveStateBridge::registerFunctions (NativeFunctionRegistrar& r)
     // Reported by the canvas as the view moves.
     r.add ("setLiveVisibility", this, &LiveStateBridge::handleSetLiveVisibility);
     r.add ("getEdgeLevels", this, &LiveStateBridge::handleGetEdgeLevels);
+    r.add ("getModulatedValues", this, &LiveStateBridge::handleGetModulatedValues);
 }
 
 // Each edge carries only its own kind's fields.
@@ -344,16 +345,34 @@ void LiveStateBridge::pushModulationUpdateEvent (const std::vector<ProjectContro
     juce::Array<juce::var> values;
     for (const auto& change : changes)
     {
+        // Group mirror knobs read the Group's own key.
+        if (! isNodeLive (change.nodeId))
+            continue;
+
         auto* valueObj = new juce::DynamicObject();
         valueObj->setProperty ("nodeId", static_cast<int64_t> (change.nodeId));
         valueObj->setProperty ("paramId", static_cast<int> (change.paramId));
-        valueObj->setProperty ("value", static_cast<double> (change.value));
+        valueObj->setProperty ("value", levelValue (static_cast<double> (change.value)));
         values.add (juce::var (valueObj));
     }
 
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("values", values);
     pushEvent ("modulation-update", juce::var (obj));
+}
+
+juce::var LiveStateBridge::handleGetModulatedValues()
+{
+    juce::Array<juce::var> result;
+    for (const auto& change : controller.pollModulatedValues())
+    {
+        juce::Array<juce::var> row;
+        row.add (static_cast<int64_t> (change.nodeId));
+        row.add (static_cast<int> (change.paramId));
+        row.add (levelValue (static_cast<double> (change.value)));
+        result.add (juce::var (row));
+    }
+    return juce::var (result);
 }
 
 void LiveStateBridge::pushLfoPhaseUpdateEvent (const std::vector<ProjectController::LfoPhaseChange>& changes)

@@ -98,6 +98,7 @@ void PluginBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("showPluginGui", this, &PluginBridge::handleShowPluginGui);
     r.add ("hidePluginGui", this, &PluginBridge::handleHidePluginGui);
     r.add ("mapParameter", this, &PluginBridge::handleMapParameter);
+    r.add ("getPluginParamList", this, &PluginBridge::handleGetPluginParamList);
     r.add ("setPluginBusEnabled", this, &PluginBridge::handleSetPluginBusEnabled);
     r.add ("getPluginFolders", this, &PluginBridge::handleGetPluginFolders);
     r.add ("setPluginFolders", this, &PluginBridge::handleSetPluginFolders);
@@ -139,6 +140,28 @@ juce::var PluginBridge::handleMapParameter (const juce::Array<juce::var>& args)
     const auto before = snapshotGraphTopology();
     controller.mapParameter (nodeId, paramId, exposed);
     return graphwire::nodePatchToVar (controller, nodeId, before);
+}
+
+juce::var PluginBridge::handleGetPluginParamList (const juce::Array<juce::var>& args)
+{
+    juce::Array<juce::var> rows;
+    if (! hasArgs (args, 1))
+        return juce::var (rows);
+
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    const auto& nodes = controller.getGraphModel().getAllNodes();
+    const auto it = nodes.find (nodeId);
+    if (it == nodes.end() || it->second.kind != NodeKind::PluginInstance)
+        return juce::var (rows);
+
+    for (const auto& p : it->second.params)
+    {
+        juce::Array<juce::var> row;
+        row.add (static_cast<int> (p.id));
+        row.add (p.name);
+        rows.add (juce::var (row));
+    }
+    return juce::var (rows);
 }
 
 // M11

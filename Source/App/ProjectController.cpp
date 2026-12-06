@@ -544,6 +544,27 @@ std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters
     return levels;
 }
 
+void ProjectController::appendModulatedValues (NodeId id, const NodeDescriptor& descriptor,
+                                               std::vector<ModulatedValueChange>& out) const
+{
+    // Modulation live values apply to every kind.
+    const bool routed = graphModel.hasRouteTarget (id);
+    for (const auto& param : descriptor.params)
+        if (param.mappedControlPort.has_value()
+            || (routed && (graphModel.isMidiModulationTarget (id, param.id)
+                           || graphModel.isAutomationTarget (id, param.id))))
+            if (const auto live = graphModel.getModulationRouter().tryGetLiveValue (id, param.id))
+                out.push_back ({ id, param.id, *live });
+}
+
+std::vector<ProjectController::ModulatedValueChange> ProjectController::pollModulatedValues() const
+{
+    std::vector<ModulatedValueChange> out;
+    for (const auto& [id, descriptor] : graphModel.getAllNodes())
+        appendModulatedValues (id, descriptor, out);
+    return out;
+}
+
 ProjectController::AllNodeStateSnapshot ProjectController::pollAllNodeState()
 {
     AllNodeStateSnapshot snapshot;
@@ -563,14 +584,7 @@ ProjectController::AllNodeStateSnapshot ProjectController::pollAllNodeState()
 
     for (const auto& [id, descriptor] : graphModel.getAllNodes())
     {
-        // Modulation live values apply to every kind.
-        const bool routed = graphModel.hasRouteTarget (id);
-        for (const auto& param : descriptor.params)
-            if (param.mappedControlPort.has_value()
-                || (routed && (graphModel.isMidiModulationTarget (id, param.id)
-                               || graphModel.isAutomationTarget (id, param.id))))
-                if (const auto live = graphModel.getModulationRouter().tryGetLiveValue (id, param.id))
-                    snapshot.modulatedValueChanges.push_back ({ id, param.id, *live });
+        appendModulatedValues (id, descriptor, snapshot.modulatedValueChanges);
 
         // Frozen: setParam refuses, so drift would repeat forever.
         if (descriptor.isFrozen())

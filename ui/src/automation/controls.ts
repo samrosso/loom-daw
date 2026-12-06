@@ -3,7 +3,7 @@
 // DOM ids are scope/kind:label, with #n for duplicates.
 
 import { useGraphStore, paramOptions, type LoomNode } from "@/store";
-import { liveStore } from "@/live/liveStore";
+import * as bridge from "@/bridge";
 import type { ParamDescriptor } from "@/types";
 
 export type ControlKind =
@@ -229,13 +229,20 @@ function paramLabel(params: ParamDescriptor[], p: ParamDescriptor): string {
   return syncTwin ? `${p.name} Sync` : p.name;
 }
 
-export function paramControls(): ControlInfo[] {
+async function fetchModulated(): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  for (const [node, param, value] of await bridge.getModulatedValues()) out[`${node}:${param}`] = value;
+  return out;
+}
+
+export async function paramControls(): Promise<ControlInfo[]> {
+  const modulated = await fetchModulated();
   const out: ControlInfo[] = [];
   const nodes = useGraphStore.getState().nodes;
   for (const n of nodes) {
     const nodeName = n.data.name ?? n.data.pluginName ?? n.data.kind;
     for (const p of n.data.params) {
-      const live = liveStore.get("modulatedValues", `${n.data.id}:${p.id}`);
+      const live = modulated[`${n.data.id}:${p.id}`];
       const labels = optionLabels(nodes, n.data.id, p);
       out.push({
         id: `node:${n.data.id}/param:${p.id}`,

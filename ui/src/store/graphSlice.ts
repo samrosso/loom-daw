@@ -11,6 +11,7 @@ import * as bridge from "@/bridge";
 import type { NodeDescriptor, PaletteNodeKind } from "@/types";
 import type { DragKind } from "@/Palette";
 import { portKindOfPortMap } from "@/lib/edgeSplice";
+import { deepEqual } from "@/lib/deepEqual";
 import { snapCoord } from "./constants";
 import type { LoomNode, LoomEdge, StoreSet, StoreGet } from "./storeTypes";
 import {
@@ -139,7 +140,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
         const prev = prevById.get(idStr);
         // Reuse identical nodes, or React.memo is defeated.
         // That froze the UI on every edit.
-        if (prev && JSON.stringify(prev.data) === JSON.stringify(d)) return prev;
+        if (prev && deepEqual(prev.data, d)) return prev;
 
         const flowNode = toFlowNode(d);
         if (prev) {
@@ -154,7 +155,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
       const nextEdges = state.edges.map((e) => {
         const idStr = String(e.id);
         const prev = prevEdgeById.get(idStr);
-        if (prev && JSON.stringify(prev.data) === JSON.stringify(e)) return prev;
+        if (prev && deepEqual(prev.data, e)) return prev;
         return toFlowEdge(e, nodesById);
       });
 

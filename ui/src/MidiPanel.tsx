@@ -15,6 +15,7 @@ import { DockHeader } from "@/dock/dockSlots";
 import { SWITCH_STOP_PORT_ID } from "@/nodes/midiSwitchShared";
 import type { MidiMapping, MidiMappingMessageType, MidiMappingTargetKind, MidiTakeoverMode, NodeKind } from "@/types";
 import { Select } from "@/lib/Select";
+import { usePluginParamLists } from "@/lib/pluginParams";
 
 const MESSAGE_TYPE_LABELS: Record<MidiMappingMessageType, string> = {
   controllerChange: "CC",
@@ -110,22 +111,25 @@ export function MidiPane() {
   }, [fetchMidiMappings]);
 
   // Every param flattened into one searchable list.
+  const pluginParams = usePluginParamLists(useMemo(() => nodes.map((n) => n.data), [nodes]));
   const targetOptions = useMemo(
     () =>
-      nodes.flatMap((n) =>
-        n.data.params.map((p) => ({
-          value: `${n.data.id}:${p.id}`,
-          label: `${n.data.name?.trim() || nodeKindLabel(n.data.kind)} — ${p.name}`,
-        }))
-      ),
-    [nodes]
+      nodes.flatMap((n) => {
+        const nodeLabel = n.data.name?.trim() || nodeKindLabel(n.data.kind);
+        const rows: readonly (readonly [number, string])[] =
+          pluginParams.get(n.data.id) ?? n.data.params.map((p) => [p.id, p.name] as const);
+        return rows.map(([id, name]) => ({ value: `${n.data.id}:${id}`, label: `${nodeLabel} — ${name}` }));
+      }),
+    [nodes, pluginParams]
   );
 
   function targetLabel(nodeId: number, paramId: number): string {
     const node = nodes.find((n) => n.data.id === nodeId);
     if (!node) return "(deleted)";
-    const param = node.data.params.find((p) => p.id === paramId);
-    return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${param?.name ?? "?"}`;
+    const name =
+      node.data.params.find((p) => p.id === paramId)?.name ??
+      pluginParams.get(nodeId)?.find(([id]) => id === paramId)?.[1];
+    return `${node.data.name?.trim() || nodeKindLabel(node.data.kind)} — ${name ?? "?"}`;
   }
 
   // Port label, for switchInput and buttonMacro targets.
@@ -158,7 +162,9 @@ export function MidiPane() {
 
   // Orphans count as stepped: no route, no knob.
   function isStepped(nodeId: number, paramId: number): boolean {
-    const param = nodes.find((n) => n.data.id === nodeId)?.data.params.find((p) => p.id === paramId);
+    const node = nodes.find((n) => n.data.id === nodeId);
+    const param = node?.data.params.find((p) => p.id === paramId);
+    if (param === undefined && node?.data.paramCount !== undefined) return false;
     return param?.stepped ?? true;
   }
 

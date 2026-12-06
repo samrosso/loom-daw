@@ -228,7 +228,9 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
     });
 
     const offModulationUpdate = bridge.onModulationUpdate(({ values }) => {
-      publish("modulatedValues", Object.fromEntries(values.map((v) => [`${v.nodeId}:${v.paramId}`, v.value])));
+      const next: Record<string, number> = {};
+      for (let i = 0; i < values.length; i++) next[`${values[i].nodeId}:${values[i].paramId}`] = values[i].value;
+      publish("modulatedValues", next);
     });
 
     const offLfoPhaseUpdate = bridge.onLfoPhaseUpdate(({ values }) => {

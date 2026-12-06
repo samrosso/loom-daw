@@ -24,6 +24,9 @@ private:
     juce::var handleShowPluginGui (const juce::Array<juce::var>& args);
     juce::var handleHidePluginGui (const juce::Array<juce::var>& args);
     juce::var handleMapParameter (const juce::Array<juce::var>& args);
+
+    // Every param as [[id, name]]. Descriptors carry only exposed ones.
+    juce::var handleGetPluginParamList (const juce::Array<juce::var>& args);
     juce::var handleSetPluginBusEnabled (const juce::Array<juce::var>& args);   // M11
 
     juce::var handleGetPluginFolders() const;

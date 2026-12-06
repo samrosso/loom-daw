@@ -29,6 +29,9 @@ private:
     // Every edge's meter now, ignoring visibility. For the Control API.
     juce::var handleGetEdgeLevels();
 
+    // Every modulated value now, ignoring visibility. [[node, param, value]].
+    juce::var handleGetModulatedValues();
+
     // Empty means unknown, so everything is sent.
     // Filters only the bulky per-edge and per-node pushes.
     // Others stay: a hidden source can drive a visible knob.
@@ -76,7 +79,7 @@ private:
     std::unordered_map<EdgeId, SentEdge> sentMeters;
     bool forceFullMeters = true;
 
-    // Live values of modulated knobs.
+    // Live values of modulated knobs on live nodes.
     void pushModulationUpdateEvent (const std::vector<ProjectController::ModulatedValueChange>& changes);
 
     // Lfo cycle positions.

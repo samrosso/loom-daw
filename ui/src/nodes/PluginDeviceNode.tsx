@@ -10,6 +10,7 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
 import { useIsOverview } from "@/OverviewContext";
+import { usePluginParamList } from "@/lib/pluginParams";
 import type { NodeDescriptor, PortDescriptor } from "@/types";
 import { Checkbox } from "@/lib/Checkbox";
 
@@ -19,24 +20,40 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
 
 function MapParameterControl({ nodeId, data }: { nodeId: number; data: NodeDescriptor }) {
   const mapParameter = useGraphStore((s) => s.mapParameter);
-  const unexposed = data.params.filter((p) => !p.exposed);
-  const [selected, setSelected] = useState<number | "">(unexposed[0]?.id ?? "");
+  const [open, setOpen] = useState(false);
+  const list = usePluginParamList(data, open);
+  const exposedIds = new Set(data.params.filter((p) => p.exposed).map((p) => p.id));
+  const unexposed = (list ?? []).filter(([id]) => !exposedIds.has(id));
+  const [selected, setSelected] = useState<number | "">("");
+  const effective: number | "" =
+    selected !== "" && unexposed.some(([id]) => id === selected) ? selected : (unexposed[0]?.[0] ?? "");
 
-  if (unexposed.length === 0) return null;
+  if ((data.paramCount ?? 0) <= exposedIds.size) return null;
+
+  if (!open)
+    return (
+      <div className="plugin-device-node__map-row">
+        <button type="button" className={chipButtonClass("action", "plugin-device-node__map-button")} onClick={() => setOpen(true)}>
+          Map parameter…
+        </button>
+      </div>
+    );
+
+  if (list === undefined) return null;
 
   return (
     <div className="plugin-device-node__map-row">
       <SearchableSelect
         className="plugin-device-node__map-select"
-        options={unexposed.map((p) => ({ value: p.id, label: p.name }))}
-        value={selected}
+        options={unexposed.map(([id, name]) => ({ value: id, label: name }))}
+        value={effective}
         onChange={setSelected}
         placeholder="Search parameters…"
       />
       <button
         type="button"
         className={chipButtonClass("action", "plugin-device-node__map-button")}
-        onClick={() => selected !== "" && void mapParameter(nodeId, selected, true)}
+        onClick={() => typeof effective === "number" && void mapParameter(nodeId, effective, true)}
       >
         + Map
       </button>

@@ -28,13 +28,13 @@ type Params = Record<string, unknown>;
 
 const str = (p: Params, key: string) => (typeof p[key] === "string" ? (p[key] as string) : "");
 
-function list(p: Params) {
+async function list(p: Params) {
   const query = str(p, "query").toLowerCase();
   const scope = str(p, "scope");
   const kinds = Array.isArray(p.kinds) ? (p.kinds as string[]) : null;
   const limit = typeof p.limit === "number" ? p.limit : 300;
 
-  const all: ControlInfo[] = [...(p.includeParams === false ? [] : paramControls()), ...scanDom().map(stripElement)];
+  const all: ControlInfo[] = [...(p.includeParams === false ? [] : await paramControls()), ...scanDom().map(stripElement)];
   const hits = all.filter(
     (c) =>
       (!scope || c.scope === scope || c.scope.startsWith(`${scope}/`)) &&
@@ -44,10 +44,10 @@ function list(p: Params) {
   return { total: hits.length, truncated: hits.length > limit, controls: hits.slice(0, limit) };
 }
 
-function getControl(id: string): ControlInfo {
+async function getControl(id: string): Promise<ControlInfo> {
   const param = parseParamId(id);
   if (param) {
-    const hit = paramControls().find((c) => c.id === id);
+    const hit = (await paramControls()).find((c) => c.id === id);
     if (!hit) throw new Error(`No param "${id}"`);
     return hit;
   }

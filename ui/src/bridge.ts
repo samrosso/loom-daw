@@ -468,6 +468,9 @@ export const mapParameter = native<[nodeId: number, paramId: number, exposed: bo
   "mapParameter"
 );
 
+/** Every param of a plugin node as [id, name]. Descriptors carry only the exposed ones. */
+export const getPluginParamList = native<[nodeId: number], [number, string][]>("getPluginParamList");
+
 /**
  * Toggles a plugin's secondary input bus.
  * False for bus 0 or a rejected layout.
@@ -572,6 +575,9 @@ export type EdgeLevel =
 
 /** Every edge's meter now, ignoring canvas visibility. For the Control API. */
 export const getEdgeLevels = native<[], EdgeLevel[]>("getEdgeLevels");
+
+/** Every modulated param now, ignoring canvas visibility. Rows are [node, param, value]. */
+export const getModulatedValues = native<[], [number, number, number][]>("getModulatedValues");
 
 export interface NodePortRow {
   id: number;

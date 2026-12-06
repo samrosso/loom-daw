@@ -94,9 +94,17 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
     }
     obj->setProperty ("ports", ports);
 
+    // Plugins carry hundreds of params. The rest come from getPluginParamList.
+    const bool isPlugin = d.kind == NodeKind::PluginInstance;
+    if (isPlugin)
+        obj->setProperty ("paramCount", static_cast<int> (d.params.size()));
+
     juce::Array<juce::var> params;
     for (const auto& p : d.params)
     {
+        if (isPlugin && ! p.exposed && ! p.mappedControlPort.has_value() && ! p.exposedToGroup)
+            continue;
+
         auto* paramObj = new juce::DynamicObject();
         paramObj->setProperty ("id", static_cast<int> (p.id));
         paramObj->setProperty ("name", p.name);
