@@ -503,7 +503,16 @@ void ParallelGraphRenderer::clearAudioThreadOnly()
 void ParallelGraphRenderer::endBatch()
 {
     jassert (batchDepth > 0);
-    if (--batchDepth == 0 && dirty)
+    if (--batchDepth > 0)
+        return;
+
+    if (juceRebuildDeferred)
+    {
+        juceRebuildDeferred = false;
+        graph.rebuild();
+    }
+
+    if (dirty)
         rebuildNow();
 }
 

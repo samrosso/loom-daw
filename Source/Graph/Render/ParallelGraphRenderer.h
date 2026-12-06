@@ -41,6 +41,8 @@ public:
     // Nestable. Rebuilds once after the outermost batch.
     void beginBatch() noexcept { ++batchDepth; }
     void endBatch();
+    [[nodiscard]] bool isBatching() const noexcept { return batchDepth > 0; }
+    void markJuceRebuildDeferred() noexcept { juceRebuildDeferred = true; }
 
     class ScopedBatch
     {
@@ -181,6 +183,7 @@ private:
     int preparedBlockSize = 0;
     int batchDepth = 0;
     bool dirty = false;
+    bool juceRebuildDeferred = false;
     std::unordered_set<std::uint32_t> audioThreadOnlyNodes;
     std::unordered_set<std::uint32_t> subBlockFamilies;
     std::uint32_t (*familyOf) (std::uint32_t) = nullptr;
