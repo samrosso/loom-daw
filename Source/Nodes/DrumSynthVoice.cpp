@@ -129,6 +129,8 @@ void DrumVoice::start (DrumType type, const Knobs& knobs, float pitchRatio, floa
     {
         case DrumType::Kick:
             kick = {};
+            // A fixed seed keeps the noise click identical every hit.
+            noise.state = 22222u;
             kick.sweepSemis = k (1);
             kick.sweep.startTau (ms (2) / 3.0f, sr);
             kick.amp.startT60 (ms (3), sr);
