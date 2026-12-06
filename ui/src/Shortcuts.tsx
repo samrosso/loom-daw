@@ -4,7 +4,7 @@
  * One modifier convention, in every editor:
  *   Ctrl adds: toggle selection, box select, wire a port.
  *   Shift removes: delete wires and items. Fine drag on knobs.
- *   Alt frees: ignore grid and splice, split, paint.
+ *   Alt frees: ignore grid, split, paint. Alt drop splices.
  * New gestures must fit this table. No fourth meaning.
  */
 import * as Dialog from "@radix-ui/react-dialog";
@@ -84,7 +84,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Row keys="Shift+Click a wire" description="Delete that wire instantly" />
               <Row keys="Shift+drag onto a connected input" description="Replace its wire instead of adding a second one" />
               <Row keys="Ctrl+drag on empty canvas" description="Box-select every node inside the rectangle" />
-              <Row keys="Alt while dropping a node" description="Place it without splicing it onto the wire under it" />
+              <Row keys="Alt while dropping a node" description="Splice it onto the wire under it" />
               <Row
                 keys="Ctrl+Click a port"
                 description="Wire it to the nearest compatible port — hold Ctrl to preview the cable first"

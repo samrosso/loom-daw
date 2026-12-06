@@ -922,20 +922,20 @@ export function Canvas() {
 
   // Splice highlight, throttled on a trailing timer.
   // Drag stop re-tests exactly, so lag is harmless.
-  // Alt skips splicing: it means "place freely".
+  // Splicing is opt in: only while Alt is held.
   const spliceTimerRef = useRef(0);
   const dragNodeRef = useRef<LoomNode | null>(null);
-  const dragNoSpliceRef = useRef(false);
+  const dragSpliceRef = useRef(false);
   const handleNodeDrag = useCallback<OnNodeDrag<LoomNode>>(
     (event, node) => {
       dragNodeRef.current = node;
-      dragNoSpliceRef.current = event.altKey;
+      dragSpliceRef.current = event.altKey;
       if (spliceTimerRef.current) return;
       spliceTimerRef.current = window.setTimeout(() => {
         spliceTimerRef.current = 0;
         const dragged = dragNodeRef.current;
         if (!dragged) return;
-        setSpliceCandidateEdge(dragNoSpliceRef.current ? null : (findCandidateForNode(dragged)?.edgeId ?? null));
+        setSpliceCandidateEdge(dragSpliceRef.current ? (findCandidateForNode(dragged)?.edgeId ?? null) : null);
       }, SPLICE_HIT_TEST_INTERVAL_MS);
     },
     [findCandidateForNode, setSpliceCandidateEdge]
@@ -949,10 +949,10 @@ export function Canvas() {
       if (!dragged) return;
       // Stops Windows focusing the window menu on Alt release.
       e.preventDefault();
-      const noSplice = e.type === "keydown";
-      if (dragNoSpliceRef.current === noSplice) return;
-      dragNoSpliceRef.current = noSplice;
-      setSpliceCandidateEdge(noSplice ? null : (findCandidateForNode(dragged)?.edgeId ?? null));
+      const splice = e.type === "keydown";
+      if (dragSpliceRef.current === splice) return;
+      dragSpliceRef.current = splice;
+      setSpliceCandidateEdge(splice ? (findCandidateForNode(dragged)?.edgeId ?? null) : null);
     };
     window.addEventListener("keydown", onAltKey);
     window.addEventListener("keyup", onAltKey);
@@ -963,12 +963,12 @@ export function Canvas() {
   }, [findCandidateForNode, setSpliceCandidateEdge]);
 
   const handleNodeDragStop = useCallback(
-    async (node: LoomNode, draggedNodes: LoomNode[], noSplice: boolean) => {
+    async (node: LoomNode, draggedNodes: LoomNode[], splice: boolean) => {
       window.clearTimeout(spliceTimerRef.current);
       spliceTimerRef.current = 0;
       dragNodeRef.current = null;
-      dragNoSpliceRef.current = false;
-      const candidate = noSplice ? null : findCandidateForNode(node);
+      dragSpliceRef.current = false;
+      const candidate = splice ? findCandidateForNode(node) : null;
       setSpliceCandidateEdge(null);
       // Guard against an empty or stale draggedNodes.
       const moved = (draggedNodes.length > 0 ? draggedNodes : [node]).map((n) => ({
@@ -1095,8 +1095,8 @@ export function Canvas() {
         })();
         return;
       }
-      // Alt held on drop: place the node without splicing it onto a wire.
-      const noSplice = event.altKey;
+      // Only an Alt drop splices the node onto a wire.
+      const splice = event.altKey;
       // Set only by Plugins and Files tab drags.
       const pluginId = event.dataTransfer.getData(DRAG_PLUGIN_ID_MIME_TYPE) || null;
       const samplePath = event.dataTransfer.getData(DRAG_SAMPLE_PATH_MIME_TYPE) || null;
@@ -1132,7 +1132,7 @@ export function Canvas() {
             else if (samplePath) await useGraphStore.getState().loadSampleAtPath(newId, samplePath, true);
           }
         }
-        if (newId === 0 || noSplice) return;
+        if (newId === 0 || !splice) return;
 
         withMeasuredNode(getInternalNode, String(newId), 0, (internal, width, height) => {
           const rect: Rect = { x: internal.internals.positionAbsolute.x, y: internal.internals.positionAbsolute.y, width, height };
@@ -1173,7 +1173,7 @@ export function Canvas() {
       event.dataTransfer.dropEffect = "move";
 
       // Empty Groups have no ports, so no preview.
-      if (!draggingKind || draggingKind === "group" || event.altKey) {
+      if (!draggingKind || draggingKind === "group" || !event.altKey) {
         setSpliceCandidateEdge(null);
         return;
       }
