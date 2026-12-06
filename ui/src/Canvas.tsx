@@ -13,6 +13,7 @@ import {
   useReactFlow,
   useStoreApi,
   type NodeChange,
+  type NodePositionChange,
   type EdgeChange,
   type InternalNode,
   type Connection,
@@ -843,13 +844,35 @@ export function Canvas() {
     boxSelectBaseRef.current = null;
   };
 
+  // A store write reruns every selector: ~6 ms.
+  // So drag moves apply once per frame, latest per node.
+  const pendingMovesRef = useRef(new Map<string, NodePositionChange>());
+  const moveFrameRef = useRef(0);
+  const flushMoves = useCallback(() => {
+    cancelAnimationFrame(moveFrameRef.current);
+    moveFrameRef.current = 0;
+    const pending = pendingMovesRef.current;
+    if (pending.size === 0) return;
+    const changes = [...pending.values()];
+    pending.clear();
+    onNodesChange(changes);
+  }, [onNodesChange]);
+  useEffect(() => () => cancelAnimationFrame(moveFrameRef.current), []);
+
   const handleNodesChange = useCallback(
     (changes: NodeChange<LoomNode>[]) => {
+      const isDragMove = (c: NodeChange<LoomNode>): c is NodePositionChange => c.type === "position" && !!c.dragging;
+      if (changes.length > 0 && changes.every(isDragMove)) {
+        for (const c of changes) pendingMovesRef.current.set(c.id, c);
+        if (!moveFrameRef.current) moveFrameRef.current = requestAnimationFrame(flushMoves);
+        return;
+      }
+      flushMoves();
       const base = boxSelectBaseRef.current;
       if (!base && changes.some((c) => c.type === "select")) boxOwnedRef.current = null;
       onNodesChange(base ? keepBaseSelected(changes, base.nodes) : changes);
     },
-    [onNodesChange]
+    [onNodesChange, flushMoves]
   );
 
   const handleEdgesChange = useCallback(
@@ -962,9 +985,11 @@ export function Canvas() {
   );
 
   const handleRfNodeDragStop = useCallback<OnNodeDrag<LoomNode>>(
-    (event, node, draggedNodes) =>
-      void handleNodeDragStop(node, draggedNodes ?? [], event.altKey),
-    [handleNodeDragStop]
+    (event, node, draggedNodes) => {
+      flushMoves();
+      void handleNodeDragStop(node, draggedNodes ?? [], event.altKey);
+    },
+    [handleNodeDragStop, flushMoves]
   );
 
   // Handlers handed to <ReactFlow>, given a stable identity.

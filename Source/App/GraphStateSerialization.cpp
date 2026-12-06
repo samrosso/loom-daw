@@ -25,7 +25,14 @@ namespace
     }
 }
 
-juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
+juce::var nodeDescriptorToVar (const ProjectController& controller, const NodeDescriptor& d)
+{
+    const auto& model = controller.getGraphModel();
+    return nodeDescriptorToVar (d, controller.hasPluginCrashed (d.id),
+                                [&model, id = d.id] (uint32_t paramId) { return model.isAutomationTarget (id, paramId); });
+}
+
+juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed, const std::function<bool (uint32_t)>& keep)
 {
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("id", static_cast<int64_t> (d.id));
@@ -102,7 +109,8 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
     juce::Array<juce::var> params;
     for (const auto& p : d.params)
     {
-        if (isPlugin && ! p.exposed && ! p.mappedControlPort.has_value() && ! p.exposedToGroup)
+        if (isPlugin && ! p.exposed && ! p.mappedControlPort.has_value() && ! p.exposedToGroup
+            && ! (keep && keep (p.id)))
             continue;
 
         auto* paramObj = new juce::DynamicObject();
@@ -166,7 +174,7 @@ juce::var graphStateToVar (const ProjectController& controller)
 
     juce::var nodes { juce::Array<juce::var>{} };
     for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
-        nodes.append (nodeDescriptorToVar (desc, controller.hasPluginCrashed (id)));
+        nodes.append (nodeDescriptorToVar (controller, desc));
 
     juce::var edges { juce::Array<juce::var>{} };
     for (const auto& [id, edge] : controller.getGraphModel().getAllEdges())
@@ -205,7 +213,7 @@ juce::var topologyDeltaToVar (const ProjectController& controller, const Topolog
         const auto it = before.nodeParents.find (id);
         if (it == before.nodeParents.end())
         {
-            addedNodes.append (nodeDescriptorToVar (desc, controller.hasPluginCrashed (id)));
+            addedNodes.append (nodeDescriptorToVar (controller, desc));
         }
         else if (it->second != desc.parentGroupId)
         {
@@ -250,7 +258,7 @@ juce::var topologyDeltaToVar (const ProjectController& controller, const Topolog
         if (before.nodeParents.count (id) == 0 || ! updatedSeen.insert (id).second)
             continue;
         if (const auto* desc = graphModel.getNodeDescriptor (id))
-            updatedNodes.append (nodeDescriptorToVar (*desc, controller.hasPluginCrashed (id)));
+            updatedNodes.append (nodeDescriptorToVar (controller, *desc));
     }
 
     auto* result = new juce::DynamicObject();
@@ -320,7 +328,7 @@ juce::var nodePatchToVar (const ProjectController& controller, NodeId id, const 
         if (extraId == id || ! patched.insert (extraId).second)
             continue;
         if (const auto* extra = graphModel.getNodeDescriptor (extraId))
-            extraNodes.append (nodeDescriptorToVar (*extra, controller.hasPluginCrashed (extraId)));
+            extraNodes.append (nodeDescriptorToVar (controller, *extra));
     }
 
     // No param walk, cheap even on huge graphs.
@@ -335,7 +343,7 @@ juce::var nodePatchToVar (const ProjectController& controller, NodeId id, const 
             removedEdgeIds.append (juce::var (static_cast<int64_t> (edgeId)));
 
     auto* result = new juce::DynamicObject();
-    result->setProperty ("node", nodeDescriptorToVar (*desc, controller.hasPluginCrashed (id)));
+    result->setProperty ("node", nodeDescriptorToVar (controller, *desc));
     result->setProperty ("extraNodes", extraNodes);
     result->setProperty ("edges", edges);
     result->setProperty ("removedEdgeIds", removedEdgeIds);

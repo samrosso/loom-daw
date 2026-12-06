@@ -235,7 +235,7 @@ protected:
 
     juce::var nodeDescriptorToVar (const NodeDescriptor& d) const
     {
-        return graphwire::nodeDescriptorToVar (d, controller.hasPluginCrashed (d.id));
+        return graphwire::nodeDescriptorToVar (controller, d);
     }
 
     juce::var edgeToVar (const Edge& e) const { return graphwire::edgeToVar (e); }

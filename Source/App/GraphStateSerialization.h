@@ -4,6 +4,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -18,7 +19,12 @@ class ProjectController;
 namespace graphwire
 {
     // `crashed` is passed in, keeping this testable.
-    juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed);
+    // Plugin params are sent only if `keep` says so.
+    juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed,
+                                   const std::function<bool (uint32_t)>& keep = {});
+
+    // Keeps plugin params that have an automation lane.
+    juce::var nodeDescriptorToVar (const ProjectController& controller, const NodeDescriptor& d);
 
     juce::var edgeToVar (const Edge& e);
 
