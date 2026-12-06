@@ -201,7 +201,8 @@ private:
         while (! threadShouldExit() && open)
         {
             uint8_t head[14];
-            if (! readExactly (head, 2))
+            // Unmasked, the mask read would eat payload and stall.
+            if (! readExactly (head, 2) || (head[1] & 0x80) == 0)
                 return;
 
             const int lengthCode = head[1] & 0x7F;

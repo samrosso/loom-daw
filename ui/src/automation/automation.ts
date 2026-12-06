@@ -58,8 +58,9 @@ async function setParam(nodeId: number, paramId: number, value: unknown) {
   const node = useGraphStore.getState().nodes.find((n) => n.data.id === nodeId);
   const param = node?.data.params.find((q) => q.id === paramId);
   if (!param) throw new Error(`No param ${paramId} on node ${nodeId}`);
-  const v = Math.min(param.rangeEnd, Math.max(param.rangeStart, Number(value)));
-  if (!Number.isFinite(v)) throw new Error("A param value must be a number");
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isFinite(n)) throw new Error("A param value must be a number");
+  const v = Math.min(param.rangeEnd, Math.max(param.rangeStart, n));
   const store = useGraphStore.getState();
   store.setParamValueLive(nodeId, paramId, v);
   await store.setParamValue(nodeId, paramId, v);
@@ -102,9 +103,12 @@ async function setControl(id: string, value: unknown) {
   return { ok: true };
 }
 
+const INVOKE_ACTIONS: (InvokeAction | "reset")[] = ["click", "doubleClick", "contextMenu", "hover", "focus", "reset"];
+
 async function invoke(p: Params) {
   const id = str(p, "id");
   const action = (str(p, "action") || "click") as InvokeAction | "reset";
+  if (!INVOKE_ACTIONS.includes(action)) throw new Error(`Unknown action "${action}". Use ${INVOKE_ACTIONS.join(", ")}.`);
   const param = parseParamId(id);
   if (param) {
     if (action !== "reset") throw new Error('A param supports action "reset" only. Use ui.set for values.');
@@ -146,7 +150,11 @@ function inspect(p: Params) {
     const all = Array.from(document.querySelectorAll(selector));
     return { total: all.length, elements: all.slice(0, 20).map(describeElement) };
   }
-  return { total: 1, elements: [describeElement(findDom(str(p, "id")).element)] };
+  const id = str(p, "id");
+  const param = parseParamId(id);
+  if (param)
+    throw new Error(`A param has no element of its own. Try selector ".react-flow__node[data-id='${param.nodeId}']".`);
+  return { total: 1, elements: [describeElement(findDom(id).element)] };
 }
 
 // Store fields worth reporting: primitives and small plain values.
