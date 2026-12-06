@@ -38,6 +38,7 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override { return paramId == inputGainParamId; }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. True if latency changed: rebuild.

@@ -91,6 +91,29 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        switch (paramId)
+        {
+            case roomSizeParamId:
+            case dampingParamId:
+            case mixParamId:
+            case widthParamId:
+            case preDelayMsParamId:
+            case decayParamId:
+            case lowCutParamId:
+            case highCutParamId:
+            case modulationParamId:
+            case earlyParamId:
+            case bassDecayParamId:
+            case crossoverParamId:
+            case diffusionParamId:
+            case duckParamId:
+            case duckReleaseParamId:
+            case shimmerParamId: return true;
+            default:             return false;
+        }
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Reverb"; }

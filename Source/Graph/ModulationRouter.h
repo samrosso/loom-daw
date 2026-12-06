@@ -61,6 +61,9 @@ struct ResolvedParamTarget
     ParameterizedNode* nativeTarget = nullptr;
     uint32_t nativeParamId = 0;
     juce::AudioProcessorParameter* pluginTarget = nullptr;
+
+    // ParameterizedNode::wantsRamp, resolved once. Plugins are false.
+    bool wantsRamp = false;
 };
 
 // Native ParameterizedNode or plugin parameter for `paramId`.

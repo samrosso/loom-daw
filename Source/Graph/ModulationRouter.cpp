@@ -81,11 +81,11 @@ namespace
 ResolvedParamTarget resolveParamTarget (juce::AudioProcessor& processor, uint32_t paramId)
 {
     if (auto* parameterized = dynamic_cast<ParameterizedNode*> (&processor))
-        return { parameterized, paramId, nullptr };
+        return { parameterized, paramId, nullptr, parameterized->wantsRamp (paramId) };
 
     const auto& liveParams = processor.getParameters();
     if (paramId < static_cast<uint32_t> (liveParams.size()))
-        return { nullptr, 0, liveParams.getUnchecked (static_cast<int> (paramId)) };
+        return { nullptr, 0, liveParams.getUnchecked (static_cast<int> (paramId)), false };
 
     // Plugin param ids are persisted indices.
     // Changed param lists silently drop routes; log it.
@@ -268,7 +268,8 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         a.forcePerSample = a.forcePerSample || r.forcePerSample;
 
         // Track min/max to decide whether it's flat.
-        for (int s = 0; s < r.sourceValue->numSamples; ++s)
+        // Only ramp targets read the result.
+        for (int s = 0; r.target.wantsRamp && s < r.sourceValue->numSamples; ++s)
         {
             const float v = r.sourceValue->samples[(size_t) s];
             if (! a.srcRangeSet) { a.srcMin = a.srcMax = v; a.srcRangeSet = true; }
@@ -374,29 +375,90 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         bool automationVaried = false;
         float automationFirst = knobBase;
 
+        const bool needCurve = a.target.wantsRamp && ! a.stepped;
+        float automationLast = knobBase;
+
         if (automationActive && a.numSamples > 0)
         {
             const auto& curve = *a.automation->curve;
             const int n = juce::jmin (a.numSamples, SourceValueBlock::maxSamples);
-            float lo = 0.0f, hi = 0.0f;
-            for (int s = 0; s < n; ++s)
+            const auto laneValue = [&] (float fraction)
             {
-                const float fraction = curve.valueAt (clock.ppq + clock.beatsPerSample * s);
-                float v = knobBase;
-                if (fraction >= 0.0f)
-                    v = a.logarithmic ? fraction : a.range.getStart() + fraction * a.range.getLength();
-                autoBase[(size_t) s] = v;
-                lo = s == 0 ? v : juce::jmin (lo, v);
-                hi = s == 0 ? v : juce::jmax (hi, v);
+                if (fraction < 0.0f)
+                    return knobBase;
+                return a.logarithmic ? fraction : a.range.getStart() + fraction * a.range.getLength();
+            };
+
+            if (needCurve)
+            {
+                AutomationCurve::Cursor cursor;
+                float lo = 0.0f, hi = 0.0f;
+                for (int s = 0; s < n; ++s)
+                {
+                    const float v = laneValue (curve.valueAtWalked (clock.ppq + clock.beatsPerSample * s, cursor));
+                    autoBase[(size_t) s] = v;
+                    lo = s == 0 ? v : juce::jmin (lo, v);
+                    hi = s == 0 ? v : juce::jmax (hi, v);
+                }
+                automationFirst = autoBase[0];
+                automationLast = autoBase[(size_t) n - 1];
+                const float span = a.logarithmic ? 1.0f : juce::jmax (1.0e-6f, a.range.getLength());
+                automationVaried = (hi - lo) / span > flatnessEpsilon;
             }
-            automationFirst = autoBase[0];
-            const float span = a.logarithmic ? 1.0f : juce::jmax (1.0e-6f, a.range.getLength());
-            automationVaried = (hi - lo) / span > flatnessEpsilon;
+            else
+            {
+                automationFirst = laneValue (curve.valueAt (clock.ppq));
+                automationLast = n > 1 ? laneValue (curve.valueAt (clock.ppq + clock.beatsPerSample * (n - 1)))
+                                       : automationFirst;
+            }
         }
 
         // The cheap path's base, in value units.
         if (automationActive && a.numSamples > 0)
             a.base = a.logarithmic ? fractionToValue (automationFirst, a.range.getStart(), a.range.getEnd()) : automationFirst;
+
+        if (! needCurve && ! a.stepped && a.numSamples > 0)
+        {
+            // Block-end value only, matching what the ramp path ends on.
+            const int lastSample = juce::jmin (a.numSamples, SourceValueBlock::maxSamples) - 1;
+            float sum = 0.0f;
+
+            for (int r = 0; r < snap.count; ++r)
+            {
+                if (slotOfRoute[(size_t) r] != i)
+                    continue;
+
+                const auto& route = snap.routes[(size_t) r];
+                if (muteMidi && route.midiHeldValue != nullptr)
+                    continue;
+
+                const float depthScale = route.unipolar ? 1.0f : 0.5f;
+                const float liveAmount = route.amountCell != nullptr ? route.amountCell->load (std::memory_order_acquire)
+                                                                      : route.amount;
+                const float mod = applyUnipolar (predictedSourceSample (route, lastSample), route.unipolar, route.sourceRange);
+                sum += route.logarithmic
+                           ? liveAmount * mod * depthScale
+                           : liveAmount * mod * (route.targetRange.getLength() * depthScale);
+            }
+
+            const float base = automationActive ? automationLast : knobBase;
+            float value;
+            if (a.logarithmic)
+                value = fractionToValue (juce::jlimit (0.0f, 1.0f, base + sum), a.range.getStart(), a.range.getEnd());
+            else
+                value = base + sum;
+            value = a.range.clipValue (value);
+
+            const bool unchanged = ! a.hasRoutes && a.liveValue != nullptr
+                                   && a.liveValue->load (std::memory_order_relaxed) == value;
+            if (! unchanged)
+                applyResolvedValue (a.target, value);
+
+            if (a.liveValue != nullptr)
+                a.liveValue->store (value, std::memory_order_relaxed);
+
+            continue;
+        }
 
         const bool sourceGenuinelyVaried = a.numSamples > 0 && a.srcRangeSet
                                               && (a.srcMax - a.srcMin) > flatnessEpsilon;

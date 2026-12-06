@@ -59,6 +59,11 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return paramId == outputLevelParamId || (paramId >= 1 && paramId <= (uint32_t) maxInputs)
+               || (paramId > muteParamBase && paramId <= muteParamBase + (uint32_t) maxInputs);
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread, 0-based pair. Records pre-fader.

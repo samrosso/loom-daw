@@ -78,6 +78,10 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return paramId == gainParamId || paramId == panParamId || paramId == tuneParamId;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. Takes ownership.

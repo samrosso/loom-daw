@@ -27,6 +27,10 @@ public:
             setParamValue (paramId, values[numSamples - 1]);
     }
 
+    // True if setParamValueRamp differs from setParamValue on the last value.
+    // Must mirror the override's switch exactly.
+    [[nodiscard]] virtual bool wantsRamp (uint32_t /*paramId*/) const { return false; }
+
     // Message thread. 0 unmodulated, 1 Low, 2 High.
     virtual void setParamModulated (uint32_t /*paramId*/, int /*mode*/) {}
 };

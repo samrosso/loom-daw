@@ -110,6 +110,27 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        switch (paramId)
+        {
+            case gainParamId:
+            case panParamId:
+            case coarseTuneParamId:
+            case fineTuneParamId:
+            case pulseWidthParamId:
+            case unisonDetuneParamId:
+            case fmAmountParamId:
+            case unisonSpreadParamId:
+            case unisonBlendParamId:
+            case bCoarseParamId:
+            case bFineParamId:
+            case abMixParamId:
+            case ringParamId:
+            case subLevelParamId: return true;
+            default:              return false;
+        }
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. Publishes via TripleBuffer.

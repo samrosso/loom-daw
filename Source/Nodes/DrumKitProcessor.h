@@ -106,6 +106,12 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        const auto decoded = decodeParamId (paramId);
+        return decoded.has_value()
+               && (decoded->local == gainLocal || decoded->local == panLocal || decoded->local == tuneLocal);
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. nullptr or empty clears.

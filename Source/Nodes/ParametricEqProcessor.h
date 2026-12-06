@@ -93,6 +93,20 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        if (paramId == outputGainParamId)
+            return true;
+        if (paramId < firstBandParamId)
+            return false;
+
+        const auto rel = paramId - firstBandParamId;
+        if ((int) (rel / bandParamStride) >= numBands)
+            return false;
+
+        const auto field = (BandField) (rel % bandParamStride);
+        return field == BandField::Freq || field == BandField::Gain || field == BandField::Q;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. spectrumBandCount values in [0, 1].

@@ -149,6 +149,15 @@ void DrumSynthProcessor::setParamValueRamp (uint32_t paramId, const float* value
     ParameterizedNode::setParamValueRamp (paramId, values, numSamples);
 }
 
+bool DrumSynthProcessor::wantsRamp (uint32_t paramId) const
+{
+    if (paramId == levelParamId || paramId == panParamId || paramId == tuneParamId)
+        return true;
+
+    const auto decoded = decodeSoundParamId (paramId);
+    return decoded.has_value() && typeSpecs[(size_t) decoded->type].knobs[(size_t) decoded->local].live;
+}
+
 void DrumSynthProcessor::setParamModulated (uint32_t paramId, int mode)
 {
     switch (paramId)
