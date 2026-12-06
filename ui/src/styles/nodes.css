@@ -128,7 +128,8 @@
 .resampler-node,
 .sampler-node,
 .parametric-eq-node,
-.saturation-node {
+.saturation-node,
+.drum-synth-node {
   --param-cols: 4;
 }
 
@@ -4985,20 +4986,17 @@ button.sequencer-editor__label--target:hover {
   min-height: 0;
 }
 
-/* === SaturationNode.tsx ===
-   The overlay paints meters, peak dot and gain digits. */
-
-.saturation-node {
-  width: var(--loom-node-width-xl);
-}
+/* === Tabbed node shell, NodeTabs.tsx ===
+   A fixed side column, then tabs over a panel.
+   Saturation and Drum Synth use it. */
 
 /* Flex, so the base grid's full-row span is moot. */
-.saturation-node__body {
+.tabbed-node__body {
   display: flex;
   gap: var(--loom-space-lg);
 }
 
-.saturation-node__scope-col {
+.tabbed-node__side {
   display: flex;
   width: 11rem;
   flex-shrink: 0;
@@ -5006,7 +5004,7 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-node-gap);
 }
 
-.saturation-node__controls-col {
+.tabbed-node__main {
   display: flex;
   min-width: 0;
   flex: 1 1 0%;
@@ -5014,20 +5012,14 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
-/* One row per tab. The floor fixes node height. */
-.saturation-node__panel {
-  min-height: 3.75rem;
-  align-content: start;
-}
-
-.saturation-node__tabs {
+.tabbed-node__tabs {
   display: flex;
   gap: var(--loom-space-2xs);
   border-bottom: 1px solid oklch(var(--loom-border-subtle));
 }
 
 /* Mirrors the Sequencer lane tabs, in the accent. */
-.saturation-node__tab {
+.tabbed-node__tab {
   position: relative;
   background: transparent;
   padding: var(--loom-space-xs);
@@ -5035,16 +5027,16 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-.saturation-node__tab:hover {
+.tabbed-node__tab:hover {
   color: oklch(var(--loom-text));
 }
 
-.saturation-node__tab--on,
-.saturation-node__tab--on:hover {
+.tabbed-node__tab--on,
+.tabbed-node__tab--on:hover {
   color: oklch(var(--loom-color-accent-400));
 }
 
-.saturation-node__tab--on::after {
+.tabbed-node__tab--on::after {
   position: absolute;
   right: 0.25rem;
   bottom: -1px;
@@ -5056,7 +5048,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 /* Absolute, so marks never widen the strip. */
-.saturation-node__tab-mark {
+.tabbed-node__tab-mark {
   position: absolute;
   top: 3px;
   right: 0;
@@ -5065,12 +5057,111 @@ button.sequencer-editor__label--target:hover {
   border-radius: var(--loom-radius-full);
 }
 
-.saturation-node__tab-mark--changed {
+.tabbed-node__tab-mark--changed {
   background-color: oklch(var(--loom-color-accent-500));
 }
 
-.saturation-node__tab-mark--driven {
+.tabbed-node__tab-mark--driven {
   background-color: oklch(var(--loom-color-purple-400));
+}
+
+/* === DrumSynthNode.tsx === */
+
+.drum-synth-node {
+  width: var(--loom-node-width-xl);
+}
+
+/* Two rows per tab. The floor fixes node height. */
+.drum-synth-node__panel {
+  min-height: 7.5rem;
+  align-content: start;
+}
+
+.drum-synth-node__algo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.drum-synth-node__wave {
+  position: relative;
+  min-height: 4.5rem;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.drum-synth-node__keys {
+  position: relative;
+  height: 24px;
+}
+
+.drum-synth-node__key {
+  position: absolute;
+  top: 0;
+  padding: 0;
+  border-radius: 0 0 var(--loom-radius) var(--loom-radius);
+  cursor: pointer;
+}
+
+.drum-synth-node__key--white {
+  height: 100%;
+  background-color: oklch(var(--loom-color-neutral-300));
+}
+
+/* The ring separates a black key from its white neighbours. */
+.drum-synth-node__key--black {
+  z-index: 1;
+  height: 60%;
+  background-color: oklch(var(--loom-color-neutral-800));
+  box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-950));
+}
+
+.drum-synth-node__key--root::after {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-accent-500));
+  content: "";
+}
+
+.drum-synth-node__key--white.drum-synth-node__key--off {
+  background-color: oklch(var(--loom-color-neutral-600));
+  cursor: default;
+}
+
+.drum-synth-node__key--black.drum-synth-node__key--off {
+  background-color: oklch(var(--loom-color-neutral-900));
+  cursor: default;
+}
+
+.drum-synth-node__key--hit {
+  background-color: oklch(var(--loom-color-cyan-400));
+}
+
+.drum-synth-node__keys-label {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === SaturationNode.tsx ===
+   The overlay paints meters, peak dot and gain digits. */
+
+.saturation-node {
+  width: var(--loom-node-width-xl);
+}
+
+/* One row per tab. The floor fixes node height. */
+.saturation-node__panel {
+  min-height: 3.75rem;
+  align-content: start;
 }
 
 .saturation-node__transfer {

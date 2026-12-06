@@ -1,4 +1,5 @@
 // Drum Kit pads: samples, names, reverse, outputs and audition.
+// Drum Synth: Type change and audition.
 
 import * as bridge from "@/bridge";
 import { nodePatchState } from "./flow";
@@ -15,6 +16,8 @@ export interface DrumKitSlice {
   setDrumPadOutput: (nodeId: number, pad: number, toPort: boolean) => Promise<void>;
   // Plays a pad: no undo step, no state change.
   auditionDrumPad: (nodeId: number, pad: number, velocity: number, on: boolean) => Promise<void>;
+  setDrumSynthType: (nodeId: number, type: number) => Promise<void>;
+  auditionDrumSynth: (nodeId: number, note: number, velocity: number) => Promise<void>;
 }
 
 export const createDrumKitSlice = (set: StoreSet, _get: StoreGet): DrumKitSlice => ({
@@ -66,5 +69,14 @@ export const createDrumKitSlice = (set: StoreSet, _get: StoreGet): DrumKitSlice 
 
   auditionDrumPad: async (nodeId, pad, velocity, on) => {
     await bridge.auditionDrumPad(nodeId, pad, velocity, on);
+  },
+
+  setDrumSynthType: async (nodeId, type) => {
+    const patch = await bridge.setDrumSynthType(nodeId, type);
+    if (patch) set((s) => nodePatchState(patch, s.nodes, s.edges));
+  },
+
+  auditionDrumSynth: async (nodeId, note, velocity) => {
+    await bridge.auditionDrumSynth(nodeId, note, velocity);
   },
 });

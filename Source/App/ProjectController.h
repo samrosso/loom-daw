@@ -464,6 +464,19 @@ public:
     // Audition only, no undo step.
     [[nodiscard]] bool auditionDrumPad (NodeId id, int pad, float velocity, bool noteOn);
 
+    // --- Drum Synth -----------------------------------------------------------
+
+    // One undo step: Type, Root, Voices, Key Track and exposure.
+    // The old Type's modulation ports and wires are dropped.
+    [[nodiscard]] bool setDrumSynthType (NodeId id, int type);
+
+    // Plays one hit at `note`, ignoring Listen. No undo step.
+    [[nodiscard]] bool auditionDrumSynth (NodeId id, int note, float velocity);
+
+    // The current Type's hit at Root, after Level.
+    // Message thread; empty for an unknown node.
+    [[nodiscard]] std::vector<float> renderDrumSynthPreview (NodeId id, double sampleRate) const;
+
     // --- Drum Pattern ---------------------------------------------------------
 
     // Refused whole if any hit is invalid:

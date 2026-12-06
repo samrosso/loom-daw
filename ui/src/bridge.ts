@@ -927,6 +927,23 @@ export const auditionDrumPad = native<[nodeId: number, pad: number, velocity: nu
   "auditionDrumPad"
 );
 
+/** Type change, one undo step. Drops the old Type's mod ports. */
+export const setDrumSynthType = native<[nodeId: number, type: number], NodePatch | false>("setDrumSynthType");
+
+/** One hit at `note`, ignoring Listen. Velocity 0..1. No undo. */
+export const auditionDrumSynth = native<[nodeId: number, note: number, velocity: number], boolean>(
+  "auditionDrumSynth"
+);
+
+/** The current Type's hit at Root: min, max, rms per column. */
+export interface DrumSynthPreview {
+  durationMs: number;
+  peaks: number[];
+}
+export const renderDrumSynthPreview = native<[nodeId: number, columns: number], DrumSynthPreview | false>(
+  "renderDrumSynthPreview"
+);
+
 /**
  * Replaces steps, weights, mode and grid at once.
  * `mode`: 0 Manual, 1 Rotation, 2 Random.

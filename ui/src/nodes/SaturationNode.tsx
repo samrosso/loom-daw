@@ -7,9 +7,9 @@
  */
 import { memo, useRef, useState, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { useShallow } from "zustand/react/shallow";
-import { useGraphStore, edgesTargeting, isParamAutomated, midiMappingsForParam, type LoomNode } from "@/store";
+import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ChoiceChips, NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { fitPath, screenPx, vizCornerLabel, vizDot, vizHLine, vizShape, vizVLine } from "@/lib/viz/vizDraw";
@@ -136,37 +136,6 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
   );
 }
 
-// Chips, since a checkbox would mean on/off.
-function ChoiceChips({ nodeId, param, labels }: { nodeId: number; param: ParamDescriptor; labels: readonly string[] }) {
-  const [local, setLocal] = useState<number | null>(null);
-  const value = local ?? Math.round(param.value);
-  const choose = async (v: number) => {
-    if (v === value) return;
-    setLocal(v);
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, param.id, v);
-    await graph.setParamValue(nodeId, param.id, v);
-    setLocal(null);
-  };
-  return (
-    <ParamCell name={param.name} span={2}>
-      <div className="param-chips">
-        {labels.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => void choose(i)}
-            aria-pressed={value === i}
-            className={chipButtonClass(value === i ? "selected" : "neutral")}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </ParamCell>
-  );
-}
-
 function LatencyReadout({ nodeId }: { nodeId: number }) {
   const latencyMs = useLiveValue("saturationStates", nodeId)?.latencyMs ?? 0;
   return (
@@ -188,6 +157,7 @@ const TABS: readonly { id: TabId; label: string; title: string; params: readonly
   { id: "stereo", label: "Stereo", title: "Stereo", params: [PARAM.stereoMode, PARAM.spread] },
   { id: "quality", label: "Quality", title: "Quality", params: [PARAM.oversampling, PARAM.osFilter] },
 ];
+const TAB_PARAMS = TABS.map((t) => t.params);
 
 // Session-only, like CollapsibleParamGroup.
 const openTabs = new Map<number, TabId>();
@@ -207,26 +177,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isCustom = (paramId: number) => Math.round(byId(paramId)?.value ?? 0) === MODE_CUSTOM;
   const customA = isCustom(PARAM.modeA);
   const customB = isCustom(PARAM.modeB);
-
-  // Booleans, so useShallow keeps the array stable.
-  const drivenTabs = useGraphStore(
-    useShallow((s) =>
-      TABS.map((t) =>
-        t.params.some((paramId) => {
-          const port = byId(paramId)?.mappedControlPort;
-          return (
-            (port !== undefined && edgesTargeting(s, nodeId, port).length > 0) ||
-            midiMappingsForParam(s, nodeId, paramId).length > 0 ||
-            isParamAutomated(s, nodeId, paramId, false)
-          );
-        })
-      )
-    )
-  );
-  const isChanged = (paramId: number) => {
-    const p = byId(paramId);
-    return p?.resetValue !== undefined && Math.abs(p.value - p.resetValue) > 1e-6;
-  };
+  const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
 
   const knob = (paramId: number, disabled = false) => {
     const p = byId(paramId);
@@ -321,8 +272,8 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="saturation-node__body node-box__params">
-        <div className="saturation-node__scope-col">
+      <div className="tabbed-node__body node-box__params">
+        <div className="tabbed-node__side">
           {knob(PARAM.modeA)}
           <TransferDisplay nodeId={nodeId} />
           {(customA || customB) && (
@@ -337,7 +288,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           )}
         </div>
 
-        <div className="saturation-node__controls-col">
+        <div className="tabbed-node__main">
           <div className="saturation-node__knobs param-grid">
             {knob(PARAM.drive)}
             {knob(PARAM.bias)}
@@ -345,25 +296,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {knob(PARAM.mix)}
           </div>
 
-          <div className="saturation-node__tabs" role="tablist">
-            {TABS.map((t, i) => {
-              const mark = drivenTabs[i] ? "driven" : t.params.some(isChanged) ? "changed" : undefined;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === t.id}
-                  title={mark === "driven" ? `${t.title}: modulated` : mark === "changed" ? `${t.title}: edited` : t.title}
-                  onClick={() => chooseTab(t.id)}
-                  className={`nodrag saturation-node__tab${tab === t.id ? " saturation-node__tab--on" : ""}`}
-                >
-                  {t.label}
-                  {mark && <span className={`saturation-node__tab-mark saturation-node__tab-mark--${mark}`} />}
-                </button>
-              );
-            })}
-          </div>
+          <NodeTabs tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
 
           {/* Keyed so knob state never leaks between tabs. */}
           <div key={tab} className="saturation-node__panel param-grid" role="tabpanel">

@@ -32,6 +32,7 @@ import { AudioLoopNode } from "@/nodes/AudioLoopNode";
 import { SequencerNode } from "@/nodes/SequencerNode";
 import { SamplerNode } from "@/nodes/SamplerNode";
 import { DrumKitNode } from "@/nodes/DrumKitNode";
+import { DrumSynthNode } from "@/nodes/DrumSynthNode";
 import { DrumPatternNode } from "@/nodes/DrumPatternNode";
 import { PianoInputNode } from "@/nodes/PianoInputNode";
 import { MidiOutputNode } from "@/nodes/MidiOutputNode";
@@ -176,6 +177,7 @@ const PALETTE_KIND_PORTS: Record<PaletteNodeKind, { in: PortKind[]; out: PortKin
   plugin: { in: [], out: [] },
   sampler: { in: ["midi"], out: ["audio"] },
   drumKit: { in: ["midi"], out: ["audio"] },
+  drumSynth: { in: ["midi"], out: ["audio"] },
   drumPattern: { in: ["midi"], out: ["midi"] },
   // Audio Out, plus the Env and Gate Control outs.
   oscillator: { in: ["midi", "audio"], out: ["audio", "control"] },
@@ -354,6 +356,7 @@ export const nodeTypes = ignoringPosition({
   hardwareInput: HardwareInputNode,
   sampler: SamplerNode,
   drumKit: DrumKitNode,
+  drumSynth: DrumSynthNode,
   drumPattern: DrumPatternNode,
   nodegroup: GroupNode,
   groupio: GroupIONode,

@@ -4,6 +4,7 @@
 #include "ProjectController.h"
 #include "../Nodes/NodeKindTraits.h"
 #include "../Nodes/DrumKitProcessor.h"
+#include "../Nodes/DrumSynthLayout.h"
 #include "../Nodes/LooperProcessor.h"
 #include "../Nodes/MidiRecorderProcessor.h"
 #include "../Nodes/PianoRollProcessor.h"
@@ -496,6 +497,14 @@ void ProjectController::setParam (NodeId id, uint32_t paramId, float value)
                 return;
             }
         }
+    }
+
+    // Drum Synth Type also swaps exposure and ports.
+    if (const auto* synth = graphModel.getNodeDescriptor (id);
+        synth != nullptr && synth->kind == NodeKind::DrumSynth && paramId == drumsynth::typeParamId)
+    {
+        (void) setDrumSynthType (id, juce::roundToInt (value));
+        return;
     }
 
     const auto fractionBefore = recordableFractionBefore (id, paramId);   // see previewParam.

@@ -28,6 +28,7 @@ export const LABELS: Record<PaletteNodeKind, string> = {
   plugin: "Plugin",
   sampler: "Sampler",
   drumKit: "Drum Kit",
+  drumSynth: "Drum Synth",
   drumPattern: "Drum Pattern",
   oscillator: "Oscillator",
   filter: "Filter",
@@ -93,6 +94,7 @@ const DESCRIPTIONS: Record<PaletteNodeKind, string> = {
   plugin: "Empty plugin slot — pick a VST3/CLAP after adding",
   sampler: "MIDI-triggered instrument — load a sample, wire a MIDI source into it",
   drumKit: "16 sample pads on notes C1 to D#2, mixed to one stereo out; any pad can get its own output port",
+  drumSynth: "One synthesized drum, no samples: Kick, Snare, Clap, Rim, Hat, Cymbal, Tom or Cowbell, each with its own knobs. Played like a Sampler; a kit is several nodes",
   drumPattern: "16-lane drum step pattern on notes C1 to D#2, with swing; wire its MIDI out into a Drum Kit",
   oscillator: "Polyphonic synth: two oscillators and a sub, stereo unison, mono and glide, ADSR, audio-rate FM",
   filter: "Multi-mode resonant filter — low/high/band-pass, cutoff, resonance",
@@ -150,7 +152,7 @@ export const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
   { name: "Mixing", kinds: ["gain", "pan", "fade", "mixer", "stereoutility", "audioSwitch", "stereosplitter", "stereomerger"] },
   { name: "Effects", kinds: ["filter", "parametricEq", "compressor", "limiter", "gate", "saturation", "vocoder", "chorus", "phaser", "flanger", "pitchShifter", "reverb", "delay", "bandsplitter"] },
   { name: "MIDI", kinds: ["pianoroll", "sequencer", "drumPattern", "pianoInput", "midiOutput", "midiSwitch", "arpeggiator", "pitchTracker", "scaleFit", "midiTranspose", "midiVelocity", "midiSplitter", "midiClock", "midiRecorder"] },
-  { name: "Instruments", kinds: ["sampler", "drumKit", "granular", "oscillator", "plugin", "audioLoop"] },
+  { name: "Instruments", kinds: ["sampler", "drumKit", "drumSynth", "granular", "oscillator", "plugin", "audioLoop"] },
   { name: "Modulation", kinds: ["lfo", "envelope", "envelopeFollower", "midiToControl", "curveLfo", "noiseModulator", "math", "modSwitch", "macro", "buttonMacro"] },
   { name: "Utility", kinds: ["meter", "tunnelIn", "tunnelOut", "note"] },
 ];
@@ -333,6 +335,16 @@ function DrumKitIcon() {
       <rect x="9" y="2" width="5" height="5" rx="1" fill="currentColor" />
       <rect x="2" y="9" width="5" height="5" rx="1" fill="currentColor" />
       <rect x="9" y="9" width="5" height="5" rx="1" />
+    </svg>
+  );
+}
+
+// A struck drum head and its decay.
+function DrumSynthIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
+      <ellipse cx="8" cy="5" rx="5.5" ry="2" />
+      <path d="M2.5 5 V10.5 C2.5 11.6 5 12.5 8 12.5 C11 12.5 13.5 11.6 13.5 10.5 V5" />
     </svg>
   );
 }
@@ -1023,6 +1035,7 @@ const ICON: Record<PaletteNodeKind, { Icon: React.ComponentType }> = {
   plugin: { Icon: PluginIcon },
   sampler: { Icon: SamplerIcon },
   drumKit: { Icon: DrumKitIcon },
+  drumSynth: { Icon: DrumSynthIcon },
   drumPattern: { Icon: DrumPatternIcon },
   oscillator: { Icon: OscillatorIcon },
   filter: { Icon: FilterIcon },

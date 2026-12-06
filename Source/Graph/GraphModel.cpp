@@ -5,6 +5,7 @@
 #include "../Nodes/MidiReleaseProcessor.h"
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/ScaleFitProcessor.h"
+#include "../Nodes/DrumSynthLayout.h"
 #include "../Nodes/MathProcessor.h"
 #include "../Nodes/MidiSplitterProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
@@ -114,7 +115,7 @@ std::uint32_t GraphModel::familyOfGraphUid (std::uint32_t uid) noexcept
 {
     if ((uid & 0x80000000u) != 0) return uid & 0x7FFFFFFFu;            // FeedbackDelay capture.
     if ((uid & 0x40000000u) != 0) return 0;                            // edge tap.
-    if ((uid & 0x20000000u) != 0) return (uid >> 4) & 0x1FFFFFFu;      // MIDI Clips / ScaleFit / Splitter port.
+    if ((uid & 0x20000000u) != 0) return (uid >> 4) & 0x1FFFFFFu;      // MIDI Clips / ScaleFit / Splitter / Choke port.
     if ((uid & 0x10000000u) != 0) return (uid >> 5) & 0x7FFFFFu;       // ButtonMacro button.
     if ((uid & 0x08000000u) != 0) return uid & 0x07FFFFFFu;            // Resampler playback.
     if ((uid & 0x04000000u) != 0) return uid & 0x03FFFFFFu;            // freeze player, 0 is capture.
@@ -262,6 +263,10 @@ void GraphModel::removeNode (NodeId id)
         for (const auto& port : desc->ports)
             if (port.direction == PortDirection::In && ScaleFitProcessor::sideInputForPort (port.id) >= 0)
                 graph.removeNode (toScaleFitSideInputGraphNodeId (id, port.id));
+
+    // Drum Synth's hidden Choke In node, same leak.
+    if (desc != nullptr && desc->kind == NodeKind::DrumSynth)
+        graph.removeNode (toScaleFitSideInputGraphNodeId (id, drumsynth::chokeInPortId));
 
     // MIDI Splitter's hidden output nodes, same leak.
     if (desc != nullptr && desc->kind == NodeKind::MidiSplitter)

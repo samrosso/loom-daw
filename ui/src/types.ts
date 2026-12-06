@@ -17,6 +17,8 @@ export type NodeKind =
   | "sampler"
   // 16-pad drum sampler, see Source/Nodes/DrumKitProcessor.h.
   | "drumKit"
+  // One synthesized drum, see Source/Nodes/DrumSynthProcessor.h.
+  | "drumSynth"
   // 16-lane drum step pattern, see Source/Nodes/DrumPatternProcessor.h.
   | "drumPattern"
   | "oscillator"
@@ -105,6 +107,7 @@ export const PALETTE_KINDS = [
   "plugin",
   "sampler",
   "drumKit",
+  "drumSynth",
   "oscillator",
   "filter",
   "parametricEq",

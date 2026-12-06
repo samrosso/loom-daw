@@ -68,6 +68,9 @@ void NodeEditBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("setDrumPadReverse", this, &NodeEditBridge::handleSetDrumPadReverse);
     r.add ("setDrumPadOutput", this, &NodeEditBridge::handleSetDrumPadOutput);
     r.add ("auditionDrumPad", this, &NodeEditBridge::handleAuditionDrumPad);
+    r.add ("setDrumSynthType", this, &NodeEditBridge::handleSetDrumSynthType);
+    r.add ("auditionDrumSynth", this, &NodeEditBridge::handleAuditionDrumSynth);
+    r.add ("renderDrumSynthPreview", this, &NodeEditBridge::handleRenderDrumSynthPreview);
     r.add ("setMidiSwitchState", this, &NodeEditBridge::handleSetMidiSwitchState);
     r.add ("setCurveLfoPoints", this, &NodeEditBridge::handleSetCurveLfoPoints);
     r.add ("setOscillatorWaveform", this, &NodeEditBridge::handleSetOscillatorWaveform);
@@ -757,6 +760,66 @@ juce::var NodeEditBridge::handleAuditionDrumPad (const juce::Array<juce::var>& a
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto velocity = static_cast<float> (static_cast<double> (args[2]));
     return juce::var (controller.auditionDrumPad (nodeId, static_cast<int> (args[1]), velocity, static_cast<bool> (args[3])));
+}
+
+juce::var NodeEditBridge::handleSetDrumSynthType (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 2))
+        return juce::var (false);
+
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    const auto before = snapshotGraphTopology();
+    if (! controller.setDrumSynthType (nodeId, static_cast<int> (args[1])))
+        return juce::var (false);
+    return graphwire::nodePatchToVar (controller, nodeId, before);
+}
+
+juce::var NodeEditBridge::handleAuditionDrumSynth (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 3))
+        return juce::var (false);
+
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    const auto velocity = static_cast<float> (static_cast<double> (args[2]));
+    return juce::var (controller.auditionDrumSynth (nodeId, static_cast<int> (args[1]), velocity));
+}
+
+juce::var NodeEditBridge::handleRenderDrumSynthPreview (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 2))
+        return juce::var (false);
+
+    constexpr double previewSampleRate = 44100.0;
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    const int columns = juce::jlimit (8, 2048, static_cast<int> (args[1]));
+    const auto samples = controller.renderDrumSynthPreview (nodeId, previewSampleRate);
+    if (samples.empty())
+        return juce::var (false);
+
+    juce::Array<juce::var> peaks;
+    peaks.ensureStorageAllocated (columns * 3);
+    const double perColumn = (double) samples.size() / columns;
+    for (int c = 0; c < columns; ++c)
+    {
+        const auto from = (size_t) (c * perColumn);
+        const auto to = juce::jmax (from + 1, juce::jmin (samples.size(), (size_t) ((c + 1) * perColumn)));
+        float lo = 0.0f, hi = 0.0f;
+        double squares = 0.0;
+        for (auto i = from; i < to && i < samples.size(); ++i)
+        {
+            lo = juce::jmin (lo, samples[i]);
+            hi = juce::jmax (hi, samples[i]);
+            squares += (double) samples[i] * samples[i];
+        }
+        peaks.add (lo);
+        peaks.add (hi);
+        peaks.add (std::sqrt (squares / (double) (to - from)));
+    }
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("durationMs", (double) samples.size() * 1000.0 / previewSampleRate);
+    result->setProperty ("peaks", peaks);
+    return juce::var (result);
 }
 
 juce::var NodeEditBridge::handleSetMidiSwitchState (const juce::Array<juce::var>& args)

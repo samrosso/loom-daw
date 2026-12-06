@@ -158,6 +158,7 @@ target_sources (Loom PRIVATE
     Source/App/ProjectController.cpp
     Source/App/ProjectControllerArrangement.cpp
     Source/App/ProjectControllerDrumKit.cpp
+    Source/App/ProjectControllerDrumSynth.cpp
     Source/App/ProjectControllerDuplicate.cpp
     Source/App/ProjectControllerFreeze.cpp
     Source/App/ProjectControllerGroups.cpp
@@ -299,6 +300,7 @@ target_sources (Loom PRIVATE
     Source/Nodes/ReverbTraits.cpp
     Source/Nodes/SamplerTraits.cpp
     Source/Nodes/DrumKitTraits.cpp
+    Source/Nodes/DrumSynthTraits.cpp
     Source/Nodes/DrumPatternTraits.cpp
     Source/Nodes/ScaleFitTraits.cpp
     Source/Nodes/SequencerTraits.cpp
@@ -373,6 +375,11 @@ target_sources (Loom PRIVATE
     Source/Nodes/DrumKitLayout.h
     Source/Nodes/DrumKitProcessor.h
     Source/Nodes/DrumKitProcessor.cpp
+    Source/Nodes/DrumSynthLayout.h
+    Source/Nodes/DrumSynthVoice.h
+    Source/Nodes/DrumSynthVoice.cpp
+    Source/Nodes/DrumSynthProcessor.h
+    Source/Nodes/DrumSynthProcessor.cpp
     Source/Nodes/DrumPatternProcessor.h
     Source/Nodes/DrumPatternProcessor.cpp
     Source/Nodes/OscillatorProcessor.h

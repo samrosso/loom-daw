@@ -94,6 +94,12 @@ private:
     juce::var handleSetDrumPadReverse (const juce::Array<juce::var>& args);
     juce::var handleSetDrumPadOutput (const juce::Array<juce::var>& args);
     juce::var handleAuditionDrumPad (const juce::Array<juce::var>& args);
+
+    // Drum Synth. setDrumSynthType returns a NodePatch or false.
+    juce::var handleSetDrumSynthType (const juce::Array<juce::var>& args);
+    juce::var handleAuditionDrumSynth (const juce::Array<juce::var>& args);
+    // { durationMs, peaks }: min, max, rms per column.
+    juce::var handleRenderDrumSynthPreview (const juce::Array<juce::var>& args);
     juce::var handleSetMidiSwitchState (const juce::Array<juce::var>& args);
     juce::var handleSetCurveLfoPoints (const juce::Array<juce::var>& args);
     juce::var handleSetOscillatorWaveform (const juce::Array<juce::var>& args);

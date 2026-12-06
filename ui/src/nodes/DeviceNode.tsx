@@ -912,7 +912,8 @@ export function ParamKnob({
     kind === "midiSplitter" ||
     (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
     (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
-    (kind === "sampler" && (name === "Root" || name === "Bend Range"));
+    (kind === "sampler" && (name === "Root" || name === "Bend Range")) ||
+    (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts"));
 
   const handleChange = (v: number) => {
     const next = isIntegerKnob ? Math.round(v) : v;
@@ -1048,7 +1049,9 @@ export function ParamKnob({
     />
   ) : (
     <KnobValueText edit={valueEdit} className="device-node__param-value">
-      {formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
+      {isIntegerKnob && valueFormat === "number"
+        ? String(Math.round(localValue))
+        : formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
     </KnobValueText>
   );
 

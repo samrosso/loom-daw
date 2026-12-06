@@ -7,6 +7,7 @@
 #include "../Graph/TransportState.h"
 #include "../Nodes/AudioSwitchProcessor.h"
 #include "../Nodes/ButtonMacroButtonProcessor.h"
+#include "../Nodes/DrumSynthVoice.h"
 #include "../Nodes/EnvelopeProcessor.h"
 #include "../Nodes/FilterProcessor.h"
 #include "../Nodes/MacroProcessor.h"
@@ -103,6 +104,9 @@ public:
 
         beginTest ("Control API surface: clamped pitches, kind lookup, option labels, new port ids, edge kinds, depth math");
         runControlApiSurfaceTest();
+
+        beginTest ("Drum Synth: a Type change drops old wires in one undo step; every Type renders");
+        runDrumSynthTypeTest();
     }
 
 private:
@@ -1025,6 +1029,81 @@ private:
         expect (kinds[midi] == PortKind::Midi, "sequencer edge is MIDI");
         expect (kinds[audio] == PortKind::Audio, "oscillator edge is audio");
         expect (kinds[control] == PortKind::Control, "LFO edge is control");
+    }
+
+    void runDrumSynthTypeTest()
+    {
+        namespace ds = drumsynth;
+        ProjectController controller;
+        const auto synth = controller.addNode (NodeKind::DrumSynth, {});
+        const auto macro = controller.addNode (NodeKind::Macro, {});
+
+        const auto kickPitch = ds::soundParamId ((int) ds::DrumType::Kick, 0);
+        const auto modPort = controller.setControlTarget (synth, kickPitch, true);
+        expect (modPort.has_value(), "Kick Pitch takes a mod port");
+        const auto wire = modPort ? controller.connectEdge (macro, 1, synth, modPort->id) : invalidEdgeId;
+        expect (wire != invalidEdgeId, "Macro wires into Kick Pitch");
+
+        const auto valueOf = [&] (uint32_t paramId)
+        {
+            const auto* d = controller.getGraphModel().getNodeDescriptor (synth);
+            for (const auto& p : d->params)
+                if (p.id == paramId)
+                    return p.defaultValue;
+            return -1.0f;
+        };
+        const auto exposedOf = [&] (uint32_t paramId)
+        {
+            const auto* d = controller.getGraphModel().getNodeDescriptor (synth);
+            for (const auto& p : d->params)
+                if (p.id == paramId)
+                    return p.exposed;
+            return false;
+        };
+
+        const auto hat = (int) ds::DrumType::Hat;
+        expect (controller.setDrumSynthType (synth, hat));
+        expectEquals ((int) valueOf (ds::typeParamId), hat);
+        expectEquals ((int) valueOf (ds::rootParamId), ds::typeSpecs[(size_t) hat].root);
+        expect (! controller.getGraphModel().containsEdge (wire), "the old Type's wire is dropped");
+        expect (exposedOf (ds::soundParamId (hat, 0)) && ! exposedOf (kickPitch), "exposure follows the Type");
+
+        controller.undo (44100.0, 512);
+        expectEquals ((int) valueOf (ds::typeParamId), (int) ds::DrumType::Kick, "one undo restores the Type");
+        expect (controller.getGraphModel().containsEdge (wire), "the same undo restores the wire");
+
+        for (int t = 0; t < ds::numTypes; ++t)
+        {
+            expect (controller.setDrumSynthType (synth, t) || t == 0);
+            const auto preview = controller.renderDrumSynthPreview (synth, 44100.0);
+            float peak = 0.0f;
+            bool finite = ! preview.empty();
+            for (auto s : preview)
+            {
+                finite = finite && std::isfinite (s);
+                peak = std::max (peak, std::abs (s));
+            }
+            expect (finite && peak > 0.05f && peak <= 1.0f,
+                    juce::String (ds::typeSpecs[(size_t) t].name) + " renders finite and audible, peak "
+                        + juce::String (peak));
+            expect (std::abs (preview.back()) < 1.0e-3f, "the tail decays out");
+
+            // Live hits reseed the noise, so sweep seeds.
+            ds::Knobs knobs {};
+            const auto& spec = ds::typeSpecs[(size_t) t];
+            for (int i = 0; i < spec.numKnobs; ++i)
+                knobs[(size_t) i] = spec.knobs[(size_t) i].defaultValue;
+            float worst = 0.0f;
+            uint32_t seed = 1;
+            for (int hit = 0; hit < 256; ++hit)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                for (auto s : ds::renderPreview ((ds::DrumType) t, knobs, 44100.0f, 4.0f, seed))
+                    worst = std::max (worst, std::abs (s));
+            }
+            expect (worst < 1.0f, juce::String (spec.name) + " stays under 0 dBFS on every seed, worst "
+                                      + juce::String (juce::Decibels::gainToDecibels (worst), 2) + " dB");
+        }
     }
 };
 

@@ -1,4 +1,5 @@
 #include "ParamOptionLabels.h"
+#include "DrumSynthLayout.h"
 #include "HardwareInputProcessor.h"
 
 #include <map>
@@ -67,6 +68,14 @@ Labels hardwareInputChannels()
     return out;
 }
 
+Labels drumSynthTypes()
+{
+    Labels out;
+    for (const auto& spec : drumsynth::typeSpecs)
+        out.add (spec.name);
+    return out;
+}
+
 Labels ccNames()
 {
     const std::map<int, const char*> named { { 1, "Mod Wheel" }, { 2, "Breath" }, { 4, "Foot" }, { 7, "Volume" },
@@ -99,6 +108,7 @@ Table buildTable()
         { "delay", { { "L Division", divisions }, { "R Division", divisions },
                      { "L Mod", noteMods }, { "R Mod", noteMods } } },
         { "drumPattern", { { "Rate", divisions } } },
+        { "drumSynth", { { "Type", drumSynthTypes() }, { "Listen", { "Any", "Root" } } } },
         { "envelope", { { "Attack Division", divisions }, { "Decay Division", divisions },
                         { "Release Division", divisions }, { "Attack Mod", noteMods },
                         { "Decay Mod", noteMods }, { "Release Mod", noteMods } } },

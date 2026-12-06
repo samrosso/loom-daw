@@ -22,6 +22,7 @@ export const KIND_FAMILY: Record<NodeKind, KindFamily> = {
   hardwareInput: "audio",
   sampler: "audio",
   drumKit: "audio",
+  drumSynth: "audio",
   drumPattern: "midi",
   oscillator: "audio",
   filter: "audio",

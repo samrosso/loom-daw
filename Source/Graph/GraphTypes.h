@@ -371,11 +371,14 @@ enum class NodeKind
 
     // UI "Mod Clips": AudioSwitch engine on Control signals.
     // See nodeKindUsesAudioSwitchEngine.
-    ModSwitch
+    ModSwitch,
+
+    // One synthesized drum per node, see DrumSynthProcessor.h.
+    DrumSynth
 };
 
 // Keep at the last entry. Sizes the node-kind registry.
-inline constexpr int nodeKindCount = static_cast<int> (NodeKind::ModSwitch) + 1;
+inline constexpr int nodeKindCount = static_cast<int> (NodeKind::DrumSynth) + 1;
 
 // Meter/Output display params: saved, never undo steps.
 [[nodiscard]] inline constexpr bool isViewStateParam (NodeKind kind, uint32_t paramId) noexcept

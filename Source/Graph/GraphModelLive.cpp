@@ -14,6 +14,7 @@
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/ScaleFitProcessor.h"
+#include "../Nodes/DrumSynthProcessor.h"
 #include "../Nodes/ArpeggiatorProcessor.h"
 #include "../Nodes/GateProcessor.h"
 #include "../Nodes/KeyInputNode.h"
@@ -129,6 +130,10 @@ void GraphModel::addLiveNode (const NodeDescriptor& descriptor)
         if (auto* scaleFit = dynamic_cast<ScaleFitProcessor*> (rawProcessor))
             addLiveScaleFitSideInputs (descriptor, *scaleFit);
 
+    if (descriptor.kind == NodeKind::DrumSynth)
+        if (auto* synth = dynamic_cast<DrumSynthProcessor*> (rawProcessor))
+            addLiveDrumSynthChokeInput (descriptor.id, *synth);
+
     if (descriptor.kind == NodeKind::MidiSplitter)
         if (auto* splitter = dynamic_cast<MidiSplitterProcessor*> (rawProcessor))
             for (const auto& port : descriptor.ports)
@@ -179,6 +184,17 @@ void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, Sc
         graph.addConnection ({ { sideGraphId, juce::AudioProcessorGraph::midiChannelIndex },
                                 { mainGraphId, juce::AudioProcessorGraph::midiChannelIndex } });
     }
+}
+
+void GraphModel::addLiveDrumSynthChokeInput (NodeId id, DrumSynthProcessor& synth)
+{
+    const auto chokeGraphId = toScaleFitSideInputGraphNodeId (id, drumsynth::chokeInPortId);
+    graph.removeNode (chokeGraphId);
+    if (graph.addNode (std::make_unique<DrumSynthChokeProcessor> (synth.getChokeInput()), chokeGraphId) == nullptr)
+        return;
+
+    graph.addConnection ({ { chokeGraphId, juce::AudioProcessorGraph::midiChannelIndex },
+                            { toGraphNodeId (id), juce::AudioProcessorGraph::midiChannelIndex } });
 }
 
 void GraphModel::addLiveMidiSplitterOutput (NodeId id, PortId outputPortId, MidiSplitterProcessor& splitter)
@@ -401,6 +417,9 @@ std::optional<GraphModel::ResolvedEndpoint> GraphModel::resolveLiveEndpoint (Nod
     // ScaleFit Key/Chord use hidden side-input nodes.
     if (desc.kind == NodeKind::ScaleFit && direction == PortDirection::In
         && ScaleFitProcessor::sideInputForPort (portId) >= 0)
+        return ResolvedEndpoint { toScaleFitSideInputGraphNodeId (nodeId, portId), &desc, portId, direction };
+
+    if (desc.kind == NodeKind::DrumSynth && direction == PortDirection::In && portId == drumsynth::chokeInPortId)
         return ResolvedEndpoint { toScaleFitSideInputGraphNodeId (nodeId, portId), &desc, portId, direction };
 
     // MIDI Splitter outputs use hidden nodes.
