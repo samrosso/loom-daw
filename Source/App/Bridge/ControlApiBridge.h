@@ -46,7 +46,7 @@ private:
 
     [[nodiscard]] juce::var describe() const;
     // Empty when callable, else the reason it is refused.
-    [[nodiscard]] juce::String refusalFor (const juce::String& name) const;
+    [[nodiscard]] juce::String refusalFor (const juce::String& name, const juce::var& args = {}) const;
     void invoke (const juce::String& name, const juce::var& args, NativeCompletion done);
     void runTransactionStep (std::shared_ptr<Transaction> tx);
     void noteChange (const juce::String& name);

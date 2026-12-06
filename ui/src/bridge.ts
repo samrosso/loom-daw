@@ -554,20 +554,35 @@ export const setLiveVisibility = native<[visibility: { nodes: number[]; edges: n
   "setLiveVisibility"
 );
 
-export interface EdgeLevel {
-  edgeId: number;
-  level: number;   // linear, 1 = 0 dBFS
-  rms: number;
-  peakL: number;
-  peakR: number;
-  truePeakL: number;
-  truePeakR: number;
-  control: number;   // Control edges: the carried value
-  clips: number;
-}
+/** Fields depend on kind. Audio levels are linear, 1 = 0 dBFS. */
+export type EdgeLevel =
+  | {
+      edgeId: number;
+      kind: "audio";
+      level: number;
+      rms: number;
+      peakL: number;
+      peakR: number;
+      truePeakL: number;
+      truePeakR: number;
+      clips: number;   // running count since load
+    }
+  | { edgeId: number; kind: "control"; control: number }
+  | { edgeId: number; kind: "midi"; lastNote: number };
 
 /** Every edge's meter now, ignoring canvas visibility. For the Control API. */
 export const getEdgeLevels = native<[], EdgeLevel[]>("getEdgeLevels");
+
+export interface NodePortRow {
+  id: number;
+  name: string;
+  kind: "audio" | "midi" | "control";
+  direction: "in" | "out";
+  paramId?: number;   // Control inputs: the param they modulate
+}
+
+/** One node's ports, compactly. For the Control API. False if no node. */
+export const getNodePorts = native<[nodeId: number], NodePortRow[] | false>("getNodePorts");
 
 // --- Audio output/driver settings ---
 
@@ -854,10 +869,10 @@ export const importPianoRollMidi = native<[nodeId: number, path?: string], NodeP
 /** Exports the pattern as MIDI. False on cancel or failure. */
 export const exportPianoRollMidi = native<[nodeId: number], boolean>("exportPianoRollMidi");
 
-/** A note's pitch is C3 plus semitones, clamped to ±36. */
+/** Pitch is absolute MIDI, clamped to C3 ±36. */
 export const setSequencerSteps = native<
   [nodeId: number, notes: MidiNoteDescriptor[], patternLengthBeats: number],
-  boolean
+  { ok: boolean; clampedPitches: number } | false
 >("setSequencerSteps");
 
 /** `rateIndex` indexes NOTE_DIVISIONS_BEATS. The pattern rescales. */

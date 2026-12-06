@@ -507,9 +507,14 @@ std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters
     std::vector<EdgeMeterLevel> levels;
     levels.reserve (graphModel.getAllEdges().size());
 
-    for (const auto& entry : graphModel.getAllEdges())
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
     {
-        const auto edgeId = entry.first;
+        auto kind = PortKind::Audio;
+        if (const auto* from = graphModel.getNodeDescriptor (edge.fromNode))
+            for (const auto& port : from->ports)
+                if (port.id == edge.fromPort && port.direction == PortDirection::Out)
+                    kind = port.kind;
+
         levels.push_back ({ edgeId,
                              graphModel.getEdgeLevel (edgeId),
                              graphModel.getEdgeRmsLevel (edgeId),
@@ -522,7 +527,8 @@ std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters
                              graphModel.getEdgePeakRight (edgeId),
                              graphModel.getEdgeTruePeakLeft (edgeId),
                              graphModel.getEdgeTruePeakRight (edgeId),
-                             graphModel.getEdgeClipCount (edgeId) });
+                             graphModel.getEdgeClipCount (edgeId),
+                             kind });
     }
 
     return levels;

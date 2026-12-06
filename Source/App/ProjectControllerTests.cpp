@@ -1,5 +1,8 @@
 #include "ProjectController.h"
+#include "GraphStateSerialization.h"
+#include "../Graph/ModulationRouter.h"
 #include "../Graph/Render/LoomProcessorGraph.h"
+#include "../Nodes/NodeKindTraits.h"
 #include "../Persistence/ProjectState.h"
 #include "../Graph/TransportState.h"
 #include "../Nodes/AudioSwitchProcessor.h"
@@ -98,6 +101,8 @@ public:
                    "each step's on/off state and Decay fraction, as a single undo step");
         runSetSequencerRateTest();
 
+        beginTest ("Control API surface: clamped pitches, kind lookup, option labels, new port ids, edge kinds, depth math");
+        runControlApiSurfaceTest();
     }
 
 private:
@@ -926,6 +931,101 @@ private:
         }
     }
 
+    void runControlApiSurfaceTest()
+    {
+        ProjectController controller;
+
+        const auto seq = controller.addNode (NodeKind::Sequencer, { 0.0f, 0.0f });
+        expectEquals (controller.setSequencerSteps (seq, { { 0, 0.0, 0.25, 1.0f }, { 60, 0.25, 0.25, 1.0f },
+                                                           { 120, 0.5, 0.25, 1.0f } }, 1.0), 2);
+        if (const auto* d = controller.getGraphModel().getNodeDescriptor (seq); d != nullptr && d->midiNotes.size() == 3)
+        {
+            expectEquals (d->midiNotes[0].pitch, 24);
+            expectEquals (d->midiNotes[2].pitch, 96);
+        }
+
+        expect (nodeKindFromWireName ("PianoRoll") == NodeKind::PianoRoll, "kind lookup ignores case");
+        expect (! nodeKindFromWireName ("nope").has_value());
+        expect (creatableWireNames().contains ("midiSwitch"));
+
+        runOptionLabelCoverage();
+        runNewPortIdAndEdgeKinds();
+
+        expectWithinAbsoluteError (modulationContribution (1.0f, 1.0f, false, { -1.0f, 1.0f }, { 0.0f, 100.0f }, false),
+                                   50.0f, 1.0e-4f, "bipolar halves the span");
+        expectWithinAbsoluteError (modulationContribution (1.0f, 1.0f, true, { -1.0f, 1.0f }, { 0.0f, 100.0f }, false),
+                                   100.0f, 1.0e-4f, "unipolar uses the full span");
+        expectWithinAbsoluteError (modulationContribution (1.0f, 1.0f, false, { -1.0f, 1.0f }, { 20.0f, 20000.0f }, true),
+                                   0.5f, 1.0e-4f, "log targets add a knob fraction");
+        expectWithinAbsoluteError (applyModulationSum (200.0f, 0.5f, { 20.0f, 20000.0f }, true),
+                                   20.0f * std::pow (10.0f, 2.5f), 1.0f, "200 Hz is fraction 1/3; plus 0.5 is 10^2.5 * 20");
+        expectWithinAbsoluteError (paramValueToFraction (20000.0f * 0.03162277660168379f, { 0.0f, 20000.0f }, true),
+                                   0.0f, 1.0e-4f, "a zero-based log range starts at rangeEnd * 0.0316");
+    }
+
+    // Every exposed stepped choice is named, and counts match.
+    void runOptionLabelCoverage()
+    {
+        const std::set<juce::String> numeric { "math:Steps", "noiseModulator:Octaves", "oscillator:Unison Voices",
+                                               "oscillator:Voices", "oscillator:Bend Range", "sequencer:Octave",
+                                               "arpeggiator:Octaves" };
+        for (const auto& wireName : creatableWireNames())
+        {
+            NodeDescriptor d;
+            d.kind = *nodeKindFromWireName (wireName);
+            if (const auto build = nodeKindTraits (d.kind).buildDescriptor)
+                build (d);
+            applyDerivedParamFlags (d);
+
+            for (const auto& p : d.params)
+            {
+                const auto key = wireName + ":" + p.name;
+                const auto span = juce::roundToInt (p.range.getLength());
+                if (! p.optionLabels.isEmpty())
+                    expectEquals (p.optionLabels.size(), span + 1, key + " label count");
+                else if (p.exposed && p.stepped && span >= 2)
+                    expect (numeric.count (key) != 0, key + " has no option labels");
+            }
+        }
+    }
+
+    void runNewPortIdAndEdgeKinds()
+    {
+        ProjectController controller;
+        const auto mixer = controller.addNode (NodeKind::Mixer, { 0.0f, 0.0f });
+        const auto portsBefore = graphwire::portIdsOf (controller, mixer);
+        expect (controller.addMixerInput (mixer));
+        auto patch = graphwire::nodePatchToVar (controller, mixer, graphwire::snapshotTopology (controller));
+        graphwire::addNewPortId (patch, controller, mixer, portsBefore);
+        expectEquals (static_cast<int> (patch.getProperty ("newPortId", 0)), 5, "input 3 is port 5");
+
+        const auto seq = controller.addNode (NodeKind::Sequencer, { 0.0f, 0.0f });
+        const auto osc = controller.addNode (NodeKind::Oscillator, { 0.0f, 0.0f });
+        const auto lfo = controller.addNode (NodeKind::Lfo, { 0.0f, 0.0f });
+        const auto port = [&controller] (NodeId id, PortKind kind, PortDirection direction)
+        {
+            for (const auto& p : controller.getGraphModel().getNodeDescriptor (id)->ports)
+                if (p.kind == kind && p.direction == direction)
+                    return p.id;
+            return PortId {};
+        };
+
+        const auto midi = controller.connectEdge (seq, port (seq, PortKind::Midi, PortDirection::Out),
+                                                  osc, port (osc, PortKind::Midi, PortDirection::In));
+        const auto audio = controller.connectEdge (osc, port (osc, PortKind::Audio, PortDirection::Out), mixer, 1);
+        const auto target = controller.setControlTarget (mixer, 1, true);
+        expect (target.has_value());
+        const auto control = target ? controller.connectEdge (lfo, port (lfo, PortKind::Control, PortDirection::Out),
+                                                              mixer, target->id)
+                                    : invalidEdgeId;
+
+        std::map<EdgeId, PortKind> kinds;
+        for (const auto& meter : controller.pollEdgeMeters())
+            kinds[meter.edgeId] = meter.kind;
+        expect (kinds[midi] == PortKind::Midi, "sequencer edge is MIDI");
+        expect (kinds[audio] == PortKind::Audio, "oscillator edge is audio");
+        expect (kinds[control] == PortKind::Control, "LFO edge is control");
+    }
 };
 
 static ProjectControllerTests projectControllerTests;

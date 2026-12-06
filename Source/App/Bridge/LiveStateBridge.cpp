@@ -154,21 +154,36 @@ void LiveStateBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("getEdgeLevels", this, &LiveStateBridge::handleGetEdgeLevels);
 }
 
+// Each edge carries only its own kind's fields.
+// Audio under -120 dB reads 0, not denormal dust.
 juce::var LiveStateBridge::handleGetEdgeLevels()
 {
+    const auto audio = [] (float v) { return std::abs (v) < 1.0e-6f ? 0.0 : levelValue (v); };
+
     juce::Array<juce::var> result;
     for (const auto& meter : controller.pollEdgeMeters())
     {
         auto* obj = new juce::DynamicObject();
         obj->setProperty ("edgeId", static_cast<int64_t> (meter.edgeId));
-        obj->setProperty ("level", levelValue (meter.level));
-        obj->setProperty ("rms", levelValue (meter.rms));
-        obj->setProperty ("peakL", levelValue (meter.peakLeft));
-        obj->setProperty ("peakR", levelValue (meter.peakRight));
-        obj->setProperty ("truePeakL", levelValue (meter.truePeakLeft));
-        obj->setProperty ("truePeakR", levelValue (meter.truePeakRight));
-        obj->setProperty ("control", levelValue (meter.controlValue));
-        obj->setProperty ("clips", static_cast<int64_t> (meter.clipCount));
+        obj->setProperty ("kind", graphwire::portKindToString (meter.kind));
+        if (meter.kind == PortKind::Audio)
+        {
+            obj->setProperty ("level", audio (meter.level));
+            obj->setProperty ("rms", audio (meter.rms));
+            obj->setProperty ("peakL", audio (meter.peakLeft));
+            obj->setProperty ("peakR", audio (meter.peakRight));
+            obj->setProperty ("truePeakL", audio (meter.truePeakLeft));
+            obj->setProperty ("truePeakR", audio (meter.truePeakRight));
+            obj->setProperty ("clips", static_cast<int64_t> (meter.clipCount));
+        }
+        else if (meter.kind == PortKind::Control)
+        {
+            obj->setProperty ("control", levelValue (meter.controlValue));
+        }
+        else
+        {
+            obj->setProperty ("lastNote", meter.note);
+        }
         result.add (juce::var (obj));
     }
     return juce::var (result);

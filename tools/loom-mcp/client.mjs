@@ -58,14 +58,16 @@ export async function connect({ url = discover(), timeoutMs = 30000 } = {}) {
     pending.clear();
   });
 
-  const call = (method, params = {}) =>
+  // `options.timeoutMs` overrides the connection's, e.g. for song export.
+  const call = (method, params = {}, options = {}) =>
     new Promise((resolve, reject) => {
       if (ws.readyState !== WebSocket.OPEN) return reject(new Error("Not connected to Loom"));
       const id = nextId++;
+      const limit = options.timeoutMs ?? timeoutMs;
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error(`Loom did not answer ${method} in ${timeoutMs} ms`));
-      }, timeoutMs);
+        reject(new Error(`Loom did not answer ${method} in ${limit} ms`));
+      }, limit);
       pending.set(id, { resolve, reject, timer });
       ws.send(JSON.stringify({ id, method, params }));
     });

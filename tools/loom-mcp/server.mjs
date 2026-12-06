@@ -94,13 +94,20 @@ const tools = [
     name: "loom_call",
     description:
       "Runs one Loom engine command by name with positional args, exactly as the UI would. " +
-      "Each mutating call is one undo step and the UI updates live. Example: name setParam, args [nodeId, paramId, value].",
+      "Each mutating call is one undo step and the UI updates live. Example: name setParam, args [nodeId, paramId, value]. " +
+      "Pass timeoutMs for slow commands such as exportSongToPath; the default is 30000.",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string" }, args: { type: "array", items: anyValue }, brief: briefSchema },
+      properties: {
+        name: { type: "string" },
+        args: { type: "array", items: anyValue },
+        brief: briefSchema,
+        timeoutMs: { type: "number", description: "Wait this long for the answer. Default 30000" },
+      },
       required: ["name"],
     },
-    run: async ({ name, args = [], brief = false }) => text(await (await client()).call("call", { name, args, brief })),
+    run: async ({ name, args = [], brief = false, timeoutMs }) =>
+      text(await (await client()).call("call", { name, args, brief }, { timeoutMs })),
   },
   {
     name: "loom_transaction",
@@ -117,10 +124,12 @@ const tools = [
           },
         },
         brief: { ...briefSchema, default: true },
+        timeoutMs: { type: "number", description: "Wait this long for all results. Default 30000" },
       },
       required: ["calls"],
     },
-    run: async ({ calls, brief = true }) => text(await (await client()).call("transaction", { calls, brief })),
+    run: async ({ calls, brief = true, timeoutMs }) =>
+      text(await (await client()).call("transaction", { calls, brief }, { timeoutMs })),
   },
   {
     name: "loom_state",

@@ -242,6 +242,8 @@ target_sources (Loom PRIVATE
     Source/Nodes/ParameterizedNode.h
     Source/Nodes/NodeKindTraits.h
     Source/Nodes/NodeKindRegistry.cpp
+    Source/Nodes/ParamOptionLabels.h
+    Source/Nodes/ParamOptionLabels.cpp
     Source/Nodes/NodeTraitsSupport.h
     Source/Nodes/NodeTraitsSupport.cpp
     Source/Nodes/NodeStateSnapshot.h

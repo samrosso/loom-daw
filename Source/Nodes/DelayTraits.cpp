@@ -7,7 +7,7 @@ namespace loom
 namespace
 {
 // Stereo delay, plain params only.
-// L/R Division and Mod need STEPPED_OPTION_LABELS in DeviceNode.tsx.
+// L/R Division and Mod labels live in ParamOptionLabels.cpp.
 void buildDelay (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });

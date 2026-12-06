@@ -25,7 +25,7 @@ export const CUSTOM_SCALE_INDEX = 11;
 // ScaleFitProcessor::customMaskAllNotes.
 export const CUSTOM_MASK_ALL_NOTES = 0xfff;
 
-// Matches the Scale enum and STEPPED_OPTION_LABELS.
+// Matches the Scale enum and ParamOptionLabels.cpp.
 export const SCALE_LABELS = [
   "Major",
   "Dorian",

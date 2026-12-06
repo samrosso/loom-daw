@@ -112,9 +112,10 @@ struct NodeKindTraits
 // Kinds without entries get a default one.
 [[nodiscard]] const NodeKindTraits& nodeKindTraits (NodeKind kind) noexcept;
 
-// Only creatableByName kinds are returned.
+// Only creatableByName kinds are returned. Lookup ignores case.
 [[nodiscard]] juce::String nodeKindWireName (NodeKind kind);
 [[nodiscard]] std::optional<NodeKind> nodeKindFromWireName (const juce::String& name);
+[[nodiscard]] juce::StringArray creatableWireNames();
 
 // --- Flag accessors ---
 

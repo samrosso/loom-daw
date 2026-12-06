@@ -6,19 +6,19 @@
 namespace loom::graphwire
 {
 
+juce::String portKindToString (PortKind k)
+{
+    switch (k)
+    {
+        case PortKind::Audio:   return "audio";
+        case PortKind::Midi:    return "midi";
+        case PortKind::Control: return "control";
+    }
+    return "audio";
+}
+
 namespace
 {
-    juce::String portKindToString (PortKind k)
-    {
-        switch (k)
-        {
-            case PortKind::Audio:   return "audio";
-            case PortKind::Midi:    return "midi";
-            case PortKind::Control: return "control";
-        }
-        return "audio";
-    }
-
     juce::String portDirectionToString (PortDirection d)
     {
         return d == PortDirection::In ? "in" : "out";
@@ -107,6 +107,13 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed)
         paramObj->setProperty ("exposed", p.exposed);
         paramObj->setProperty ("stepped", p.stepped);
         paramObj->setProperty ("logarithmic", p.logarithmic);
+        if (! p.optionLabels.isEmpty())
+        {
+            juce::Array<juce::var> options;
+            for (const auto& label : p.optionLabels)
+                options.add (label);
+            paramObj->setProperty ("options", options);
+        }
 
         // Absent when unmapped; types.ts declares it optional.
         if (p.mappedControlPort.has_value())
@@ -265,6 +272,29 @@ std::vector<NodeId> ancestorGroupIds (const ProjectController& controller, NodeI
         desc = graphModel.getNodeDescriptor (desc->parentGroupId);
     }
     return ids;
+}
+
+std::vector<PortId> portIdsOf (const ProjectController& controller, NodeId id)
+{
+    std::vector<PortId> ids;
+    if (const auto* desc = controller.getGraphModel().getNodeDescriptor (id))
+        for (const auto& port : desc->ports)
+            ids.push_back (port.id);
+    return ids;
+}
+
+void addNewPortId (juce::var& patch, const ProjectController& controller, NodeId id, const std::vector<PortId>& before)
+{
+    auto* obj = patch.getDynamicObject();
+    if (obj == nullptr)
+        return;
+
+    std::optional<PortId> lowest;
+    for (const auto portId : portIdsOf (controller, id))
+        if (std::find (before.begin(), before.end(), portId) == before.end() && (! lowest || portId < *lowest))
+            lowest = portId;
+    if (lowest)
+        obj->setProperty ("newPortId", static_cast<int> (*lowest));
 }
 
 juce::var nodePatchToVar (const ProjectController& controller, NodeId id, const TopologySnapshot& before,

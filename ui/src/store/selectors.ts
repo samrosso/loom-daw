@@ -132,3 +132,26 @@ export function isParamAutomated(
   }
   return false;
 }
+
+/**
+ * A stepped param's choice names, from C++.
+ * Group mirrors carry none, so follow them to the source.
+ * Returns the stored array, stable as a selector.
+ */
+export function paramOptions(
+  nodes: readonly LoomNode[],
+  nodeId: number,
+  paramId: number
+): readonly string[] | undefined {
+  let node = nodeId;
+  let param = paramId;
+  for (let guard = 0; guard < 32; guard++) {
+    const p = nodes.find((n) => n.data.id === node)?.data.params.find((x) => x.id === param);
+    if (p === undefined) return undefined;
+    if (p.options !== undefined || p.groupExposedFromNode === undefined || p.groupExposedFromParam === undefined)
+      return p.options;
+    node = p.groupExposedFromNode;
+    param = p.groupExposedFromParam;
+  }
+  return undefined;
+}

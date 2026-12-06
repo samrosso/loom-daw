@@ -1,6 +1,7 @@
 #include "ControlApiBridge.h"
 #include "BridgeArgs.h"
 #include "../Control/WindowCapture.h"
+#include "../../Nodes/NodeKindTraits.h"
 
 #include <random>
 
@@ -62,15 +63,29 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> props
 // Value conventions describe() cannot infer from signatures.
 const char* const describeNotes[] = {
     "Pass brief: true to call or transaction to keep only top-level scalars of each result.",
-    "Stepped param option labels are in ui.get or ui.list, under options.",
+    "addNode returns newNodeId. connectEdge returns the edge id.",
+    "setControlTarget and add*Input/Output/Knob/Button/Track return newPortId.",
+    "getNodePorts(nodeId) lists id, name, kind, direction; Control inputs add paramId.",
+    "Mixer input n is port 2n-1. Port 2 is Audio Out.",
+    "Stepped param choice names are each param's options, in getNodePatch and ui.list.",
+    "Twin params named Rate: the later id is the synced length, used while Sync is on.",
     "ui.get liveValue is the modulated or automated value, when it differs from value.",
-    "Control edge depth: delta = amount * source * (rangeEnd - rangeStart) / 2. Envelopes are 0..1.",
-    "Automation point values are 0..1 knob sweep fractions. Log params use normalized log scale.",
+    "Control edge delta = amount * source * k, k = 0.5 bipolar, 1 with setEdgeUnipolar.",
+    "Unipolar maps the source range to 0..1 first. Envelopes are 0..1.",
+    "Linear params scale delta by (rangeEnd - rangeStart).",
+    "Log params add delta to the knob fraction log(v / lo) / log(hi / lo).",
+    "When rangeStart is 0, lo is rangeEnd * 0.0316.",
+    "Automation point values are 0..1 knob fractions, the same log fraction for log params.",
     "Mixer Level fraction = (dB + 60) / 63.",
-    "Note velocity is 0..1. Sequencer note pitch is a semitone offset from C3.",
+    "Note velocity is 0..1. Sequencer note pitch is absolute MIDI, 60 = C3.",
+    "setSequencerSteps clamps pitch to 24..96 and returns clampedPitches.",
     "Synced length index n is [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64][n] beats.",
     "The arrangement plays only with Live off: setArrangementLive(false).",
-    "getEdgeLevels reads every edge meter. Levels are linear, 1 = 0 dBFS.",
+    "getEdgeLevels: audio edges give linear levels, 1 = 0 dBFS, under -120 dB is 0.",
+    "getEdgeLevels clips is a running count since load. Control edges give control.",
+    "exportSongToPath can outlast 30 s. Raise the client timeout.",
+    "Export progress arrives on the song-export-progress event.",
+    "Node sizes are in ui.state. getGraphState has positions only.",
     "Screenshots wait for the page to refresh and paint first.",
 };
 
@@ -291,13 +306,20 @@ juce::var ControlApiBridge::describe() const
     });
 }
 
-juce::String ControlApiBridge::refusalFor (const juce::String& name) const
+// addNode returns a bare 0 for the page. Clients need why.
+juce::String ControlApiBridge::refusalFor (const juce::String& name, const juce::var& args) const
 {
     if (ctx.commands.find (name) == ctx.commands.end())
         return "Unknown command: " + name;
     for (auto* b : blockedCommands)
         if (name == b)
             return name + " is not available over the Control API";
+    if (name == "addNode")
+    {
+        const auto kind = argsFrom (args)[0].toString();
+        if (! nodeKindFromString (kind).has_value())
+            return "Unknown node kind \"" + kind + "\". Kinds: " + creatableWireNames().joinIntoString (", ");
+    }
     return {};
 }
 
@@ -341,7 +363,7 @@ void ControlApiBridge::handleMessage (int connectionId, const juce::String& text
     else if (method == "call")
     {
         const auto name = params.getProperty ("name", {}).toString();
-        if (const auto refusal = refusalFor (name); refusal.isNotEmpty())
+        if (const auto refusal = refusalFor (name, params.getProperty ("args", {})); refusal.isNotEmpty())
         {
             replyError (connectionId, id, refusal);
             return;
@@ -361,7 +383,8 @@ void ControlApiBridge::handleMessage (int connectionId, const juce::String& text
         tx->calls = argsFrom (params.getProperty ("calls", {}));
         for (const auto& call : tx->calls)
         {
-            if (const auto refusal = refusalFor (call.getProperty ("name", {}).toString()); refusal.isNotEmpty())
+            if (const auto refusal = refusalFor (call.getProperty ("name", {}).toString(), call.getProperty ("args", {}));
+                refusal.isNotEmpty())
             {
                 replyError (connectionId, id, refusal);
                 return;

@@ -185,6 +185,9 @@ export interface ParamDescriptor {
   // Log taper, set server-side from the name.
   // ModulationRouter applies depth over the log sweep.
   logarithmic: boolean;
+  // Stepped choice names, index i is rangeStart + i.
+  // Absent for numeric or on/off params.
+  options?: string[];
   // Set when a Control input port exists. Else absent.
   mappedControlPort?: number;
   // Mirrored onto the parent Group. Unrelated to `exposed`.

@@ -220,19 +220,21 @@ static int clampSequencerStepPitch (int pitch)
                          pitch);
 }
 
-void ProjectController::setSequencerSteps (NodeId id, std::vector<MidiNoteDescriptor> notes, double patternLengthBeats)
+int ProjectController::setSequencerSteps (NodeId id, std::vector<MidiNoteDescriptor> notes, double patternLengthBeats)
 {
     if (refuseFrozenEdit (id, "setSequencerSteps"))
-        return;
+        return 0;
 
     const auto* desc = graphModel.getNodeDescriptor (id);
     if (desc == nullptr || desc->kind != NodeKind::Sequencer)
-        return;
+        return 0;
 
-    // Clamp step pitch offsets, beyond the frontend's knob.
+    int clampedPitches = 0;
     for (auto& note : notes)
     {
-        note.pitch = clampSequencerStepPitch (note.pitch);
+        const auto pitch = clampSequencerStepPitch (note.pitch);
+        clampedPitches += pitch != note.pitch ? 1 : 0;
+        note.pitch = pitch;
         note.chance = std::isfinite (note.chance) ? juce::jlimit (0.0f, 1.0f, note.chance) : 1.0f;
         note.ratchet = juce::jlimit (1, SequencerProcessor::maxRatchet, note.ratchet);
         note.condition = juce::jlimit (0, SequencerProcessor::numConditions - 1, note.condition);
@@ -241,6 +243,7 @@ void ProjectController::setSequencerSteps (NodeId id, std::vector<MidiNoteDescri
 
     graphModel.setSequencerPattern (id, notes, patternLengthBeats);
     projectState.setMidiNotes (id, notes, patternLengthBeats);
+    return clampedPitches;
 }
 
 void ProjectController::setSequencerRate (NodeId id, int newDivisionIndex)

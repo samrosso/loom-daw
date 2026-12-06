@@ -147,6 +147,10 @@ struct ParamDescriptor
     // ModulationRouter and Knob.tsx both read it.
     bool logarithmic = false;
 
+    // Stepped choice names, see ParamOptionLabels.h.
+    // Derived like logarithmic, never saved.
+    juce::StringArray optionLabels;
+
     // Double-click reset value, fixed at creation.
     // defaultValue is actually the live current value.
     float resetValue = 0.0f;

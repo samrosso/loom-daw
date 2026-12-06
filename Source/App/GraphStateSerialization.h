@@ -25,6 +25,9 @@ namespace graphwire
     // The frontend's NodeKind union string.
     juce::String nodeKindName (NodeKind kind);
 
+    // "audio", "midi" or "control".
+    juce::String portKindToString (PortKind kind);
+
     // The full getGraphState() payload.
     juce::var graphStateToVar (const ProjectController& controller);
 
@@ -56,6 +59,14 @@ namespace graphwire
     // Avoids full refetches, which freeze heavy projects.
     juce::var nodePatchToVar (const ProjectController& controller, NodeId id, const TopologySnapshot& before,
                               const std::vector<NodeId>& extraNodeIds = {});
+
+    // For addNewPortId(), taken before a port-adding edit.
+    std::vector<PortId> portIdsOf (const ProjectController& controller, NodeId id);
+
+    // Sets patch.newPortId: the lowest port not in `before`.
+    // Top level, so brief Control API results keep it.
+    void addNewPortId (juce::var& patch, const ProjectController& controller, NodeId id,
+                       const std::vector<PortId>& before);
 }
 
 } // namespace loom

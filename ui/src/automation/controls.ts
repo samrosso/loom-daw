@@ -2,9 +2,9 @@
 // Params come from the store. The rest is a DOM scan.
 // DOM ids are scope/kind:label, with #n for duplicates.
 
-import { useGraphStore } from "@/store";
+import { useGraphStore, paramOptions, type LoomNode } from "@/store";
 import { liveStore } from "@/live/liveStore";
-import { steppedOptionLabels } from "@/nodes/DeviceNode";
+import type { ParamDescriptor } from "@/types";
 
 export type ControlKind =
   | "param"
@@ -214,17 +214,33 @@ export function scanDom(): DomControl[] {
   return out;
 }
 
+const TOGGLE_LABELS = ["Off", "On"];
+
+function optionLabels(nodes: LoomNode[], nodeId: number, p: ParamDescriptor): readonly string[] | undefined {
+  if (!p.stepped) return undefined;
+  return paramOptions(nodes, nodeId, p.id) ?? (p.rangeEnd - p.rangeStart === 1 ? TOGGLE_LABELS : undefined);
+}
+
+// Hz and synced rates share one name and row.
+// The synced twin is always declared second.
+function paramLabel(params: ParamDescriptor[], p: ParamDescriptor): string {
+  const first = params.find((q) => q.name === p.name);
+  const syncTwin = first !== p && params.some((q) => q.name === "Sync");
+  return syncTwin ? `${p.name} Sync` : p.name;
+}
+
 export function paramControls(): ControlInfo[] {
   const out: ControlInfo[] = [];
-  for (const n of useGraphStore.getState().nodes) {
+  const nodes = useGraphStore.getState().nodes;
+  for (const n of nodes) {
     const nodeName = n.data.name ?? n.data.pluginName ?? n.data.kind;
     for (const p of n.data.params) {
       const live = liveStore.get("modulatedValues", `${n.data.id}:${p.id}`);
-      const labels = p.stepped ? steppedOptionLabels(n.data.kind, p.name) : undefined;
+      const labels = optionLabels(nodes, n.data.id, p);
       out.push({
         id: `node:${n.data.id}/param:${p.id}`,
         kind: "param",
-        label: `${nodeName} / ${p.name}`,
+        label: `${nodeName} / ${paramLabel(n.data.params, p)}`,
         scope: `node:${n.data.id}`,
         value: p.value,
         ...(live !== undefined && live !== p.value ? { liveValue: live } : {}),

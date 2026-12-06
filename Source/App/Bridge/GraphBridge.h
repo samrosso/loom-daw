@@ -79,6 +79,7 @@ private:
 
     // One node's NodePatch, no other node walked.
     juce::var handleGetNodePatch (const juce::Array<juce::var>& args) const;
+    juce::var handleGetNodePorts (const juce::Array<juce::var>& args) const;
     juce::var handleDumpProjectXml() const;
     juce::var handleLogMessage (const juce::Array<juce::var>& args);
 

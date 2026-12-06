@@ -310,8 +310,9 @@ public:
     [[nodiscard]] bool exportPianoRollMidi (NodeId id, const juce::File& file) const;
 
     // Replaces Sequencer steps. Others ignored.
-    // Pitch is clamped to fixedPitch +/- 36.
-    void setSequencerSteps (NodeId id, std::vector<MidiNoteDescriptor> notes, double patternLengthBeats);
+    // Pitch is absolute MIDI, clamped to fixedPitch +/- 36.
+    // Returns how many pitches were clamped.
+    int setSequencerSteps (NodeId id, std::vector<MidiNoteDescriptor> notes, double patternLengthBeats);
 
     // Sets Rate, rescaling the pattern read fresh.
     // Steps and Decay fractions are kept. One undo step.

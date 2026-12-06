@@ -10,7 +10,15 @@ import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import * as RadixPopover from "@radix-ui/react-popover";
 import { DismissiblePopoverContent } from "@/lib/DismissiblePopoverContent";
 import { useShallow } from "zustand/react/shallow";
-import { useGraphStore, edgesTargeting, isParamAutomated, midiMappingsForParam, modulationSpan, type LoomNode } from "@/store";
+import {
+  useGraphStore,
+  edgesTargeting,
+  isParamAutomated,
+  midiMappingsForParam,
+  modulationSpan,
+  paramOptions,
+  type LoomNode,
+} from "@/store";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { Switch } from "@/lib/Switch";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
@@ -27,17 +35,6 @@ import { useLiveEffect, useLiveValue } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn } from "@/live/overlay/slotStyle";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
-import {
-  FEEL_LABELS as ARP_FEEL_LABELS,
-  MODE_LABELS as ARP_MODE_LABELS,
-  OCTAVE_LABELS as ARP_OCTAVE_LABELS,
-  RATE_LABELS as ARP_RATE_LABELS,
-} from "@/nodes/arpeggiatorShared";
-import { OP_LABELS as MATH_OP_LABELS } from "@/nodes/mathShared";
-import { SOURCE_LABELS as GRANULAR_SOURCE_LABELS, WINDOW_LABELS as GRANULAR_WINDOW_LABELS } from "@/nodes/granularShared";
-import { RANGE_LABELS as PITCH_TRACKER_RANGE_LABELS } from "@/nodes/pitchTrackerShared";
-import { MODE_LABELS as SATURATION_MODE_LABELS } from "@/nodes/saturationShared";
-import { DEGREE_LABELS as SCALE_FIT_DEGREE_LABELS, SCALE_LABELS as SCALE_FIT_SCALE_LABELS, SNAP_LABELS as SCALE_FIT_SNAP_LABELS } from "@/nodes/scaleFitShared";
 
 const KIND_LABELS: Record<string, string> = {
   gain: "Gain",
@@ -60,175 +57,9 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Stepped params carry no labels, so name them here.
-// Keyed by NodeKind, then param name.
-// Unlisted ones show raw integers.
-const CC_NAMES: Record<number, string> = {
-  1: "Mod Wheel",
-  2: "Breath",
-  4: "Foot",
-  7: "Volume",
-  10: "Pan",
-  11: "Expression",
-  64: "Sustain",
-  71: "Resonance",
-  74: "Cutoff",
-};
-const STEPPED_OPTION_LABELS: Record<string, Record<string, string[]>> = {
-  // MidiToControl CC 0..127, with common GM names.
-  midiToControl: {
-    "CC Number": Array.from({ length: 128 }, (_, i) => {
-      const name = CC_NAMES[i];
-      return name ? `${i} ${name}` : String(i);
-    }),
-  },
-  // MidiOutput Channel: 0 keeps, 1..16 forces.
-  midiOutput: {
-    Channel: ["Off", ...Array.from({ length: 16 }, (_, i) => String(i + 1))],
-  },
-  // PianoInputProcessor.h Timing.
-  pianoInput: { Timing: ["Direct", "Stable"] },
-  // MidiSplitterProcessor.h Mode order.
-  midiSplitter: { Mode: ["Key", "Velocity", "Channel", "Round Robin"] },
-  // FilterProcessor.h Mode order.
-  filter: {
-    Mode: ["Low-pass", "High-pass", "Band-pass", "Low-shelf", "High-shelf", "Peak"],
-    // FilterProcessor::Slope order.
-    Slope: ["6 dB/oct", "12 dB/oct", "24 dB/oct"],
-  },
-  // ReverbProcessor Mode and Interval order.
-  reverb: {
-    Mode: ["Room", "Chamber", "Hall", "Plate", "Ambient"],
-    Interval: ["+12", "+7", "+19", "-12"],
-  },
-  // CompressorProcessor.h DetectionMode order.
-  compressor: { Detect: ["Peak", "RMS"] },
-  // SaturationProcessor.h enum orders. SaturationNode.tsx reuses them.
-  saturation: {
-    "Mode A": [...SATURATION_MODE_LABELS],
-    "Mode B": [...SATURATION_MODE_LABELS],
-    "Stereo Mode": ["L/R", "M/S"],
-    Oversampling: ["Off", "2x", "4x", "8x", "16x"],
-    "OS Filter": ["IIR", "FIR"],
-  },
-  // PhaserProcessor Stages: index i is 2*(i+1).
-  phaser: { Stages: ["2", "4", "6", "8", "10", "12"] },
-  // LimiterProcessor Lookahead: index equals ms.
-  limiter: { Lookahead: ["Off", ...Array.from({ length: 10 }, (_, i) => `${i + 1} ms`)] },
-  // PitchShifterProcessor::Mode order.
-  pitchShifter: { Mode: ["Live", "HQ"] },
-  // GateProcessor::Mode order.
-  gate: { Mode: ["Gate", "Expander"] },
-  // VocoderProcessor::Carrier and bandCountOptions order.
-  vocoder: { Carrier: ["External", "Saw", "Noise"], Bands: ["8", "12", "16", "20", "24", "32"] },
-  // ParametricEqProcessor.h order.
-  // ParametricEqNode passes short names, covering all bands.
-  parametricEq: {
-    Type: ["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch"],
-    Slope: ["12 dB/oct", "24 dB/oct", "48 dB/oct"],
-  },
-  // NoiseModulator Steps: 1 continuous, 2..24 quantize.
-  noiseModulator: {
-    Steps: ["Off", ...Array.from({ length: 23 }, (_, i) => String(i + 2))],
-    // 1 is Off.
-    Length: ["Off", ...Array.from({ length: 31 }, (_, i) => String(i + 2))],
-    // NoiseModulatorProcessor::Curve and ::Retrig order.
-    // "Lin" keeps the select one column.
-    Curve: ["Ease", "Lin", "Exp"],
-    Retrig: ["Next", "Reset", "Hold"],
-  },
-  lfo: {
-    // LfoProcessor.h Waveform order.
-    Waveform: ["Sine", "Triangle", "Square", "Saw"],
-    // Synced Rate is a LengthField in LfoNode.tsx.
-  },
-  // MidiSwitchMode order.
-  midiSwitch: {
-    Mode: ["Manual", "Sequence", "Random", "Trigger"],
-  },
-  // AudioSwitchMode order.
-  audioSwitch: {
-    Mode: ["Manual", "Sequence", "Random", "Trigger"],
-  },
-  // Same engine as audioSwitch.
-  modSwitch: {
-    Mode: ["Manual", "Sequence", "Random", "Trigger"],
-  },
-  // OscillatorProcessor.h enum orders. Sub Octave 0 is -1.
-  oscillator: {
-    Waveform: ["Sine", "Triangle", "Square", "Saw", "Noise", "Custom"],
-    "B Waveform": ["Sine", "Triangle", "Square", "Saw", "Noise", "Custom"],
-    "Voice Mode": ["Poly", "Mono", "Legato"],
-    "Glide Mode": ["Always", "Legato"],
-    "Detune Curve": ["Linear", "Super"],
-    "Sub Shape": ["Sine", "Square"],
-    "Sub Octave": ["-1 oct", "-2 oct"],
-  },
-    // EnvelopeProcessor.cpp table order.
-  // Documentation only: EnvelopeNode uses NoteLengthMenu.
-  envelope: {
-    "Attack Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "Decay Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "Release Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "Attack Mod": ["Straight", "Dotted", "Triplet"],
-    "Decay Mod": ["Straight", "Dotted", "Triplet"],
-    "Release Mod": ["Straight", "Dotted", "Triplet"],
-  },
-  // CurveLfoProcessor.cpp beatsPerDivision order.
-  curveLfo: {
-    Rate: ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-  },
-  // ScaleFitProcessor.h order. Root 0 is C.
-  // Scale and Snap serve Group mirror knobs.
-  scaleFit: {
-    Root: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
-    Scale: [...SCALE_FIT_SCALE_LABELS],
-    Snap: [...SCALE_FIT_SNAP_LABELS],
-    Degrees: [...SCALE_FIT_DEGREE_LABELS],
-  },
-  // Sequencer Key/Octave render in SequencerNode.tsx.
-  // DelayProcessor.cpp tables, passed through by DelayNode.tsx.
-  delay: {
-    "L Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "R Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "L Mod": ["Straight", "Dotted", "Triplet"],
-    "R Mod": ["Straight", "Dotted", "Triplet"],
-  },
-  // AudioLoop LoopMode/TriggerMode order, listed for completeness.
-  audioLoop: {
-    "Loop Mode": ["Loop", "One-Shot"],
-    "Trigger Mode": ["Global", "Trigger", "Hold"],
-  },
-  // Arpeggiator enums, for generic views like Group.
-  // MathProcessor.h Op order.
-  math: {
-    Op: [...MATH_OP_LABELS],
-  },
-  // GranularProcessor.h enums, via granularShared.ts.
-  granular: {
-    Source: [...GRANULAR_SOURCE_LABELS],
-    Window: [...GRANULAR_WINDOW_LABELS],
-  },
-  arpeggiator: {
-    Mode: [...ARP_MODE_LABELS],
-    Rate: [...ARP_RATE_LABELS],
-    Feel: [...ARP_FEEL_LABELS],
-    Octaves: [...ARP_OCTAVE_LABELS],
-  },
-  // From PitchTrackerProcessor::minNote up.
-  pitchTracker: {
-    "Range Low": [...PITCH_TRACKER_RANGE_LABELS],
-    "Range High": [...PITCH_TRACKER_RANGE_LABELS],
-  },
-};
-
-
-export function steppedOptionLabels(kind: string | undefined, name: string): readonly string[] | undefined {
-  return kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
-}
-
-function steppedOptions(kind: string | undefined, name: string, rangeStart: number, rangeEnd: number): SelectOption[] {
-  const known = steppedOptionLabels(kind, name);
+// Labels come from C++ ParamOptionLabels.cpp.
+// Without them, choices show raw integers.
+function steppedOptions(known: readonly string[] | undefined, rangeStart: number, rangeEnd: number): SelectOption[] {
   const count = Math.round(rangeEnd - rangeStart) + 1;
   return Array.from({ length: count }, (_, i) => {
     const value = rangeStart + i;
@@ -1056,6 +887,7 @@ export function ParamKnob({
   // Key into modulatedValues, undefined when not driven.
   // MIDI mappings and automation drive it without ports.
   const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, kind === "group"));
+  const options = useGraphStore((s) => (stepped ? paramOptions(s.nodes, nodeId, paramId) : undefined));
   const toggleArrangement = () => void graph().setParamInArrangement(nodeId, paramId, !isAutomated);
 
   const modulatedKey =
@@ -1121,8 +953,7 @@ export function ParamKnob({
   );
 
   // One named step reads as a select.
-  const knownLabels = kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
-  if (stepped && rangeEnd - rangeStart === 1 && !knownLabels) {
+  if (stepped && rangeEnd - rangeStart === 1 && !options) {
     const on = shownStep >= 0.5;
     return (
       <RadixContextMenu.Root>
@@ -1157,12 +988,12 @@ export function ParamKnob({
   }
 
   if (stepped) {
-    const options = steppedOptions(kind, name, rangeStart, rangeEnd);
+    const choices = steppedOptions(options, rangeStart, rangeEnd);
     return (
       <RadixContextMenu.Root>
         <RadixContextMenu.Trigger asChild>
-          <ParamCell name={name} span={span ?? selectSpan(options)} corner={groupCorner}>
-            <Select options={options} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
+          <ParamCell name={name} span={span ?? selectSpan(choices)} corner={groupCorner}>
+            <Select options={choices} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
           </ParamCell>
         </RadixContextMenu.Trigger>
         <RadixContextMenu.Portal>

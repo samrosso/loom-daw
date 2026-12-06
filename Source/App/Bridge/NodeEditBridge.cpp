@@ -8,6 +8,17 @@ namespace loom
 
 using namespace bridge;
 
+namespace
+{
+juce::var patchWithNewPort (const ProjectController& controller, NodeId nodeId,
+                            const graphwire::TopologySnapshot& before, const std::vector<PortId>& portsBefore)
+{
+    auto patch = graphwire::nodePatchToVar (controller, nodeId, before);
+    graphwire::addNewPortId (patch, controller, nodeId, portsBefore);
+    return patch;
+}
+} // namespace
+
 void NodeEditBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
     r.add ("setTunnelChannel", this, &NodeEditBridge::handleSetTunnelChannel);
@@ -190,9 +201,10 @@ juce::var NodeEditBridge::handleAddMixerInput (const juce::Array<juce::var>& arg
     // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addMixerInput (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveMixerInput (const juce::Array<juce::var>& args)
@@ -227,9 +239,10 @@ juce::var NodeEditBridge::handleAddAudioLoopTrack (const juce::Array<juce::var>&
     // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addAudioLoopTrack (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveAudioLoopTrack (const juce::Array<juce::var>& args)
@@ -264,9 +277,10 @@ juce::var NodeEditBridge::handleAddMacroKnob (const juce::Array<juce::var>& args
     // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addMacroKnob (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleAddMathInput (const juce::Array<juce::var>& args)
@@ -277,9 +291,10 @@ juce::var NodeEditBridge::handleAddMathInput (const juce::Array<juce::var>& args
     // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addMathInput (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveMathInput (const juce::Array<juce::var>& args)
@@ -302,9 +317,10 @@ juce::var NodeEditBridge::handleAddMidiSplitterOutput (const juce::Array<juce::v
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addMidiSplitterOutput (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveMidiSplitterOutput (const juce::Array<juce::var>& args)
@@ -360,9 +376,10 @@ juce::var NodeEditBridge::handleAddButtonMacroButton (const juce::Array<juce::va
     // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addButtonMacroButton (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveButtonMacroButton (const juce::Array<juce::var>& args)
@@ -598,8 +615,10 @@ juce::var NodeEditBridge::handleSetSequencerSteps (const juce::Array<juce::var>&
         }
     }
 
-    controller.setSequencerSteps (nodeId, notes, lengthBeats);
-    return juce::var (true);
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("ok", true);
+    result->setProperty ("clampedPitches", controller.setSequencerSteps (nodeId, notes, lengthBeats));
+    return juce::var (result);
 }
 
 juce::var NodeEditBridge::handleSetSequencerRate (const juce::Array<juce::var>& args)
@@ -869,9 +888,10 @@ juce::var NodeEditBridge::handleAddMidiSwitchInput (const juce::Array<juce::var>
     // Returns a node patch, avoiding a full refetch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addMidiSwitchInput (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveMidiSwitchInput (const juce::Array<juce::var>& args)
@@ -945,9 +965,10 @@ juce::var NodeEditBridge::handleAddAudioSwitchInput (const juce::Array<juce::var
     // Returns a node patch.
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto before = snapshotGraphTopology();
+    const auto portsBefore = graphwire::portIdsOf (controller, nodeId);
     if (! controller.addAudioSwitchInput (nodeId))
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    return patchWithNewPort (controller, nodeId, before, portsBefore);
 }
 
 juce::var NodeEditBridge::handleRemoveAudioSwitchInput (const juce::Array<juce::var>& args)
