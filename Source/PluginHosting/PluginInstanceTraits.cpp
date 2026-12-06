@@ -29,13 +29,15 @@ void pollPluginInstance (const NodePollContext& ctx)
         return;
 
     const auto& liveParams = processor->getParameters();
+    const bool routed = ctx.graph.hasRouteTarget (ctx.id);
 
     for (const auto& param : ctx.descriptor.params)
     {
         if (! param.exposed)
             continue;
-        if (param.mappedControlPort.has_value() || ctx.graph.isMidiModulationTarget (ctx.id, param.id)
-            || ctx.graph.isAutomationTarget (ctx.id, param.id))
+        if (param.mappedControlPort.has_value()
+            || (routed && (ctx.graph.isMidiModulationTarget (ctx.id, param.id)
+                           || ctx.graph.isAutomationTarget (ctx.id, param.id))))
             continue;
 
         const auto index = static_cast<int> (param.id);

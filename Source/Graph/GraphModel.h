@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -215,6 +216,9 @@ public:
 
     // True if an automation lane drives the param.
     [[nodiscard]] bool isAutomationTarget (NodeId nodeId, uint32_t paramId) const;
+
+    // True if any MIDI or automation route targets the node.
+    [[nodiscard]] bool hasRouteTarget (NodeId nodeId) const;
 
     // Mirrors or removes a member param on its Group.
     // The mirror is never a modulation target.
@@ -546,6 +550,10 @@ private:
     // Arrangement automation: see setAutomationRoutes.
     std::vector<AutomationRouteSpec> automationRoutes;
     std::vector<AutomationRouteSpec> releasedAutomationTargets;
+
+    // Rebuilt by the route setters.
+    std::set<std::pair<NodeId, uint32_t>> midiTargetKeys;
+    std::set<std::pair<NodeId, uint32_t>> automationTargetKeys;
 
     // Modulated param keys -> quality mode.
     // Diffed to call setParamModulated on changes.

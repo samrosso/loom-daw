@@ -502,18 +502,27 @@ void ProjectController::setOverviewNodePositions (const std::vector<NodeMove>& m
     }
 }
 
-std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters() const
+std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters (const std::function<bool (EdgeId)>& wanted) const
 {
     std::vector<EdgeMeterLevel> levels;
     levels.reserve (graphModel.getAllEdges().size());
 
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
     {
+        if (wanted && ! wanted (edgeId))
+            continue;
+
         auto kind = PortKind::Audio;
+        bool touchesOutput = false;
         if (const auto* from = graphModel.getNodeDescriptor (edge.fromNode))
+        {
+            touchesOutput = from->kind == NodeKind::Output;
             for (const auto& port : from->ports)
                 if (port.id == edge.fromPort && port.direction == PortDirection::Out)
                     kind = port.kind;
+        }
+        if (const auto* to = graphModel.getNodeDescriptor (edge.toNode))
+            touchesOutput = touchesOutput || to->kind == NodeKind::Output;
 
         levels.push_back ({ edgeId,
                              graphModel.getEdgeLevel (edgeId),
@@ -528,7 +537,8 @@ std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters
                              graphModel.getEdgeTruePeakLeft (edgeId),
                              graphModel.getEdgeTruePeakRight (edgeId),
                              graphModel.getEdgeClipCount (edgeId),
-                             kind });
+                             kind,
+                             kind == PortKind::Audio && touchesOutput });
     }
 
     return levels;
@@ -554,9 +564,11 @@ ProjectController::AllNodeStateSnapshot ProjectController::pollAllNodeState()
     for (const auto& [id, descriptor] : graphModel.getAllNodes())
     {
         // Modulation live values apply to every kind.
+        const bool routed = graphModel.hasRouteTarget (id);
         for (const auto& param : descriptor.params)
-            if (param.mappedControlPort.has_value() || graphModel.isMidiModulationTarget (id, param.id)
-                || graphModel.isAutomationTarget (id, param.id))
+            if (param.mappedControlPort.has_value()
+                || (routed && (graphModel.isMidiModulationTarget (id, param.id)
+                               || graphModel.isAutomationTarget (id, param.id))))
                 if (const auto live = graphModel.getModulationRouter().tryGetLiveValue (id, param.id))
                     snapshot.modulatedValueChanges.push_back ({ id, param.id, *live });
 

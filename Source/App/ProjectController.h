@@ -555,8 +555,10 @@ public:
 
     // Level meters, "meter-update". No diffing needed.
     // Every edge reports, with defaults where not applicable.
+    // `wanted` skips edges before any polling. Empty means all.
+    // readsPeaks: an audio edge a peak meter node displays.
     using EdgeMeterLevel = loom::EdgeMeterLevel;
-    [[nodiscard]] std::vector<EdgeMeterLevel> pollEdgeMeters() const;
+    [[nodiscard]] std::vector<EdgeMeterLevel> pollEdgeMeters (const std::function<bool (EdgeId)>& wanted = {}) const;
 
     using ModulatedValueChange = loom::ModulatedValueChange;
 

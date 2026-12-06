@@ -473,14 +473,15 @@ void GraphModel::collectModulationSources (NodeId nodeId, PortId fromPort,
 void GraphModel::setMidiModulationRoutes (std::vector<MidiModulationRoute> routes)
 {
     midiModulationRoutes = std::move (routes);
+    midiTargetKeys.clear();
+    for (const auto& r : midiModulationRoutes)
+        midiTargetKeys.emplace (r.targetNodeId, r.targetParamId);
     republishModulationRoutes();
 }
 
 bool GraphModel::isMidiModulationTarget (NodeId nodeId, uint32_t paramId) const
 {
-    // Linear scan is cheap at this size.
-    return std::any_of (midiModulationRoutes.begin(), midiModulationRoutes.end(),
-        [nodeId, paramId] (const MidiModulationRoute& r) { return r.targetNodeId == nodeId && r.targetParamId == paramId; });
+    return midiTargetKeys.count ({ nodeId, paramId }) != 0;
 }
 
 void GraphModel::setAutomationRoutes (std::vector<AutomationRouteSpec> routes)
@@ -498,13 +499,25 @@ void GraphModel::setAutomationRoutes (std::vector<AutomationRouteSpec> routes)
     }
 
     automationRoutes = std::move (routes);
+    automationTargetKeys.clear();
+    for (const auto& r : automationRoutes)
+        automationTargetKeys.emplace (r.targetNodeId, r.targetParamId);
     republishModulationRoutes();
 }
 
 bool GraphModel::isAutomationTarget (NodeId nodeId, uint32_t paramId) const
 {
-    return std::any_of (automationRoutes.begin(), automationRoutes.end(),
-        [nodeId, paramId] (const AutomationRouteSpec& r) { return r.targetNodeId == nodeId && r.targetParamId == paramId; });
+    return automationTargetKeys.count ({ nodeId, paramId }) != 0;
+}
+
+bool GraphModel::hasRouteTarget (NodeId nodeId) const
+{
+    const auto hasNode = [nodeId] (const std::set<std::pair<NodeId, uint32_t>>& keys)
+    {
+        const auto it = keys.lower_bound ({ nodeId, 0 });
+        return it != keys.end() && it->first == nodeId;
+    };
+    return hasNode (midiTargetKeys) || hasNode (automationTargetKeys);
 }
 
 void GraphModel::republishModulationRoutes()

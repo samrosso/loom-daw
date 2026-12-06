@@ -996,30 +996,22 @@ export const EMPTY_ARRANGEMENT: Arrangement = {
   nextId: 1,
 };
 
-// ~30Hz "meter-update", one entry per wired edge.
-// Edges without a live tap report 0.
-// rmsLeft/Right: audio only.
-// note: MIDI only, omitted until a note fires.
-// controlValue: live modulation contribution, not the depth.
+// ~30Hz "meter-update". Lists only edges whose row changed.
+// A `full` tick lists every live edge. The store replaces.
+// A group is absent when it has no rows.
+// Groups are parallel arrays. Index i is edge ids[i].
 // dominantTone: 0 near 60 Hz, 1 near 12 kHz.
 // Hand-synced with pushMeterUpdateEvent.
 export interface MeterUpdateEvent {
-  // Parallel arrays. Index i is edge ids[i].
-  ids: number[];
-  level: number[];
-  rms: number[];
-  rmsL: number[];
-  rmsR: number[];
-  ctl: number[];
-  tone: number[];
-  // true peaks are 0 unless the tap measures them.
-  peakL: number[];
-  peakR: number[];
-  tpL: number[];
-  tpR: number[];
-  clip: number[];
-  // -1 means no note yet. The store drops those.
-  note: number[];
+  full: boolean;
+  // Audio edges.
+  a?: { ids: number[]; level: number[]; rms: number[]; rmsL: number[]; rmsR: number[]; tone: number[] };
+  // MIDI edges. note -1 means none yet, the store drops it.
+  m?: { ids: number[]; level: number[]; note: number[] };
+  // Control edges: live modulation contribution, not the depth.
+  c?: { ids: number[]; v: number[] };
+  // Audio edges into an Output node only.
+  p?: { ids: number[]; peakL: number[]; peakR: number[]; tpL: number[]; tpR: number[]; clip: number[] };
 }
 
 // Pulled on demand. Peaks are in [-1, 1] per bucket.

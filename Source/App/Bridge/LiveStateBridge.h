@@ -2,7 +2,9 @@
 
 #include "BridgeModule.h"
 
+#include <array>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace loom
@@ -52,7 +54,27 @@ private:
     }
 
     // The "meter-update" push for wire level visualizers.
-    void pushMeterUpdateEvent();
+    // Sends only changed rows.
+    // A full tick resends all and the page replaces.
+    void pushMeterUpdateEvent (bool resyncTick);
+
+    // Last sent row. raw skips the quantiser.
+    template <size_t N>
+    struct SentRow
+    {
+        std::array<double, N> raw {};
+        std::array<double, N> q {};
+        bool seen = false;
+    };
+    struct SentEdge
+    {
+        SentRow<5> audio;
+        SentRow<5> peak;
+        SentRow<2> midi;
+        SentRow<1> control;
+    };
+    std::unordered_map<EdgeId, SentEdge> sentMeters;
+    bool forceFullMeters = true;
 
     // Live values of modulated knobs.
     void pushModulationUpdateEvent (const std::vector<ProjectController::ModulatedValueChange>& changes);
