@@ -150,11 +150,23 @@ interface LaneInfo {
   // Automation lanes: the knob it drives, and its value readout.
   paramId: number;
   paramName: string;
+  // Stepped params: step count, see AutomationClipCurve.
+  steps?: number;
   knobFraction: number;
   formatFraction: (fraction: number) => string;
 }
 
 // Typed once for inline CSS custom properties.
+// Mixer strip params take their input's name: input N is port 2N-1.
+const MIXER_STRIP_PARAM = /^(Level|Mute|Rec) (\d+)$/;
+
+function laneParamName(node: LoomNode | undefined, paramName: string): string {
+  const m = node?.data.kind === "mixer" ? MIXER_STRIP_PARAM.exec(paramName) : null;
+  if (!m) return paramName;
+  const port = node?.data.ports.find((p) => p.id === 2 * Number(m[2]) - 1);
+  return port && port.name !== `Audio In ${m[2]}` ? `${port.name} ${m[1]}` : paramName;
+}
+
 function cssVars(vars: Record<string, string>): React.CSSProperties {
   return vars as unknown as React.CSSProperties;
 }
@@ -391,9 +403,13 @@ export function ArrangementTimeline({
           inputs: automation || audioLoop || pianoRoll ? [] : inputs,
           modeName: MODE_NAMES[Math.round(modeParam?.value ?? 0)] ?? "Manual",
           paramId: lane.paramId,
-          paramName: param?.name ?? `Param ${lane.paramId}`,
+          paramName: param ? laneParamName(node, param.name) : `Param ${lane.paramId}`,
+          steps: param?.stepped ? Math.round(hi - lo) : undefined,
           knobFraction: param ? valueToFraction(param.value, lo, hi, log) : 0.5,
-          formatFraction: (f: number) => formatParamValue(format, fractionToValue(f, lo, hi, log), lo),
+          formatFraction: (f: number) => {
+            const v = fractionToValue(f, lo, hi, log);
+            return formatParamValue(format, param?.stepped ? Math.round(v) : v, lo);
+          },
         };
       }),
     [a.lanes, byId, edges]
@@ -1668,6 +1684,7 @@ export function ArrangementTimeline({
                           paintGridBeats={step / 4}
                           paintActive={paint}
                           formatValue={info.formatFraction}
+                          steps={info.steps}
                           onPreview={(points) => setDraft(setClipPoints(stored, ref, points))}
                           onCommit={(points) => commit(setClipPoints(stored, ref, points))}
                           onCancel={() => setDraft(null)}

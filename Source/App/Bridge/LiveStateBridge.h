@@ -24,6 +24,9 @@ private:
     // null or anything else means send everything.
     juce::var handleSetLiveVisibility (const juce::Array<juce::var>& args);
 
+    // Every edge's meter now, ignoring visibility. For the Control API.
+    juce::var handleGetEdgeLevels();
+
     // Empty means unknown, so everything is sent.
     // Filters only the bulky per-edge and per-node pushes.
     // Others stay: a hidden source can drive a visible knob.

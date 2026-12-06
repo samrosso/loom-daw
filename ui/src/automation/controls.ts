@@ -3,6 +3,8 @@
 // DOM ids are scope/kind:label, with #n for duplicates.
 
 import { useGraphStore } from "@/store";
+import { liveStore } from "@/live/liveStore";
+import { steppedOptionLabels } from "@/nodes/DeviceNode";
 
 export type ControlKind =
   | "param"
@@ -22,9 +24,12 @@ export interface ControlInfo {
   label: string;
   scope: string;
   value?: unknown;
+  // Modulated or automated value, when it differs from value.
+  liveValue?: number;
   min?: number;
   max?: number;
   stepped?: boolean;
+  options?: { value: number; label: string }[];
   disabled?: boolean;
   // Scrolled away or outside the window. Acting scrolls it in.
   offscreen?: boolean;
@@ -214,15 +219,19 @@ export function paramControls(): ControlInfo[] {
   for (const n of useGraphStore.getState().nodes) {
     const nodeName = n.data.name ?? n.data.pluginName ?? n.data.kind;
     for (const p of n.data.params) {
+      const live = liveStore.get("modulatedValues", `${n.data.id}:${p.id}`);
+      const labels = p.stepped ? steppedOptionLabels(n.data.kind, p.name) : undefined;
       out.push({
         id: `node:${n.data.id}/param:${p.id}`,
         kind: "param",
         label: `${nodeName} / ${p.name}`,
         scope: `node:${n.data.id}`,
         value: p.value,
+        ...(live !== undefined && live !== p.value ? { liveValue: live } : {}),
         min: p.rangeStart,
         max: p.rangeEnd,
         stepped: p.stepped,
+        ...(labels ? { options: labels.map((label, i) => ({ value: p.rangeStart + i, label })) } : {}),
       });
     }
   }

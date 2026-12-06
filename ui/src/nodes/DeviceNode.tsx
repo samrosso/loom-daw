@@ -23,7 +23,7 @@ import { useIsOverview } from "@/OverviewContext";
 import { formatParamValue, paramEditScale, paramFormatFor, type ParamFormat } from "@/lib/paramFormat";
 import { formatPercent } from "@/lib/format";
 import { liveStore } from "@/live/liveStore";
-import { useLiveEffect } from "@/live/useLive";
+import { useLiveEffect, useLiveValue } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn } from "@/live/overlay/slotStyle";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
@@ -223,8 +223,12 @@ const STEPPED_OPTION_LABELS: Record<string, Record<string, string[]>> = {
 };
 
 
+export function steppedOptionLabels(kind: string | undefined, name: string): readonly string[] | undefined {
+  return kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
+}
+
 function steppedOptions(kind: string | undefined, name: string, rangeStart: number, rangeEnd: number): SelectOption[] {
-  const known = kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
+  const known = steppedOptionLabels(kind, name);
   const count = Math.round(rangeEnd - rangeStart) + 1;
   return Array.from({ length: count }, (_, i) => {
     const value = rangeStart + i;
@@ -289,6 +293,7 @@ export function ParamCell({
   className,
   corner,
   children,
+  ...rest
 }: {
   name: string;
   span?: CellSpan;
@@ -297,9 +302,13 @@ export function ParamCell({
   className?: string;
   corner?: React.ReactNode;
   children: React.ReactNode;
-}) {
+  ref?: React.Ref<HTMLDivElement>;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "className" | "children">) {
   return (
-    <div className={`device-node__param device-node__param--control${spanClass(span)}${className ? ` ${className}` : ""}`}>
+    <div
+      {...rest}
+      className={`device-node__param device-node__param--control${spanClass(span)}${className ? ` ${className}` : ""}`}
+    >
       <span className="device-node__param-name" title={name}>
         {cellLabel(name)}
       </span>
@@ -1103,11 +1112,18 @@ export function ParamKnob({
     setParamValueLive(nodeId, paramId, v);
     await setParamValue(nodeId, paramId, v);
   };
+  const liveStep = useLiveValue("modulatedValues", stepped && isAutomated ? `${nodeId}:${paramId}` : undefined);
+  const shownStep = liveStep ?? localValue;
+  const arrangementItem = (
+    <RadixContextMenu.Item onSelect={toggleArrangement} className="device-node__context-menu-item popup-surface__item">
+      {isAutomated ? "Remove from Arrangement" : "Add to Arrangement"}
+    </RadixContextMenu.Item>
+  );
 
   // One named step reads as a select.
   const knownLabels = kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
   if (stepped && rangeEnd - rangeStart === 1 && !knownLabels) {
-    const on = localValue >= 0.5;
+    const on = shownStep >= 0.5;
     return (
       <RadixContextMenu.Root>
         <RadixContextMenu.Trigger asChild>
@@ -1133,6 +1149,7 @@ export function ParamKnob({
             >
               {isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}
             </RadixContextMenu.Item>
+            {arrangementItem}
           </RadixContextMenu.Content>
         </RadixContextMenu.Portal>
       </RadixContextMenu.Root>
@@ -1142,9 +1159,18 @@ export function ParamKnob({
   if (stepped) {
     const options = steppedOptions(kind, name, rangeStart, rangeEnd);
     return (
-      <ParamCell name={name} span={span ?? selectSpan(options)} corner={groupCorner}>
-        <Select options={options} value={Math.round(localValue)} onChange={commitStep} disabled={disabled} />
-      </ParamCell>
+      <RadixContextMenu.Root>
+        <RadixContextMenu.Trigger asChild>
+          <ParamCell name={name} span={span ?? selectSpan(options)} corner={groupCorner}>
+            <Select options={options} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
+          </ParamCell>
+        </RadixContextMenu.Trigger>
+        <RadixContextMenu.Portal>
+          <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
+            {arrangementItem}
+          </RadixContextMenu.Content>
+        </RadixContextMenu.Portal>
+      </RadixContextMenu.Root>
     );
   }
 

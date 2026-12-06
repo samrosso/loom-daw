@@ -72,10 +72,26 @@ finally {
     }
 }
 
+# A stale file from an earlier run must not count.
+$discovery = Join-Path $env:APPDATA 'Loom\control-api.json'
+$apiReady = $false
+$deadline = (Get-Date).AddSeconds(30)
+while (-not $apiReady -and (Get-Date) -lt $deadline -and -not $proc.HasExited) {
+    Start-Sleep -Milliseconds 300
+    if (-not (Test-Path $discovery) -or (Get-Item $discovery).LastWriteTime -lt $proc.StartTime) { continue }
+    try {
+        $info = Get-Content $discovery -Raw | ConvertFrom-Json
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        $tcp.Connect('127.0.0.1', [int]$info.port); $tcp.Close()
+        $apiReady = $true
+    } catch { }
+}
+if (-not $apiReady) { Write-Warning "Control API not answering after 30s. See $($run.Log)" }
+
 Write-Host 'Loom dev session launched' -ForegroundColor Green
 Write-Host "    loom pid  $($proc.Id)"
 if ($vite) { Write-Host "    vite pid  $($vite.Id)" }
 Write-Host "    ui        $devUrl (hot reload)"
-Write-Host "    api       $(Join-Path $env:APPDATA 'Loom\control-api.json')"
+Write-Host "    api       $discovery"
 if ($port) { Write-Host "    cdp port  $port" }
 Write-Host "    log       $($run.Log)"

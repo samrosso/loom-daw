@@ -50,11 +50,15 @@ private:
     void invoke (const juce::String& name, const juce::var& args, NativeCompletion done);
     void runTransactionStep (std::shared_ptr<Transaction> tx);
     void noteChange (const juce::String& name);
+    // Emits external-change now instead of at the next tick.
+    void flushExternalChanges();
 
     void forwardToPage (int connectionId, const juce::var& id, const juce::String& method, const juce::var& params);
     juce::var handleAutomationReply (const juce::Array<juce::var>& args);
     juce::var handleAutomationEvent (const juce::Array<juce::var>& args);
     void expirePageRequests();
+    // Runs `then` once the page has refetched state and painted.
+    void settlePage (int connectionId, std::function<void()> then);
 
     void screenshot (int connectionId, const juce::var& id, const juce::var& params);
 
@@ -78,6 +82,8 @@ private:
         int connectionId;
         juce::var id;
         double deadlineMs;
+        // Internal requests run this instead of replying.
+        std::function<void()> onDone;
     };
     std::map<int, PageRequest> pageRequests;
     int nextPageRequestId = 1;

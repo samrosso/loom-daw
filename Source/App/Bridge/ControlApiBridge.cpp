@@ -16,15 +16,15 @@ constexpr double pageRequestTimeoutMs = 10000.0;
 
 // Groups: native dialogs, file paths, page plumbing.
 // The page confirms before the project-replacing ones. The API cannot.
+// Sample loads, saveProjectToPath and exportSongToPath stay open on purpose.
 const char* const blockedCommands[] = {
     "newProject", "openExample", "openRecentProject",
     "saveProject", "loadProject", "browsePluginFolder", "browseFileFolder", "loadSample",
     "chooseDrumPadSample", "importPianoRollMidi", "exportPianoRollMidi", "exportRecorderTake",
     "exportMidiRecorderTake", "exportResamplerSection", "exportSong",
 
-    "loadSampleAtPath", "loadDrumPadSample", "loadDrumPadSamples", "addPianoRollFromMidi",
-    "importProjectNodes", "listFileFolder", "listProjectContents", "previewSample",
-    "getSampleWaveformWindow", "stageDroppedMidi", "renamePreset", "deletePreset",
+    "addPianoRollFromMidi", "importProjectNodes", "listFileFolder", "listProjectContents",
+    "stageDroppedMidi", "renamePreset", "deletePreset",
     "deleteCurvePreset", "addNodeFromPreset", "addGroupFromPreset", "setPluginFolders",
     "setFileFolders",
 
@@ -37,7 +37,7 @@ const char* const readOnlyPrefixes[] = { "get", "list", "search", "is", "dump", 
 
 const char* const apiMethods[] = {
     "describe", "call", "transaction", "subscribe", "unsubscribe", "screenshot",
-    "ui.list", "ui.get", "ui.set", "ui.invoke", "ui.state", "ui.inspect",
+    "ui.list", "ui.get", "ui.set", "ui.invoke", "ui.state", "ui.settle", "ui.inspect",
     "ui.css", "ui.token", "ui.tokens", "ui.proposal.set", "ui.proposal.get", "ui.proposal.clear", "ui.reload",
 };
 
@@ -59,6 +59,41 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> props
     return juce::var (obj);
 }
 
+// Value conventions describe() cannot infer from signatures.
+const char* const describeNotes[] = {
+    "Pass brief: true to call or transaction to keep only top-level scalars of each result.",
+    "Stepped param option labels are in ui.get or ui.list, under options.",
+    "ui.get liveValue is the modulated or automated value, when it differs from value.",
+    "Control edge depth: delta = amount * source * (rangeEnd - rangeStart) / 2. Envelopes are 0..1.",
+    "Automation point values are 0..1 knob sweep fractions. Log params use normalized log scale.",
+    "Mixer Level fraction = (dB + 60) / 63.",
+    "Note velocity is 0..1. Sequencer note pitch is a semitone offset from C3.",
+    "Synced length index n is [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64][n] beats.",
+    "The arrangement plays only with Live off: setArrangementLive(false).",
+    "getEdgeLevels reads every edge meter. Levels are linear, 1 = 0 dBFS.",
+    "Screenshots wait for the page to refresh and paint first.",
+};
+
+juce::var briefOf (const juce::var& value)
+{
+    if (auto* array = value.getArray())
+    {
+        juce::Array<juce::var> out;
+        for (const auto& v : *array)
+            out.add (briefOf (v));
+        return out;
+    }
+    auto* source = value.getDynamicObject();
+    if (source == nullptr)
+        return value;
+
+    auto* obj = new juce::DynamicObject();
+    for (const auto& prop : source->getProperties())
+        if (! prop.value.isArray() && ! prop.value.isObject())
+            obj->setProperty (prop.name, prop.value);
+    return juce::var (obj);
+}
+
 juce::Array<juce::var> argsFrom (const juce::var& args)
 {
     if (auto* array = args.getArray())
@@ -73,6 +108,7 @@ struct ControlApiBridge::Transaction
 {
     int connectionId = 0;
     juce::var id;
+    bool brief = false;
     juce::Array<juce::var> calls;
     juce::Array<juce::var> results;
     int next = 0;
@@ -209,17 +245,21 @@ juce::var ControlApiBridge::stateToVar() const
 
 void ControlApiBridge::tick (BridgeTick&)
 {
-    if (! changedSinceTick.isEmpty())
-    {
-        juce::Array<juce::var> names;
-        for (const auto& n : changedSinceTick)
-            names.add (n);
-        changedSinceTick.clearQuick();
-        emitEvent ("external-change", object ({ { "commands", names } }));
-    }
-
+    flushExternalChanges();
     pushEvent ("control-api-state", stateToVar());
     expirePageRequests();
+}
+
+void ControlApiBridge::flushExternalChanges()
+{
+    if (changedSinceTick.isEmpty())
+        return;
+
+    juce::Array<juce::var> names;
+    for (const auto& n : changedSinceTick)
+        names.add (n);
+    changedSinceTick.clearQuick();
+    emitEvent ("external-change", object ({ { "commands", names } }));
 }
 
 void ControlApiBridge::reply (int connectionId, const juce::var& id, const juce::var& result)
@@ -234,17 +274,20 @@ void ControlApiBridge::replyError (int connectionId, const juce::var& id, const 
 
 juce::var ControlApiBridge::describe() const
 {
-    juce::Array<juce::var> allowed, blocked, methods;
+    juce::Array<juce::var> allowed, blocked, methods, notes;
     for (const auto& [name, handler] : ctx.commands)
         (refusalFor (name).isEmpty() ? allowed : blocked).add (name);
     for (auto* m : apiMethods)
         methods.add (m);
+    for (auto* n : describeNotes)
+        notes.add (n);
 
     return object ({
         { "api", 1 },
         { "methods", methods },
         { "commands", allowed },
         { "blocked", blocked },
+        { "notes", notes },
     });
 }
 
@@ -303,9 +346,10 @@ void ControlApiBridge::handleMessage (int connectionId, const juce::String& text
             replyError (connectionId, id, refusal);
             return;
         }
-        invoke (name, params.getProperty ("args", {}), [this, connectionId, id] (juce::var result)
+        const bool brief = static_cast<bool> (params.getProperty ("brief", false));
+        invoke (name, params.getProperty ("args", {}), [this, connectionId, id, brief] (juce::var result)
         {
-            reply (connectionId, id, result);
+            reply (connectionId, id, brief ? briefOf (result) : result);
         });
     }
     else if (method == "transaction")
@@ -313,6 +357,7 @@ void ControlApiBridge::handleMessage (int connectionId, const juce::String& text
         auto tx = std::make_shared<Transaction>();
         tx->connectionId = connectionId;
         tx->id = id;
+        tx->brief = static_cast<bool> (params.getProperty ("brief", false));
         tx->calls = argsFrom (params.getProperty ("calls", {}));
         for (const auto& call : tx->calls)
         {
@@ -346,12 +391,9 @@ void ControlApiBridge::handleMessage (int connectionId, const juce::String& text
     }
     else if (method == "screenshot")
     {
-        // A ui.* change just before needs a frame to paint.
-        juce::Timer::callAfterDelay (150, [this, weak = std::weak_ptr<bool> (alive), connectionId, id, params]
-        {
-            if (weak.lock() != nullptr)
-                screenshot (connectionId, id, params);
-        });
+        // The page refetches and paints, so a change just made shows.
+        flushExternalChanges();
+        settlePage (connectionId, [this, connectionId, id, params] { screenshot (connectionId, id, params); });
     }
     else if (method.startsWith ("ui."))
     {
@@ -375,7 +417,7 @@ void ControlApiBridge::runTransactionStep (std::shared_ptr<Transaction> tx)
     const auto& call = tx->calls.getReference (tx->next++);
     invoke (call.getProperty ("name", {}).toString(), call.getProperty ("args", {}), [this, tx] (juce::var result)
     {
-        tx->results.add (result);
+        tx->results.add (tx->brief ? briefOf (result) : result);
         runTransactionStep (tx);
     });
 }
@@ -403,6 +445,28 @@ void ControlApiBridge::forwardToPage (int connectionId, const juce::var& id, con
                                      + juce::JSON::toString (request, true) + ")");
 }
 
+void ControlApiBridge::settlePage (int connectionId, std::function<void()> then)
+{
+    if (ctx.browser == nullptr)
+    {
+        then();
+        return;
+    }
+
+    // Composition lags the page's frame a little.
+    auto afterPaint = [weak = std::weak_ptr<bool> (alive), then = std::move (then)]
+    {
+        juce::Timer::callAfterDelay (50, [weak, then] { if (weak.lock() != nullptr) then(); });
+    };
+
+    const int requestId = nextPageRequestId++;
+    pageRequests[requestId] = { connectionId, {}, juce::Time::getMillisecondCounterHiRes() + pageRequestTimeoutMs,
+                                std::move (afterPaint) };
+    const auto request = object ({ { "requestId", requestId }, { "method", "ui.settle" }, { "params", juce::var() } });
+    ctx.browser->evaluateJavascript ("window.__loomAutomation && window.__loomAutomation.receive("
+                                     + juce::JSON::toString (request, true) + ")");
+}
+
 juce::var ControlApiBridge::handleAutomationReply (const juce::Array<juce::var>& args)
 {
     if (! hasArgs (args, 2))
@@ -414,6 +478,12 @@ juce::var ControlApiBridge::handleAutomationReply (const juce::Array<juce::var>&
 
     const auto request = it->second;
     pageRequests.erase (it);
+
+    if (request.onDone)
+    {
+        request.onDone();
+        return true;
+    }
 
     const auto& response = args[1];
     if (static_cast<bool> (response.getProperty ("ok", false)))
@@ -436,7 +506,14 @@ void ControlApiBridge::expirePageRequests()
     const auto now = juce::Time::getMillisecondCounterHiRes();
     for (auto it = pageRequests.begin(); it != pageRequests.end();)
     {
-        if (it->second.deadlineMs < now)
+        if (it->second.deadlineMs < now && it->second.onDone)
+        {
+            // The page never answered. Capture anyway.
+            auto done = std::move (it->second.onDone);
+            it = pageRequests.erase (it);
+            done();
+        }
+        else if (it->second.deadlineMs < now)
         {
             replyError (it->second.connectionId, it->second.id, "The UI did not answer. Is ui/dist current?");
             it = pageRequests.erase (it);

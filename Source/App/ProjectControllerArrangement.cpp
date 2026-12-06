@@ -180,7 +180,7 @@ ArrangementTargets ProjectController::collectArrangementTargets() const
         // Group mirrors aren't real params; automate the source.
         if (desc.kind != NodeKind::Group)
             for (const auto& param : desc.params)
-                if (! param.stepped && ! param.groupExposedFromNode.has_value())
+                if (! param.groupExposedFromNode.has_value())
                     targets.automatable.insert ({ id, param.id });
 
         if (desc.kind == NodeKind::AudioLoop)
@@ -402,7 +402,7 @@ bool ProjectController::setParamInArrangement (NodeId nodeId, uint32_t paramId, 
             param = &p;
             break;
         }
-    if (param == nullptr || param->stepped)
+    if (param == nullptr)
         return false;
 
     const bool present = findArrangementAutomationLane (arrangement, id, pid) != nullptr;
@@ -809,7 +809,7 @@ bool ProjectController::isAutomatableParam (NodeId nodeId, uint32_t paramId) con
         return false;
     for (const auto& p : desc->params)
         if (p.id == paramId)
-            return ! p.stepped && ! p.groupExposedFromNode.has_value();
+            return ! p.groupExposedFromNode.has_value();
     return false;
 }
 

@@ -554,6 +554,21 @@ export const setLiveVisibility = native<[visibility: { nodes: number[]; edges: n
   "setLiveVisibility"
 );
 
+export interface EdgeLevel {
+  edgeId: number;
+  level: number;   // linear, 1 = 0 dBFS
+  rms: number;
+  peakL: number;
+  peakR: number;
+  truePeakL: number;
+  truePeakR: number;
+  control: number;   // Control edges: the carried value
+  clips: number;
+}
+
+/** Every edge's meter now, ignoring canvas visibility. For the Control API. */
+export const getEdgeLevels = native<[], EdgeLevel[]>("getEdgeLevels");
+
 // --- Audio output/driver settings ---
 
 /** Driver types, plus the current type's devices, rates and buffers. */
@@ -753,6 +768,9 @@ export const restartPlugin = native<[nodeId: number], NodePatch | false>("restar
  * `saveAs` always asks. False on cancel or failure.
  */
 export const saveProject = native<[saveAs?: boolean], boolean>("saveProject");
+
+/** Saves to an absolute path, no dialog. Adds .loomproj. For the Control API. */
+export const saveProjectToPath = native<[path: string], boolean>("saveProjectToPath");
 
 /**
  * Shows a chooser, then asks first if dirty.
@@ -1030,6 +1048,9 @@ export interface SongExportResult {
  * Transport calls are refused meanwhile.
  */
 export const exportSong = native<[options: SongExportOptions], SongExportResult>("exportSong");
+
+/** exportSong to an absolute path, no dialog. Overwrites. For the Control API. */
+export const exportSongToPath = native<[options: SongExportOptions, path: string], SongExportResult>("exportSongToPath");
 
 /** Stops a running export. The pending exportSong call then resolves with cancelled true. */
 export const cancelSongExport = native<[], boolean>("cancelSongExport");

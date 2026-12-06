@@ -10,15 +10,17 @@
  * The edge tap sits upstream of that gain.
  */
 import { memo, useEffect, useRef, useState } from "react";
+import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { isParamAutomated } from "@/store/selectors";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, dbToPct, edgeChannelSource } from "@/nodes/meterShared";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { useIsOverview } from "@/OverviewContext";
-import { useLiveSelector } from "@/live/useLive";
+import { useLiveSelector, useLiveValue } from "@/live/useLive";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 // Source/Nodes/MixerProcessor.h's MixerProcessor::muteParamBase.
@@ -54,6 +56,7 @@ function MixerChannelMeter({
   gainDb,
   muted,
   markerDb,
+  liveKeys,
 }: {
   edgeId: number | undefined;
   disabledTitle: string;
@@ -62,8 +65,13 @@ function MixerChannelMeter({
   gainDb?: number;
   muted?: boolean;
   markerDb?: number;
+  // modulatedValues keys, so automation moves the meter too.
+  liveKeys?: { level: string; mute: string };
 }) {
-  const gain = muted ? 0 : gainDb === undefined ? 1 : Math.pow(10, gainDb / 20);
+  const liveDb = useLiveValue("modulatedValues", liveKeys?.level, gainDb);
+  const liveMute = useLiveValue("modulatedValues", liveKeys?.mute);
+  const isMuted = liveMute === undefined ? muted : liveMute >= 0.5;
+  const gain = isMuted ? 0 : liveDb === undefined ? 1 : Math.pow(10, liveDb / 20);
 
   return (
     <ChannelDbMeter
@@ -140,35 +148,51 @@ function MixerMuteButton({ nodeId, muteParam }: { nodeId: number; muteParam: Par
   const setParamValue = useGraphStore((s) => s.setParamValue);
   const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const setMuteAtNextBar = useGraphStore((s) => s.setMuteAtNextBar);
+  const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, muteParam.id, false));
   const bit = 1 << (muteParam.id - MUTE_PARAM_BASE - 1);
   const waiting = useLiveSelector("mixerRecordStates", nodeId, (s) => ((s?.muteWaitingMask ?? 0) & bit) !== 0);
-  const muted = muteParam.value >= 0.5;
+  const liveMute = useLiveValue("modulatedValues", isAutomated ? `${nodeId}:${muteParam.id}` : undefined);
+  const muted = (liveMute ?? muteParam.value) >= 0.5;
 
   return (
-    <button
-      type="button"
-      title={
-        waiting
-          ? muted
-            ? "Mutes on the next bar - click to cancel"
-            : "Unmutes on the next bar - click to cancel"
-          : muted
-            ? "Unmute (Ctrl+click: on the next bar)"
-            : "Mute (Ctrl+click: on the next bar)"
-      }
-      onClick={(e) => {
-        const v = muted ? 0 : 1;
-        if (!waiting && (e.ctrlKey || e.metaKey)) {
-          void setMuteAtNextBar(nodeId, muteParam.id, v === 1);
-          return;
-        }
-        setParamValueLive(nodeId, muteParam.id, v);
-        void setParamValue(nodeId, muteParam.id, v);
-      }}
-      className={waiting ? chipButtonClass("neutral", "mute-waiting") : chipButtonClass(muted ? "danger" : "neutral")}
-    >
-      M
-    </button>
+    <RadixContextMenu.Root>
+      <RadixContextMenu.Trigger asChild>
+        <button
+          type="button"
+          title={
+            waiting
+              ? muted
+                ? "Mutes on the next bar - click to cancel"
+                : "Unmutes on the next bar - click to cancel"
+              : muted
+                ? "Unmute (Ctrl+click: on the next bar)"
+                : "Mute (Ctrl+click: on the next bar)"
+          }
+          onClick={(e) => {
+            const v = muted ? 0 : 1;
+            if (!waiting && (e.ctrlKey || e.metaKey)) {
+              void setMuteAtNextBar(nodeId, muteParam.id, v === 1);
+              return;
+            }
+            setParamValueLive(nodeId, muteParam.id, v);
+            void setParamValue(nodeId, muteParam.id, v);
+          }}
+          className={waiting ? chipButtonClass("neutral", "mute-waiting") : chipButtonClass(muted ? "danger" : "neutral")}
+        >
+          M
+        </button>
+      </RadixContextMenu.Trigger>
+      <RadixContextMenu.Portal>
+        <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
+          <RadixContextMenu.Item
+            onSelect={() => void useGraphStore.getState().setParamInArrangement(nodeId, muteParam.id, !isAutomated)}
+            className="device-node__context-menu-item popup-surface__item"
+          >
+            {isAutomated ? "Remove Mute from Arrangement" : "Add Mute to Arrangement"}
+          </RadixContextMenu.Item>
+        </RadixContextMenu.Content>
+      </RadixContextMenu.Portal>
+    </RadixContextMenu.Root>
   );
 }
 
@@ -430,6 +454,7 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                     gainDb={levelParam?.value}
                     muted={muteParam !== undefined && muteParam.value >= 0.5}
                     markerDb={levelParam?.value}
+                    liveKeys={{ level: `${nodeId}:${pairIndex}`, mute: `${nodeId}:${MUTE_PARAM_BASE + pairIndex}` }}
                   />
                 }
               />

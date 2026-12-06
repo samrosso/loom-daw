@@ -334,6 +334,38 @@ private:
             expectWithinAbsoluteError (live(), range.getStart(), 1.0e-4f, "lane removed: back on the knob value");
         }
 
+        beginTest ("Router: a stepped param's lane snaps to whole steps");
+        {
+            ProjectController controller;
+            const auto mixer = controller.addNode (NodeKind::Mixer, { 0.0f, 0.0f });
+            const auto* mute = findParamNamed (controller.getGraphModel().getNodeDescriptor (mixer), "Mute 1");
+            expect (mute != nullptr && mute->stepped);
+            if (mute == nullptr)
+                return;
+            const auto muteId = mute->id;
+            expect (controller.setParamInArrangement (mixer, muteId, true), "a stepped param can join the arrangement");
+
+            // Beat 1 sits at 0.4, beat 3 at 0.6.
+            expect (controller.setArrangement (song (4.0, { automationLane (mixer, muteId, { curveClip (1, 0.0, 4.0,
+                                                    { { 0.0, 0.3f, 0.0f }, { 4.0, 0.7f, 0.0f } }) }) })));
+
+            auto& router = controller.getModulationRouter();
+            const auto liveAt = [&router, mixer, muteId] (double ppq)
+            {
+                AutomationClock clock;
+                clock.playing = true;
+                clock.ppq = ppq;
+                clock.beatsPerSample = 120.0 / 60.0 / 44100.0;
+                clock.numSamples = 64;
+                router.deliverBlock (clock);
+                router.deliverBlock (clock);
+                return router.tryGetLiveValue (mixer, muteId).value_or (-1.0f);
+            };
+
+            expectEquals (liveAt (1.0), 0.0f, "below half a step: off");
+            expectEquals (liveAt (3.0), 1.0f, "above half a step: on");
+        }
+
         beginTest ("Persistence: an automation lane survives save and load");
         {
             const auto file = juce::File::createTempFile (".loomproj");

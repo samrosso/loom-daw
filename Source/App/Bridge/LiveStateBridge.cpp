@@ -151,6 +151,27 @@ void LiveStateBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
     // Reported by the canvas as the view moves.
     r.add ("setLiveVisibility", this, &LiveStateBridge::handleSetLiveVisibility);
+    r.add ("getEdgeLevels", this, &LiveStateBridge::handleGetEdgeLevels);
+}
+
+juce::var LiveStateBridge::handleGetEdgeLevels()
+{
+    juce::Array<juce::var> result;
+    for (const auto& meter : controller.pollEdgeMeters())
+    {
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("edgeId", static_cast<int64_t> (meter.edgeId));
+        obj->setProperty ("level", levelValue (meter.level));
+        obj->setProperty ("rms", levelValue (meter.rms));
+        obj->setProperty ("peakL", levelValue (meter.peakLeft));
+        obj->setProperty ("peakR", levelValue (meter.peakRight));
+        obj->setProperty ("truePeakL", levelValue (meter.truePeakLeft));
+        obj->setProperty ("truePeakR", levelValue (meter.truePeakRight));
+        obj->setProperty ("control", levelValue (meter.controlValue));
+        obj->setProperty ("clips", static_cast<int64_t> (meter.clipCount));
+        result.add (juce::var (obj));
+    }
+    return juce::var (result);
 }
 
 juce::var LiveStateBridge::handleSetLiveVisibility (const juce::Array<juce::var>& args)

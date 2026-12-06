@@ -34,6 +34,12 @@ private:
     // Completes { ok, cancelled, error, path, peakDb, seconds }.
     // Progress arrives on "song-export-progress".
     void handleExportSong (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete);
+    // args = `(options, absolutePath)`. No dialog, for the Control API.
+    // Overwrites an existing file.
+    void handleExportSongToPath (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete);
+    // Fills settings from args[0]. Returns the refusal, else empty.
+    juce::String songExportSettingsFrom (const juce::Array<juce::var>& args, SongExportSettings& settings);
+    static juce::String songExportExtension (const SongExportSettings& settings);
     juce::var handleCancelSongExport();
     void beginSongExport (const SongExportSettings& settings, std::function<void (juce::var)> complete);
     void finishSongExport (const SongExportResult& result, std::function<void (juce::var)> complete);
@@ -65,6 +71,9 @@ private:
     // Load returns false only if no file was taken.
     void handleSaveProject (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete);
     void handleLoadProject (std::function<void (juce::var)> complete);
+    // args = `(absolutePath)`. No dialog, for the Control API.
+    // Adds .loomproj. False if the folder is missing.
+    juce::var handleSaveProjectToPath (const juce::Array<juce::var>& args);
 
     // Synchronous. Always true, to match save and load.
     juce::var handleNewProject();

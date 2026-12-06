@@ -731,7 +731,7 @@ void GraphModel::republishModulationRoutes()
                 break;
             }
 
-        if (targetParam == nullptr || targetParam->stepped)
+        if (targetParam == nullptr)
             return;
 
         auto targetNode = graph.getNodeForId (toGraphNodeId (spec.targetNodeId));
@@ -747,11 +747,13 @@ void GraphModel::republishModulationRoutes()
         route.targetRange = targetParam->range;
         route.logarithmic = targetParam->logarithmic;
         route.attached = spec.attached && spec.curve != nullptr;
+        // Plugins quantize their own discrete params.
+        route.stepped = targetParam->stepped && route.target.nativeTarget != nullptr;
         route.curve = spec.curve != nullptr ? spec.curve : emptyCurve;
 
         // Low quality: 10 ms ramp softens clip edges.
         // A High source on the param still wins.
-        if (route.target.nativeTarget != nullptr && spec.curve != nullptr)
+        if (route.target.nativeTarget != nullptr && spec.curve != nullptr && ! route.stepped)
             recordModulated (spec.targetNodeId, targetParam->id, 1);
 
         markSubBlock (spec.targetNodeId);

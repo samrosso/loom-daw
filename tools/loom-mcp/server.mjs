@@ -30,27 +30,46 @@ function signatures() {
   } catch {
     return signatureCache;
   }
-  const body = "((?:(?!export const)[\\s\\S])*?)";
-  const re = new RegExp(
-    `(\\/\\*\\*((?:(?!\\*\\/)[\\s\\S])*)\\*\\/\\s*)?export const (\\w+) = native<\\s*\\[${body}\\],\\s*${body}>\\(\\s*"(\\w+)",?\\s*\\)`,
-    "g"
-  );
-  for (const m of source.matchAll(re)) {
+  const head = /(\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*)?export const (\w+) = native</g;
+  for (const m of source.matchAll(head)) {
+    const generic = splitGeneric(source, m.index + m[0].length);
+    if (!generic) continue;
+    const name = /^\(\s*"(\w+)"/.exec(source.slice(generic.end + 1))?.[1];
+    if (!name) continue;
     const doc = (m[2] ?? "")
       .split("\n")
       .map((l) => l.replace(/^\s*\*\s?/, "").trim())
       .filter(Boolean)
       .join(" ");
-    const args = m[4].replace(/\s+/g, " ").trim();
-    const returns = m[5].replace(/\s+/g, " ").trim();
-    signatureCache.set(m[6], `${m[6]}(${args}) => ${returns}${doc ? ` // ${doc}` : ""}`);
+    const squash = (t) => t.replace(/\s+/g, " ").trim();
+    const args = squash(generic.args).replace(/^\[|\]$/g, "").trim().replace(/,$/, "");
+    signatureCache.set(name, `${name}(${args}) => ${squash(generic.returns)}${doc ? ` // ${doc}` : ""}`);
   }
   return signatureCache;
+}
+
+// Splits native<Args, Returns> at its top-level comma. Brackets nest; "=>" is no closer.
+function splitGeneric(source, from) {
+  let depth = 0;
+  let comma = -1;
+  for (let i = from; i < source.length; i++) {
+    const c = source[i];
+    if ("[{(<".includes(c)) depth++;
+    else if ("]})".includes(c) || (c === ">" && source[i - 1] !== "=")) {
+      if (depth === 0) {
+        if (c !== ">" || comma < 0) return null;
+        return { args: source.slice(from, comma), returns: source.slice(comma + 1, i), end: i };
+      }
+      depth--;
+    } else if (c === "," && depth === 0 && comma < 0) comma = i;
+  }
+  return null;
 }
 
 const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 
 const anyValue = {};
+const briefSchema = { type: "boolean", description: "Keep only top-level scalars of each result, e.g. a new node's id" };
 const tools = [
   {
     name: "loom_describe",
@@ -67,7 +86,7 @@ const tools = [
         .filter((l) => !q || l.toLowerCase().includes(q));
       return text(
         `${lines.join("\n")}\n\nRefused over the API: ${d.blocked.join(", ")}\n` +
-          `API methods: ${d.methods.join(", ")}`
+          `API methods: ${d.methods.join(", ")}\n\nNotes:\n${(d.notes ?? []).map((n) => `- ${n}`).join("\n")}`
       );
     },
   },
@@ -78,14 +97,14 @@ const tools = [
       "Each mutating call is one undo step and the UI updates live. Example: name setParam, args [nodeId, paramId, value].",
     inputSchema: {
       type: "object",
-      properties: { name: { type: "string" }, args: { type: "array", items: anyValue } },
+      properties: { name: { type: "string" }, args: { type: "array", items: anyValue }, brief: briefSchema },
       required: ["name"],
     },
-    run: async ({ name, args = [] }) => text(await (await client()).call("call", { name, args })),
+    run: async ({ name, args = [], brief = false }) => text(await (await client()).call("call", { name, args, brief })),
   },
   {
     name: "loom_transaction",
-    description: "Runs several engine commands in order as ONE undo step. Returns each result.",
+    description: "Runs several engine commands in order as ONE undo step. Returns each result, brief by default.",
     inputSchema: {
       type: "object",
       properties: {
@@ -97,10 +116,11 @@ const tools = [
             required: ["name"],
           },
         },
+        brief: { ...briefSchema, default: true },
       },
       required: ["calls"],
     },
-    run: async ({ calls }) => text(await (await client()).call("transaction", { calls })),
+    run: async ({ calls, brief = true }) => text(await (await client()).call("transaction", { calls, brief })),
   },
   {
     name: "loom_state",

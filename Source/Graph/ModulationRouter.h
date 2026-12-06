@@ -144,6 +144,9 @@ struct AutomationRoute
     juce::Range<float> targetRange;
     bool logarithmic = false;
 
+    // Native stepped params snap to whole steps, once per block.
+    bool stepped = false;
+
     // False after a live knob move, until Stop/Resume.
     bool attached = true;
 

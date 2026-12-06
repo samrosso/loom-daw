@@ -71,11 +71,13 @@ void ProjectBridge::tick (BridgeTick& tick)
 void ProjectBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
     r.add ("exportSong", this, &ProjectBridge::handleExportSong);
+    r.add ("exportSongToPath", this, &ProjectBridge::handleExportSongToPath);
     r.add ("cancelSongExport", this, &ProjectBridge::handleCancelSongExport);
     r.add ("freezeNode", this, &ProjectBridge::handleFreezeNode);
     r.add ("cancelFreeze", this, &ProjectBridge::handleCancelFreeze);
     r.add ("unfreezeNode", this, &ProjectBridge::handleUnfreezeNode);
     r.add ("saveProject", this, &ProjectBridge::handleSaveProject);
+    r.add ("saveProjectToPath", this, &ProjectBridge::handleSaveProjectToPath);
     r.add ("loadProject", this, &ProjectBridge::handleLoadProject);
     r.add ("newProject", this, &ProjectBridge::handleNewProject);
     r.add ("resolvePendingProjectOpen", this, &ProjectBridge::handleResolvePendingProjectOpen);
@@ -212,6 +214,21 @@ void ProjectBridge::handleSaveProject (const juce::Array<juce::var>& args, std::
     });
 }
 
+juce::var ProjectBridge::handleSaveProjectToPath (const juce::Array<juce::var>& args)
+{
+    const auto path = hasArgs (args, 1) ? args[0].toString() : juce::String();
+    if (! juce::File::isAbsolutePath (path))
+        return juce::var (false);
+
+    auto file = juce::File (path);
+    if (! file.hasFileExtension ("loomproj"))
+        file = file.withFileExtension ("loomproj");
+    if (! file.getParentDirectory().isDirectory())
+        return juce::var (false);
+
+    return juce::var (saveAndRemember (file));
+}
+
 void ProjectBridge::handleLoadProject (std::function<void (juce::var)> complete)
 {
     projectFileChooser = std::make_unique<juce::FileChooser> ("Open Loom project...", juce::File{}, "*.loomproj");
@@ -319,22 +336,14 @@ void ProjectBridge::openProjectFileFromShell (const juce::File& file, bool coldS
     pushEvent ("project-open-request", juce::var (obj));
 }
 
-void ProjectBridge::handleExportSong (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete)
+juce::String ProjectBridge::songExportSettingsFrom (const juce::Array<juce::var>& args, SongExportSettings& settings)
 {
     if (ctx.offlineRenderActive)
-    {
-        complete (songExportFailure ("An export is already running"));
-        return;
-    }
-
+        return "An export is already running";
     if (! hasArgs (args, 1) || ! args[0].isObject())
-    {
-        complete (songExportFailure ("Missing export options"));
-        return;
-    }
+        return "Missing export options";
 
     const auto& opts = args[0];
-    SongExportSettings settings;
     settings.format = opts.getProperty ("format", "wav").toString() == "flac" ? SongExportSettings::Format::flac
                                                                                : SongExportSettings::Format::wav;
     settings.bitDepth = static_cast<int> (opts.getProperty ("bitDepth", 24));
@@ -352,20 +361,31 @@ void ProjectBridge::handleExportSong (const juce::Array<juce::var>& args, std::f
         settings.sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
     }
 
-    const auto extension = settings.format == SongExportSettings::Format::flac ? juce::String ("flac") : juce::String ("wav");
     const auto projectFile = controller.getCurrentProjectFile();
     const auto folder = projectFile != juce::File{} ? projectFile.getParentDirectory()
                                                     : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
     const auto baseName = projectFile != juce::File{} ? projectFile.getFileNameWithoutExtension() : juce::String ("Song");
-    settings.file = folder.getChildFile (baseName + "." + extension);
+    settings.file = folder.getChildFile (baseName + "." + songExportExtension (settings));
 
+    return SongExporter::validate (settings);
+}
+
+juce::String ProjectBridge::songExportExtension (const SongExportSettings& settings)
+{
+    return settings.format == SongExportSettings::Format::flac ? "flac" : "wav";
+}
+
+void ProjectBridge::handleExportSong (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete)
+{
+    SongExportSettings settings;
     // Refuse bad options before the dialog, not after it.
-    if (const auto error = SongExporter::validate (settings); error.isNotEmpty())
+    if (const auto error = songExportSettingsFrom (args, settings); error.isNotEmpty())
     {
         complete (songExportFailure (error));
         return;
     }
 
+    const auto extension = songExportExtension (settings);
     songExportChooser = std::make_unique<juce::FileChooser> ("Export song...", settings.file, "*." + extension);
 
     const auto chooserFlags = juce::FileBrowserComponent::saveMode
@@ -386,6 +406,35 @@ void ProjectBridge::handleExportSong (const juce::Array<juce::var>& args, std::f
         settings.file = file;
         beginSongExport (settings, std::move (complete));
     });
+}
+
+void ProjectBridge::handleExportSongToPath (const juce::Array<juce::var>& args, std::function<void (juce::var)> complete)
+{
+    SongExportSettings settings;
+    if (const auto error = songExportSettingsFrom (args, settings); error.isNotEmpty())
+    {
+        complete (songExportFailure (error));
+        return;
+    }
+
+    const auto path = args.size() > 1 ? args[1].toString() : juce::String();
+    if (! juce::File::isAbsolutePath (path))
+    {
+        complete (songExportFailure ("Expected an absolute file path"));
+        return;
+    }
+
+    auto file = juce::File (path);
+    if (! file.hasFileExtension (songExportExtension (settings)))
+        file = file.withFileExtension (songExportExtension (settings));
+    if (! file.getParentDirectory().isDirectory())
+    {
+        complete (songExportFailure ("Folder not found: " + file.getParentDirectory().getFullPathName()));
+        return;
+    }
+
+    settings.file = file;
+    beginSongExport (settings, std::move (complete));
 }
 
 juce::var ProjectBridge::handleCancelSongExport()

@@ -192,6 +192,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         bool forcePerSample = false;   // a source is Quality = High.
         bool hasRoutes = false;        // false when only automation drives it.
         const AutomationRoute* automation = nullptr;
+        bool stepped = false;   // never per-sample, see AutomationRoute::stepped.
 
         // MIDI routes kept apart: automation playback mutes them.
         // A mapped CC counts as a hand on the knob.
@@ -340,6 +341,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         }
 
         accum[(size_t) slot].automation = &r;
+        accum[(size_t) slot].stepped = r.stepped;
     }
 
     // Stack scratch for the per-sample path.
@@ -400,12 +402,15 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
                                               && (a.srcMax - a.srcMin) > flatnessEpsilon;
 
         // Quality = High forces per-sample delivery.
-        const bool doPerSample = a.numSamples > 0 && (sourceGenuinelyVaried || a.forcePerSample || automationVaried);
+        const bool doPerSample = ! a.stepped && a.numSamples > 0
+                                 && (sourceGenuinelyVaried || a.forcePerSample || automationVaried);
 
         if (! doPerSample)
         {
             // Cheap path: one value per block.
-            const float value = applyModulationSum (a.base, a.lastSum, a.range, a.logarithmic);
+            float value = applyModulationSum (a.base, a.lastSum, a.range, a.logarithmic);
+            if (a.stepped)
+                value = a.range.clipValue (std::round (value));
 
             // Lane-only params write only on change.
             const bool unchanged = ! a.hasRoutes && a.liveValue != nullptr

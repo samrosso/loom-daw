@@ -37,7 +37,7 @@ function list(p: Params) {
   const all: ControlInfo[] = [...(p.includeParams === false ? [] : paramControls()), ...scanDom().map(stripElement)];
   const hits = all.filter(
     (c) =>
-      (!scope || c.scope.startsWith(scope)) &&
+      (!scope || c.scope === scope || c.scope.startsWith(`${scope}/`)) &&
       (!kinds || kinds.includes(c.kind)) &&
       (!query || c.id.toLowerCase().includes(query) || c.label.toLowerCase().includes(query))
   );
@@ -173,6 +173,10 @@ function storeState() {
     name: n.data.name ?? n.data.pluginName ?? null,
     parentGroupId: n.data.parentGroupId,
     selected: n.selected === true,
+    position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
+    // Undefined until React Flow has measured the node.
+    width: n.measured?.width,
+    height: n.measured?.height,
   }));
   out.edgeCount = graph.edges.length;
   out.openDialogs = Array.from(document.querySelectorAll('[role="dialog"]')).map(
@@ -194,6 +198,12 @@ async function dispatch(method: string, p: Params): Promise<unknown> {
       return invoke(p);
     case "ui.state":
       return storeState();
+    case "ui.settle":
+      // Fresh engine state, then React commits and a frame paints.
+      await Promise.all([useGraphStore.getState().refresh(), useGraphStore.getState().fetchArrangement()]);
+      await nextFrame();
+      await nextFrame();
+      return { settled: true };
     case "ui.inspect":
       return inspect(p);
     case "ui.css":
