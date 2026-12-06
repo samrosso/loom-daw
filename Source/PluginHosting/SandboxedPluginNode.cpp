@@ -575,6 +575,15 @@ void SandboxedPluginNode::rampGainTo (juce::AudioBuffer<float>& buffer, float ta
     const int numCh = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
 
+    if (! outputGain.isSmoothing())
+    {
+        const float g = outputGain.getTargetValue();
+        if (g != 1.0f)
+            for (int ch = 0; ch < numCh; ++ch)
+                juce::FloatVectorOperations::multiply (buffer.getWritePointer (ch), g, numSamples);
+        return;
+    }
+
     for (int i = 0; i < numSamples; ++i)
     {
         const float g = outputGain.getNextValue();

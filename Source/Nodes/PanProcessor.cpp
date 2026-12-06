@@ -27,6 +27,19 @@ void PanProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 
     pan.beginBlock();
 
+    if (pan.isSettled())
+    {
+        const auto p = pan.getTargetValue();
+        const auto leftGain = 1.0f - juce::jmax (0.0f, p);
+        const auto rightGain = 1.0f + juce::jmin (0.0f, p);
+
+        if (left != nullptr && leftGain != 1.0f)
+            juce::FloatVectorOperations::multiply (left, leftGain, numSamples);
+        if (right != nullptr && rightGain != 1.0f)
+            juce::FloatVectorOperations::multiply (right, rightGain, numSamples);
+        return;
+    }
+
     for (int i = 0; i < numSamples; ++i)
     {
         const auto p = pan.getNextValue();

@@ -236,6 +236,9 @@ private:
     // Both laws satisfy `gain(rising, p) == gain(falling, 1 - p)`.
     [[nodiscard]] float railGain (const Rail& rail) const noexcept;
 
+    // Eventless block with at most one settled rail. False if not applicable.
+    bool renderSettledBlock (juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
+
     // Next input for manual queue, Random or Manual.
     [[nodiscard]] PortId resolveNextInput (const ScheduleSnapshot& schedule) noexcept;
 

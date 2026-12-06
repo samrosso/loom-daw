@@ -27,6 +27,15 @@ void GainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     gain.beginBlock();
 
+    if (gain.isSettled())
+    {
+        const auto g = gain.getTargetValue();
+        if (g != 1.0f)
+            for (int ch = 0; ch < numChannels; ++ch)
+                juce::FloatVectorOperations::multiply (channelData[ch], g, numSamples);
+        return;
+    }
+
     for (int i = 0; i < numSamples; ++i)
     {
         const auto g = gain.getNextValue();

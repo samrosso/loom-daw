@@ -160,6 +160,12 @@ public:
     // Router-driven leading samples this block, 0 none.
     int rampSamplesThisBlock() const noexcept { return rampThisBlock; }
 
+    // After beginBlock(): every sample this block equals getTargetValue().
+    bool isSettled() const noexcept
+    {
+        return rampThisBlock == 0 && sv.getCurrentValue() == sv.getTargetValue();
+    }
+
     int modulationMode() const noexcept { return mode.load (std::memory_order_relaxed); }
 
 private:

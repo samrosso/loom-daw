@@ -802,6 +802,12 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return;
     }
 
+    if (eventCount == 0 && renderSettledBlock (buffer, numSamples))
+    {
+        changeReporter.endBlock (currentActiveInput, blockStartPpq, samplesPerBeat);   // automation record
+        return;
+    }
+
     // Per-sample render loop applying switches at their offsets.
     // Read inputs BEFORE writing: channels 0 and 1 alias.
     int nextEvent = 0;
@@ -860,6 +866,48 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // Automation record: report this block's landing, if any.
     changeReporter.endBlock (currentActiveInput, blockStartPpq, samplesPerBeat);
+}
+
+bool AudioSwitchProcessor::renderSettledBlock (juce::AudioBuffer<float>& buffer, int numSamples) noexcept
+{
+    const int numChannels = buffer.getNumChannels();
+    if (numChannels < 1)
+        return false;
+
+    const Rail* active = nullptr;
+    for (const auto& rail : rails)
+    {
+        if (rail.port == 0)
+            continue;
+        if (active != nullptr || ! rail.risingToOne || rail.phase.isSmoothing())
+            return false;
+        active = &rail;
+    }
+
+    // `+ 0.0f` matches the loop's `0.0f + x * 1.0f` for negative zero.
+    const int chL = active != nullptr ? static_cast<int> (active->port - 1) * 2 : -1;
+    const int chR = chL + 1;
+    const float* const srcL = chL >= 0 && chL < numChannels ? buffer.getReadPointer (chL) : nullptr;
+    const float* const srcR = chL >= 0 && chR < numChannels ? buffer.getReadPointer (chR) : nullptr;
+    float* const dstL = buffer.getWritePointer (0);
+    float* const dstR = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
+
+    if (srcL != nullptr)
+        for (int i = 0; i < numSamples; ++i)
+            dstL[i] = srcL[i] + 0.0f;
+    else
+        juce::FloatVectorOperations::clear (dstL, numSamples);
+
+    if (dstR != nullptr)
+    {
+        if (srcR != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                dstR[i] = srcR[i] + 0.0f;
+        else
+            juce::FloatVectorOperations::clear (dstR, numSamples);
+    }
+
+    return true;
 }
 
 void AudioSwitchProcessor::renderControl (int numSamples, const SwitchEvent* events, int eventCount) noexcept
