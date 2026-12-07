@@ -234,7 +234,7 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
               {rangeValid
                 ? `Bar ${barNumberAt(arrangement, range.start)} to bar ${barNumberAt(arrangement, range.end)}, ${formatDuration(rangeSeconds)} ${
                     tempoMap.constant ? `at ${tempo.toFixed(1)} BPM` : "with tempo changes"
-                  }`
+                  }.`
                 : "The end must come after the start."}
               {songEnd <= 0 && " No song end is set, so only a custom range is available."}
             </p>
