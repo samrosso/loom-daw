@@ -4,6 +4,7 @@
 
 import { useGraphStore, paramOptions, type LoomNode } from "@/store";
 import * as bridge from "@/bridge";
+import { LABELS } from "@/Palette";
 import type { ParamDescriptor } from "@/types";
 
 export type ControlKind =
@@ -240,7 +241,7 @@ export async function paramControls(): Promise<ControlInfo[]> {
   const out: ControlInfo[] = [];
   const nodes = useGraphStore.getState().nodes;
   for (const n of nodes) {
-    const nodeName = n.data.name ?? n.data.pluginName ?? n.data.kind;
+    const nodeName = n.data.name || n.data.pluginName || (LABELS as Record<string, string>)[n.data.kind] || n.data.kind;
     for (const p of n.data.params) {
       const live = modulated[`${n.data.id}:${p.id}`];
       const labels = optionLabels(nodes, n.data.id, p);
