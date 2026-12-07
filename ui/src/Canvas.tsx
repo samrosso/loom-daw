@@ -857,7 +857,13 @@ export function Canvas() {
     pending.clear();
     onNodesChange(changes);
   }, [onNodesChange]);
-  useEffect(() => () => cancelAnimationFrame(moveFrameRef.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(moveFrameRef.current);
+      moveFrameRef.current = 0;
+    },
+    []
+  );
 
   const handleNodesChange = useCallback(
     (changes: NodeChange<LoomNode>[]) => {

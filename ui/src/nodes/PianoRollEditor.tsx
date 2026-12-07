@@ -472,7 +472,13 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const requestDraw = useCallback(() => {
     if (rafRef.current === 0) rafRef.current = requestAnimationFrame(paint);
   }, [paint]);
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    },
+    []
+  );
 
   // Any render repaints.
   useLayoutEffect(() => {

@@ -81,6 +81,7 @@ export function useNoteActivitySlot({
   useEffect(
     () => () => {
       if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
     },
     []
   );

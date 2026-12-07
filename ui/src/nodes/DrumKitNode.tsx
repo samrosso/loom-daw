@@ -374,6 +374,7 @@ function usePadFlashes(nodeId: number, pads: MutableRefObject<(HTMLButtonElement
   useEffect(
     () => () => {
       if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
     },
     []
   );
