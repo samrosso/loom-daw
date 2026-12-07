@@ -114,6 +114,8 @@ private:
     std::atomic<int> capturedEventCount { 0 };    // publish-by-count, audio-thread-written
     std::atomic<int> captureGeneration { 0 };      // bumped each take
     std::atomic<bool> captureOverflowed { false };
+    // Finalize clears it. Unset, the buffer holds an old take.
+    std::atomic<bool> captureStarted { false };
     std::atomic<double> captureStartBeatPosition { 0.0 };
     // Updated each capturing block: Stop resets ppq.
     std::atomic<double> captureEndBeatPosition { 0.0 };
