@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore, useNodesIgnoringPosition, type LoomNode } from "@/store";
+import { LABELS } from "@/Palette";
 import { liveStore } from "@/live/liveStore";
 import { useLiveFrame } from "@/live/useLive";
 import { PORT_COLORS } from "@/lib/portColors";
@@ -165,6 +166,11 @@ function laneParamName(node: LoomNode | undefined, paramName: string): string {
   if (!m) return paramName;
   const port = node?.data.ports.find((p) => p.id === 2 * Number(m[2]) - 1);
   return port && port.name !== `Audio In ${m[2]}` ? `${port.name} ${m[1]}` : paramName;
+}
+
+// Matches the node header, not the raw kind.
+function unnamedNodeLabel(node: LoomNode): string {
+  return node.data.pluginName || (LABELS as Record<string, string>)[node.data.kind] || node.data.kind;
 }
 
 function cssVars(vars: Record<string, string>): React.CSSProperties {
@@ -369,7 +375,7 @@ export function ArrangementTimeline({
         const inputs = inputPorts.map((p, index) => {
           const edge = edges.find((e) => e.data?.toNode === nodeId && e.data?.toPort === p.id);
           const from = edge ? byId.get(edge.data!.fromNode) : undefined;
-          return { port: p.id, index, source: from ? from.data.name || from.data.kind : null };
+          return { port: p.id, index, source: from ? from.data.name || unnamedNodeLabel(from) : null };
         });
 
         const path: string[] = [];
@@ -398,7 +404,7 @@ export function ArrangementTimeline({
           label:
             node?.data.name ||
             (automation
-              ? node?.data.kind ?? "Node"
+              ? node ? unnamedNodeLabel(node) : "Node"
               : audioLoop
                 ? "Audio Loop"
                 : pianoRoll
@@ -1754,7 +1760,7 @@ export function ArrangementTimeline({
           const label =
             node?.data.name ||
             (r.kind === "automation"
-              ? node?.data.kind ?? "Node"
+              ? node ? unnamedNodeLabel(node) : "Node"
               : node?.data.kind === "midiSwitch"
                 ? "MIDI Clips"
                 : node?.data.kind === "modSwitch"
