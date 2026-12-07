@@ -20,7 +20,7 @@ public:
     static constexpr uint32_t invertLParamId = 2;
     static constexpr uint32_t invertRParamId = 3;
     static constexpr uint32_t trimGainParamId = 4;
-    // Trim Gain is dB, see DecibelRange.
+    // Gain is dB, see DecibelRange.
     static constexpr DecibelRange trimGainRange { -24.0f, 12.0f, false };
 
     StereoUtilityProcessor();

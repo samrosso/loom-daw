@@ -56,7 +56,7 @@ void buildOscillator (NodeDescriptor& d)
     // Ask portSumsWiderSources(), matching ProjectState::loadInto.
     d.ports.push_back ({ 3, "FM In", PortKind::Audio, PortDirection::In, 1,
                           portSumsWiderSources (d.kind, 3) });
-    d.params.push_back ({ OscillatorProcessor::gainParamId, "Gain", -2.0f, { OscillatorProcessor::gainRange.minDb, OscillatorProcessor::gainRange.maxDb }, true });
+    d.params.push_back ({ OscillatorProcessor::gainParamId, "Output Gain", -6.0f, { OscillatorProcessor::gainRange.minDb, OscillatorProcessor::gainRange.maxDb }, true });
     // Order matches Waveform and DeviceNode.tsx labels.
     d.params.push_back ({ OscillatorProcessor::waveformParamId, "Waveform", 0.0f, { 0.0f, 5.0f }, true, std::nullopt, true });
     d.params.push_back ({ OscillatorProcessor::coarseTuneParamId, "Coarse Tune", 0.0f, { -24.0f, 24.0f }, true });

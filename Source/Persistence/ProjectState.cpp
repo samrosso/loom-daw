@@ -15,6 +15,9 @@
 #include "../Nodes/FilterProcessor.h"
 #include "../Nodes/GainProcessor.h"
 #include "../Nodes/LfoProcessor.h"
+#include "../Nodes/DrumSynthLayout.h"
+#include "../Nodes/GranularProcessor.h"
+#include "../Nodes/LooperProcessor.h"
 #include "../Nodes/MathProcessor.h"
 #include "../Nodes/MidiClockProcessor.h"
 #include "../Nodes/MidiOutputProcessor.h"
@@ -2130,6 +2133,13 @@ namespace
             { NodeKind::MidiClock,      true, MidiClockProcessor::resetPortId,     "Reset",     "Reset In" },
             { NodeKind::ScaleFit,       true, ScaleFitProcessor::keyInPortId,      "Key",       "Key In" },
             { NodeKind::ScaleFit,       true, ScaleFitProcessor::chordInPortId,    "Chord",     "Chord In" },
+            { NodeKind::Sampler,        false, SamplerProcessor::gainParamId,      "Gain",      "Output Gain" },
+            { NodeKind::Oscillator,     false, OscillatorProcessor::gainParamId,   "Gain",      "Output Gain" },
+            { NodeKind::Granular,       false, GranularProcessor::gainParamId,     "Gain",      "Output Gain" },
+            { NodeKind::DrumSynth,      false, drumsynth::levelParamId,            "Level",     "Output Gain" },
+            { NodeKind::Looper,         false, LooperProcessor::levelParamId,      "Level",     "Output Gain" },
+            { NodeKind::Resampler,      false, ResamplerPlaybackProcessor::playGainParamId, "Play Gain", "Output Gain" },
+            { NodeKind::StereoUtility,  false, StereoUtilityProcessor::trimGainParamId, "Trim Gain", "Gain" },
         };
         for (const auto& r : table)
             if (r.kind == kind && r.port == port && r.id == id && name == r.oldName)
@@ -2162,6 +2172,8 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
                 if (const auto* r = findNameRename (kind, isPort, id, param.getProperty (nameKey).toString()))
                 {
                     param.setProperty (nameKey, r->newName, nullptr);
+                    if (! isPort)
+                        migrated.insert (paramKeyOf (node, param));
                     ++converted;
                 }
             }

@@ -10,7 +10,7 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { useLiveSelector } from "@/live/useLive";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, nodeStateChannelSource } from "@/nodes/meterShared";
 import { Select, type SelectOption } from "@/lib/Select";
 import type { PortDescriptor } from "@/types";
 
@@ -90,31 +90,6 @@ function HardwareInputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <Select options={channelOptions(names, choice)} value={choice} onChange={changeChannel} />
         </ParamCell>
 
-        {gainParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={gainParam.id}
-            name={gainParam.name}
-            value={gainParam.value}
-            rangeStart={gainParam.rangeStart}
-            rangeEnd={gainParam.rangeEnd}
-            resetValue={gainParam.resetValue}
-            stepped={gainParam.stepped}
-            logarithmic={gainParam.logarithmic}
-            mappedControlPort={gainParam.mappedControlPort}
-            kind="hardwareInput"
-            exposedToGroup={gainParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-            layout="row"
-            trail={
-              <ChannelDbMeter
-                source={nodeStateChannelSource("hardwareInputStates", nodeId)}
-                disabledTitle={hasInputDevice && sourcePresent ? undefined : "No input signal"}
-              />
-            }
-          />
-        )}
-
         {!hasInputDevice ? (
           <div className="hardware-input-node__hint">No input device. Choose one in Settings, Audio.</div>
         ) : (
@@ -123,6 +98,35 @@ function HardwareInputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           )
         )}
       </div>
+
+      <LevelZone
+        knob={
+          gainParam && (
+            <ParamKnob
+              nodeId={nodeId}
+              paramId={gainParam.id}
+              name={gainParam.name}
+              value={gainParam.value}
+              rangeStart={gainParam.rangeStart}
+              rangeEnd={gainParam.rangeEnd}
+              resetValue={gainParam.resetValue}
+              stepped={gainParam.stepped}
+              logarithmic={gainParam.logarithmic}
+              mappedControlPort={gainParam.mappedControlPort}
+              kind="hardwareInput"
+              exposedToGroup={gainParam.exposedToGroup}
+              canExposeToGroup={data.parentGroupId !== 0}
+            />
+          )
+        }
+        meter={
+          <ChannelDbMeter
+            source={nodeStateChannelSource("hardwareInputStates", nodeId)}
+            disabledTitle={hasInputDevice && sourcePresent ? undefined : "No input signal"}
+            className="level-zone__meter"
+          />
+        }
+      />
     </div>
   );
 }

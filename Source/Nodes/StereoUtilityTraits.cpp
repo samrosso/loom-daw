@@ -16,7 +16,7 @@ void buildStereoUtility (NodeDescriptor& d)
     d.params.push_back ({ StereoUtilityProcessor::widthParamId, "Width", 1.0f, { 0.0f, 2.0f }, true });
     d.params.push_back ({ StereoUtilityProcessor::invertLParamId, "Invert L", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ StereoUtilityProcessor::invertRParamId, "Invert R", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
-    d.params.push_back ({ StereoUtilityProcessor::trimGainParamId, "Trim Gain", 0.0f, { StereoUtilityProcessor::trimGainRange.minDb, StereoUtilityProcessor::trimGainRange.maxDb }, true });
+    d.params.push_back ({ StereoUtilityProcessor::trimGainParamId, "Gain", 0.0f, { StereoUtilityProcessor::trimGainRange.minDb, StereoUtilityProcessor::trimGainRange.maxDb }, true });
 }
 
 // The goniometer and correlation view's readings; see StereoUtilityChange.

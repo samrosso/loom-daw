@@ -7,7 +7,7 @@ import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, edgeChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, edgeChannelSource } from "@/nodes/meterShared";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
@@ -27,6 +27,7 @@ function BandOutputMeter({ nodeId, portId }: { nodeId: number; portId: number })
 
   return (
     <ChannelDbMeter
+      className="level-zone__meter"
       source={edgeChannelSource(edgeId)}
       disabledTitle={edgeId === undefined ? "No output connected" : undefined}
     />
@@ -93,18 +94,10 @@ function BandSplitterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             port && (
               <div key={port.id}>
                 <PortRow port={port} id={String(port.id)} />
-                {/* One line per band: gain knob and meter. */}
-                <div className="node-list__inset">
-                  {gainParam ? (
-                    <ParamKnob
-                      {...paramKnobProps(gainParam)}
-                      layout="row"
-                      trail={<BandOutputMeter nodeId={nodeId} portId={port.id} />}
-                    />
-                  ) : (
-                    <BandOutputMeter nodeId={nodeId} portId={port.id} />
-                  )}
-                </div>
+                <LevelZone
+                  knob={gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
+                  meter={<BandOutputMeter nodeId={nodeId} portId={port.id} />}
+                />
               </div>
             )
         )}

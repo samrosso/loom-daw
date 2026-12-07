@@ -720,8 +720,9 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-strong));
 }
 
-/* Knob left, viz panel right, on the zone tint. */
-.mixer-node__zone {
+/* LevelZone, meterShared.tsx: every gain knob with a meter.
+   Knob left, viz panel right, on the zone tint. */
+.level-zone {
   display: flex;
   align-items: center;
   gap: var(--loom-space-md);
@@ -732,12 +733,12 @@ input.device-node__depth-readout {
 }
 
 /* Fixed, so panels line up across rows. */
-.mixer-node__knob {
+.level-zone__knob {
   width: 3rem;
   flex-shrink: 0;
 }
 
-.mixer-node__panel {
+.level-zone__panel {
   display: flex;
   min-width: 0;
   flex: 1 1 0%;
@@ -749,25 +750,25 @@ input.device-node__depth-readout {
 
 /* Held peak and clip LED sit above the bar.
    Doubled class outranks .channel-db-meter, declared later. */
-.mixer-node__meter.channel-db-meter {
+.level-zone__meter.channel-db-meter {
   flex-direction: column-reverse;
   gap: var(--loom-space-2xs);
 }
 
-.mixer-node__meter .channel-db-meter__footer {
+.level-zone__meter .channel-db-meter__footer {
   justify-content: flex-end;
 }
 
-.mixer-node__meter .channel-db-meter__held-value {
+.level-zone__meter .channel-db-meter__held-value {
   width: 4.5em;
 }
 
-.mixer-node__meter .channel-db-meter__track {
+.level-zone__meter .channel-db-meter__track {
   height: 0.5rem;
   background-color: oklch(var(--loom-surface-sunken));
 }
 
-.mixer-node__scale {
+.db-scale {
   position: relative;
   height: 1lh;
   font-family: var(--loom-font-mono);
@@ -775,12 +776,12 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-faint));
 }
 
-.mixer-node__scale-mark {
+.db-scale__mark {
   position: absolute;
   transform: translateX(-50%);
 }
 
-.mixer-node__scale-mark:first-child {
+.db-scale__mark:first-child {
   transform: none;
 }
 
@@ -3052,17 +3053,6 @@ input.device-node__depth-readout {
   border-color: oklch(var(--loom-color-red-500));
 }
 
-.recorder-node__meter {
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-}
-
-.recorder-node__meter-inner {
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-md);
-}
-
 .recorder-node__waveform {
   border-top-width: 1px;
   border-top-style: solid;
@@ -3206,17 +3196,6 @@ input.device-node__depth-readout {
 /* Shows the length Free off would restore. */
 .resampler-node__length-field--free {
   opacity: 0.5;
-}
-
-.resampler-node__meter {
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-}
-
-.resampler-node__meter-inner {
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-md);
 }
 
 .resampler-node__elapsed {

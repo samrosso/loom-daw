@@ -19,7 +19,7 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { LiveText } from "@/live/overlay/LiveText";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, nodeStateChannelSource } from "@/nodes/meterShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RenameInput } from "@/lib/RenameInput";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
@@ -741,13 +741,34 @@ function ResamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       {lengthParam && <LengthChoice nodeId={nodeId} param={lengthParam} />}
 
-      <div className="resampler-node__meter">
-        <ChannelDbMeter
-          source={nodeStateChannelSource("resamplerStates", nodeId)}
-          disabledTitle={armed ? undefined : "Arm to capture — level still reflects the live input"}
-          className="resampler-node__meter-inner"
-        />
-      </div>
+      <LevelZone
+        knob={
+          inputGainParam && (
+            <ParamKnob
+              nodeId={nodeId}
+              paramId={inputGainParam.id}
+              name={inputGainParam.name}
+              value={inputGainParam.value}
+              rangeStart={inputGainParam.rangeStart}
+              rangeEnd={inputGainParam.rangeEnd}
+              resetValue={inputGainParam.resetValue}
+              stepped={inputGainParam.stepped}
+              logarithmic={inputGainParam.logarithmic}
+              mappedControlPort={inputGainParam.mappedControlPort}
+              kind="resampler"
+              exposedToGroup={inputGainParam.exposedToGroup}
+              canExposeToGroup={data.parentGroupId !== 0}
+            />
+          )
+        }
+        meter={
+          <ChannelDbMeter
+            source={nodeStateChannelSource("resamplerStates", nodeId)}
+            disabledTitle={armed ? undefined : "Arm to capture. The level still shows the live input"}
+            className="level-zone__meter"
+          />
+        }
+      />
 
       <WaveformPanel
         nodeId={nodeId}
@@ -763,24 +784,6 @@ function ResamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <SectionStrip nodeId={nodeId} sections={sections} selected={selectedSection} />
 
       <div className="resampler-node__footer node-box__params">
-        {inputGainParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={inputGainParam.id}
-            name={inputGainParam.name}
-            value={inputGainParam.value}
-            rangeStart={inputGainParam.rangeStart}
-            rangeEnd={inputGainParam.rangeEnd}
-            resetValue={inputGainParam.resetValue}
-            stepped={inputGainParam.stepped}
-            logarithmic={inputGainParam.logarithmic}
-            mappedControlPort={inputGainParam.mappedControlPort}
-            kind="resampler"
-            exposedToGroup={inputGainParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
-
         {playGainParam && (
           <ParamKnob
             nodeId={nodeId}

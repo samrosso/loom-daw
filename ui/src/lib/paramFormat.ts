@@ -52,7 +52,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   pan: { Pan: "pan" },
   fade: { Balance: "percent" },
   sampler: {
-    Gain: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     Pan: "pan",
     ...ADSR_MS,
     Tune: "semitones",
@@ -66,7 +66,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     "Loop End": "percent",
   },
   granular: {
-    Gain: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     ...ADSR_MS,
     Position: "percent",
     Spray: "ms",
@@ -77,7 +77,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     Reverse: "percent",
   },
   oscillator: {
-    Gain: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     "Coarse Tune": "semitones",
     "Fine Tune": "cents",
     "Pulse Width": "percent",
@@ -165,7 +165,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     "Duck Release": "ms",
     Shimmer: "percent",
   },
-  stereoutility: { Width: "percent", "Trim Gain": "db" },
+  stereoutility: { Width: "percent", Gain: "db" },
   lfo: { Rate: "hz", Phase: "degrees", Amount: "percent", Offset: "percent" },
   curveLfo: { Rate: "hz", Phase: "degrees", Delay: "ms", Rise: "ms", Amount: "percent", Offset: "percent", Slew: "ms" },
   noiseModulator: {
@@ -206,8 +206,8 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   },
   recorder: { "Input Gain": "db" },
   hardwareInput: { Gain: "db" },
-  resampler: { "Input Gain": "db", "Play Gain": "db", "Start Offset": "ms" },
-  looper: { Level: "db", Feedback: "percent" },
+  resampler: { "Input Gain": "db", "Output Gain": "db", "Start Offset": "ms" },
+  looper: { "Output Gain": "db", Feedback: "percent" },
   audioSwitch: { Fade: "ms" },
   modSwitch: { Glide: "ms" },
   midiTranspose: { Semitones: "semitones" },
@@ -222,7 +222,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   drumPattern: { Swing: "percent" },
   // Names repeat across Types with one meaning each.
   drumSynth: {
-    Level: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     Pan: "pan",
     Velocity: "percent",
     Root: "note",

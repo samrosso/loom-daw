@@ -283,6 +283,35 @@ export function nodeStateChannelSource(
 // Sparse in-track lines. 0dB is brighter as unity.
 const CHANNEL_METER_GRADUATION_DB = [-12, 0];
 
+// Linear in dB. -48 would collide with -60.
+const SCALE_MARKS_DB = [-60, -36, -24, -12, 0];
+
+export function DbScale() {
+  return (
+    <div className="db-scale" aria-hidden="true">
+      {SCALE_MARKS_DB.map((db) => (
+        <span key={db} className="db-scale__mark" style={{ left: `${dbToPct(db) * 100}%` }}>
+          {db}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// Gain knob beside a viz panel: meter, then dB scale.
+// The meter takes className "level-zone__meter".
+export function LevelZone({ knob, meter }: { knob?: React.ReactNode; meter: React.ReactNode }) {
+  return (
+    <div className="level-zone">
+      {knob && <div className="level-zone__knob">{knob}</div>}
+      <div className="level-zone__panel node-box__visualizer">
+        {meter}
+        <DbScale />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Per-channel meter: RMS fill, Peak overlay, hold tick.
  * The clip LED follows held peak, so overshoots show.

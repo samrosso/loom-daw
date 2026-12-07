@@ -18,7 +18,7 @@ void buildDrumSynth (NodeDescriptor& d)
     const auto& kick = typeSpecs[0];
     constexpr bool stepped = true;
     d.params.push_back ({ typeParamId, "Type", 0.0f, { 0.0f, (float) (numTypes - 1) }, true, std::nullopt, stepped });
-    d.params.push_back ({ levelParamId, "Level", 0.0f, { minLevelDb, maxLevelDb }, true });
+    d.params.push_back ({ levelParamId, "Output Gain", 0.0f, { minLevelDb, maxLevelDb }, true });
     d.params.push_back ({ panParamId, "Pan", 0.0f, { -1.0f, 1.0f }, true });
     d.params.push_back ({ velocityParamId, "Velocity", 1.0f, { 0.0f, 1.0f }, true });
     d.params.push_back ({ rootParamId, "Root", (float) kick.root, { 0.0f, 127.0f }, true });

@@ -16,7 +16,7 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { isParamAutomated } from "@/store/selectors";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, dbToPct, edgeChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, edgeChannelSource } from "@/nodes/meterShared";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
 import { RenameInput } from "@/lib/RenameInput";
@@ -74,7 +74,7 @@ function MixerChannelMeter({
 
   return (
     <ChannelDbMeter
-      className="mixer-node__meter"
+      className="level-zone__meter"
       source={edgeChannelSource(edgeId)}
       gain={gain}
       markerDb={markerDb}
@@ -83,33 +83,6 @@ function MixerChannelMeter({
   );
 }
 
-// Linear in dB. -48 would collide with -60.
-const SCALE_MARKS_DB = [-60, -36, -24, -12, 0];
-
-function MixerDbScale() {
-  return (
-    <div className="mixer-node__scale" aria-hidden="true">
-      {SCALE_MARKS_DB.map((db) => (
-        <span key={db} className="mixer-node__scale-mark" style={{ left: `${dbToPct(db) * 100}%` }}>
-          {db}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-// Knob beside a viz panel: meter, then dB scale.
-function MixerLevelZone({ knob, meter }: { knob: React.ReactNode; meter: React.ReactNode }) {
-  return (
-    <div className="mixer-node__zone">
-      {knob && <div className="mixer-node__knob">{knob}</div>}
-      <div className="mixer-node__panel node-box__visualizer">
-        {meter}
-        <MixerDbScale />
-      </div>
-    </div>
-  );
-}
 
 function MixerLevelKnob({
   nodeId,
@@ -410,7 +383,7 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               {/* The mod port sits under its audio input. */}
               {modPort && <PortRow port={modPort} id={String(modPort.id)} />}
 
-              <MixerLevelZone
+              <LevelZone
                 knob={levelParam && <MixerLevelKnob nodeId={nodeId} param={levelParam} canExposeToGroup={canExpose} />}
                 meter={
                   <MixerChannelMeter
@@ -460,7 +433,7 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           )}
         </div>
         {outputModPort && <PortRow port={outputModPort} id={String(outputModPort.id)} />}
-        <MixerLevelZone
+        <LevelZone
           knob={outputParam && <MixerLevelKnob nodeId={nodeId} param={outputParam} canExposeToGroup={canExpose} />}
           meter={<MixerChannelMeter edgeId={outputEdgeId} disabledTitle="Not connected" markerDb={outputParam?.value} />}
         />

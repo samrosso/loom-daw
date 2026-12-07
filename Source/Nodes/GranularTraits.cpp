@@ -17,7 +17,7 @@ void buildGranular (NodeDescriptor& d)
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });
     d.ports.push_back ({ 2, "Audio In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ 3, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-    d.params.push_back ({ G::gainParamId, "Gain", G::defaultGainDb, { G::gainRange.minDb, G::gainRange.maxDb }, true });
+    d.params.push_back ({ G::gainParamId, "Output Gain", G::defaultGainDb, { G::gainRange.minDb, G::gainRange.maxDb }, true });
     d.params.push_back ({ G::sourceParamId, "Source", 0.0f, { 0.0f, (float) G::numSources - 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ G::positionParamId, "Position", G::defaultPosition, { 0.0f, 1.0f }, true });
     d.params.push_back ({ G::sprayParamId, "Spray", G::defaultSprayMs, { G::minSprayMs, G::maxSprayMs }, true });

@@ -15,7 +15,7 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { LiveText } from "@/live/overlay/LiveText";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, nodeStateChannelSource } from "@/nodes/meterShared";
 import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
@@ -226,13 +226,34 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {recording && <RecorderElapsed nodeId={nodeId} />}
       </div>
 
-      <div className="recorder-node__meter">
-        <ChannelDbMeter
-          source={nodeStateChannelSource("recorderStates", nodeId)}
-          disabledTitle={armed ? undefined : "Arm to record — level still reflects the live input"}
-          className="recorder-node__meter-inner"
-        />
-      </div>
+      <LevelZone
+        knob={
+          inputGainParam && (
+            <ParamKnob
+              nodeId={nodeId}
+              paramId={inputGainParam.id}
+              name={inputGainParam.name}
+              value={inputGainParam.value}
+              rangeStart={inputGainParam.rangeStart}
+              rangeEnd={inputGainParam.rangeEnd}
+              resetValue={inputGainParam.resetValue}
+              stepped={inputGainParam.stepped}
+              logarithmic={inputGainParam.logarithmic}
+              mappedControlPort={inputGainParam.mappedControlPort}
+              kind="recorder"
+              exposedToGroup={inputGainParam.exposedToGroup}
+              canExposeToGroup={data.parentGroupId !== 0}
+            />
+          )
+        }
+        meter={
+          <ChannelDbMeter
+            source={nodeStateChannelSource("recorderStates", nodeId)}
+            disabledTitle={armed ? undefined : "Arm to record. The level still shows the live input"}
+            className="level-zone__meter"
+          />
+        }
+      />
 
       <WaveformPanel nodeId={nodeId} recording={recording} />
 
@@ -241,24 +262,6 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="recorder-node__footer node-box__params">
         {monitorParam && (
           <ParamSwitch nodeId={nodeId} param={monitorParam} title="Audio Out carries the dry input. Off, it is silent while recording" />
-        )}
-
-        {inputGainParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={inputGainParam.id}
-            name={inputGainParam.name}
-            value={inputGainParam.value}
-            rangeStart={inputGainParam.rangeStart}
-            rangeEnd={inputGainParam.rangeEnd}
-            resetValue={inputGainParam.resetValue}
-            stepped={inputGainParam.stepped}
-            logarithmic={inputGainParam.logarithmic}
-            mappedControlPort={inputGainParam.mappedControlPort}
-            kind="recorder"
-            exposedToGroup={inputGainParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
         )}
 
         {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} look="segment-fill" />}
