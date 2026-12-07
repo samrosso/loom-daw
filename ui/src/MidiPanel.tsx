@@ -195,6 +195,7 @@ export function MidiPane() {
                 className="midi-panel__target-picker"
                 value=""
                 placeholder="Pick a param to map…"
+                autoFocus
                 options={targetOptions}
                 onChange={(v) => {
                   const [nodeId, paramId] = v.split(":").map(Number);

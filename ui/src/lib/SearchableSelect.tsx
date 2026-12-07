@@ -16,6 +16,7 @@ interface SearchableSelectProps<T extends string | number> {
   onChange: (value: T) => void;
   placeholder?: string;
   className?: string;
+  autoFocus?: boolean;
 }
 
 export function SearchableSelect<T extends string | number>({
@@ -24,6 +25,7 @@ export function SearchableSelect<T extends string | number>({
   onChange,
   placeholder = "Search…",
   className = "",
+  autoFocus = false,
 }: SearchableSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,6 +68,7 @@ export function SearchableSelect<T extends string | number>({
         placeholder={placeholder}
         role="combobox"
         aria-expanded={open}
+        autoFocus={autoFocus}
         onFocus={openList}
         onChange={(e) => {
           setQuery(e.target.value);
