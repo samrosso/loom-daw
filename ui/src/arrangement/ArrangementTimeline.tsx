@@ -1782,7 +1782,7 @@ export function ArrangementTimeline({
         {lanes.length === 0 && provisionalLanes.length === 0 && (
           <div className="arrangement-timeline__row arrangement-lane arrangement-lane--empty">
             <div className="arrangement-timeline__label arrangement-timeline__label--blank" />
-            <span className="arrangement-timeline__hint">Right-click a MIDI or Audio Clips node, an Audio Loop, a Piano Roll, any knob, or the toolbar's BPM or Sig field, and pick Add to Arrangement.</span>
+            <span className="arrangement-timeline__hint">Right-click a MIDI or Audio Clips node, an Audio Loop, a Piano Roll, any knob, or the toolbar's BPM field, and pick Add to Arrangement. Settings &gt; General shows the time signature row.</span>
           </div>
         )}
 
