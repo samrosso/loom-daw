@@ -475,11 +475,13 @@ void SandboxedPluginNode::runFrameRoundTrip()
             == sandbox::SlotState::processed)
         {
             // Late audio is stale. Keep Note Offs and pedals.
-            scratchMidiOut.clear();
+            // Not scratchMidiOut: it holds this block's output so far.
+            // frameMidiOut is fully consumed by now.
+            frameMidiOut.clear();
             sandbox::readMidiArea (regionView->midiOut(), header.midiOutBytes.load (std::memory_order_relaxed),
-                                   scratchMidiOut, frameSize - 1);
-            carryStateEvents (scratchMidiOut, carriedMidiOut);
-            scratchMidiOut.clear();
+                                   frameMidiOut, frameSize - 1);
+            carryStateEvents (frameMidiOut, carriedMidiOut);
+            frameMidiOut.clear();
 
             header.state.store (static_cast<uint32_t> (sandbox::SlotState::empty), std::memory_order_release);
             pendingSlotOutstanding = false;
