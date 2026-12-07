@@ -7,6 +7,7 @@
 import { memo, useEffect } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { useLiveSelector } from "@/live/useLive";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
@@ -53,8 +54,6 @@ function HardwareInputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
   const audioDeviceSettings = useGraphStore((s) => s.audioDeviceSettings);
   const fetchAudioDeviceSettings = useGraphStore((s) => s.fetchAudioDeviceSettings);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
 
   useEffect(() => {
     void fetchAudioDeviceSettings();
@@ -68,8 +67,7 @@ function HardwareInputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const choice = Math.round(channelParam?.value ?? 0);
 
   function changeChannel(value: number) {
-    setParamValueLive(nodeId, CHANNEL_PARAM_ID, value);
-    void setParamValue(nodeId, CHANNEL_PARAM_ID, value);
+    void commitParam(nodeId, CHANNEL_PARAM_ID, value);
   }
 
   return (

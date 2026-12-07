@@ -13,6 +13,7 @@ import { memo, useEffect, useState } from "react";
 import * as Menu from "@/lib/ContextMenu";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { isParamAutomated } from "@/store/selectors";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, dbToPct, edgeChannelSource } from "@/nodes/meterShared";
@@ -146,8 +147,6 @@ function MixerLevelKnob({
 // The param flips at once; muteWaitingMask lags.
 // Any click while waiting cancels the switch.
 function MixerMuteButton({ nodeId, muteParam }: { nodeId: number; muteParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const setMuteAtNextBar = useGraphStore((s) => s.setMuteAtNextBar);
   const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, muteParam.id, false));
   const bit = 1 << (muteParam.id - MUTE_PARAM_BASE - 1);
@@ -175,8 +174,7 @@ function MixerMuteButton({ nodeId, muteParam }: { nodeId: number; muteParam: Par
               void setMuteAtNextBar(nodeId, muteParam.id, v === 1);
               return;
             }
-            setParamValueLive(nodeId, muteParam.id, v);
-            void setParamValue(nodeId, muteParam.id, v);
+            void commitParam(nodeId, muteParam.id, v);
           }}
           className={waiting ? chipButtonClass("neutral", "mute-waiting") : chipButtonClass(muted ? "danger" : "neutral")}
         >
@@ -204,8 +202,6 @@ function MixerRecordButton({
   pairIndex: number;
   recordParam: ParamDescriptor;
 }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const armRecordAtNextBar = useGraphStore((s) => s.armRecordAtNextBar);
   const bit = 1 << (pairIndex - 1);
   const liveBits = useLiveSelector(
@@ -234,9 +230,7 @@ function MixerRecordButton({
           void armRecordAtNextBar(nodeId, recordParam.id);
           return;
         }
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, recordParam.id, v);
-        void setParamValue(nodeId, recordParam.id, v);
+        void commitParam(nodeId, recordParam.id, armed ? 0 : 1);
       }}
       ariaLabel="Record"
     />

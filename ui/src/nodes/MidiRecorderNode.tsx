@@ -11,6 +11,7 @@ import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
 import { memo, useEffect, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { LiveText } from "@/live/overlay/LiveText";
@@ -29,19 +30,13 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
 
 // ARM_PARAM_ID matching RecorderNode's is coincidence.
 function ArmRecordButton({ nodeId, armed, recording }: { nodeId: number; armed: boolean; recording: boolean }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const state = recordArmState(armed, recording);
 
   return (
     <RecordArmButton
       state={state}
       title={armed ? "Disarm" : "Arm for recording"}
-      onClick={() => {
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, ARM_PARAM_ID, v);
-        void setParamValue(nodeId, ARM_PARAM_ID, v);
-      }}
+      onClick={() => void commitParam(nodeId, ARM_PARAM_ID, armed ? 0 : 1)}
     >
       {state === "recording" ? "Recording" : state === "armed" ? "Armed" : "Arm"}
     </RecordArmButton>

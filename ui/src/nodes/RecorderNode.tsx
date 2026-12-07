@@ -8,6 +8,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -52,8 +53,6 @@ function ArmRecordButton({
   recording: boolean;
   waitingForBar: boolean;
 }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const armRecordAtNextBar = useGraphStore((s) => s.armRecordAtNextBar);
 
   const state = recordArmState(armed, recording, waitingForBar);
@@ -72,9 +71,7 @@ function ArmRecordButton({
           void armRecordAtNextBar(nodeId, ARM_PARAM_ID);
           return;
         }
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, ARM_PARAM_ID, v);
-        void setParamValue(nodeId, ARM_PARAM_ID, v);
+        void commitParam(nodeId, ARM_PARAM_ID, armed ? 0 : 1);
       }}
     >
       {state === "recording" ? "Recording" : state === "waiting" ? "Next bar" : state === "armed" ? "Armed" : "Arm"}
@@ -83,19 +80,13 @@ function ArmRecordButton({
 }
 
 function MonitorButton({ nodeId, monitorParam }: { nodeId: number; monitorParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const on = monitorParam.value >= 0.5;
 
   return (
     <button
       type="button"
       title={on ? "Monitor on — Audio Out carries the dry input" : "Monitor off — Audio Out is silent while recording"}
-      onClick={() => {
-        const v = on ? 0 : 1;
-        setParamValueLive(nodeId, monitorParam.id, v);
-        void setParamValue(nodeId, monitorParam.id, v);
-      }}
+      onClick={() => void commitParam(nodeId, monitorParam.id, on ? 0 : 1)}
       className={chipButtonClass(on ? "selected" : "neutral")}
     >
       Monitor

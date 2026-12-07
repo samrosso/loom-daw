@@ -9,6 +9,7 @@ import { memo, useLayoutEffect, useRef } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { tokenColor } from "@/live/overlay/slotStyle";
@@ -169,7 +170,6 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const triggerModeValue = data.params.find((p) => p.id === TRIGGER_MODE_PARAM_ID)?.value ?? 0;
 
   const setAudioLoopTracks = useGraphStore((s) => s.setAudioLoopTracks);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
   const openNodeEditor = useGraphStore((s) => s.openNodeEditor);
   const tempo = useGraphStore((s) => s.tempo);
   const secondsPerBeat = tempo > 0 ? 60 / tempo : 0.5;
@@ -251,7 +251,7 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <Select
             value={loopModeValue}
             options={LOOP_MODE_OPTIONS}
-            onChange={(v) => void setParamValue(nodeId, LOOP_MODE_PARAM_ID, v)}
+            onChange={(v) => void commitParam(nodeId, LOOP_MODE_PARAM_ID, v)}
             className="select--compact audio-loop-node__mode-select"
           />
         </div>
@@ -260,7 +260,7 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <Select
             value={triggerModeValue}
             options={TRIGGER_MODE_OPTIONS}
-            onChange={(v) => void setParamValue(nodeId, TRIGGER_MODE_PARAM_ID, v)}
+            onChange={(v) => void commitParam(nodeId, TRIGGER_MODE_PARAM_ID, v)}
             className="select--compact audio-loop-node__mode-select"
           />
         </div>

@@ -5,6 +5,7 @@
 import { memo, useState, useEffect, useMemo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { isParamAutomated, useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamCell, ParamKnob, PortRow, GroupExposeButton } from "@/nodes/DeviceNode";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
@@ -218,9 +219,6 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputs = portsByDirection(data.ports, "out");
   const tempo = useGraphStore((s) => s.tempo);
 
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const syncParam = byId(SYNC_ENABLED_PARAM_ID);
   const attackMsParam = byId(ATTACK_MS_PARAM_ID);
@@ -245,12 +243,6 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const attackMs = resolveStageMs(synced, attackMsParam?.value ?? 10, attackDivisionParam?.value ?? 3, attackModParam?.value ?? 0, tempo);
   const decayMs = resolveStageMs(synced, decayMsParam?.value ?? 150, decayDivisionParam?.value ?? 3, decayModParam?.value ?? 0, tempo);
   const releaseMs = resolveStageMs(synced, releaseMsParam?.value ?? 300, releaseDivisionParam?.value ?? 3, releaseModParam?.value ?? 0, tempo);
-
-  // One menu drives both Division and Mod params.
-  const commitParam = async (targetParamId: number, v: number) => {
-    setParamValueLive(nodeId, targetParamId, v);
-    await setParamValue(nodeId, targetParamId, v);
-  };
 
   const paramKnobProps = (p: ParamDescriptor) => ({
     nodeId,
@@ -293,9 +285,9 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       >
         <NoteLengthMenu
           divisionIndex={Math.round(divisionParam.value)}
-          onDivisionChange={(v) => void commitParam(divisionParam.id, v)}
+          onDivisionChange={(v) => void commitParam(nodeId, divisionParam.id, v)}
           modIndex={Math.round(modParam.value)}
-          onModChange={(v) => void commitParam(modParam.id, v)}
+          onModChange={(v) => void commitParam(nodeId, modParam.id, v)}
         />
       </ParamCell>
     );

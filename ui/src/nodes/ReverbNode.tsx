@@ -7,6 +7,7 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import {
   CollapsibleParamGroup,
   GroupExposeButton,
@@ -227,12 +228,6 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     );
   };
 
-  const commitParam = (paramId: number, v: number) => {
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, paramId, v);
-    void graph.setParamValue(nodeId, paramId, v);
-  };
-
   // Synced, a note length; resolved time below.
   const divisionParam = byId(DIVISION_ID);
   const noteModParam = byId(NOTE_MOD_ID);
@@ -255,9 +250,9 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       >
         <NoteLengthMenu
           divisionIndex={Math.round(divisionParam.value)}
-          onDivisionChange={(v) => commitParam(divisionParam.id, v)}
+          onDivisionChange={(v) => void commitParam(nodeId, divisionParam.id, v)}
           modIndex={Math.round(noteModParam.value)}
-          onModChange={(v) => commitParam(noteModParam.id, v)}
+          onModChange={(v) => void commitParam(nodeId, noteModParam.id, v)}
         />
       </ParamCell>
     ) : (

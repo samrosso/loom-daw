@@ -9,6 +9,7 @@ import { tokenColor } from "@/live/overlay/slotStyle";
 import type { MidiNoteDescriptor } from "@/types";
 import { formatPitch } from "@/lib/format";
 import { useGraphStore } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 
 export const STEPS_PER_BEAT = 4; // sixteenth notes at 4/4
@@ -31,18 +32,12 @@ export function PianoRollArmButton({ nodeId, label = true }: { nodeId: number; l
     (s) => (s.nodes.find((n) => Number(n.id) === nodeId)?.data.params.find((p) => p.id === PIANO_ROLL_ARM_PARAM_ID)?.value ?? 0) >= 0.5
   );
   const playing = useGraphStore((s) => s.isPlaying);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const state = recordArmState(armed, armed && playing);
   return (
     <RecordArmButton
       state={state}
       title={armed ? "Disarm. What was played is merged into the pattern" : "Arm: record what reaches MIDI In while the transport plays"}
-      onClick={() => {
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, PIANO_ROLL_ARM_PARAM_ID, v);
-        void setParamValue(nodeId, PIANO_ROLL_ARM_PARAM_ID, v);
-      }}
+      onClick={() => void commitParam(nodeId, PIANO_ROLL_ARM_PARAM_ID, armed ? 0 : 1)}
     >
       {label ? (state === "recording" ? "Recording" : state === "armed" ? "Armed" : "Arm") : null}
     </RecordArmButton>

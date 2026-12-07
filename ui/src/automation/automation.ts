@@ -4,6 +4,7 @@
 
 import * as bridge from "@/bridge";
 import { useGraphStore } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import {
   actOn,
   findDom,
@@ -61,9 +62,7 @@ async function setParam(nodeId: number, paramId: number, value: unknown) {
   const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   if (typeof n !== "number" || !Number.isFinite(n)) throw new Error("A param value must be a number");
   const v = Math.min(param.rangeEnd, Math.max(param.rangeStart, n));
-  const store = useGraphStore.getState();
-  store.setParamValueLive(nodeId, paramId, v);
-  await store.setParamValue(nodeId, paramId, v);
+  await commitParam(nodeId, paramId, v);
 }
 
 async function setControl(id: string, value: unknown) {

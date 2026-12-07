@@ -7,6 +7,7 @@
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
@@ -72,16 +73,11 @@ function SplitterParam({
 
 // Bare select: titled cells would repeat per row.
 function ChannelSelect({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
   return (
     <Select
       options={CHANNEL_OPTIONS}
       value={Math.round(param.value)}
-      onChange={(v) => {
-        setParamValueLive(nodeId, param.id, v);
-        void setParamValue(nodeId, param.id, v);
-      }}
+      onChange={(v) => void commitParam(nodeId, param.id, v)}
     />
   );
 }

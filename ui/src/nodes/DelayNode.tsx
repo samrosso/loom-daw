@@ -7,6 +7,7 @@
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamCell, ParamGroup, ParamKnob, PortRow, GroupExposeButton, pairGroups } from "@/nodes/DeviceNode";
 import { ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
@@ -119,8 +120,6 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
   const tempo = useGraphStore((s) => s.tempo);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const syncParam = byId(SYNC_PARAM_ID);
@@ -157,12 +156,6 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const rightMs = linked
     ? leftMs
     : resolveDelayMs(synced, rTimeParam?.value ?? 375, rDivisionParam?.value ?? 3, rModParam?.value ?? 0, rOffsetParam?.value ?? 0, tempo);
-
-  // Division+Mod spans two params, so no ParamKnob.
-  const commitParam = async (targetParamId: number, v: number) => {
-    setParamValueLive(nodeId, targetParamId, v);
-    await setParamValue(nodeId, targetParamId, v);
-  };
 
   const paramKnobProps = (p: ParamDescriptor) => ({
     nodeId,
@@ -204,9 +197,9 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       >
         <NoteLengthMenu
           divisionIndex={Math.round(divisionParam.value)}
-          onDivisionChange={(v) => void commitParam(divisionParam.id, v)}
+          onDivisionChange={(v) => void commitParam(nodeId, divisionParam.id, v)}
           modIndex={Math.round(modParam.value)}
-          onModChange={(v) => void commitParam(modParam.id, v)}
+          onModChange={(v) => void commitParam(nodeId, modParam.id, v)}
         />
       </ParamCell>
     );

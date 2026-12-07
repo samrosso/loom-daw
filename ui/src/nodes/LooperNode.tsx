@@ -10,6 +10,7 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import * as bridge from "@/bridge";
 import { liveStore, type LooperLiveState } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
@@ -223,10 +224,7 @@ function LengthChoice({
 
   const live = (beats: number) =>
     useGraphStore.getState().setParamValueLive(nodeId, param.id, beats);
-  const commit = (beats: number) => {
-    live(beats);
-    void useGraphStore.getState().setParamValue(nodeId, param.id, beats);
-  };
+  const commit = (beats: number) => void commitParam(nodeId, param.id, beats);
 
   return (
     <ParamCell name={param.name} span="full">

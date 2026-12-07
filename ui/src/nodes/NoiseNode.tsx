@@ -8,6 +8,7 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import {
   CollapsibleParamGroup,
   NodeTitle,
@@ -182,16 +183,12 @@ function FreezeChip({
   const on = freeze.value >= 0.5;
   const looping = loopLength >= 2;
   const toggle = () => {
-    const graph = useGraphStore.getState();
     if (!on && passParam) {
       const position = liveStore.get("noiseScopes", nodeId)?.position ?? 0;
       const pass = Math.min(MAX_FREEZE_PASS, Math.max(0, Math.floor(position / loopLength)));
-      graph.setParamValueLive(nodeId, passParam.id, pass);
-      void graph.setParamValue(nodeId, passParam.id, pass);
+      void commitParam(nodeId, passParam.id, pass);
     }
-    const v = on ? 0 : 1;
-    graph.setParamValueLive(nodeId, freeze.id, v);
-    void graph.setParamValue(nodeId, freeze.id, v);
+    void commitParam(nodeId, freeze.id, on ? 0 : 1);
   };
   return (
     <ParamToggle
@@ -249,7 +246,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const reroll = () => {
     const current = Math.round(seedParam?.value ?? 0);
     const next = (current + 1 + Math.floor(Math.random() * MAX_SEED)) % (MAX_SEED + 1);
-    void useGraphStore.getState().setParamValue(nodeId, SEED_PARAM_ID, next);
+    void commitParam(nodeId, SEED_PARAM_ID, next);
   };
 
   const rateParam = synced ? byId(SYNC_DIVISION_PARAM_ID) : byId(RATE_HZ_PARAM_ID);

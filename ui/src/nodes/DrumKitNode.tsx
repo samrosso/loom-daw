@@ -19,6 +19,7 @@ import {
 import { type NodeProps } from "@xyflow/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { SamplePickerContent } from "@/nodes/SamplePicker";
@@ -543,11 +544,7 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
             type="button"
             className={chipButtonClass(gate ? "selected" : "neutral")}
             title={gate ? "Gate: note-off starts the Release" : "Trigger: plays to the end, note-off ignored"}
-            onClick={() => {
-              const next = gate ? 0 : 1;
-              useGraphStore.getState().setParamValueLive(nodeId, mode.id, next);
-              void useGraphStore.getState().setParamValue(nodeId, mode.id, next);
-            }}
+            onClick={() => void commitParam(nodeId, mode.id, gate ? 0 : 1)}
           >
             {gate ? "Gate" : "Trigger"}
           </button>
@@ -567,10 +564,7 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
               className="drum-kit-node__choke-select"
               options={CHOKE_OPTIONS}
               value={Math.round(choke.value)}
-              onChange={(v) => {
-                useGraphStore.getState().setParamValueLive(nodeId, choke.id, v);
-                void useGraphStore.getState().setParamValue(nodeId, choke.id, v);
-              }}
+              onChange={(v) => void commitParam(nodeId, choke.id, v)}
             />
           </div>
         )}

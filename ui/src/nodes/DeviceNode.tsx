@@ -19,6 +19,7 @@ import {
   paramOptions,
   type LoomNode,
 } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { Switch } from "@/lib/Switch";
 import { ToggleChip } from "@/lib/ChoiceChips";
@@ -838,8 +839,7 @@ export function ParamKnob({
   ) : undefined;
   const commitStep = async (v: number) => {
     setLocalValue(v);
-    setParamValueLive(nodeId, paramId, v);
-    await setParamValue(nodeId, paramId, v);
+    await commitParam(nodeId, paramId, v);
   };
   const liveStep = useLiveValue("modulatedValues", stepped && isAutomated ? `${nodeId}:${paramId}` : undefined);
   const shownStep = liveStep ?? localValue;

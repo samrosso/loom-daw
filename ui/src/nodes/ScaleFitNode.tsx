@@ -7,7 +7,8 @@
  */
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { useGraphStore, type LoomNode } from "@/store";
+import type { LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { isBlackKey } from "@/nodes/pianoRollShared";
 import { Select, type SelectOption } from "@/lib/Select";
@@ -60,8 +61,6 @@ function ScaleFitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const rootParam = byId(ROOT_PARAM_ID);
@@ -76,11 +75,7 @@ function ScaleFitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const mask = Math.round(maskParam?.value ?? CUSTOM_MASK_ALL_NOTES);
   const isCustom = scaleIndex === CUSTOM_SCALE_INDEX;
 
-  // Live call patches the store; commit is undoable.
-  const writeParam = async (paramId: number, value: number) => {
-    setParamValueLive(nodeId, paramId, value);
-    await setParamValue(nodeId, paramId, value);
-  };
+  const writeParam = (paramId: number, value: number) => commitParam(nodeId, paramId, value);
 
   const onScaleChange = async (next: number) => {
     // Seeds Custom from the previous scale.

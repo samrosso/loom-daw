@@ -12,6 +12,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import type { NodeProps } from "@xyflow/react";
 import * as Menu from "@/lib/ContextMenu";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -97,20 +98,13 @@ function ArmButton({
   capturing: boolean;
   limitBeats: number;
 }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-
   return (
     <>
       <RecordArmButton
         state={recordArmState(armed, capturing)}
         accent="amber"
         title={armed ? "Disarm" : "Arm for capture — recording begins immediately and is cut at every Length boundary"}
-        onClick={() => {
-          const v = armed ? 0 : 1;
-          setParamValueLive(nodeId, ARM_PARAM_ID, v);
-          void setParamValue(nodeId, ARM_PARAM_ID, v);
-        }}
+        onClick={() => void commitParam(nodeId, ARM_PARAM_ID, armed ? 0 : 1)}
       >
         {capturing ? "Capturing" : armed ? "Armed" : "Arm"}
       </RecordArmButton>
@@ -126,10 +120,7 @@ function LengthChoice({ nodeId, param }: { nodeId: number; param: ParamDescripto
   if (!free) lastFixed.current = param.value;
 
   const live = (beats: number) => useGraphStore.getState().setParamValueLive(nodeId, param.id, beats);
-  const commit = (beats: number) => {
-    live(beats);
-    void useGraphStore.getState().setParamValue(nodeId, param.id, beats);
-  };
+  const commit = (beats: number) => void commitParam(nodeId, param.id, beats);
 
   return (
     <div className="node-box__params">
@@ -163,19 +154,13 @@ function LengthChoice({ nodeId, param }: { nodeId: number; param: ParamDescripto
 }
 
 function LoopToggle({ nodeId, loopParam }: { nodeId: number; loopParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const on = loopParam.value >= 0.5;
 
   return (
     <button
       type="button"
       title={on ? "Loop on — wraps back to Start Offset at the section end" : "Loop off — plays once"}
-      onClick={() => {
-        const v = on ? 0 : 1;
-        setParamValueLive(nodeId, loopParam.id, v);
-        void setParamValue(nodeId, loopParam.id, v);
-      }}
+      onClick={() => void commitParam(nodeId, loopParam.id, on ? 0 : 1)}
       className={chipButtonClass(on ? "selected" : "neutral")}
     >
       Loop
@@ -482,8 +467,7 @@ function WaveformPanel({
           showMarkers
             ? (e) => {
                 e.stopPropagation();
-                setParamValueLive(nodeId, START_OFFSET_PARAM_ID, 0);
-                void setParamValue(nodeId, START_OFFSET_PARAM_ID, 0);
+                void commitParam(nodeId, START_OFFSET_PARAM_ID, 0);
               }
             : undefined
         }
@@ -678,19 +662,13 @@ function SectionStrip({
 // Read at click time; changes only on rewiring.
 function AutoOffsetButton({ nodeId }: { nodeId: number }) {
   const getResamplerAutoStartOffset = useGraphStore((s) => s.getResamplerAutoStartOffset);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-
   return (
     <button
       type="button"
       className={chipButtonClass("action")}
       title="Set Start Offset from the measured latency of everything feeding Audio In"
       onClick={() => {
-        void getResamplerAutoStartOffset(nodeId).then((ms) => {
-          setParamValueLive(nodeId, START_OFFSET_PARAM_ID, ms);
-          void setParamValue(nodeId, START_OFFSET_PARAM_ID, ms);
-        });
+        void getResamplerAutoStartOffset(nodeId).then((ms) => commitParam(nodeId, START_OFFSET_PARAM_ID, ms));
       }}
     >
       Auto

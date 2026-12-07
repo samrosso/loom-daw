@@ -16,6 +16,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { useGraphStore } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder, tokenColor } from "@/live/overlay/slotStyle";
@@ -475,9 +476,7 @@ function EqGraph({
     const { x, y } = toView(e);
     const hit = hitTest(x, y);
     if (hit === null) return;
-    const next = bands[hit].on ? 0 : 1;
-    graph().setParamValueLive(nodeId, bandParamId(hit, FIELD_ON), next);
-    void graph().setParamValue(nodeId, bandParamId(hit, FIELD_ON), next);
+    void commitParam(nodeId, bandParamId(hit, FIELD_ON), bands[hit].on ? 0 : 1);
   };
 
   // Live per tick, one commit after the wheel stops.
