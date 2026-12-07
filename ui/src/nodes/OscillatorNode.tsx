@@ -137,82 +137,86 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="oscillator-node__params node-box__params">
-        <ParamGroup title="Tone">
-          {knob(WAVEFORM_PARAM_ID)}
-          {knob(PULSE_WIDTH_PARAM_ID, !isSquareWaveform)}
-          {knob(FM_AMOUNT_PARAM_ID)}
-          {isCustomWaveform && (
-            <div className="oscillator-node__custom-waveform">
-              <CustomWaveformPreview points={customWaveformPoints} />
-              <button
-                type="button"
-                onClick={() => openNodeEditor(nodeId, "oscillator")}
-                className={chipButtonClass("action", "oscillator-node__edit-button")}
-                title="Draw the Custom waveform"
-              >
-                Edit
-              </button>
-            </div>
-          )}
-        </ParamGroup>
-
-        {/* These shape only stacks of 2+. */}
-        <ParamGroup title="Unison" cols={3}>
-          {knob(UNISON_VOICES_PARAM_ID)}
-          {knob(UNISON_DETUNE_PARAM_ID, isUnisonSingle)}
-          {knob(UNISON_SPREAD_PARAM_ID, isUnisonSingle)}
-          {knob(UNISON_BLEND_PARAM_ID, isUnisonSingle)}
-          {knob(DETUNE_CURVE_PARAM_ID, isUnisonSingle)}
-          {knob(DRIFT_PARAM_ID)}
-        </ParamGroup>
-
-        <ParamGroup title="Tune">
-          {knob(COARSE_TUNE_PARAM_ID)}
-          {knob(FINE_TUNE_PARAM_ID)}
-          {knob(PHASE_PARAM_ID)}
-          {knob(RESET_PHASE_PARAM_ID)}
-        </ParamGroup>
-
-        {/* Always On bypasses the envelope, dimming knobs. */}
-        <ParamGroup
-          title="Envelope"
-          off={isAlwaysOn}
-          extra={alwaysOnParam && <ParamToggle nodeId={nodeId} param={alwaysOnParam} label="Always On" />}
-        >
-          {knob(ATTACK_PARAM_ID, isAlwaysOn)}
-          {knob(DECAY_PARAM_ID, isAlwaysOn)}
-          {knob(SUSTAIN_PARAM_ID, isAlwaysOn)}
-          {knob(RELEASE_PARAM_ID, isAlwaysOn)}
-        </ParamGroup>
-
-        {/* Rarely used; A/B Mix 0 keeps B silent. */}
-        <CollapsibleParamGroup nodeId={nodeId} title="Layers">
-          {knob(B_WAVEFORM_PARAM_ID)}
-          {knob(AB_MIX_PARAM_ID)}
-          {knob(B_COARSE_PARAM_ID, isBSilent)}
-          {knob(B_FINE_PARAM_ID, isBSilent)}
-          {knob(RING_PARAM_ID)}
-          {knob(SUB_LEVEL_PARAM_ID)}
-          {knob(SUB_SHAPE_PARAM_ID, isSubSilent)}
-          {knob(SUB_OCTAVE_PARAM_ID, isSubSilent)}
-        </CollapsibleParamGroup>
-
-        <CollapsibleParamGroup nodeId={nodeId} title="Voice" cols={3}>
-          {knob(VOICE_MODE_PARAM_ID)}
-          {knob(POLYPHONY_PARAM_ID, !isPoly)}
-          {knob(VELOCITY_AMOUNT_PARAM_ID)}
-          {knob(GLIDE_PARAM_ID)}
-          {knob(GLIDE_MODE_PARAM_ID, isGlideOff)}
-          {knob(BEND_RANGE_PARAM_ID)}
-        </CollapsibleParamGroup>
-
-        <ParamSide>
-          <ParamGroup title="Output">
-            {knob(GAIN_PARAM_ID)}
-            {knob(PAN_PARAM_ID)}
+      <div className="oscillator-node__body node-box__params">
+        <div className="oscillator-node__col">
+          <ParamGroup title="Tone">
+            {knob(WAVEFORM_PARAM_ID)}
+            {knob(PULSE_WIDTH_PARAM_ID, !isSquareWaveform)}
+            {knob(FM_AMOUNT_PARAM_ID)}
+            {isCustomWaveform && (
+              <div className="oscillator-node__custom-waveform">
+                <CustomWaveformPreview points={customWaveformPoints} />
+                <button
+                  type="button"
+                  onClick={() => openNodeEditor(nodeId, "oscillator")}
+                  className={chipButtonClass("action", "oscillator-node__edit-button")}
+                  title="Draw the Custom waveform"
+                >
+                  Edit
+                </button>
+              </div>
+            )}
           </ParamGroup>
-        </ParamSide>
+
+          <ParamGroup title="Tune">
+            {knob(COARSE_TUNE_PARAM_ID)}
+            {knob(FINE_TUNE_PARAM_ID)}
+            {knob(PHASE_PARAM_ID)}
+            {knob(RESET_PHASE_PARAM_ID)}
+          </ParamGroup>
+
+          {/* Always On bypasses the envelope, dimming knobs. */}
+          <ParamGroup
+            title="Envelope"
+            off={isAlwaysOn}
+            extra={alwaysOnParam && <ParamToggle nodeId={nodeId} param={alwaysOnParam} label="Always On" />}
+          >
+            {knob(ATTACK_PARAM_ID, isAlwaysOn)}
+            {knob(DECAY_PARAM_ID, isAlwaysOn)}
+            {knob(SUSTAIN_PARAM_ID, isAlwaysOn)}
+            {knob(RELEASE_PARAM_ID, isAlwaysOn)}
+          </ParamGroup>
+        </div>
+
+        <div className="oscillator-node__col">
+          {/* These shape only stacks of 2+. */}
+          <ParamGroup title="Unison">
+            {knob(UNISON_VOICES_PARAM_ID)}
+            {knob(UNISON_DETUNE_PARAM_ID, isUnisonSingle)}
+            {knob(UNISON_SPREAD_PARAM_ID, isUnisonSingle)}
+            {knob(UNISON_BLEND_PARAM_ID, isUnisonSingle)}
+            {knob(DETUNE_CURVE_PARAM_ID, isUnisonSingle)}
+            {knob(DRIFT_PARAM_ID)}
+          </ParamGroup>
+
+          <ParamSide>
+            <ParamGroup title="Output">
+              {knob(GAIN_PARAM_ID)}
+              {knob(PAN_PARAM_ID)}
+            </ParamGroup>
+          </ParamSide>
+
+          {/* Rarely used; A/B Mix 0 keeps B silent. */}
+          <CollapsibleParamGroup nodeId={nodeId} title="Layers">
+            {knob(B_WAVEFORM_PARAM_ID)}
+            {knob(AB_MIX_PARAM_ID)}
+            {knob(B_COARSE_PARAM_ID, isBSilent)}
+            {knob(B_FINE_PARAM_ID, isBSilent)}
+            {knob(RING_PARAM_ID)}
+            {knob(SUB_LEVEL_PARAM_ID)}
+            {knob(SUB_SHAPE_PARAM_ID, isSubSilent)}
+            {knob(SUB_OCTAVE_PARAM_ID, isSubSilent)}
+          </CollapsibleParamGroup>
+
+          <CollapsibleParamGroup nodeId={nodeId} title="Voice">
+            {knob(VOICE_MODE_PARAM_ID)}
+            {knob(POLYPHONY_PARAM_ID, !isPoly)}
+            {knob(VELOCITY_AMOUNT_PARAM_ID)}
+            {knob(GLIDE_PARAM_ID)}
+            {knob(GLIDE_MODE_PARAM_ID, isGlideOff)}
+            {knob(BEND_RANGE_PARAM_ID)}
+          </CollapsibleParamGroup>
+        </div>
       </div>
     </div>
   );

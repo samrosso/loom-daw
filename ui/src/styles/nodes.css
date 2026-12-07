@@ -4711,7 +4711,26 @@ button.sequencer-editor__label--target:hover {
 /* === OscillatorNode.tsx === */
 
 .oscillator-node {
-  width: var(--loom-node-width-lg);
+  width: var(--loom-node-width-xl);
+}
+
+/* Flex, so the base grid's full-row span is moot. */
+.oscillator-node__body {
+  display: flex;
+  gap: var(--loom-node-pad-x);
+}
+
+.oscillator-node__col {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: var(--loom-node-gap);
+}
+
+.oscillator-node__col + .oscillator-node__col {
+  border-left: 1px solid var(--loom-node-rule-soft);
+  padding-left: var(--loom-node-pad-x);
 }
 
 /* Shown only for the "Custom" waveform. */
