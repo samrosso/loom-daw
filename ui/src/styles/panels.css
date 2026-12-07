@@ -27,6 +27,12 @@
   box-shadow: var(--loom-shadow-overlay);
 }
 
+.panel-dialog__header {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-lg);
+}
+
 .panel-dialog__title {
   /* Not a type token, so kept literal. */
   font-size: var(--loom-font-size-lg);
@@ -1136,12 +1142,6 @@ body.palette-dock--resizing {
 
 .about-dialog__content {
   width: 420px;
-}
-
-.about-dialog__header {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-lg);
 }
 
 .about-dialog__logo {

@@ -4,7 +4,7 @@
  * Choices are green chips. Purple is reserved.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import * as bridge from "@/bridge";
 import type { SongExportOptions, SongExportResult } from "@/bridge";
 import { useGraphStore } from "@/store";
@@ -150,19 +150,34 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
   const clipped = result?.ok && !normalize && effectiveBitDepth !== 32 && result.peakDb > 0.0;
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => !running && onOpenChange(next)}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content
-          className="panel-dialog__content song-export__content"
-          onEscapeKeyDown={(e) => running && e.preventDefault()}
-          onPointerDownOutside={(e) => running && e.preventDefault()}
-          onInteractOutside={(e) => running && e.preventDefault()}
-        >
-          <Dialog.Title className="panel-dialog__title">Export Song</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            Renders the master output offline, faster than real time. Audio stops while it runs.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      locked={running}
+      title="Export Song"
+      description="Renders the master output offline, faster than real time. Audio stops while it runs."
+      className="song-export__content"
+      footerClassName="song-export__footer"
+      footer={
+        running ? (
+          <button type="button" className="panel-button" onClick={() => void bridge.cancelSongExport()}>
+            Cancel
+          </button>
+        ) : (
+          <>
+            <PanelDialogClose />
+            <button
+              type="button"
+              className="panel-button panel-button--primary"
+              disabled={!rangeValid}
+              onClick={() => void startExport()}
+            >
+              Export…
+            </button>
+          </>
+        )
+      }
+    >
 
           <div className="song-export__body">
             <Field label="Range">
@@ -317,31 +332,6 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             )}
           </div>
 
-          <div className="panel-dialog__footer song-export__footer">
-            {running ? (
-              <button type="button" className="panel-button" onClick={() => void bridge.cancelSongExport()}>
-                Cancel
-              </button>
-            ) : (
-              <>
-                <Dialog.Close asChild>
-                  <button type="button" className="panel-button">
-                    Close
-                  </button>
-                </Dialog.Close>
-                <button
-                  type="button"
-                  className="panel-button panel-button--primary"
-                  disabled={!rangeValid}
-                  onClick={() => void startExport()}
-                >
-                  Export…
-                </button>
-              </>
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </PanelDialog>
   );
 }

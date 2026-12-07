@@ -4,7 +4,7 @@
  * Machine-level, except General's time signature.
  */
 import { useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useGraphStore } from "@/store";
 import { SearchableSelect } from "@/lib/SearchableSelect";
@@ -726,14 +726,14 @@ function FilesTab() {
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [tab, setTab] = useState<SettingsTab>("general");
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content className="panel-dialog__content settings-dialog__content">
-          <Dialog.Title className="panel-dialog__title">Settings</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            Machine-level preferences — not part of any one project.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Settings"
+      description="Machine-level preferences — not part of any one project."
+      className="settings-dialog__content"
+      footer={<PanelDialogClose />}
+    >
 
           <TabStrip
             rootClassName="settings-dialog__tabs-root"
@@ -764,19 +764,6 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               <FilesTab />
             </Tabs.Content>
           </TabStrip>
-
-          <div className="panel-dialog__footer">
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                className="panel-button"
-              >
-                Close
-              </button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </PanelDialog>
   );
 }

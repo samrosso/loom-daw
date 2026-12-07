@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import * as bridge from "@/bridge";
 import type { FreezeResult } from "@/bridge";
 import { useGraphStore } from "@/store";
@@ -109,22 +109,36 @@ export function FreezeDialogHost() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => !next && !running && close()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content
-          className="panel-dialog__content song-export__content"
-          onEscapeKeyDown={(e) => running && e.preventDefault()}
-          onPointerDownOutside={(e) => running && e.preventDefault()}
-          onInteractOutside={(e) => running && e.preventDefault()}
-        >
-          <Dialog.Title className="panel-dialog__title">Freeze</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            {many
-              ? `Renders each of ${nodeIds.map(labelOf).join(", ")} and everything that feeds only it into its own loop, then plays the loops instead.`
-              : `Renders ${labelOf(nodeIds[0])} and everything that feeds only it into a loop, then plays the loop instead.`}{" "}
-            Frozen nodes use no CPU and are locked until you unfreeze. Audio stops while it renders.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={(next) => !next && close()}
+      locked={running}
+      title="Freeze"
+      description={
+        <>
+          {many
+            ? `Renders each of ${nodeIds.map(labelOf).join(", ")} and everything that feeds only it into its own loop, then plays the loops instead.`
+            : `Renders ${labelOf(nodeIds[0])} and everything that feeds only it into a loop, then plays the loop instead.`}{" "}
+          Frozen nodes use no CPU and are locked until you unfreeze. Audio stops while it renders.
+        </>
+      }
+      className="song-export__content"
+      footerClassName="song-export__footer"
+      footer={
+        running ? (
+          <button type="button" className="panel-button" onClick={() => void bridge.cancelFreeze()}>
+            Cancel
+          </button>
+        ) : (
+          <>
+            <PanelDialogClose />
+            <button type="button" className="panel-button panel-button--primary" onClick={() => void startFreeze()}>
+              Freeze
+            </button>
+          </>
+        )
+      }
+    >
 
           <div className="song-export__body">
             <div className="song-export__field">
@@ -197,30 +211,6 @@ export function FreezeDialogHost() {
             )}
           </div>
 
-          <div className="panel-dialog__footer song-export__footer">
-            {running ? (
-              <button type="button" className="panel-button" onClick={() => void bridge.cancelFreeze()}>
-                Cancel
-              </button>
-            ) : (
-              <>
-                <Dialog.Close asChild>
-                  <button type="button" className="panel-button">
-                    Close
-                  </button>
-                </Dialog.Close>
-                <button
-                  type="button"
-                  className="panel-button panel-button--primary"
-                  onClick={() => void startFreeze()}
-                >
-                  Freeze
-                </button>
-              </>
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </PanelDialog>
   );
 }

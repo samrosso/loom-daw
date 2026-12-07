@@ -7,7 +7,7 @@
  *   Alt frees: ignore grid, split, paint. Alt drop splices.
  * New gestures must fit this table. No fourth meaning.
  */
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import type { ReactNode } from "react";
 
 function Row({ keys, description }: { keys: string; description: string }) {
@@ -32,14 +32,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content className="panel-dialog__content shortcuts-dialog__content">
-          <Dialog.Title className="panel-dialog__title">Shortcuts</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            Ctrl adds, Shift removes, Alt frees: the same three keys mean the same thing in every editor.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Shortcuts"
+      description="Ctrl adds, Shift removes, Alt frees: the same three keys mean the same thing in every editor."
+      className="shortcuts-dialog__content"
+      footer={<PanelDialogClose />}
+    >
 
           <div className="shortcuts-dialog__body">
             <Section title="Project">
@@ -141,19 +141,6 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Row keys="Drag a lit step up or down" description="Set its velocity" />
             </Section>
           </div>
-
-          <div className="panel-dialog__footer">
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                className="panel-button"
-              >
-                Close
-              </button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </PanelDialog>
   );
 }
