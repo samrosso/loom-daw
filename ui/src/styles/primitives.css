@@ -293,7 +293,6 @@
 
 .tab[aria-selected="true"],
 .tab[aria-selected="true"]:hover {
-  font-weight: var(--loom-font-weight-semibold);
   color: oklch(var(--tab-on));
 }
 
@@ -314,11 +313,6 @@
   --tab-line-inset: var(--loom-space-xs);
   padding: var(--loom-space-xs);
   font-size: var(--loom-font-size-sm);
-}
-
-/* Bold would widen the tab and shift its neighbours. */
-.tab--node,
-.tab--node[aria-selected="true"] {
   font-weight: var(--loom-font-weight-normal);
 }
 
