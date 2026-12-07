@@ -3,6 +3,7 @@
 
 import type { Viewport } from "@xyflow/react";
 import { canvasCamera } from "@/lib/canvasCamera";
+import { soloLiveOverlays } from "@/live/overlay/LiveOverlayReact";
 import { notifyVizRescale } from "@/lib/viz/vizRescale";
 import { nextFrame } from "./controls";
 import { injectCss } from "./design";
@@ -34,6 +35,7 @@ async function restore() {
   if (restored) await camera.setViewport(savedViewport as Viewport);
   savedViewport = null;
   injectCss(CHROME_STYLE_ID, null);
+  soloLiveOverlays(null);
   return { restored };
 }
 
@@ -44,7 +46,11 @@ async function frameNode(nodeId: number, scale: number) {
   if (!camera) throw new Error("The canvas is not mounted");
 
   savedViewport ??= camera.getViewport();
-  injectCss(CHROME_STYLE_ID, HIDE_CHROME);
+  const hideOthers =
+    `.react-flow__node:not([data-id="${nodeId}"]), .react-flow__edges, .react-flow__edgelabel-renderer, .live-wires` +
+    " { visibility: hidden !important; }";
+  injectCss(CHROME_STYLE_ID, HIDE_CHROME + hideOthers);
+  soloLiveOverlays(String(nodeId));
   const dpr = window.devicePixelRatio || 1;
   await camera.fitView({ nodes: [{ id: String(nodeId) }], padding: 0.03, minZoom: 0.05, maxZoom: scale / dpr, duration: 0 });
   notifyVizRescale(0);

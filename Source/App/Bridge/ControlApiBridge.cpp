@@ -34,6 +34,14 @@ const char* const blockedCommands[] = {
     "automationReply", "automationEvent", "setControlApiEnabled",
 };
 
+bool isBlocked (const juce::String& name)
+{
+    for (auto* b : blockedCommands)
+        if (name == b)
+            return true;
+    return false;
+}
+
 const char* const readOnlyPrefixes[] = { "get", "list", "search", "is", "dump", "take", "log", "stopPreview" };
 
 const char* const apiMethods[] = {
@@ -291,7 +299,7 @@ juce::var ControlApiBridge::describe() const
 {
     juce::Array<juce::var> allowed, blocked, methods, notes;
     for (const auto& [name, handler] : ctx.commands)
-        (refusalFor (name).isEmpty() ? allowed : blocked).add (name);
+        (isBlocked (name) ? blocked : allowed).add (name);
     for (auto* m : apiMethods)
         methods.add (m);
     for (auto* n : describeNotes)
@@ -311,9 +319,8 @@ juce::String ControlApiBridge::refusalFor (const juce::String& name, const juce:
 {
     if (ctx.commands.find (name) == ctx.commands.end())
         return "Unknown command: " + name;
-    for (auto* b : blockedCommands)
-        if (name == b)
-            return name + " is not available over the Control API";
+    if (isBlocked (name))
+        return name + " is not available over the Control API";
     if (name == "addNode")
     {
         const auto kind = argsFrom (args)[0].toString();
