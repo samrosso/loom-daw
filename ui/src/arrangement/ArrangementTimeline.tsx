@@ -1394,10 +1394,12 @@ export function ArrangementTimeline({
             onContextMenu={onMarkerRowContextMenu}
           >
             {spans.length === 0 && <span className="arrangement-timeline__hint">Double-click to add a marker.</span>}
-            {spans.map(({ marker, start, end }) => (
+            {spans.map(({ marker, start, end }, i) => (
               <div
                 key={marker.id}
-                className={`arrangement-marker ${selectedMarker === marker.id ? "arrangement-marker--selected" : ""}`}
+                className={`arrangement-marker ${i === spans.length - 1 ? "arrangement-marker--last" : ""} ${
+                  selectedMarker === marker.id ? "arrangement-marker--selected" : ""
+                }`}
                 style={{
                   left: start * pxPerBeat,
                   width: Math.max(4, (end - start) * pxPerBeat),
