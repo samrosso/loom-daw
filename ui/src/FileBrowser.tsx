@@ -197,8 +197,13 @@ function appendProjectRows(rows: Row[], source: RowSource, projectPath: string, 
   walk(0, baseDepth);
 }
 
-function appendEntryRows(rows: Row[], source: RowSource, entries: FileBrowserEntry[], depth: number, parentKey: string, withSubtitle = false) {
+type Subtitles = "none" | "all" | "clashing";
+
+function appendEntryRows(rows: Row[], source: RowSource, entries: FileBrowserEntry[], depth: number, parentKey: string, subtitles: Subtitles = "none") {
+  const nameCounts = new Map<string, number>();
+  for (const e of entries) nameCounts.set(e.name, (nameCounts.get(e.name) ?? 0) + 1);
   for (const entry of entries) {
+    const withSubtitle = subtitles === "all" || (subtitles === "clashing" && nameCounts.get(entry.name)! > 1);
     const key = `${parentKey}>${entry.path}`;
     const expandable = entry.isDirectory || entry.kind === "project";
     const open = expandable && source.expanded.has(entry.path);
@@ -224,11 +229,11 @@ function appendEntryRows(rows: Row[], source: RowSource, entries: FileBrowserEnt
   }
 }
 
-function appendFolderChildren(rows: Row[], source: RowSource, path: string, depth: number, parentKey: string) {
+function appendFolderChildren(rows: Row[], source: RowSource, path: string, depth: number, parentKey: string, subtitles: Subtitles = "none") {
   const children = source.folders[path];
   if (children === undefined) rows.push({ type: "note", key: `${parentKey}:note`, depth, text: "Loading…" });
   else if (children.length === 0) rows.push({ type: "note", key: `${parentKey}:note`, depth, text: "Empty folder" });
-  else appendEntryRows(rows, source, children, depth, parentKey);
+  else appendEntryRows(rows, source, children, depth, parentKey, subtitles);
 }
 
 export function StarButton({ entry, onToggle }: { entry: Pick<FileBrowserEntry, "isFavorite">; onToggle: () => void }) {
@@ -482,7 +487,7 @@ export function FilesTab({ active, query }: { active: boolean; query: string }) 
     const next: Row[] = [];
 
     if (search) {
-      appendEntryRows(next, source, search.entries, 0, "search", true);
+      appendEntryRows(next, source, search.entries, 0, "search", "all");
       return next;
     }
 
@@ -490,7 +495,8 @@ export function FilesTab({ active, query }: { active: boolean; query: string }) 
       const open = entry.path === openRoot;
       const count = folders[entry.path]?.length ?? null;
       next.push({ type: "root", key: entry.path, entry, open, count });
-      if (open) appendFolderChildren(next, source, entry.path, 0, entry.path);
+      // Favorites mix folders, so equal names need their parent.
+      if (open) appendFolderChildren(next, source, entry.path, 0, entry.path, entry.isFavoritesFolder ? "clashing" : "none");
     }
     return next;
   }, [roots, folders, projects, expanded, expandedGroups, openRoot, search]);
