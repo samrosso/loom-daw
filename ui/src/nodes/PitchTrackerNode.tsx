@@ -20,22 +20,16 @@ import {
   RANGE_LOW_PARAM_ID,
   THRESHOLD_PARAM_ID,
 } from "@/nodes/pitchTrackerShared";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import { formatHz } from "@/lib/format";
+import type { ParamDescriptor } from "@/types";
 
 const TRAIL_SECONDS = 4;
 // TRAIL_SECONDS at ~200 hops/s, with headroom.
 const HISTORY = 2048;
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
 function noteToHz(note: number): number {
   return 440 * Math.pow(2, (note - 69) / 12);
-}
-
-function formatHz(hz: number): string {
-  return hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${hz.toFixed(1)} Hz`;
 }
 
 interface Trail {

@@ -10,11 +10,8 @@ import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { ParamKnob, PortRow, RevealButton, useNodeRenameRequest } from "@/nodes/DeviceNode";
 import { useIsOverview } from "@/OverviewContext";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
-
-function portsByDirection(data: LoomNode["data"], direction: "in" | "out") {
-  return data.ports.filter((p) => p.direction === direction);
-}
 
 // Mirror knobs sit on "group", so kind lookups miss.
 // Follows mirrors to the real node's kind.
@@ -65,8 +62,8 @@ function GroupMirrorKnob({
 function GroupNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
-  const inputs = portsByDirection(data, "in");
-  const outputs = portsByDirection(data, "out");
+  const inputs = portsByDirection(data.ports, "in");
+  const outputs = portsByDirection(data.ports, "out");
 
   const renameGroup = useGraphStore((s) => s.renameGroup);
   const enterGroup = useGraphStore((s) => s.enterGroup);

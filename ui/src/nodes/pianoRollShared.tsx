@@ -92,9 +92,6 @@ export function normalizedToMidiVelocity(velocity: number): number {
   return Math.round(velocity * 127);
 }
 
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 export interface NoteKey {
   pitch: number;

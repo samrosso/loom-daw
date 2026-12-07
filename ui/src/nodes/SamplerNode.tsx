@@ -18,15 +18,12 @@ import { fitPath, vizHLine, vizMarker, vizShade, vizShape, vizWaveform, vizZeroL
 import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
 import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformTimes } from "@/lib/viz/SampleWaveform";
 import { useIsOverview } from "@/OverviewContext";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
+import { portsByDirection } from "@/lib/ports";
 import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
-import type { ParamDescriptor, PortDescriptor, SampleWaveformWindow } from "@/types";
+import type { ParamDescriptor, SampleWaveformWindow } from "@/types";
 import { formatMs, formatPercent, formatSeconds } from "@/lib/format";
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Hand-synced with SamplerProcessor.h ids.
 const GAIN_PARAM_ID = 1;

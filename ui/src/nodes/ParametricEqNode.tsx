@@ -22,12 +22,14 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder, tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
-import { devicePx, linePaths, screenPx, vizFreqGrid, vizFreqLabels, vizHLine, vizLabel, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
+import { VIZ_FREQ_MAX, VIZ_FREQ_MIN, devicePx, freqAtFraction, freqFraction, linePaths, screenPx, vizFreqGrid, vizFreqLabels, vizHLine, vizLabel, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { autoGainCompensationDb } from "@/lib/autoGain";
 import type { ParamFormat } from "@/lib/paramFormat";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import { clamp } from "@/lib/math";
+import type { ParamDescriptor } from "@/types";
 
 const OUTPUT_GAIN_PARAM_ID = 1;
 const AUTO_GAIN_PARAM_ID = 2;
@@ -58,8 +60,6 @@ const TYPE_HIGH_CUT = 4;
 const SLOPE_24 = 1;
 const SLOPE_48 = 2;
 
-const FREQ_MIN = 20;
-const FREQ_MAX = 20000;
 const Q_MIN = 0.1;
 const Q_MAX = 18;
 const GAIN_MIN = -24;
@@ -83,14 +83,12 @@ function isCutType(type: number): boolean {
   return type === TYPE_LOW_CUT || type === TYPE_HIGH_CUT;
 }
 
-const LOG_SPAN = Math.log(FREQ_MAX / FREQ_MIN);
-
 function hzToX(hz: number): number {
-  return (Math.log(Math.max(FREQ_MIN, Math.min(FREQ_MAX, hz)) / FREQ_MIN) / LOG_SPAN) * VIS_WIDTH;
+  return freqFraction(clamp(hz, VIZ_FREQ_MIN, VIZ_FREQ_MAX)) * VIS_WIDTH;
 }
 
 function xToHz(x: number): number {
-  return FREQ_MIN * Math.exp((Math.max(0, Math.min(VIS_WIDTH, x)) / VIS_WIDTH) * LOG_SPAN);
+  return freqAtFraction(clamp(x / VIS_WIDTH, 0, 1));
 }
 
 function dbToY(db: number): number {
@@ -445,7 +443,7 @@ function EqGraph({
       return;
     }
     const b = bands[d.band];
-    const freq = Math.max(FREQ_MIN, Math.min(FREQ_MAX, xToHz(x)));
+    const freq = xToHz(x);
     if (freq !== d.freq) {
       d.freq = freq;
       d.moved = true;
@@ -531,10 +529,6 @@ function EqGraph({
       onWheel={onWheel}
     />
   );
-}
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
 }
 
 function ParametricEqNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {

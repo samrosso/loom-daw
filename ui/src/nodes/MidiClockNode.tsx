@@ -11,7 +11,8 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { glow, noGlow, tokenColor } from "@/live/overlay/slotStyle";
 import { PORT_COLORS } from "@/lib/portColors";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SYNC_PARAM_ID = 1;
 const RATE_MS_PARAM_ID = 2;
@@ -19,10 +20,6 @@ const RATE_BEATS_PARAM_ID = 3;
 const GATE_PARAM_ID = 4;
 const PITCH_PARAM_ID = 5;
 const VELOCITY_PARAM_ID = 6;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function PulseLed({ nodeId }: { nodeId: number }) {
   const ref = useRef<HTMLDivElement>(null);

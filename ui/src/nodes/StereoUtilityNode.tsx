@@ -20,16 +20,13 @@ import { useLazyRef } from "@/nodes/meterShared";
 import { drawGonioGrid, drawGonioTrail, gonioLabels, pushGonioFrame, type GonioFrame } from "@/nodes/meter/gonioDraw";
 import { createCorrelationHold } from "@/nodes/meter/meterSession";
 import { barFill, barLabels, barTicks, corrX, regions, sideOverMid, widthX } from "@/nodes/meter/stereoDraw";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const WIDTH_PARAM_ID = 1;
 const INVERT_L_PARAM_ID = 2;
 const INVERT_R_PARAM_ID = 3;
 const TRIM_GAIN_PARAM_ID = 4;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function StereoView({ nodeId }: { nodeId: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);

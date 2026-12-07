@@ -26,7 +26,8 @@ import { insideBorder } from "@/live/overlay/slotStyle";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { linePaths, screenPx, vizCornerLabel, vizMarker, vizShape, vizVLine, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const RATE_HZ_PARAM_ID = 1;
 const SYNC_ENABLED_PARAM_ID = 2;
@@ -75,10 +76,6 @@ const GATE_TICK = 2;
 const GATE_GAP = 2;
 // Fainter than Mod Out, so both read.
 const OUT_B_ALPHA = 0.5;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function noiseLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   vizCornerLabel(ctx, box, "+1", "tl");

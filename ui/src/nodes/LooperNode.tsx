@@ -25,7 +25,8 @@ import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, type RecordArmState } from "@/lib/RecordArmButton";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const MODE_PARAM_ID = 1;
 const LENGTH_PARAM_ID = 2;
@@ -66,10 +67,6 @@ const STATE_LABELS = [
   "Overdubbing",
   "Stopped",
 ];
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Sync reads Bars.Beat.16th, Free reads seconds.
 function formatLength(s: LooperLiveState | undefined): string {

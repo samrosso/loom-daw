@@ -10,7 +10,8 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn, tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const THRESHOLD_PARAM_ID = 1;
 const RATIO_PARAM_ID = 2;
@@ -18,10 +19,6 @@ const ATTACK_PARAM_ID = 3;
 const RELEASE_PARAM_ID = 4;
 const MAKEUP_GAIN_PARAM_ID = 5;
 const DETECTION_MODE_PARAM_ID = 6;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Own gauge: reduction scale, not a level meter.
 const GR_RANGE_DB = 24;   // 0 down to -24dB drawn.

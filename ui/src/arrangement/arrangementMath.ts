@@ -12,6 +12,7 @@
  */
 import { reframePoints } from "@/arrangement/automationMath";
 import { NODE_COLOR_PALETTE } from "@/lib/nodeColor";
+import { snapTo } from "@/lib/math";
 import {
   ARRANGEMENT_LIMITS,
   type Arrangement,
@@ -44,10 +45,6 @@ export const SNAP_OPTIONS = [
   { value: 5, label: "1/8 beat" },
   { value: 6, label: "1/16 beat" },
 ];
-
-export function snapTo(beats: number, step: number): number {
-  return Math.round(beats / step) * step;
-}
 
 export function snapFloor(beats: number, step: number): number {
   return Math.floor(beats / step + EPS) * step;

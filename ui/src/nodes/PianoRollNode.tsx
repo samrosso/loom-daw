@@ -27,7 +27,6 @@ import {
   normalizedToMidiVelocity,
   sameNote,
   notesOverlap,
-  clamp,
   isBlackKey,
   isC,
   foldedPitches,
@@ -35,7 +34,9 @@ import {
   PianoRollArmButton,
   usePianoRollInArrangement,
 } from "@/nodes/pianoRollShared";
-import type { MidiNoteDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import { clamp } from "@/lib/math";
+import type { MidiNoteDescriptor } from "@/types";
 
 const CELL_PX = 12;
 const PX_PER_BEAT = CELL_PX / STEP_LENGTH_BEATS;
@@ -43,10 +44,6 @@ const PX_PER_BEAT = CELL_PX / STEP_LENGTH_BEATS;
 const LABEL_WIDTH_PX = 32;
 // Quiet time before saving scroll.
 const SCROLL_SAVE_DEBOUNCE_MS = 250;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);

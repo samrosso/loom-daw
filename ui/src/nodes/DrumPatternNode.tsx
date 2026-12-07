@@ -18,7 +18,8 @@ import { Select, type SelectOption } from "@/lib/Select";
 import { LengthField } from "@/lib/length/LengthField";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
 import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
-import type { DrumPadInfo, MidiNoteDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { DrumPadInfo, MidiNoteDescriptor } from "@/types";
 
 // Hand-synced with DrumPatternProcessor.h, AGENTS.md gotcha 8.
 const NUM_LANES = 16;
@@ -44,10 +45,6 @@ const DRAG_PX_PER_VELOCITY = 0.75;
 const RATE_OPTIONS: SelectOption[] = NOTE_DIVISION_LABELS.map((label, i) => ({ value: i, label }));
 
 const toMidi = (v: number) => Math.max(1, Math.min(127, Math.round(v * 127)));
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Directly wired kit's pads, lowest edge id first.
 function useWiredKitPads(nodeId: number): DrumPadInfo[] | null {

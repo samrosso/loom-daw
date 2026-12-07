@@ -20,13 +20,13 @@ import {
   pitchName,
   midiToNormalizedVelocity,
   normalizedToMidiVelocity,
-  clamp,
   isBlackKey,
   isC,
   usePianoRollInArrangement,
   usePianoRollTimelineBeats,
   PianoRollArmButton,
 } from "@/nodes/pianoRollShared";
+import { clamp, snapTo } from "@/lib/math";
 import {
   FULL_PITCHES,
   GRID_OPTIONS,
@@ -58,7 +58,6 @@ import {
   readClipboard,
   setOnSelection,
   shiftNotes,
-  snapTo,
   summarize,
   transposeNotes,
   type DragMode,
@@ -109,8 +108,7 @@ import {
   type ShownLane,
 } from "@/nodes/pianoRollLanes";
 import { MAX_PIANO_ROLL_LANES, type PianoRollLane, type PianoRollLanePoint } from "@/types";
-
-const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+import { NOTE_NAMES } from "@/lib/format";
 
 const KEYS_W = 52; // keyboard column
 const RULER_H = 20;

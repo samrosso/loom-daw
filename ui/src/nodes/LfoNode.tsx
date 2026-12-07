@@ -10,7 +10,8 @@ import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const RATE_HZ_PARAM_ID = 1;
 const WAVEFORM_PARAM_ID = 2;
@@ -22,10 +23,6 @@ const AMOUNT_PARAM_ID = 6;
 const OFFSET_PARAM_ID = 7;
 // GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;

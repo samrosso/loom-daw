@@ -27,9 +27,10 @@ import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizMarker, vizShade, vizVLine, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
 import { WaveformPlaceholder } from "@/lib/viz/SampleWaveform";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { useIsOverview } from "@/OverviewContext";
-import type { ParamDescriptor, PortDescriptor, ResamplerSection } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor, ResamplerSection } from "@/types";
 import { formatSeconds } from "@/lib/format";
 import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
@@ -58,10 +59,6 @@ const SECTION_WAVE_BUCKETS = VIZ_WAVE_BUCKETS; // exceeds device pixels
 // Clamped here so setParam never silently clamps.
 const START_OFFSET_MIN_MS = -500;
 const START_OFFSET_MAX_MS = 500;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function formatBeats(beats: number): string {
   if (!Number.isFinite(beats) || beats <= 0) return "0";

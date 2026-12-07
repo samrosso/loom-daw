@@ -22,7 +22,7 @@ import {
   WaveformTimes,
 } from "@/lib/viz/SampleWaveform";
 import { useIsOverview } from "@/OverviewContext";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { formatSeconds } from "@/lib/format";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";

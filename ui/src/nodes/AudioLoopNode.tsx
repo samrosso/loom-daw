@@ -16,7 +16,7 @@ import { tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import {
   audioLoopClipColour,
   audioLoopSongViewBeats,
@@ -27,7 +27,8 @@ import {
 } from "@/nodes/audioLoopShared";
 import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
-import type { AudioLoopTrackDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { AudioLoopTrackDescriptor } from "@/types";
 import { Select } from "@/lib/Select";
 
 // Hand-synced with AudioLoopProcessor.h ids.
@@ -46,10 +47,6 @@ const TRIGGER_MODE_OPTIONS = [
 
 const TRACK_HEIGHT = 18;
 const TRACK_GAP = 2;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // One track's thumbnail. Unresolved clips show a block.
 function TrackThumbnail({

@@ -17,10 +17,11 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
-import { devicePx, freqX, linePaths, vizFreqGrid, vizFreqLabels, vizHLine, vizLabel, vizMarker, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
+import { devicePx, freqAtFraction, freqX, linePaths, vizFreqGrid, vizFreqLabels, vizHLine, vizLabel, vizMarker, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
 import { autoGainCompensationDb } from "@/lib/autoGain";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const CUTOFF_PARAM_ID = 1;
 const RESONANCE_PARAM_ID = 2;
@@ -40,22 +41,15 @@ const MODE_HIGH_SHELF = 4;
 const SLOPE_6 = 0;
 const SLOPE_12 = 1;
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
 const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.standard;
 const VIS_MARGIN = 3;
 const DB_RANGE = 24;   // +-24dB, matches the backend Gain clamp
-const FREQ_MIN = 20;
-const FREQ_MAX = 20000;
 const CURVE_POINTS = 64;
 
 // Log Hz axis, like Cutoff's knob.
 function xToHz(x: number): number {
-  const t = x / VIS_WIDTH;
-  return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, t);
+  return freqAtFraction(x / VIS_WIDTH);
 }
 
 function dbToY(db: number): number {

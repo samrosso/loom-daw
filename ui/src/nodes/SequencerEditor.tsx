@@ -54,7 +54,6 @@ import {
   CHANCE_MOD_PARAM_ID,
   playedStepOffset,
   scaleIntervalsForChoice,
-  clamp,
   findStep,
   numStepsFromPatternLength,
   patternLengthFromNumSteps,
@@ -62,6 +61,8 @@ import {
   DEFAULT_STEP_COUNT,
   DEFAULT_RATE_DIVISION_INDEX,
 } from "@/nodes/sequencerShared";
+import { clamp } from "@/lib/math";
+import { isTextEntry } from "@/lib/textEntry";
 import {
   ALL_ROWS,
   ROW_LABELS,
@@ -357,7 +358,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   // Handled keys stop here, or canvas acts too.
   // Del with nothing selected is swallowed, never clears all.
   function handleKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (isTextEntry(e.target)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     const arrow = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;

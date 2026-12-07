@@ -19,6 +19,7 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import type { ValueScale } from "@/lib/paramFormat";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
+import { clamp } from "@/lib/math";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import { useGraphStore } from "@/store";
 
@@ -55,10 +56,6 @@ const WHEEL_NOTCH_FRACTION = 0.02;
 const WHEEL_NOTCH_DELTA = 100;
 // The wheel has no release event: commit once it has been still this long.
 const WHEEL_COMMIT_DELAY_MS = 350;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 // A `logarithmic` knob sweeps exponentially, like hearing.
 // log of 0 is undefined, so a floor stands in.

@@ -11,12 +11,9 @@ import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
 import { useIsOverview } from "@/OverviewContext";
 import { usePluginParamList } from "@/lib/pluginParams";
-import type { NodeDescriptor, PortDescriptor } from "@/types";
+import type { NodeDescriptor } from "@/types";
 import { Checkbox } from "@/lib/Checkbox";
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
+import { portsByDirection } from "@/lib/ports";
 
 function MapParameterControl({ nodeId, data }: { nodeId: number; data: NodeDescriptor }) {
   const mapParameter = useGraphStore((s) => s.mapParameter);

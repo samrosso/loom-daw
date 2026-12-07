@@ -29,11 +29,8 @@ import {
   RATE_PARAM_ID,
   SWING_PARAM_ID,
 } from "@/nodes/arpeggiatorShared";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const MODE_OPTIONS = MODE_SHORT_LABELS.map((label, i) => ({ label, title: MODE_LABELS[i] }));
 

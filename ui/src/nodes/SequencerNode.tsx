@@ -33,14 +33,11 @@ import {
 } from "@/nodes/sequencerShared";
 import { COLUMN_W, SequencerLane } from "@/nodes/SequencerLane";
 import { SequencerKeyMenu, SequencerPatternMenu } from "@/nodes/SequencerMenus";
-import type { MidiNoteDescriptor, ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { MidiNoteDescriptor, ParamDescriptor } from "@/types";
 
 // Fixed content width.
 const WINDOW_W = 16 * COLUMN_W;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function SequencerParamKnob({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
   return (

@@ -110,6 +110,7 @@ import * as CanvasMenus from "@/CanvasMenus";
 import { findSpliceCandidate, rectIntersectsAnyEdge, type Rect } from "@/lib/edgeSplice";
 import { findDroppedMidiFile, isExternalFileDrag, stageDroppedMidiFile } from "@/lib/externalMidiDrop";
 import { findNearestCompatiblePort, readHandleElement } from "@/lib/nearestPort";
+import { isTextEntry } from "@/lib/textEntry";
 import { PALETTE_KINDS, type NodeDescriptor, type PaletteNodeKind, type PortKind } from "@/types";
 
 const panAnimationEnabled = () => perfFlags.panAnimation;
@@ -144,12 +145,6 @@ function findPortKind(
   return nodes
     .find((n) => n.id === nodeId)
     ?.data.ports.find((p) => String(p.id) === handleId && p.direction === direction)?.kind;
-}
-
-// Shortcuts stay out of the way of text editing.
-function isTypingInInput(): boolean {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 }
 
 // null until React Flow has measured the node.
@@ -1303,7 +1298,7 @@ export function Canvas() {
         !e.altKey &&
         !e.metaKey &&
         !e.shiftKey &&
-        !isTypingInInput() &&
+        !isTextEntry(document.activeElement) &&
         !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')
       ) {
         e.preventDefault();
@@ -1315,7 +1310,7 @@ export function Canvas() {
       // In dialogs, Space belongs to the focused control.
       if (
         e.key === " " &&
-        !isTypingInInput() &&
+        !isTextEntry(document.activeElement) &&
         !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')
       ) {
         e.preventDefault();
@@ -1333,7 +1328,7 @@ export function Canvas() {
         !e.altKey &&
         !e.metaKey &&
         !e.shiftKey &&
-        !isTypingInInput() &&
+        !isTextEntry(document.activeElement) &&
         !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')
       ) {
         e.preventDefault();
@@ -1341,7 +1336,7 @@ export function Canvas() {
         return;
       }
 
-      if (!(e.ctrlKey || e.metaKey) || isTypingInInput()) return;
+      if (!(e.ctrlKey || e.metaKey) || isTextEntry(document.activeElement)) return;
       const key = e.key.toLowerCase();
 
       if (key === "z" && !e.shiftKey) {

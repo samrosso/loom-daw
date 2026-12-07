@@ -28,12 +28,12 @@ import {
   SCALE_PARAM_ID,
   SEED_PARAM_ID,
   chanceOf,
-  clamp,
   numStepsFromPatternLength,
   octaveLabel,
   patternLengthFromNumSteps,
   stepLengthBeatsForRateIndex,
 } from "@/nodes/sequencerShared";
+import { clamp } from "@/lib/math";
 
 type NodeData = LoomNode["data"];
 

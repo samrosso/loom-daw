@@ -28,8 +28,9 @@ import {
   MAX_POINTS,
   MIN_POINTS,
 } from "@/nodes/curveLfoShared";
+import { clamp } from "@/lib/math";
+import { isTextEntry } from "@/lib/textEntry";
 import {
-  clamp,
   clampNeighborX,
   divisionsForGrid,
   formatBendReadout,
@@ -73,11 +74,6 @@ const SELECT_HIT_RADIUS_PX = 10; // marquee hit padding.
 const NUDGE_X = 0.01; // arrow nudge when snap or grid is off
 const NUDGE_Y = 0.05;
 
-function isTypingInField(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target.isContentEditable;
-}
 
 type CurveClipboard = { kind: "selection" | "whole"; points: CurveLfoPoint[] };
 let curveClipboard: CurveClipboard | null = null;
@@ -261,7 +257,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (isTypingInField(e.target)) return; // dropdown keeps its keys
+    if (isTextEntry(e.target)) return; // dropdown keeps its keys
 
     // Handled keys stop here, or React Flow deletes nodes.
     // Canvas.tsx would also copy and paste nodes.

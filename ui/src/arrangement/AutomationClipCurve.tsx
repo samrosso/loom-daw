@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArrangementAutomationPoint, ArrangementClip } from "@/types";
 import { beginGesture } from "@/arrangement/gesture";
+import { isTextEntry } from "@/lib/textEntry";
 import {
   addPoint,
   automationTensionShape,
@@ -97,8 +98,7 @@ export function AutomationClipCurve({
   useEffect(() => {
     if (selected.size === 0) return undefined;
     function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (isTextEntry(e.target)) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         e.stopPropagation();

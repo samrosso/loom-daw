@@ -143,7 +143,7 @@ export function formatPan(pan: number): string {
   return r < 0 ? `${-r}L` : `${r}R`;
 }
 
-const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 // MIDI 60 is "C3", as major DAWs do.
 export function formatPitch(pitch: number): string {

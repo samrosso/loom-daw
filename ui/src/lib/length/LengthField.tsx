@@ -10,10 +10,7 @@ import { useCallback, useRef, useState } from "react";
 import * as Menu from "@/lib/ContextMenu";
 import { SIXTEENTHS_PER_BEAT, SIXTEENTHS_PER_BAR, SIXTEENTH_BEATS } from "./lengthUnits";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v));
-}
+import { clamp } from "@/lib/math";
 
 function beatsToTicks(beats: number): number {
   return Math.round(beats / SIXTEENTH_BEATS);

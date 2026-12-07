@@ -14,7 +14,8 @@ import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, screenPx, vizCornerLabel, vizLabel, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SYNC_PARAM_ID = 1;
 const LINK_PARAM_ID = 2;
@@ -38,10 +39,6 @@ const DRY_WET_PARAM_ID = 17;
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
 const NOTE_MOD_MULTIPLIER = [1, 1.5, 2 / 3];   // Straight, Dotted, Triplet
 const MAX_DELAY_MS = 5000;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Mirrors DelayProcessor::resolveDelayMs exactly.
 function resolveDelayMs(synced: boolean, freeMs: number, division: number, noteMod: number, offsetMs: number, bpm: number): number {

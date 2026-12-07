@@ -37,7 +37,8 @@ import { vizMarker, vizShade, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
 import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformPlaceholder } from "@/lib/viz/SampleWaveform";
 import type { ParamFormat } from "@/lib/paramFormat";
-import type { DrumPadInfo, ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { DrumPadInfo, ParamDescriptor } from "@/types";
 
 // Hand-synced with DrumKitProcessor.h, AGENTS.md gotcha 8.
 const NUM_PADS = 16;
@@ -91,10 +92,6 @@ const KNOBS: { local: number; label: string; format: ParamFormat }[] = [
   { local: PAD_LOCAL.decay, label: "Decay", format: "msOffAtMax" },
   { local: PAD_LOCAL.release, label: "Release", format: "ms" },
 ];
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function emptyPad(index: number): DrumPadInfo {
   return { index, name: `Pad ${index + 1}`, customName: "", path: "", fileName: "", missing: false };

@@ -36,6 +36,7 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveEffect, useLiveValue } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn } from "@/live/overlay/slotStyle";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 const KIND_LABELS: Record<string, string> = {
@@ -54,10 +55,6 @@ const KIND_LABELS: Record<string, string> = {
   stereomerger: "Stereo Merger",
   fade: "Fade",
 };
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Labels come from C++ ParamOptionLabels.cpp.
 // Without them, choices show raw integers.

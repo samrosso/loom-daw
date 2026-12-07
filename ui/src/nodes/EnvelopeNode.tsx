@@ -13,7 +13,8 @@ import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
 import { formatSignedFixed } from "@/lib/format";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SYNC_ENABLED_PARAM_ID = 1;
 const ATTACK_MS_PARAM_ID = 2;
@@ -33,10 +34,6 @@ const SUSTAIN_LOG_PARAM_ID = 15;
 const VELOCITY_PARAM_ID = 16;
 // GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Matches beatsPerDivision in EnvelopeProcessor.cpp.
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];

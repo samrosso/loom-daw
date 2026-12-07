@@ -4,7 +4,8 @@
  * Notes are identified by `id`.
  */
 import type { MidiNoteDescriptor } from "@/types";
-import { MIN_NOTE_LENGTH_BEATS, clamp } from "@/nodes/pianoRollShared";
+import { MIN_NOTE_LENGTH_BEATS } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { nextNoteId } from "@/lib/noteIds";
 import { SCALE_INTERVALS } from "@/nodes/scaleFitShared";
 import { DEFAULT_LANES, parseLaneViews, type LaneView } from "@/nodes/pianoRollLanes";
@@ -213,10 +214,6 @@ export function chordPitches(shape: ChordShape, mask: number | null, root: numbe
   return [...new Set(degrees[shape].map((d) => moveByDegrees(mask, base, d)))];
 }
 // --- edits ---
-
-export function snapTo(beats: number, step: number): number {
-  return Math.round(beats / step) * step;
-}
 
 export function noteEnd(n: MidiNoteDescriptor): number {
   return n.startBeat + n.lengthBeats;

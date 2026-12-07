@@ -15,6 +15,7 @@ import { CANVAS_GRID_SIZE, useGraphStore, useNodesIgnoringPosition, type LoomEdg
 import { nodeTypes } from "@/Canvas";
 import { LiveOverlayCanvas, LiveOverlayProvider } from "@/live/overlay/LiveOverlayReact";
 import { useFitClip } from "@/lib/fitClip";
+import { isTextEntry } from "@/lib/textEntry";
 import { OverviewContext } from "@/OverviewContext";
 import * as ContextMenu from "@/lib/ContextMenu";
 import { OverviewNodeMenuContent } from "@/CanvasMenus";
@@ -60,12 +61,6 @@ function overlapping(a: Box, others: Box[]): Box | undefined {
     (b) => a.x < b.x + (b.width ?? 0) + OVERVIEW_GAP && b.x < a.x + aw + OVERVIEW_GAP &&
       a.y < b.y + (b.height ?? 0) + OVERVIEW_GAP && b.y < a.y + ah + OVERVIEW_GAP
   );
-}
-
-// Copied from Canvas.tsx rather than exported.
-function isTypingInInput(): boolean {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 }
 
 export function OverviewCanvas() {
@@ -190,7 +185,7 @@ export function OverviewCanvas() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== "Delete" && e.key !== "Backspace" && e.key !== "x") return;
-      if (isTypingInInput()) return;
+      if (isTextEntry(document.activeElement)) return;
       if (!(e.target as HTMLElement | null)?.closest?.(".overview-panel")) return;
       e.stopPropagation();
       if (e.key === "x" || localSelection.size === 0) return;

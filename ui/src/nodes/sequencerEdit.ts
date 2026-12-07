@@ -18,7 +18,6 @@ import {
   chanceOf,
   chanceToPercent,
   percentToChance,
-  clamp,
   decayFractionOf,
   decayFractionToPercent,
   percentToDecayFraction,
@@ -33,6 +32,7 @@ import {
   LINK_TIE,
   isTied,
 } from "@/nodes/sequencerShared";
+import { clamp } from "@/lib/math";
 
 export type ValueRow = "velocity" | "decay" | "pitch" | "chance" | "ratchet" | "condition";
 export type SequencerRow = "gate" | ValueRow;

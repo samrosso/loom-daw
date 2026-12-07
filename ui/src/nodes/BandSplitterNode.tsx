@@ -8,6 +8,7 @@ import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, edgeChannelSource } from "@/nodes/meterShared";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 const LOW_MID_FREQ_PARAM_ID = 1;
@@ -16,10 +17,6 @@ const SLOPE_PARAM_ID = 3;
 const LOW_GAIN_PARAM_ID = 4;
 const MID_GAIN_PARAM_ID = 5;
 const HIGH_GAIN_PARAM_ID = 6;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Isolated so meter ticks render nothing.
 // Reads the edge leaving this band's output port.

@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState, type PointerEvent, type ReactNode } from "react";
 import { useGraphStore } from "@/store";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { VIZ_WAVE_BUCKETS } from "@/lib/viz/vizStyle";
 import type { SampleWaveformWindow } from "@/types";
 

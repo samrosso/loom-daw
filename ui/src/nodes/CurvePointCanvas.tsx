@@ -17,6 +17,7 @@ import {
 } from "@/nodes/curveLfoShared";
 import type { CurveLfoPoint } from "@/types";
 import { tokenColor } from "@/live/overlay/slotStyle";
+import { clamp } from "@/lib/math";
 
 export const CURVE_CANVAS_WIDTH = 640;
 export const CURVE_CANVAS_HEIGHT = 280;
@@ -28,10 +29,6 @@ const POINT_RADIUS = 6;
 const SEGMENT_HIT_TOLERANCE_PX = 16;
 const MOVE_THRESHOLD_PX = 3;
 const POINT_X_EPSILON = 0.004;
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
-}
 
 /** Canvas y of curve value `y`, for overlays. */
 export function curveYToPixel(y: number): number {

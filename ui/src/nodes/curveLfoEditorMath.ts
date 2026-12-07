@@ -4,6 +4,7 @@
 import { evaluateCurve, locateSegment, MAX_POINTS } from "@/nodes/curveLfoShared";
 import type { CurveLfoPoint } from "@/types";
 import { formatSignedFixed } from "@/lib/format";
+import { clamp } from "@/lib/math";
 
 export const WIDTH = 640;
 export const HEIGHT = 280;
@@ -41,10 +42,6 @@ export function divisionsForGrid(label: string): number {
 }
 
 export const POINT_X_EPSILON = 0.004; // dragged points never share a neighbour's x
-
-export function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
-}
 
 export function yToPixel(y: number): number {
   return MID - y * AMP;

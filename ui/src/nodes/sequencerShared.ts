@@ -3,6 +3,7 @@
  */
 import type { MidiNoteDescriptor } from "@/types";
 import { NOTE_DIVISIONS_BEATS } from "@/lib/length/lengthUnits";
+import { clamp } from "@/lib/math";
 import { CUSTOM_SCALE_INDEX, SCALE_INTERVALS, SCALE_LABELS as SCALE_FIT_SCALE_LABELS } from "@/nodes/scaleFitShared";
 
 // Back-compat default step, a sixteenth.
@@ -180,9 +181,6 @@ export function percentToChance(percent: number): number {
   return clamp(percent / CHANCE_PERCENT_MAX, 0, 1);
 }
 
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 export function numStepsFromPatternLength(patternLengthBeats: number, stepLengthBeats: number): number {
   return clamp(Math.round(patternLengthBeats / stepLengthBeats), MIN_STEPS, MAX_STEPS);

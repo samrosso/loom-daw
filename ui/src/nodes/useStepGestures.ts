@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNumericValueEdit, type NumericValueEdit } from "@/lib/knob/Knob";
 import { usePointerDrag } from "@/lib/drag/trackPointerDrag";
-import { clamp, isTied } from "@/nodes/sequencerShared";
+import { isTied } from "@/nodes/sequencerShared";
+import { clamp } from "@/lib/math";
 import {
   ROW_SPECS,
   cycleCondition,

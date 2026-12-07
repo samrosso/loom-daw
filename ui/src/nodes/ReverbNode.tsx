@@ -27,7 +27,8 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import { formatSeconds } from "@/lib/format";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const ROOM_SIZE_ID = 1;
 const DAMPING_ID = 2;
@@ -75,10 +76,6 @@ const MAX_SYNCED_PRE_DELAY_MS = 500;
 const MAX_DAMPING_RATIO = 0.9;
 
 const DUCK_RANGE_DB = 24;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 export function resolveSyncedPreDelayMs(division: number, noteMod: number, bpm: number): number {
   const beats = (BEATS_PER_DIVISION[Math.round(division)] ?? 0.25) * (NOTE_MOD_MULTIPLIER[Math.round(noteMod)] ?? 1);

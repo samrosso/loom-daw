@@ -12,7 +12,8 @@ import { useLiveSelector } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn, insideBorder, roundRectPath, tokenColor } from "@/live/overlay/slotStyle";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
-import { linePaths, screenPx, vizBars, vizHLine, vizShape, vizVLine } from "@/lib/viz/vizDraw";
+import { freqAtFraction, freqFraction, linePaths, screenPx, vizBars, vizHLine, vizShape, vizVLine } from "@/lib/viz/vizDraw";
+import { formatHz } from "@/lib/format";
 import { vizPalette } from "@/lib/viz/vizStyle";
 import {
   CHANNEL_MODE_OPTIONS,
@@ -62,9 +63,6 @@ export function spectrumRangeFromIndex(index: number): SpectrumRange {
   return SPECTRUM_RANGE_OPTIONS[Math.round(index)] ?? SPECTRUM_RANGE_OPTIONS[2];
 }
 
-const FREQ_MIN = 20;
-const FREQ_MAX = 20000;
-
 // Grid lines live in the stretched SVG.
 // Text would distort there, so labels are HTML.
 const FREQ_TICKS = [100, 1000, 10000] as const;
@@ -74,15 +72,6 @@ function dbLines(range: SpectrumRange): number[] {
   const lines: number[] = [];
   for (let db = 0; db > -range && lines.length < MAX_DB_LINES; db -= 20) lines.push(db);
   return lines;
-}
-
-function freqFrac(hz: number): number {
-  return Math.log(hz / FREQ_MIN) / Math.log(FREQ_MAX / FREQ_MIN);
-}
-
-// Inverse of freqFrac, for the pointer readout.
-function hzFromFreqFrac(frac: number): number {
-  return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, frac);
 }
 
 function dbTopFrac(db: number, range: SpectrumRange): number {
@@ -100,7 +89,7 @@ function freqTickLabel(hz: number): string {
 
 // Approximate band center, good enough for tilt reference.
 function bandFrequencyHz(index: number, bandCount: number): number {
-  return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, (index + 0.5) / bandCount);
+  return freqAtFraction((index + 0.5) / bandCount);
 }
 
 // Inverse of the backend's band normalization.
@@ -128,10 +117,6 @@ function spectrumPeak(bands: readonly number[]): { hz: number; db: number } | nu
   const denom = a - 2 * b + c;
   const offset = denom === 0 ? 0 : Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / denom));
   return { hz: bandFrequencyHz(best + offset, bands.length), db: bandValueToDb(b) };
-}
-
-function formatHz(hz: number): string {
-  return hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${Math.round(hz)} Hz`;
 }
 
 function noteOf(hz: number): string {
@@ -365,7 +350,7 @@ export function SpectrumView({
               deps={[range]}
               draw={({ ctx, box }) => {
                 for (const db of lines) vizHLine(ctx, box, box.y + dbTopFrac(db, range) * box.h);
-                for (const hz of FREQ_TICKS) vizVLine(ctx, box, box.x + freqFrac(hz) * box.w);
+                for (const hz of FREQ_TICKS) vizVLine(ctx, box, box.x + freqFraction(hz) * box.w);
               }}
             />
             <div
@@ -392,7 +377,7 @@ export function SpectrumView({
                     labelRefs.current[MAX_DB_LINES + i] = el;
                   }}
                   className="spectrum-view__freq-label"
-                  style={{ left: `${freqFrac(hz) * 100}%` }}
+                  style={{ left: `${freqFraction(hz) * 100}%` }}
                 >
                   {freqTickLabel(hz)}
                 </span>
@@ -406,7 +391,7 @@ export function SpectrumView({
             )}
             {hover && (
               <div className="meter-view__pointer">
-                {Math.round(hzFromFreqFrac(hover.xFrac))} Hz · {dbFromTopFrac(hover.yFrac, range).toFixed(1)} dB
+                {Math.round(freqAtFraction(hover.xFrac))} Hz · {dbFromTopFrac(hover.yFrac, range).toFixed(1)} dB
               </div>
             )}
           </>

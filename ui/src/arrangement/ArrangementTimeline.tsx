@@ -35,6 +35,7 @@ import { AUDIO_LOOP_SONG_MAX_BEATS, audioLoopClipId, audioLoopContentEndBeats, u
 import { AudioLoopClipInspector } from "@/nodes/AudioLoopClipInspector";
 import { editClips, type ClipEdit, type ClipEditContext } from "@/nodes/audioLoopClipEdits";
 import { beginGesture, changeGuard } from "@/arrangement/gesture";
+import { isTextEntry } from "@/lib/textEntry";
 import { flatPoints, invertPointsX, invertPointsY } from "@/arrangement/automationMath";
 import {
   addToSelection,
@@ -180,11 +181,6 @@ function cssVars(vars: Record<string, string>): React.CSSProperties {
 // Null when the colours differ.
 function sharedColour(colours: string[]): string | null {
   return colours.length > 0 && colours.every((c) => c === colours[0]) ? colours[0] : null;
-}
-
-// Keys typed into fields never trigger timeline shortcuts.
-function isTextEntry(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 
 // Reads the clip elements' data attributes.

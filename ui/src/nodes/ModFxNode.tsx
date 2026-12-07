@@ -9,7 +9,8 @@ import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 interface ModFxLayout {
   title: string;
@@ -28,10 +29,6 @@ const LAYOUTS: Record<string, ModFxLayout> = {
   // Flanger's order: Depth, Delay, Feedback, Stereo, Mix.
   chorus: { title: "Chorus", sync: 5, rateHz: 1, rateBeats: 6, order: [2, 7, 3, 8, 4] },
 };
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function ModFxNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);

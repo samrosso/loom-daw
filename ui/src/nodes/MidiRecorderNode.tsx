@@ -20,13 +20,10 @@ import { LOWEST_PITCH, HIGHEST_PITCH } from "@/nodes/pianoRollShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { formatElapsed } from "@/lib/format";
-import type { MidiNoteDescriptor, MidiRecorderTake, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { MidiNoteDescriptor, MidiRecorderTake } from "@/types";
 
 const ARM_PARAM_ID = 1;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // ARM_PARAM_ID matching RecorderNode's is coincidence.
 function ArmRecordButton({ nodeId, armed, recording }: { nodeId: number; armed: boolean; recording: boolean }) {

@@ -17,7 +17,8 @@ import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { linePaths, vizHLine, vizLabel, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
 import { formatDb } from "@/lib/format";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const RMS_PARAM_ID = 1;
 const GAIN_PARAM_ID = 2;
@@ -44,10 +45,6 @@ const INPUT_FILL_ALPHA = 0.2;
 // The margin shows input dropping out of range.
 function axisBottomDb(floorDb: number): number {
   return floorDb - Math.max(6, -floorDb * 0.2);
-}
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
 }
 
 interface History {

@@ -33,13 +33,10 @@ import {
   SYNC_ENABLED_PARAM_ID,
   UNIPOLAR_PARAM_ID,
 } from "@/nodes/curveLfoParams";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 // GraphTypes.h kControlSourceQualityParamId, Low or High delivery.
 const QUALITY_PARAM_ID = 500;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;

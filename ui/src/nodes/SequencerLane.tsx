@@ -16,7 +16,8 @@ import {
 import { PianoRollPlayhead } from "@/nodes/pianoRollShared";
 import { KnobValueText } from "@/lib/knob/Knob";
 import { TabStrip } from "@/lib/TabStrip";
-import { clamp, findStep, playedStepOffset } from "@/nodes/sequencerShared";
+import { findStep, playedStepOffset } from "@/nodes/sequencerShared";
+import { clamp } from "@/lib/math";
 import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, fractionOf, viewRangeFor } from "@/nodes/sequencerEdit";
 import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
 import { SequencerStepCell } from "@/nodes/SequencerStepCell";

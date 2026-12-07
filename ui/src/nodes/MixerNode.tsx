@@ -23,6 +23,7 @@ import { RenameInput } from "@/lib/RenameInput";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { useIsOverview } from "@/OverviewContext";
 import { useLiveSelector, useLiveValue } from "@/live/useLive";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 // Source/Nodes/MixerProcessor.h's MixerProcessor::muteParamBase.
@@ -37,10 +38,6 @@ const OUTPUT_LEVEL_PARAM_ID = 300;
 // Matches MixerProcessor::maxInputs and a fresh Mixer's two.
 const MAX_INPUTS = 16;
 const MIN_INPUTS = 2;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // A Level's Control port, if "mod" is on.
 function portForMappedControl(

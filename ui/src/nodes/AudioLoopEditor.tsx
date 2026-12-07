@@ -13,7 +13,8 @@ import { useGraphStore } from "@/store";
 import { liveStore } from "@/live/liveStore";
 import { useLiveFrame } from "@/live/useLive";
 import { DRAG_SAMPLE_PATH_MIME_TYPE } from "@/Palette";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
+import { isTextEntry } from "@/lib/textEntry";
 import {
   AUDIO_LOOP_SONG_MAX_BEATS,
   audioLoopClipColour,
@@ -110,10 +111,6 @@ type ClipDragPreview = { key: ClipKey; clip: AudioLoopClipDescriptor; mode: Drag
 // Whole-file duration, or null while unresolved.
 function resolvedDuration(wf: WaveformState | undefined): number | null {
   return wf && wf !== "loading" && wf !== "error" ? wf.durationSeconds : null;
-}
-
-function isTypingInField(target: EventTarget | null): boolean {
-  return target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 }
 
 // Mirrors fadeShape() in AudioLoopProcessor.cpp.
@@ -799,7 +796,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (isTypingInField(e.target)) return; // fields keep normal keys
+    if (isTextEntry(e.target)) return; // fields keep normal keys
 
     if (e.key === "Delete" || e.key === "Backspace") {
       if (selectedIds.size === 0) return;

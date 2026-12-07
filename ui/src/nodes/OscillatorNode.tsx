@@ -20,7 +20,8 @@ import { curvePathD } from "@/nodes/curveLfoShared";
 import { DEFAULT_OSC_WAVEFORM } from "@/nodes/OscillatorWaveformEditor";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import type { CurveLfoPoint, ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { CurveLfoPoint, ParamDescriptor } from "@/types";
 
 // Waveform enum. Only Square uses Pulse Width.
 const WAVEFORM_SQUARE = 2;
@@ -78,10 +79,6 @@ const RING_PARAM_ID = 31;
 const SUB_LEVEL_PARAM_ID = 32;
 const SUB_SHAPE_PARAM_ID = 33;
 const SUB_OCTAVE_PARAM_ID = 34;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);

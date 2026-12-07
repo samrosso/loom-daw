@@ -23,7 +23,8 @@ import { formatBytes, formatElapsed } from "@/lib/format";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor, RecorderTake } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor, RecorderTake } from "@/types";
 
 const ARM_PARAM_ID = 1;
 const MONITOR_PARAM_ID = 2;
@@ -36,10 +37,6 @@ const BIT_DEPTH_OPTIONS = ["16-bit", "24-bit", "32-bit float"].map((label) => ({
 }));
 
 // 13rem minus borders and padding leaves 190px.
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Ctrl+click arms for the next bar line.
 function ArmRecordButton({

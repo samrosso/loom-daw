@@ -28,11 +28,8 @@ import {
   noteNameForOffset,
   toggleBit,
 } from "@/nodes/scaleFitShared";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SCALE_OPTIONS: SelectOption[] = SCALE_LABELS.map((label, value) => ({ value, label }));
 const SNAP_OPTIONS: SelectOption[] = SNAP_LABELS.map((label, value) => ({ value, label }));

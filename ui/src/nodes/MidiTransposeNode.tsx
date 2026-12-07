@@ -14,7 +14,8 @@ import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, screenPx, vizLabel, vizShape, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor, vizEdgeColor, vizPalette } from "@/lib/viz/vizStyle";
 import { tokenColor } from "@/live/overlay/slotStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SEMITONES_PARAM_ID = 1;
 
@@ -238,10 +239,6 @@ function TransposeKeys({ nodeId, shift }: { nodeId: number; shift: number }) {
       }}
     />
   );
-}
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
 }
 
 function MidiTransposeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
