@@ -8,6 +8,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as bridge from "@/bridge";
 import type { FreezeResult } from "@/bridge";
 import { useGraphStore } from "@/store";
+import { LABELS } from "@/Palette";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
 import { beatOfBar, buildTempoMap, tempoPointsInEffect } from "@/arrangement/arrangementMath";
@@ -71,7 +72,8 @@ export function FreezeDialogHost() {
   const seconds = tempoMap.secondsAt(endBeat) - tempoMap.secondsAt(startBeat);
   const labelOf = (id: number) => {
     const node = nodes.find((n) => Number(n.id) === id);
-    return node?.data.name || node?.data.pluginName || "this node";
+    if (!node) return "this node";
+    return node.data.name || node.data.pluginName || (LABELS as Record<string, string>)[node.data.kind] || node.data.kind;
   };
   const many = nodeIds.length > 1;
 
