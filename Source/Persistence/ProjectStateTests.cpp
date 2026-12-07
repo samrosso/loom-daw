@@ -2,6 +2,7 @@
 #include "ProjectStateIds.h"
 #include "../Graph/GraphModel.h"
 #include "../Nodes/NodeKindTraits.h"
+#include "../Nodes/NodeTraitsSupport.h"
 #include "../Nodes/AudioSwitchProcessor.h"
 #include "../Nodes/CurveLfoProcessor.h"
 #include "../Nodes/DelayProcessor.h"
@@ -477,6 +478,7 @@ private:
         ParamDescriptor noiseRate { NoiseModulatorProcessor::syncDivisionParamId, "Rate", 0.0f, { 0.0f, 9.0f }, true, std::nullopt, true };
         noiseRate.resetValue = 3.0f;
         noise.params.push_back (noiseRate);
+        noise.ports.push_back ({ NoiseModulatorProcessor::outBPortId, "Out B", PortKind::Control, PortDirection::Out, 0 });
 
         NodeDescriptor delay;
         delay.id = 3;
@@ -499,7 +501,7 @@ private:
         saved.addNode (group);
 
         auto tree = juce::ValueTree::fromXml (saved.toXmlString());
-        expectEquals (ProjectState::migrateLegacyParams (tree), 4, "two Rates, the Delay name and the mirror are rewritten");
+        expectEquals (ProjectState::migrateLegacyParams (tree), 5, "two Rates, the Delay name, Out B and the mirror are rewritten");
         expectEquals (ProjectState::migrateLegacyParams (tree), 0, "a second pass is a no-op");
 
         NodeDescriptor resampler;
@@ -545,6 +547,8 @@ private:
         // 1 saved param plus 24 backfilled.
         expect (n != nullptr && n->params.size() == 25 && n->params[0].defaultValue == 0.25f,
                 "index 0 (1/32) is below the new floor and should clamp to a sixteenth");
+        const auto* outB = n != nullptr ? findNodePort (*n, NoiseModulatorProcessor::outBPortId, PortDirection::Out) : nullptr;
+        expect (outB != nullptr && outB->name == "Mod Out B", "Noise's Out B should load named Mod Out B");
 
         const auto* d = model.getNodeDescriptor (3);
         expect (d != nullptr && d->params.size() == 1 && d->params[0].name == "Mix",

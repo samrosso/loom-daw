@@ -12,7 +12,7 @@ namespace
 void buildMidiClock (NodeDescriptor& d)
 {
     using P = MidiClockProcessor;
-    d.ports.push_back ({ P::resetPortId, "Reset", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ P::resetPortId, "Reset In", PortKind::Midi, PortDirection::In, 0 });
     d.ports.push_back ({ P::midiOutPortId, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
     d.params.push_back ({ P::syncParamId, "Sync", 1.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ P::rateMsParamId, "Rate", P::defaultRateMs, { P::minRateMs, P::maxRateMs }, true });

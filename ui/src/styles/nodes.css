@@ -2169,6 +2169,17 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
+.math-node__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.math-node__input-row > .device-node__param {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
 .math-node__footer {
   display: flex;
   gap: var(--loom-space-sm);

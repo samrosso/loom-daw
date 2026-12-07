@@ -14,7 +14,7 @@ void buildVocoder (NodeDescriptor& d)
 {
     using V = VocoderProcessor;
     d.ports.push_back ({ 1, "Carrier In", PortKind::Audio, PortDirection::In, 2 });
-    d.ports.push_back ({ 2, "Modulator", PortKind::Audio, PortDirection::In, 2 });
+    d.ports.push_back ({ 2, "Modulator In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ 3, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
     d.params.push_back ({ V::carrierParamId, "Carrier", 0.0f, { 0.0f, 2.0f }, true, std::nullopt, true });
     d.params.push_back ({ V::pitchParamId, "Pitch", 45.0f, { 24.0f, 84.0f }, true });

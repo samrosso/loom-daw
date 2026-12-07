@@ -746,7 +746,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
             className={`${ADD_ROW_BUTTON_CLASS} clips-node__add`}
             title={inputs.length >= MAX_INPUTS ? `${cfg.article} node holds at most ${MAX_INPUTS} inputs` : "Add another input"}
           >
-            + Input{inputs.length >= MAX_INPUTS ? ` (${MAX_INPUTS} max)` : ""}
+            + Add Input{inputs.length >= MAX_INPUTS ? ` (${MAX_INPUTS} max)` : ""}
           </button>
         )}
       </div>

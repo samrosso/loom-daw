@@ -15,7 +15,7 @@ void buildReverb (NodeDescriptor& d)
     using R = ReverbProcessor;
     d.ports.push_back ({ R::audioInPortId, "Audio In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ R::audioOutPortId, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-    d.ports.push_back ({ R::sidechainPortId, "Sidechain", PortKind::Audio, PortDirection::In, 2 });
+    d.ports.push_back ({ R::sidechainPortId, "Sidechain In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ R::wetOutPortId, "Wet Out", PortKind::Audio, PortDirection::Out, 2 });
     for (auto& p : R::makeParams())
         d.params.push_back (p);

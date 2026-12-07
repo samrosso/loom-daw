@@ -9,12 +9,12 @@ namespace loom
 
 namespace
 {
-// "Audio In" must be declared before "Key In".
+// "Audio In" must be declared before "Sidechain In".
 // Option labels live in DeviceNode.tsx, in enum order.
 void buildSaturation (NodeDescriptor& d)
 {
     d.ports.push_back ({ SaturationProcessor::audioInPortId, "Audio In", PortKind::Audio, PortDirection::In, 2 });
-    d.ports.push_back ({ SaturationProcessor::keyInPortId, "Key In", PortKind::Audio, PortDirection::In, 2 });
+    d.ports.push_back ({ SaturationProcessor::keyInPortId, "Sidechain In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ SaturationProcessor::audioOutPortId, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
 
     for (const auto& spec : SaturationProcessor::paramSpecs)

@@ -62,7 +62,7 @@ std::vector<ParamDescriptor> chainParams()
 std::vector<PortDescriptor> chainPorts()
 {
     return {
-        { Noise::outBPortId, "Out B", PortKind::Control, PortDirection::Out, 0 },
+        { Noise::outBPortId, "Mod Out B", PortKind::Control, PortDirection::Out, 0 },
         { Noise::gateOutPortId, "Gate Out", PortKind::Midi, PortDirection::Out, 0 },
         { Noise::sampleInPortId, "Sample In", PortKind::Control, PortDirection::In, 0 },
     };
@@ -72,7 +72,7 @@ std::vector<PortDescriptor> chainPorts()
 void buildNoiseModulator (NodeDescriptor& d)
 {
     d.ports.push_back ({ Noise::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
-    d.ports.push_back ({ Noise::retriggerPortId, "Retrigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ Noise::retriggerPortId, "Retrigger In", PortKind::Midi, PortDirection::In, 0 });
     for (auto& port : chainPorts())
         d.ports.push_back (port);
 

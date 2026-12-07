@@ -502,7 +502,7 @@ function SectionStrip({
   if (sections.length === 0) {
     return (
       <div className="resampler-node__section-strip resampler-node__section-strip--empty">
-        No sections yet — arm and roll the transport
+        No sections yet. Arm and play the transport.
       </div>
     );
   }

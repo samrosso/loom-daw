@@ -8,13 +8,13 @@ namespace loom
 
 namespace
 {
-// Audio In MUST precede Sidechain.
+// Audio In MUST precede Sidechain In.
 // Mode labels must match GateProcessor::Mode order.
 void buildGate (NodeDescriptor& d)
 {
     using G = GateProcessor;
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
-    d.ports.push_back ({ 2, "Sidechain", PortKind::Audio, PortDirection::In, 2 });
+    d.ports.push_back ({ 2, "Sidechain In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ 3, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
     d.params.push_back ({ G::modeParamId, "Mode", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ G::thresholdParamId, "Threshold", -40.0f, { -80.0f, 0.0f }, true });

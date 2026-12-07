@@ -192,7 +192,7 @@ const PALETTE_KIND_PORTS: Record<PaletteNodeKind, { in: PortKind[]; out: PortKin
   vocoder: { in: ["audio"], out: ["audio"] },
   pitchTracker: { in: ["audio"], out: ["midi"] },
   parametricEq: { in: ["audio"], out: ["audio"] },
-  // Key In not listed.
+  // Sidechain In not listed.
   saturation: { in: ["audio"], out: ["audio"] },
   chorus: { in: ["audio"], out: ["audio"] },
   phaser: { in: ["audio"], out: ["audio"] },

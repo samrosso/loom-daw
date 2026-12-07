@@ -8,12 +8,12 @@ namespace loom
 
 namespace
 {
-// "Audio In" MUST precede "Sidechain": ranges follow declaration order.
+// "Audio In" MUST precede "Sidechain In": ranges follow declaration order.
 // Detect labels must match CompressorProcessor::DetectionMode order.
 void buildCompressor (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
-    d.ports.push_back ({ 2, "Sidechain", PortKind::Audio, PortDirection::In, 2 });
+    d.ports.push_back ({ 2, "Sidechain In", PortKind::Audio, PortDirection::In, 2 });
     d.ports.push_back ({ 3, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
     d.params.push_back ({ CompressorProcessor::thresholdParamId, "Threshold", -18.0f, { -60.0f, 0.0f }, true });
     d.params.push_back ({ CompressorProcessor::ratioParamId, "Ratio", 4.0f, { 1.0f, 20.0f }, true });

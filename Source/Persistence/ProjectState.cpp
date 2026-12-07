@@ -15,6 +15,8 @@
 #include "../Nodes/FilterProcessor.h"
 #include "../Nodes/GainProcessor.h"
 #include "../Nodes/LfoProcessor.h"
+#include "../Nodes/MathProcessor.h"
+#include "../Nodes/MidiClockProcessor.h"
 #include "../Nodes/MidiOutputProcessor.h"
 #include "../Nodes/PianoInputProcessor.h"
 #include "../Nodes/MidiSwitchProcessor.h"
@@ -2095,6 +2097,47 @@ namespace
     }
 }
 
+namespace
+{
+    // Ports and params renamed after release. Matched by old name.
+    struct NameRename
+    {
+        NodeKind kind;
+        bool port;
+        uint32_t id;
+        const char* oldName;
+        const char* newName;
+    };
+
+    const NameRename* findNameRename (NodeKind kind, bool port, uint32_t id, const juce::String& name)
+    {
+        static const NameRename table[] = {
+            { NodeKind::Compressor,     true, 2,                                   "Sidechain", "Sidechain In" },
+            { NodeKind::Gate,           true, 2,                                   "Sidechain", "Sidechain In" },
+            { NodeKind::Reverb,         true, ReverbProcessor::sidechainPortId,    "Sidechain", "Sidechain In" },
+            { NodeKind::Saturation,     true, SaturationProcessor::keyInPortId,    "Key In",    "Sidechain In" },
+            { NodeKind::Sequencer,      true, 2,                                   "Trigger",   "Trigger In" },
+            { NodeKind::DrumPattern,    true, 2,                                   "Trigger",   "Trigger In" },
+            { NodeKind::Oscillator,     true, OscillatorProcessor::envOutPortId,   "Env",       "Env Out" },
+            { NodeKind::Oscillator,     true, OscillatorProcessor::gateOutPortId,  "Gate",      "Gate Out" },
+            { NodeKind::NoiseModulator, true, NoiseModulatorProcessor::outBPortId, "Out B",     "Mod Out B" },
+            { NodeKind::NoiseModulator, true, NoiseModulatorProcessor::retriggerPortId, "Retrigger", "Retrigger In" },
+            { NodeKind::Lfo,            true, 2,                                   "Retrigger", "Retrigger In" },
+            { NodeKind::CurveLfo,       true, 2,                                   "Retrigger", "Retrigger In" },
+            { NodeKind::Envelope,       true, 2,                                   "Retrigger", "Retrigger In" },
+            { NodeKind::Vocoder,        true, 2,                                   "Modulator", "Modulator In" },
+            { NodeKind::Math,           true, MathProcessor::outPortId,            "Out",       "Mod Out" },
+            { NodeKind::MidiClock,      true, MidiClockProcessor::resetPortId,     "Reset",     "Reset In" },
+            { NodeKind::ScaleFit,       true, ScaleFitProcessor::keyInPortId,      "Key",       "Key In" },
+            { NodeKind::ScaleFit,       true, ScaleFitProcessor::chordInPortId,    "Chord",     "Chord In" },
+        };
+        for (const auto& r : table)
+            if (r.kind == kind && r.port == port && r.id == id && name == r.oldName)
+                return &r;
+        return nullptr;
+    }
+}
+
 int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 {
     int converted = 0;
@@ -2110,6 +2153,19 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 
         for (auto param : node)
         {
+            const bool isPort = param.getType() == VT::Port;
+            if (isPort || param.getType() == VT::Param)
+            {
+                const auto& idKey = isPort ? VT::portId : VT::paramId;
+                const auto& nameKey = isPort ? VT::portName : VT::paramName;
+                const auto id = static_cast<uint32_t> (static_cast<int> (param.getProperty (idKey)));
+                if (const auto* r = findNameRename (kind, isPort, id, param.getProperty (nameKey).toString()))
+                {
+                    param.setProperty (nameKey, r->newName, nullptr);
+                    ++converted;
+                }
+            }
+
             if (param.getType() != VT::Param)
                 continue;
 

@@ -17,7 +17,7 @@ namespace
 void buildLfo (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
-    d.ports.push_back ({ 2, "Retrigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ 2, "Retrigger In", PortKind::Midi, PortDirection::In, 0 });
     d.params.push_back ({ LfoProcessor::rateHzParamId, "Rate", 1.0f, { 0.01f, 20.0f }, true });
     d.params.push_back ({ LfoProcessor::waveformParamId, "Waveform", 0.0f, { 0.0f, 3.0f }, true, std::nullopt, true });
     d.params.push_back ({ LfoProcessor::syncEnabledParamId, "Sync", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });

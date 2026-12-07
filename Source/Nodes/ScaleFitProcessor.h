@@ -129,8 +129,8 @@ public:
     [[nodiscard]] static std::vector<PortDescriptor> makeSideInputPorts()
     {
         return {
-            { keyInPortId, "Key", PortKind::Midi, PortDirection::In, 0 },
-            { chordInPortId, "Chord", PortKind::Midi, PortDirection::In, 0 },
+            { keyInPortId, "Key In", PortKind::Midi, PortDirection::In, 0 },
+            { chordInPortId, "Chord In", PortKind::Midi, PortDirection::In, 0 },
         };
     }
 

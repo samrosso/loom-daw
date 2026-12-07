@@ -9,7 +9,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow, type CellSpan } from "@/nodes/DeviceNode";
 import { PORT_COLORS } from "@/lib/portColors";
-import { ADD_ROW_BUTTON_CLASS } from "@/lib/buttonStyles";
+import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
 import { useIsOverview } from "@/OverviewContext";
 import type { ParamDescriptor } from "@/types";
 import {
@@ -103,7 +103,7 @@ function MathNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="math-node__inputs node-list">
-        {inputs.map((param) => (
+        {inputs.map((param, i) => (
           <div key={param.id} className="math-node__input-row node-list__row">
             {param.mappedControlPort !== undefined && !isOverview && (
               <Handle
@@ -124,6 +124,17 @@ function MathNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               canExposeToGroup={canExposeToGroup}
               layout="row"
             />
+            {/* Inputs are positional: only the last one can go. */}
+            {!isOverview && i === inputs.length - 1 && inputs.length > MIN_INPUTS && (
+              <button
+                type="button"
+                onClick={() => void removeMathInput(nodeId)}
+                className={chipButtonClass("neutral")}
+                title={`Remove In ${inputs.length} and its cable`}
+              >
+                ✕
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -138,20 +149,7 @@ function MathNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             className={ADD_ROW_BUTTON_CLASS}
             title={inputs.length >= MAX_INPUTS ? `A Math node holds at most ${MAX_INPUTS} inputs` : "Add an input"}
           >
-            + Input
-          </button>
-          <button
-            type="button"
-            onClick={() => void removeMathInput(nodeId)}
-            disabled={inputs.length <= MIN_INPUTS}
-            className={ADD_ROW_BUTTON_CLASS}
-            title={
-              inputs.length <= MIN_INPUTS
-                ? `A Math node keeps at least ${MIN_INPUTS} inputs`
-                : `Remove In ${inputs.length} and its cable`
-            }
-          >
-            - Input
+            + Add Input{inputs.length >= MAX_INPUTS ? ` (${MAX_INPUTS} max)` : ""}
           </button>
         </div>
       )}

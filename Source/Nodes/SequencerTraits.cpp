@@ -38,7 +38,7 @@ void buildSequencer (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
     // Port id 2: saved edges depend on ids.
-    d.ports.push_back ({ 2, "Trigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ 2, "Trigger In", PortKind::Midi, PortDirection::In, 0 });
     d.patternLengthBeats = 4.0;   // 16 steps at a sixteenth note each
     d.params.push_back ({ SequencerProcessor::keyParamId, "Key", 0.0f,
                            { 0.0f, (float) SequencerProcessor::numKeys - 1.0f }, true, std::nullopt, true });

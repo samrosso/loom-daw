@@ -39,8 +39,8 @@ void addOverhaulParams (NodeDescriptor& d)
     addParamIfMissing (d, O::subShapeParamId, "Sub Shape", 0.0f, { 0.0f, 1.0f }, true);
     addParamIfMissing (d, O::subOctaveParamId, "Sub Octave", 0.0f, { 0.0f, 1.0f }, true);
 
-    for (const auto& [id, name] : { std::pair<PortId, const char*> { O::envOutPortId, "Env" },
-                                    std::pair<PortId, const char*> { O::gateOutPortId, "Gate" } })
+    for (const auto& [id, name] : { std::pair<PortId, const char*> { O::envOutPortId, "Env Out" },
+                                    std::pair<PortId, const char*> { O::gateOutPortId, "Gate Out" } })
     {
         if (findNodePort (d, id, PortDirection::Out) != nullptr)
             continue;

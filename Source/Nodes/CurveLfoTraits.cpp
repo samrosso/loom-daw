@@ -15,7 +15,7 @@ namespace
 void buildCurveLfo (NodeDescriptor& d)
 {
     d.ports.push_back ({ CurveLfoProcessor::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
-    d.ports.push_back ({ 2, "Retrigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ 2, "Retrigger In", PortKind::Midi, PortDirection::In, 0 });
     d.params.push_back ({ CurveLfoProcessor::rateHzParamId, "Rate", 1.0f, { 0.01f, 20.0f }, true });
     d.params.push_back ({ CurveLfoProcessor::syncEnabledParamId, "Sync", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ CurveLfoProcessor::syncDivisionParamId, "Rate", 1.0f, { 0.25f, 64.0f }, true, std::nullopt, false });
