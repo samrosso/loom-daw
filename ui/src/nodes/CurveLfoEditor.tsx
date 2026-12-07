@@ -74,7 +74,6 @@ const SELECT_HIT_RADIUS_PX = 10; // marquee hit padding.
 const NUDGE_X = 0.01; // arrow nudge when snap or grid is off
 const NUDGE_Y = 0.05;
 
-
 type CurveClipboard = { kind: "selection" | "whole"; points: CurveLfoPoint[] };
 let curveClipboard: CurveClipboard | null = null;
 

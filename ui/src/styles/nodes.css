@@ -2488,7 +2488,6 @@ input.device-node__depth-readout {
   gap: var(--loom-space-sm);
 }
 
-
 /* === MidiClockNode.tsx === */
 
 /* Painted on the live overlay. */
@@ -4140,7 +4139,6 @@ button.sequencer-editor__label--target:hover {
 
 /* Groups swap by mode instead of greying out. */
 
-/* Context menu target around a chip or row. */
 /* === AudioLoopNode.tsx === */
 
 .audio-loop-node {

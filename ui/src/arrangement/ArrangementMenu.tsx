@@ -57,10 +57,8 @@ function ColorPanel({ picker, onClose }: { picker: ArrangementColorPicker; onClo
         inputRef={inputRef}
         current={picker.current}
         onPreview={picker.onPreview}
-        onPick={(hex) => {
-          picker.onPick(hex);
-          onClose();
-        }}
+        onPick={picker.onPick}
+        onChosen={onClose}
       />
     </>
   );

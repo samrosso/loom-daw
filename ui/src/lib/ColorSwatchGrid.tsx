@@ -45,22 +45,26 @@ export function ColorSwatchGrid({
 
 // Native input events only preview. The change event commits.
 // So a picker drag is one undo step.
-// Unmounting commits a pending preview.
+// Unmounting commits a pending preview, without onChosen.
 // Callers open the picker with `inputRef.current.click()`.
 export function CustomColorInput({
   inputRef,
   current,
   onPick,
   onPreview,
+  onChosen,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
   current: string | null | undefined;
   onPick: (hex: string) => void;
   onPreview?: (hex: string) => void;
+  onChosen?: () => void;
 }) {
   const pending = useRef<string | null>(null);
   const latestPick = useRef(onPick);
   latestPick.current = onPick;
+  const latestChosen = useRef(onChosen);
+  latestChosen.current = onChosen;
 
   useEffect(() => {
     const input = inputRef.current;
@@ -68,6 +72,7 @@ export function CustomColorInput({
     const onChange = () => {
       pending.current = null;
       latestPick.current(input.value);
+      latestChosen.current?.();
     };
     input.addEventListener("change", onChange);
     return () => {

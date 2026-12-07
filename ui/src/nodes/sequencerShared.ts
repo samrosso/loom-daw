@@ -181,7 +181,6 @@ export function percentToChance(percent: number): number {
   return clamp(percent / CHANCE_PERCENT_MAX, 0, 1);
 }
 
-
 export function numStepsFromPatternLength(patternLengthBeats: number, stepLengthBeats: number): number {
   return clamp(Math.round(patternLengthBeats / stepLengthBeats), MIN_STEPS, MAX_STEPS);
 }

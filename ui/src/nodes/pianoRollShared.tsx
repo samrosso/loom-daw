@@ -92,7 +92,6 @@ export function normalizedToMidiVelocity(velocity: number): number {
   return Math.round(velocity * 127);
 }
 
-
 export interface NoteKey {
   pitch: number;
   startBeat: number;
