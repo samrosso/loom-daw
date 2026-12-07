@@ -219,6 +219,7 @@ export function SnapToGridButton() {
         }}
         title="Snap to grid (Ctrl+click: align all nodes now)"
         aria-label="Snap to grid"
+        aria-pressed={snapToGridEnabled}
         className={`ghost-button ghost-button--square${snapToGridEnabled ? " ghost-button--on" : ""}`}
       >
         <MagnetIcon />
@@ -257,6 +258,7 @@ export function MidiPanelButton() {
       onClick={() => toggleDockTab("midi")}
       title="MIDI mappings"
       aria-label="MIDI mappings"
+      aria-pressed={isMidiPanelOpen}
       className={`ghost-button${isMidiPanelOpen ? " ghost-button--on" : ""}`}
     >
       <span
@@ -279,6 +281,7 @@ export function OverviewPanelButton() {
       onClick={() => toggleDockTab("overview")}
       title="Overview"
       aria-label="Overview"
+      aria-pressed={isOverviewOpen}
       className={`ghost-button${isOverviewOpen ? " ghost-button--on" : ""}`}
     >
       Overview
@@ -297,6 +300,7 @@ export function ArrangementPanelButton() {
       onClick={() => toggleDockTab("arrangement")}
       title="Arrangement"
       aria-label="Arrangement"
+      aria-pressed={isOpen}
       className={`ghost-button${isOpen ? " ghost-button--on" : ""}`}
     >
       Arrange
