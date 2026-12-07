@@ -132,7 +132,6 @@ function PitchDisplay({
       ctx.font = text.font;
       ctx.letterSpacing = "0px";
       ctx.textAlign = "left";
-      ctx.textBaseline = "bottom";
       for (let n = Math.ceil(lo); n <= Math.floor(hi); n++) {
         const isC = n % 12 === 0;
         if (!isC && semitone < 4) continue;
@@ -141,7 +140,11 @@ function PitchDisplay({
         ctx.fillRect(box.x, y, box.w, 1);
         if (isC) {
           ctx.fillStyle = muted;
-          ctx.fillText(pitchName(n), box.x + 2, y - 1);
+          const name = pitchName(n);
+          // Near the top, the label goes under its line.
+          const fitsAbove = y - 1 - ctx.measureText(name).actualBoundingBoxAscent >= box.y;
+          ctx.textBaseline = fitsAbove ? "bottom" : "top";
+          ctx.fillText(name, box.x + 2, fitsAbove ? y - 1 : y + 2);
         }
       }
 
