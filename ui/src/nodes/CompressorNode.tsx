@@ -60,7 +60,8 @@ export function GainReductionMeter({
         ctx.fillStyle = tokenColor("amber-400");
         ctx.fillRect(track.x, track.y, track.w, track.h * grToPct(gainReductionDb, rangeDb));
       }
-      drawTextIn(ctx, value, `-${gainReductionDb.toFixed(1)} dB`);
+      const digits = gainReductionDb.toFixed(1);
+      drawTextIn(ctx, value, digits === "0.0" ? "0.0 dB" : `-${digits} dB`);
     },
     debug: () => lastDb.current,
   });
