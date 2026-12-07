@@ -9,7 +9,8 @@ import { memo, useRef, useState, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChoiceChips, NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
+import { NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
+import { ParamChips } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { fitPath, screenPx, vizCornerLabel, vizDot, vizHLine, vizShape, vizVLine } from "@/lib/viz/vizDraw";
@@ -205,7 +206,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   };
   const chips = (paramId: number, labels: readonly string[]) => {
     const p = byId(paramId);
-    return p && <ChoiceChips nodeId={nodeId} param={p} labels={labels} />;
+    return p && <ParamChips nodeId={nodeId} param={p} options={labels} cell={2} />;
   };
 
   const panels: Record<TabId, ReactNode> = {

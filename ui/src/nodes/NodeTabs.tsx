@@ -2,11 +2,8 @@
  * Tab strip of the tabbed node shell, see nodes.css.
  * A dot marks a tab with edited or driven knobs.
  */
-import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphStore, edgesTargeting, isParamAutomated, midiMappingsForParam } from "@/store";
-import { ParamCell } from "@/nodes/DeviceNode";
-import { chipButtonClass } from "@/lib/buttonStyles";
 import type { ParamDescriptor } from "@/types";
 
 export type TabMark = "changed" | "driven" | undefined;
@@ -44,45 +41,6 @@ export function NodeTabs<T extends string>({
         </button>
       ))}
     </div>
-  );
-}
-
-// Chips, since a checkbox would mean on/off.
-export function ChoiceChips({
-  nodeId,
-  param,
-  labels,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  labels: readonly string[];
-}) {
-  const [local, setLocal] = useState<number | null>(null);
-  const value = local ?? Math.round(param.value);
-  const choose = async (v: number) => {
-    if (v === value) return;
-    setLocal(v);
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, param.id, v);
-    await graph.setParamValue(nodeId, param.id, v);
-    setLocal(null);
-  };
-  return (
-    <ParamCell name={param.name} span={2}>
-      <div className="param-chips">
-        {labels.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => void choose(i)}
-            aria-pressed={value === i}
-            className={chipButtonClass(value === i ? "selected" : "neutral")}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </ParamCell>
   );
 }
 

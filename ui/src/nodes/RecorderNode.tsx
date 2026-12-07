@@ -15,6 +15,7 @@ import { LiveText } from "@/live/overlay/LiveText";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
+import { ParamChips } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { formatBytes, formatElapsed } from "@/lib/format";
@@ -28,7 +29,10 @@ const MONITOR_PARAM_ID = 2;
 const INPUT_GAIN_PARAM_ID = 3;
 const BIT_DEPTH_PARAM_ID = 4;
 
-const BIT_DEPTH_LABELS = ["16-bit", "24-bit", "32-bit float"];
+const BIT_DEPTH_OPTIONS = ["16-bit", "24-bit", "32-bit float"].map((label) => ({
+  label,
+  title: `Record at ${label} — takes effect on the next take, not mid-recording`,
+}));
 
 // 13rem minus borders and padding leaves 190px.
 
@@ -96,31 +100,6 @@ function MonitorButton({ nodeId, monitorParam }: { nodeId: number; monitorParam:
     >
       Monitor
     </button>
-  );
-}
-
-function BitDepthSelector({ nodeId, bitDepthParam }: { nodeId: number; bitDepthParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const choice = Math.round(bitDepthParam.value);
-
-  return (
-    <div className="recorder-node__bit-depth-row">
-      {BIT_DEPTH_LABELS.map((label, i) => (
-        <button
-          key={label}
-          type="button"
-          title={`Record at ${label} — takes effect on the next take, not mid-recording`}
-          onClick={() => {
-            setParamValueLive(nodeId, bitDepthParam.id, i);
-            void setParamValue(nodeId, bitDepthParam.id, i);
-          }}
-          className={chipButtonClass(choice === i ? "selected" : "neutral")}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -307,7 +286,7 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         )}
 
-        {bitDepthParam && <BitDepthSelector nodeId={nodeId} bitDepthParam={bitDepthParam} />}
+        {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} look="row" />}
       </div>
     </div>
   );

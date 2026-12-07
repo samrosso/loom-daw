@@ -18,9 +18,8 @@ import {
   PortRow,
   pairGroups,
 } from "@/nodes/DeviceNode";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ParamChips } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
-import { chipButtonClass } from "@/lib/buttonStyles";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, linePaths, vizCornerLabel, vizHLine, vizShape } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
@@ -54,14 +53,13 @@ const SHIMMER_ID = 21;
 const INTERVAL_ID = 22;
 
 // FdnReverb::Mode order.
-const MODES = ["Room", "Chamber", "Hall", "Plate", "Ambient"] as const;
-const MODE_TITLES = [
-  "Room: short and close, clear first reflections",
-  "Chamber: a warm mid-sized space",
-  "Hall: large and smooth, the classic reverb",
-  "Plate: dense and bright, almost no reflections",
-  "Ambient: very long, slow movement",
-];
+const MODE_OPTIONS = [
+  { label: "Room", title: "Room: short and close, clear first reflections" },
+  { label: "Chamber", title: "Chamber: a warm mid-sized space" },
+  { label: "Hall", title: "Hall: large and smooth, the classic reverb" },
+  { label: "Plate", title: "Plate: dense and bright, almost no reflections" },
+  { label: "Ambient", title: "Ambient: very long, slow movement" },
+] as const;
 
 // EarlyReflections.h spans at Size 1, tap table.
 const ER_SPAN_MS = [40, 60, 90, 15, 120];
@@ -189,31 +187,6 @@ function DuckMeter({ nodeId }: { nodeId: number }) {
   );
 }
 
-function ModeChips({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
-  const current = Math.round(param.value);
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="param-chips reverb-node__modes">
-      {MODES.map((label, i) => (
-        <button
-          key={label}
-          type="button"
-          title={MODE_TITLES[i]}
-          aria-pressed={current === i}
-          onClick={() => {
-            if (current === i) return;
-            const graph = useGraphStore.getState();
-            graph.setParamValueLive(nodeId, param.id, i);
-            void graph.setParamValue(nodeId, param.id, i);
-          }}
-          className={chipButtonClass(current === i ? "selected" : "neutral")}
-        >
-          {label}
-        </button>
-      ))}
-    </MidiLearnMenu>
-  );
-}
-
 function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
   const inputs = portsByDirection(data.ports, "in");
@@ -309,7 +282,7 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="reverb-node__top node-box__params">
-        {modeParam && <ModeChips nodeId={nodeId} param={modeParam} />}
+        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} className="reverb-node__modes" />}
         <TailVisualizer
           shape={{
             mode: Math.round(value(MODE_ID, 2)),

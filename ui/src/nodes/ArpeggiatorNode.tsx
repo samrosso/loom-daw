@@ -9,6 +9,7 @@ import { type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ParamChips } from "@/nodes/ParamChips";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
@@ -37,40 +38,7 @@ function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
   return ports.filter((p) => p.direction === direction);
 }
 
-// Option i writes value `offset + i`.
-function ChipChoice({
-  nodeId,
-  param,
-  labels,
-  titles,
-  offset = 0,
-  className,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  labels: readonly string[];
-  titles?: readonly string[];
-  offset?: number;
-  className?: string;
-}) {
-  const current = Math.round(param.value) - offset;
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className={`param-chips${className ? ` ${className}` : ""}`}>
-      {labels.map((label, i) => (
-        <button
-          key={label}
-          type="button"
-          title={titles?.[i] ?? label}
-          aria-pressed={current === i}
-          onClick={() => current !== i && commitParam(nodeId, param.id, i + offset)}
-          className={chipButtonClass(current === i ? "selected" : "neutral")}
-        >
-          {label}
-        </button>
-      ))}
-    </MidiLearnMenu>
-  );
-}
+const MODE_OPTIONS = MODE_SHORT_LABELS.map((label, i) => ({ label, title: MODE_LABELS[i] }));
 
 const CELL_MAX_WIDTH = 30;
 const CELL_GAP = 2;
@@ -176,19 +144,13 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <StepStrip nodeId={nodeId} octaves={octaveCount} />
 
         {mode && (
-          <ChipChoice
-            nodeId={nodeId}
-            param={mode}
-            labels={MODE_SHORT_LABELS}
-            titles={MODE_LABELS}
-            className="arpeggiator-node__chips--mode"
-          />
+          <ParamChips nodeId={nodeId} param={mode} options={MODE_OPTIONS} className="arpeggiator-node__chips--mode" />
         )}
 
-        {rate && <ChipChoice nodeId={nodeId} param={rate} labels={RATE_LABELS} />}
+        {rate && <ParamChips nodeId={nodeId} param={rate} options={RATE_LABELS} />}
 
         <div className="arpeggiator-node__row">
-          {feel && <ChipChoice nodeId={nodeId} param={feel} labels={FEEL_LABELS} />}
+          {feel && <ParamChips nodeId={nodeId} param={feel} options={FEEL_LABELS} />}
           {latch && (
             <MidiLearnMenu nodeId={nodeId} paramId={latch.id} className="arpeggiator-node__latch">
               <button
@@ -206,7 +168,7 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
         {octaves && (
           <ParamCell name="Octaves" span="full">
-            <ChipChoice nodeId={nodeId} param={octaves} labels={OCTAVE_LABELS} offset={MIN_OCTAVES} />
+            <ParamChips nodeId={nodeId} param={octaves} options={OCTAVE_LABELS} offset={MIN_OCTAVES} />
           </ParamCell>
         )}
 

@@ -81,10 +81,10 @@ import {
   DockPopSection,
   DockRootGrid,
   DockScope,
-  DockSegmented,
   useDockMenuClose,
   useElementWidth,
 } from "@/dock/DockControls";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { beatOfBar } from "@/arrangement/arrangementMath";
 import { findDroppedMidiFile, isExternalFileDrag, stageDroppedMidiFile } from "@/lib/externalMidiDrop";
@@ -1453,7 +1453,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const viewSettings = (
     <>
       <DockPopSection title="Rows">
-        <DockSegmented options={foldOptions} value={view.fold} onChange={(fold) => setView((cur) => ({ ...cur, fold }))} />
+        <ChoiceChips look="segment-wrap" options={foldOptions} value={view.fold} onChange={(fold) => setView((cur) => ({ ...cur, fold }))} />
       </DockPopSection>
       {ghostChoices.length > 0 && (
         <DockPopSection title="Ghost notes">
@@ -1612,7 +1612,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
                 </DockPopSection>
               )}
               <DockPopSection title="Grid">
-                <DockSegmented
+                <ChoiceChips look="segment-wrap"
                   options={GRID_OPTIONS.map((o) => ({ value: o.stepsPerBeat, label: o.label }))}
                   value={view.stepsPerBeat}
                   onChange={(v) => setView((cur) => ({ ...cur, stepsPerBeat: v }))}
@@ -1636,7 +1636,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
                 />
               </DockPopSection>
               <DockPopSection title="Draw">
-                <DockSegmented
+                <ChoiceChips look="segment-wrap"
                   options={CHORD_SHAPES.map((shape) => ({ value: shape, label: CHORD_LABELS[shape] }))}
                   value={view.chord}
                   onChange={(chord) => setView((cur) => ({ ...cur, chord }))}

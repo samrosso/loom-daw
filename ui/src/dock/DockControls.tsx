@@ -181,37 +181,6 @@ export function DockPopAction({
   );
 }
 
-/** Joined chips for one choice among several. Wraps onto a second row when long. */
-export function DockSegmented<T extends string | number>({
-  options,
-  value,
-  onChange,
-  hint,
-}: {
-  options: { value: T; label: string; hint?: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  hint?: string;
-}) {
-  return (
-    <div className="dock-segment dock-segment--wrap" role="radiogroup" data-hint={hint}>
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={chipButtonClass(o.value === value ? "selected" : "neutral")}
-          data-hint={o.hint}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Scrolling single-choice list, when chips would not fit. */
 export function DockChoiceList<T extends string | number>({
   options,

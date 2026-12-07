@@ -7,13 +7,11 @@
  */
 import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { chipButtonClass } from "@/lib/buttonStyles";
 import { useGraphStore, type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamGroup, ParamKnob, ParamSide, PortRow } from "@/nodes/DeviceNode";
-import { ParamSwitch, ParamToggle } from "@/nodes/SamplerNode";
+import { ParamToggle } from "@/nodes/SamplerNode";
+import { ParamChips } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizMarker, vizWaveform, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
@@ -62,6 +60,7 @@ const WINDOW_TITLES = [
   "Flat top with short fades: fuller grains",
   "Fast attack, falling tail: plucky grains",
 ];
+const WINDOW_OPTIONS = WINDOW_LABELS.map((label, i) => ({ label, title: WINDOW_TITLES[i] }));
 
 /** Marker positions, in viewBox units. */
 interface Markers {
@@ -256,37 +255,6 @@ function SampleWaveform(props: { nodeId: number; samplePath: string; position: n
 }
 
 /** A stepped param as joined chips. */
-function ChoiceRow({
-  nodeId,
-  param,
-  labels,
-  titles,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  labels: readonly string[];
-  titles: readonly string[];
-}) {
-  const current = Math.round(param.value);
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="granular-node__learn-wrap">
-      <div className="granular-node__choices">
-        {labels.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            title={titles[i]}
-            onClick={() => current !== i && commitParam(nodeId, param.id, i)}
-            className={chipButtonClass(current === i ? "selected" : "neutral")}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </MidiLearnMenu>
-  );
-}
-
 function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
@@ -341,7 +309,7 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       {sourceParam && (
         <div className="node-box__params">
-          <ParamSwitch nodeId={nodeId} param={sourceParam} choices={SOURCE_CHOICES} variant="mode" />
+          <ParamChips nodeId={nodeId} param={sourceParam} options={SOURCE_CHOICES} look="segment-fill" />
         </div>
       )}
 
@@ -399,7 +367,7 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {windowParam && (
           <ParamGroup
             title="Window"
-            extra={<ChoiceRow nodeId={nodeId} param={windowParam} labels={WINDOW_LABELS} titles={WINDOW_TITLES} />}
+            extra={<ParamChips nodeId={nodeId} param={windowParam} options={WINDOW_OPTIONS} look="segment" />}
           />
         )}
 

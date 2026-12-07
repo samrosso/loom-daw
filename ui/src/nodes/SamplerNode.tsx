@@ -21,6 +21,7 @@ import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/nodes/pianoRollShared";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ParamChips } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import type { ParamDescriptor, PortDescriptor, SampleWaveformWindow } from "@/types";
 import { formatMs, formatPercent, formatSeconds } from "@/lib/format";
@@ -468,38 +469,6 @@ function SamplerWaveform({
   );
 }
 
-// choices[0] is value 0.
-export function ParamSwitch({
-  nodeId,
-  param,
-  choices,
-  variant,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  choices: readonly [{ label: string; title: string }, { label: string; title: string }];
-  variant?: "mode";
-}) {
-  const on = param.value >= 0.5 ? 1 : 0;
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="sampler-node__learn-wrap">
-      <div className={`sampler-node__switch${variant ? ` sampler-node__switch--${variant}` : ""}`}>
-        {choices.map((c, i) => (
-          <button
-            key={c.label}
-            type="button"
-            title={c.title}
-            onClick={() => on !== i && commitParam(nodeId, param.id, i)}
-            className={chipButtonClass(on === i ? "selected" : "neutral")}
-          >
-            {c.label}
-          </button>
-        ))}
-      </div>
-    </MidiLearnMenu>
-  );
-}
-
 // A 0/1 param as a chip.
 export function ParamToggle({ nodeId, param, label, title }: { nodeId: number; param: ParamDescriptor; label: string; title: string }) {
   const on = param.value >= 0.5;
@@ -682,7 +651,7 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {isOneShot ? (
             <ParamGroup
               title="Fades"
-              extra={gateParam && <ParamSwitch nodeId={nodeId} param={gateParam} choices={TRIGGER_CHOICES} />}
+              extra={gateParam && <ParamChips nodeId={nodeId} param={gateParam} options={TRIGGER_CHOICES} look="segment" />}
             >
               {attackParam && <ParamKnob {...paramKnobProps(attackParam)} name="Fade In" format="ms" />}
               {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} name="Fade Out" format="ms" />}

@@ -44,8 +44,9 @@ import {
   weightsForExistingInputs as audioWeights,
 } from "@/nodes/audioSwitchShared";
 import { SwitchInputRenameField } from "@/nodes/SwitchInputRenameField";
+import { ParamChips } from "@/nodes/ParamChips";
 import { formatBbs, playedSteps, sequenceAt, snapStepBeats, totalBeats, MIN_STEP_BEATS } from "@/nodes/clips/clipsSequence";
-import type { MidiSwitchInputWeight, MidiSwitchRotationStep, ParamDescriptor, PortDescriptor } from "@/types";
+import type { MidiSwitchInputWeight, MidiSwitchRotationStep, PortDescriptor } from "@/types";
 
 export type ClipsKind = "audio" | "midi" | "mod";
 
@@ -55,11 +56,12 @@ const QUANTIZE_PARAM_ID = 2;
 const FADE_PARAM_ID = 3;
 const QUANTIZE_MAX_BEATS = 64;
 
+// Index order is MODE_MANUAL to MODE_TRIGGER.
 const MODES = [
-  { value: MODE_MANUAL, label: "Manual", title: "Click a clip to play it on the next Quantize boundary" },
-  { value: MODE_SEQUENCE, label: "Sequence", title: "Play the step list on the song timeline, from bar 1" },
-  { value: MODE_RANDOM, label: "Random", title: "Pick a clip at random on every Quantize boundary" },
-  { value: MODE_TRIGGER, label: "Trigger", title: "Each note on Trigger In moves one step" },
+  { label: "Manual", title: "Click a clip to play it on the next Quantize boundary" },
+  { label: "Sequence", title: "Play the step list on the song timeline, from bar 1" },
+  { label: "Random", title: "Pick a clip at random on every Quantize boundary" },
+  { label: "Trigger", title: "Each note on Trigger In moves one step" },
 ] as const;
 
 const KINDS = {
@@ -367,36 +369,6 @@ function StopRow({ kind, nodeId, stopped, queued }: { kind: ClipsKind; nodeId: n
         </RadixContextMenu.Content>
       </RadixContextMenu.Portal>
     </RadixContextMenu.Root>
-  );
-}
-
-function ModeChips({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
-  const [local, setLocal] = useState<number | null>(null);
-  const value = local ?? Math.round(param.value);
-  const choose = async (v: number) => {
-    if (v === value) return;
-    setLocal(v);
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, param.id, v);
-    await graph.setParamValue(nodeId, param.id, v);
-    setLocal(null);
-  };
-  return (
-    <div className="param-chips clips-node__modes" role="radiogroup" aria-label="Mode">
-      {MODES.map((m) => (
-        <button
-          key={m.value}
-          type="button"
-          role="radio"
-          aria-checked={value === m.value}
-          title={m.title}
-          onClick={() => void choose(m.value)}
-          className={chipButtonClass(value === m.value ? "selected" : "neutral")}
-        >
-          {m.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -721,7 +693,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
       </div>
 
       <div className="clips-node__controls node-box__params">
-        {modeParam && <ModeChips nodeId={nodeId} param={modeParam} />}
+        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODES} className="clips-node__modes" />}
         {fadeParam && (
           <ParamKnob
             nodeId={nodeId}

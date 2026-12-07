@@ -8,7 +8,8 @@ import type { NodeProps } from "@xyflow/react";
 import * as bridge from "@/bridge";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChoiceChips, NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
+import { NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
+import { ParamChips } from "@/nodes/ParamChips";
 import { DRUM_TYPES, PARAM, drumTypeOf, soundParamId } from "@/nodes/drumSynthShared";
 import { Select } from "@/lib/Select";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
@@ -205,7 +206,7 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {knob(PARAM.keyTrack)}
         {knob(PARAM.tune)}
         {knob(PARAM.bendRange)}
-        {listen && <ChoiceChips nodeId={nodeId} param={listen} labels={["Any", "Root"]} />}
+        {listen && <ParamChips nodeId={nodeId} param={listen} options={["Any", "Root"]} cell={2} />}
         {knob(PARAM.voices)}
       </>
     ),

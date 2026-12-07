@@ -18,6 +18,7 @@ import { LiveText } from "@/live/overlay/LiveText";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ParamChips } from "@/nodes/ParamChips";
 import { formatBarsBeat16, formatSeconds } from "@/lib/format";
 import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
@@ -35,7 +36,14 @@ const PLAY_ACTION_ID = 11;
 const UNDO_ACTION_ID = 12;
 const CLEAR_ACTION_ID = 13;
 
-const MODE_LABELS = ["Free", "Sync"] as const;
+const MODE_OPTIONS = [
+  { label: "Free", title: "Free: the take is as long as you hold it, independent of the transport (next take)" },
+  {
+    label: "Sync",
+    title:
+      "Sync: takes start on a bar line, last Length, and play locked to the song (next take). Length stays live while the loop plays",
+  },
+] as const;
 // LooperProcessor::maxLengthBeats. Length is in beats, 0 is Auto.
 const MAX_LENGTH_BEATS = 64;
 // Default when leaving Auto: one bar.
@@ -190,44 +198,6 @@ function PositionBar({
 
   return (
     <div ref={ref} className="looper-node__position node-box__visualizer" />
-  );
-}
-
-// Option i writes value i. Right-click offers MIDI Learn.
-function ChipChoice({
-  nodeId,
-  param,
-  labels,
-  title,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  labels: readonly string[];
-  title: (label: string) => string;
-}) {
-  const choice = Math.round(param.value);
-  const commit = (v: number) => {
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, param.id, v);
-    void graph.setParamValue(nodeId, param.id, v);
-  };
-  return (
-    <ParamCell name={param.name} span="full">
-      <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="param-chips">
-        {labels.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            title={title(label)}
-            aria-pressed={choice === i}
-            onClick={() => choice !== i && commit(i)}
-            className={chipButtonClass(choice === i ? "selected" : "neutral")}
-          >
-            {label}
-          </button>
-        ))}
-      </MidiLearnMenu>
-    </ParamCell>
   );
 }
 
@@ -472,16 +442,7 @@ function LooperNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </div>
 
         {modeParam && (
-          <ChipChoice
-            nodeId={nodeId}
-            param={modeParam}
-            labels={MODE_LABELS}
-            title={(l) =>
-              l === "Free"
-                ? "Free: the take is as long as you hold it, independent of the transport (next take)"
-                : "Sync: takes start on a bar line, last Length, and play locked to the song (next take). Length stays live while the loop plays"
-            }
-          />
+          <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} cell="full" />
         )}
         {lengthParam && (sync || (synced && hasLoop)) && (
           <LengthChoice nodeId={nodeId} param={lengthParam} />

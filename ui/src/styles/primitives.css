@@ -383,6 +383,69 @@
   background-color: oklch(var(--loom-color-yellow-500) / .1);
 }
 
+/* === ChoiceChips.tsx === */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+/* Joined chips share a 1px seam. */
+.chip-segment {
+  display: inline-flex;
+  align-items: center;
+}
+
+.chip-segment > .chip-button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.chip-segment > .chip-button:first-child {
+  margin-left: 0;
+  border-radius: var(--loom-radius) 0 0 var(--loom-radius);
+}
+
+.chip-segment > .chip-button:last-of-type {
+  border-radius: 0 var(--loom-radius) var(--loom-radius) 0;
+}
+
+/* Its border must win the shared seam. */
+.chip-segment > .chip-button--selected {
+  position: relative;
+  z-index: 1;
+}
+
+.chip-segment > .midi-learn-dot {
+  margin-left: var(--loom-space-xs);
+}
+
+.chip-segment--fill {
+  display: flex;
+  width: 100%;
+}
+
+.chip-segment--fill > .chip-button {
+  flex: 1 1 0%;
+  height: var(--loom-control-h);
+  font-size: var(--loom-font-size-sm);
+  letter-spacing: 0.02em;
+}
+
+/* Overlapping borders stay single when wrapped. */
+.chip-segment--wrap {
+  flex-wrap: wrap;
+  padding: 1px 0 0 1px;
+}
+
+.chip-segment--wrap > .chip-button,
+.chip-segment--wrap > .chip-button:first-child,
+.chip-segment--wrap > .chip-button:last-of-type {
+  margin: -1px 0 0 -1px;
+  border-radius: 0;
+}
+
 /* === RecordArmButton.tsx ===
    Compound selectors let state colors beat variants. */
 

@@ -1556,45 +1556,8 @@ body.bottom-dock-resizing {
   font-size: var(--loom-font-size-base);
 }
 
-/* Joined chips for one choice. */
-.dock-segment {
-  display: inline-flex;
-}
-
-.dock-segment > .chip-button {
-  border-radius: 0;
-  margin-left: -1px;
-}
-
-.dock-segment > .chip-button:first-child {
-  margin-left: 0;
-  border-radius: var(--loom-radius) 0 0 var(--loom-radius);
-}
-
-.dock-segment > .chip-button:last-child {
-  border-radius: 0 var(--loom-radius) var(--loom-radius) 0;
-}
-
-.dock-segment > .chip-button--selected {
-  position: relative;
-  z-index: 1;
-}
-
 /* === dock/DockControls.tsx ===
    Popovers portal to body, so they repeat chip sizing. */
-
-/* Overlapping borders stay single when wrapped. */
-.dock-segment--wrap {
-  flex-wrap: wrap;
-  padding: 1px 0 0 1px;
-}
-
-.dock-segment--wrap > .chip-button,
-.dock-segment--wrap > .chip-button:first-child,
-.dock-segment--wrap > .chip-button:last-child {
-  margin: -1px 0 0 -1px;
-  border-radius: 0;
-}
 
 /* Grey label, white value, caret. */
 .dock-menu {
@@ -3069,13 +3032,7 @@ body.bottom-dock-resizing {
   flex: 1 1 0%;
 }
 
-.song-export__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--loom-space-xs);
-}
-
-.song-export__chip {
+.song-export__chips > .chip-button {
   font-size: var(--loom-font-size-sm);
   padding-inline: var(--loom-space-md);
 }

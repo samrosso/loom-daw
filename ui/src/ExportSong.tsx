@@ -8,7 +8,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as bridge from "@/bridge";
 import type { SongExportOptions, SongExportResult } from "@/bridge";
 import { useGraphStore } from "@/store";
-import { chipButtonClass } from "@/lib/buttonStyles";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import {
   barAt,
   barNumberAt,
@@ -40,34 +40,6 @@ function beatsOfBarNumber(a: MeterSource, barNumber: number): number {
   const whole = Math.floor(b);
   const start = beatOfBar(a, whole);
   return start + (b - whole) * barAt(a, start).beats;
-}
-
-function Chips<T extends string | number>({
-  options,
-  value,
-  onChange,
-  disabled,
-}: {
-  options: { value: T; label: string; disabled?: boolean }[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="song-export__chips">
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          disabled={disabled || o.disabled}
-          className={chipButtonClass(o.value === value ? "selected" : "neutral", "song-export__chip")}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -194,7 +166,9 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
 
           <div className="song-export__body">
             <Field label="Range">
-              <Chips<RangeMode>
+              <ChoiceChips<RangeMode>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={effectiveMode}
                 onChange={setRangeMode}
@@ -240,7 +214,9 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             </p>
 
             <Field label="Format">
-              <Chips<Format>
+              <ChoiceChips<Format>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={format}
                 onChange={setFormat}
@@ -252,7 +228,9 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             </Field>
 
             <Field label="Bit depth">
-              <Chips<BitDepth>
+              <ChoiceChips<BitDepth>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={effectiveBitDepth}
                 onChange={setBitDepth}
@@ -265,7 +243,9 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             </Field>
 
             <Field label="Sample rate">
-              <Chips<number>
+              <ChoiceChips<number>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={sampleRate}
                 onChange={setSampleRate}

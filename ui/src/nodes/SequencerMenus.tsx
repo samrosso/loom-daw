@@ -5,7 +5,8 @@
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
-import { DockChoiceList, DockField, DockMenu, DockPopSection, DockPopRow, DockRootGrid, DockSegmented } from "@/dock/DockControls";
+import { DockChoiceList, DockField, DockMenu, DockPopSection, DockPopRow, DockRootGrid } from "@/dock/DockControls";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import {
   CHANCE_MOD_PARAM_ID,
   DEFAULT_RATE_DIVISION_INDEX,
@@ -116,7 +117,7 @@ export function SequencerPatternMenu({
         </DockPopRow>
       </DockPopSection>
       <DockPopSection title="Rate">
-        <DockSegmented
+        <ChoiceChips look="segment-wrap"
           options={RATE_OPTIONS}
           value={rateIndex}
           onChange={(i) => void setSequencerRate(nodeId, i)}
@@ -124,10 +125,10 @@ export function SequencerPatternMenu({
         />
       </DockPopSection>
       <DockPopSection title="Direction">
-        <DockSegmented options={DIRECTION_OPTIONS} value={direction} onChange={(i) => commitParam(nodeId, DIRECTION_PARAM_ID, i)} />
+        <ChoiceChips look="segment-wrap" options={DIRECTION_OPTIONS} value={direction} onChange={(i) => commitParam(nodeId, DIRECTION_PARAM_ID, i)} />
       </DockPopSection>
       <DockPopSection title="Playback">
-        <DockSegmented
+        <ChoiceChips look="segment-wrap"
           options={[
             { value: 0, label: "Loop", hint: "Loop the pattern while the transport plays" },
             { value: 1, label: "One-Shot", hint: "Play one pass per Trigger or transport start, then stop" },
@@ -182,7 +183,7 @@ export function SequencerKeyMenu({
         <DockRootGrid names={KEY_NAMES} value={keyRoot} onChange={(k) => commitParam(nodeId, KEY_PARAM_ID, k)} />
       </DockPopSection>
       <DockPopSection title="Octave">
-        <DockSegmented options={OCTAVE_OPTIONS} value={octave} onChange={(v) => commitParam(nodeId, OCTAVE_PARAM_ID, v)} />
+        <ChoiceChips look="segment-wrap" options={OCTAVE_OPTIONS} value={octave} onChange={(v) => commitParam(nodeId, OCTAVE_PARAM_ID, v)} />
       </DockPopSection>
       <DockPopSection title="Scale">
         <DockChoiceList options={SCALE_OPTIONS} value={scaleChoice} onChange={(v) => commitParam(nodeId, SCALE_PARAM_ID, v)} />

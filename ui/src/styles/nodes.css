@@ -3044,12 +3044,6 @@ input.device-node__depth-readout {
   padding-block: var(--loom-space-md);
 }
 
-.recorder-node__bit-depth-row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
-
 .recorder-node__waveform {
   border-top-width: 1px;
   border-top-style: solid;
@@ -4205,46 +4199,6 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-xs);
 }
 
-/* Segmented two choice switch. */
-.sampler-node__switch {
-  display: flex;
-}
-
-.sampler-node__switch .chip-button + .chip-button {
-  margin-left: -1px;
-}
-
-.sampler-node__switch .chip-button:not(:first-child) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.sampler-node__switch .chip-button:not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-/* Its border must win the shared 1px seam. */
-.sampler-node__switch .chip-button--selected {
-  position: relative;
-  z-index: 1;
-}
-
-.sampler-node__learn-wrap:has(> .sampler-node__switch--mode) {
-  width: 100%;
-}
-
-.sampler-node__switch--mode {
-  flex: 1 1 0%;
-}
-
-.sampler-node__switch--mode .chip-button {
-  flex: 1 1 0%;
-  height: 24px;
-  font-size: var(--loom-font-size-sm);
-  letter-spacing: 0.02em;
-}
-
 /* === AudioLoopNode.tsx === */
 
 .audio-loop-node {
@@ -4808,35 +4762,6 @@ button.sequencer-editor__label--target:hover {
   display: flex;
   flex-direction: column;
   gap: var(--loom-space-sm);
-}
-
-/* Context menu target around the Window row. */
-.granular-node__learn-wrap {
-  display: flex;
-}
-
-/* Joined chips for any number of choices. */
-.granular-node__choices {
-  display: flex;
-}
-
-.granular-node__choices .chip-button + .chip-button {
-  margin-left: -1px;
-}
-
-.granular-node__choices .chip-button:not(:first-child) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.granular-node__choices .chip-button:not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.granular-node__choices .chip-button--selected {
-  position: relative;
-  z-index: 1;
 }
 
 /* === OscillatorNode.tsx === */

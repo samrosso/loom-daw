@@ -8,7 +8,7 @@ import { memo, useEffect } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ParamSwitch } from "@/nodes/SamplerNode";
+import { ParamChips } from "@/nodes/ParamChips";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizLabel, vizVLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_FILL_ALPHA, VIZ_HEIGHT, VIZ_STROKE_SCREEN_PX, vizColor, vizEdgeColor, vizPalette } from "@/lib/viz/vizStyle";
@@ -182,7 +182,7 @@ function PitchShifterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="pitch-shifter-node__top node-box__params">
         {modeParam && (
           <div className="pitch-shifter-node__mode">
-            <ParamSwitch nodeId={nodeId} param={modeParam} choices={MODE_CHOICES} variant="mode" />
+            <ParamChips nodeId={nodeId} param={modeParam} options={MODE_CHOICES} look="segment-fill" />
             {!live && <LatencyBadge />}
           </div>
         )}
