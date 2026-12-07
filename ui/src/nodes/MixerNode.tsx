@@ -9,7 +9,7 @@
  * Input meters apply Level and Mute client-side.
  * The edge tap sits upstream of that gain.
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
@@ -18,6 +18,7 @@ import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, dbToPct, edgeChannelSource } from "@/nodes/meterShared";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { useIsOverview } from "@/OverviewContext";
 import { useLiveSelector, useLiveValue } from "@/live/useLive";
@@ -302,22 +303,11 @@ function MixerInputHeaderRow({
   const removeMixerInput = useGraphStore((s) => s.removeMixerInput);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(port.name);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isEditing) setLocalName(port.name);
-  }, [port.name, isEditing]);
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.select();
-  }, [isEditing]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== port.name) void renameMixerInput(nodeId, port.id, trimmed);
-    else setLocalName(port.name);
   }
 
   return (
@@ -334,21 +324,10 @@ function MixerInputHeaderRow({
         />
       )}
       {isEditing ? (
-        <input
-          ref={inputRef}
-          type="text"
-          className="nodrag field-input mixer-node__input-name-input"
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(port.name);
-              setIsEditing(false);
-            }
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
+        <RenameInput
+          className="field-input mixer-node__input-name-input"
+          initial={port.name}
+          onDone={finishRename}
         />
       ) : (
         <span

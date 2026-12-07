@@ -11,6 +11,7 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle } from "@/nodes/DeviceNode";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { useIsOverview } from "@/OverviewContext";
 import type { ButtonMacroButton, PortDescriptor } from "@/types";
 
@@ -37,26 +38,12 @@ function ButtonRow({
   const pressButtonMacroButton = useGraphStore((s) => s.pressButtonMacroButton);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(button.name);
   const [isDown, setIsDown] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isEditing) setLocalName(button.name);
-  }, [button.name, isEditing]);
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.select();
-  }, [isEditing]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
-    if (trimmed && trimmed !== button.name) {
-      void renameButtonMacroButton(nodeId, button.id, trimmed);
-    } else {
-      setLocalName(button.name);
-    }
+    const trimmed = value?.trim();
+    if (trimmed && trimmed !== button.name) void renameButtonMacroButton(nodeId, button.id, trimmed);
   }
 
   // isDown guard blocks redundant releases.
@@ -104,21 +91,10 @@ function ButtonRow({
           <div className="button-macro-node__button-row node-list__row">
             <div className="button-macro-node__button-name">
               {isEditing ? (
-                <input
-                  ref={inputRef}
-                  type="text"
-                  className="nodrag field-input button-macro-node__rename-input"
-                  value={localName}
-                  onChange={(e) => setLocalName(e.target.value)}
-                  onBlur={commitName}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                    if (e.key === "Escape") {
-                      setLocalName(button.name);
-                      setIsEditing(false);
-                    }
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
+                <RenameInput
+                  className="field-input button-macro-node__rename-input"
+                  initial={button.name}
+                  onDone={finishRename}
                 />
               ) : (
                 <button

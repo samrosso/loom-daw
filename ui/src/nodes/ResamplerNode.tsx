@@ -20,6 +20,7 @@ import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizMarker, vizShade, vizVLine, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
@@ -513,7 +514,6 @@ function SectionStrip({
   const cancelMidiLearn = useGraphStore((s) => s.cancelMidiLearn);
   const [isEditing, setIsEditing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
-  const [localName, setLocalName] = useState("");
 
   const isMidiLearningSection =
     midiLearnState.active &&
@@ -532,11 +532,10 @@ function SectionStrip({
   const current = selected >= 0 && selected < sections.length ? sections[selected] : undefined;
   const positionLabel = current ? `${selected + 1}/${sections.length}` : `-/${sections.length}`;
 
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    if (current && localName.trim() && localName.trim() !== current.name) {
-      void renameResamplerSection(nodeId, selected, localName.trim());
-    }
+    const trimmed = value?.trim();
+    if (current && trimmed && trimmed !== current.name) void renameResamplerSection(nodeId, selected, trimmed);
   }
 
   return (
@@ -553,17 +552,10 @@ function SectionStrip({
         </button>
 
         {isEditing ? (
-          <input
-            type="text"
-            className="nodrag field-input resampler-node__section-rename-input"
-            value={localName}
-            onChange={(e) => setLocalName(e.target.value)}
-            onBlur={commitName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") setIsEditing(false);
-            }}
-            autoFocus
+          <RenameInput
+            className="field-input resampler-node__section-rename-input"
+            initial={current?.name ?? ""}
+            onDone={finishRename}
           />
         ) : (
           // Rename lives in the right-click menu.
@@ -589,7 +581,6 @@ function SectionStrip({
                   disabled={!current}
                   onSelect={() => {
                     setListOpen(false);
-                    setLocalName(current?.name ?? "");
                     setIsEditing(true);
                   }}
                   className="device-node__context-menu-item popup-surface__item"

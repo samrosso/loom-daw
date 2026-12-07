@@ -7,6 +7,7 @@
  */
 import { memo, useEffect, useState } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle } from "@/nodes/DeviceNode";
@@ -29,14 +30,12 @@ function GroupPortRow({ ioNodeId, port }: { ioNodeId: number; port: PortDescript
   const setPendingDeleteEdge = useGraphStore((s) => s.setPendingDeleteEdge);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(port.name);
   const [isHovering, setIsHovering] = useState(false);
 
-  function commit() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== port.name) void renameGroupPort(ioNodeId, port.id, trimmed);
-    else setLocalName(port.name);
   }
 
   // Shift+hover previews wire replacement, as in PortRow.
@@ -93,20 +92,10 @@ function GroupPortRow({ ioNodeId, port }: { ioNodeId: number; port: PortDescript
         />
       )}
       {isEditing ? (
-        <input
-          type="text"
-          autoFocus
-          className="nodrag field-input group-io-node__port-name-input"
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(port.name);
-              setIsEditing(false);
-            }
-          }}
+        <RenameInput
+          className="field-input group-io-node__port-name-input"
+          initial={port.name}
+          onDone={finishRename}
         />
       ) : (
         <span

@@ -23,6 +23,7 @@ import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { SamplePickerContent } from "@/nodes/SamplePicker";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { Select, type SelectOption } from "@/lib/Select";
 import { DRAG_SAMPLE_PATH_MIME_TYPE } from "@/Palette";
 import * as Menu from "@/ContextMenu";
@@ -291,33 +292,14 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
 const PadButton = memo(PadButtonImpl);
 
 function PadRenameField({ nodeId, pad, onDone }: { nodeId: number; pad: DrumPadInfo; onDone: () => void }) {
-  const [text, setText] = useState(pad.customName || pad.name);
-  const done = useRef(false);
-
-  const commit = () => {
-    if (done.current) return;
-    done.current = true;
-    if (text.trim() !== pad.name) void useGraphStore.getState().renameDrumPad(nodeId, pad.index, text);
-    onDone();
-  };
-
   return (
-    <input
-      autoFocus
-      className="nodrag field-input drum-kit-node__pad-rename"
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter") commit();
-        if (e.key === "Escape") {
-          done.current = true;
-          onDone();
-        }
+    <RenameInput
+      className="field-input drum-kit-node__pad-rename"
+      initial={pad.customName || pad.name}
+      onDone={(value) => {
+        if (value !== null && value.trim() !== pad.name) void useGraphStore.getState().renameDrumPad(nodeId, pad.index, value);
+        onDone();
       }}
-      onKeyUp={(e) => e.stopPropagation()}
-      onBlur={commit}
     />
   );
 }

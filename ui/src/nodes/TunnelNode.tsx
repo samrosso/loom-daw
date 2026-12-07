@@ -11,6 +11,7 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import type { PortKind } from "@/types";
 
 const KIND_OPTIONS: { kind: PortKind; label: string }[] = [
@@ -69,7 +70,6 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const channels = useMemo(() => (channelsKey === "" ? [] : channelsKey.split("\u0000")), [channelsKey]);
 
   const [renaming, setRenaming] = useState(false);
-  const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function moveTo(value: string) {
@@ -79,15 +79,10 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     setError(ok ? null : "That channel would close an audio or MIDI loop.");
   }
 
-  function startRename() {
-    setDraft(channel);
-    setRenaming(true);
-  }
-
-  async function finishRename(commit: boolean) {
+  async function finishRename(value: string | null) {
     setRenaming(false);
-    const trimmed = draft.trim();
-    if (!commit || trimmed === "" || trimmed === channel) return;
+    const trimmed = value?.trim();
+    if (!trimmed || trimmed === channel) return;
     const ok = await renameTunnelChannel(nodeId, trimmed);
     setError(ok ? null : `"${trimmed}" is already used by another channel.`);
   }
@@ -134,20 +129,11 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div className="tunnel-node__row">
           <span className="tunnel-node__label">Channel</span>
           {renaming ? (
-            <input
-              autoFocus
-              type="text"
+            <RenameInput
+              className="field-input tunnel-node__rename"
+              initial={channel}
               maxLength={64}
-              className="nodrag nowheel field-input tunnel-node__rename"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => void finishRename(true)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") void finishRename(true);
-                if (e.key === "Escape") void finishRename(false);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
+              onDone={(value) => void finishRename(value)}
             />
           ) : (
             <>
@@ -163,7 +149,7 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 className={chipButtonClass("neutral", "tunnel-node__rename-button")}
                 title="Rename this channel everywhere"
                 aria-label="Rename channel"
-                onClick={startRename}
+                onClick={() => setRenaming(true)}
               >
                 <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden fill="none">
                   <path

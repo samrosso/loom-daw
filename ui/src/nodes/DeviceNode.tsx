@@ -27,6 +27,7 @@ import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 import { PORT_COLORS } from "@/lib/portColors";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { useIsOverview } from "@/OverviewContext";
 import { formatParamValue, paramEditScale, paramFormatFor, type ParamFormat } from "@/lib/paramFormat";
 import { formatPercent } from "@/lib/format";
@@ -592,43 +593,22 @@ export function NodeTitle({
   const isOverview = useIsOverview();
   const renameNode = useGraphStore((s) => s.renameNode);
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(name?.trim() || fallback);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const shownName = name?.trim() || fallback;
   useNodeRenameRequest(nodeId, useCallback(() => setIsEditing(true), []));
 
-  useEffect(() => {
-    if (!isEditing) setLocalName(name?.trim() || fallback);
-  }, [name, fallback, isEditing]);
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.select();
-  }, [isEditing]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== name) void renameNode(nodeId, trimmed);
-    else setLocalName(name?.trim() || fallback);
   }
 
   if (isEditing) {
     return (
       <>
-        <input
-          ref={inputRef}
-          type="text"
-          className={`nodrag device-node__title-input truncate-fill ${className}`}
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(name?.trim() || fallback);
-              setIsEditing(false);
-            }
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
+        <RenameInput
+          className={`device-node__title-input truncate-fill ${className}`}
+          initial={shownName}
+          onDone={finishRename}
         />
         {isOverview && <RevealButton nodeId={nodeId} />}
       </>
@@ -645,7 +625,7 @@ export function NodeTitle({
         }}
         title="Double-click to rename"
       >
-        {localName}
+        {shownName}
       </span>
       {isOverview && <RevealButton nodeId={nodeId} />}
     </>

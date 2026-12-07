@@ -11,6 +11,7 @@ import { KIND_FAMILY, type KindFamily } from "@/lib/kindFamily";
 import { FilesTab } from "@/FileBrowser";
 import { confirmDialog } from "@/ConfirmDialog";
 import { TabStrip } from "@/lib/TabStrip";
+import { RenameInput } from "@/lib/RenameInput";
 
 // Drag payload kinds. "group" is not a PaletteNodeKind.
 export type DragKind = PaletteNodeKind | "group";
@@ -1192,22 +1193,11 @@ function PresetRow({
   const deletePreset = useGraphStore((s) => s.deletePreset);
 
   const [isEditingName, setIsEditingName] = useState(false);
-  const [localName, setLocalName] = useState(entry.name);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isEditingName) setLocalName(entry.name);
-  }, [entry.name, isEditingName]);
-
-  useEffect(() => {
-    if (isEditingName) inputRef.current?.select();
-  }, [isEditingName]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditingName(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== entry.name) void renamePreset(entry.path, trimmed, groupKey, isPlugin);
-    else setLocalName(entry.name);
   }
 
   return (
@@ -1225,28 +1215,14 @@ function PresetRow({
       className="palette__preset-row"
     >
       {isEditingName ? (
-        <input
-          ref={inputRef}
-          type="text"
-          className="field-input palette__preset-row-input"
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(entry.name);
-              setIsEditingName(false);
-            }
-          }}
-        />
+        <RenameInput className="field-input palette__preset-row-input" initial={entry.name} onDone={finishRename} />
       ) : (
         <span
           className="truncate-fill palette__preset-row-name"
           onDoubleClick={() => setIsEditingName(true)}
           title="Double-click to rename"
         >
-          {localName}
+          {entry.name}
         </span>
       )}
       <button

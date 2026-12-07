@@ -50,7 +50,7 @@ import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
 import { AUDIO_LOOP_STRETCH_MODES, type AudioLoopClipDescriptor, type AudioLoopTrackDescriptor } from "@/types";
 // Arrangement pieces, so both views match.
 import { ArrangementMenu, type ArrangementMenuItem } from "@/arrangement/ArrangementMenu";
-import { RenameInput } from "@/arrangement/RenameInput";
+import { RenameInput } from "@/lib/RenameInput";
 import { RulerTicks, TimeGrid } from "@/arrangement/ArrangementRuler";
 import { beginGesture } from "@/arrangement/gesture";
 import {
@@ -353,7 +353,7 @@ const ClipBody = memo(function ClipBody({
       )}
       {renaming ? (
         <span className="arrangement-clip__name--overlay audio-loop-editor__clip-rename">
-          <RenameInput initial={rendered.name ?? ""} onDone={(value) => onRename(trackIndex, original, value)} />
+          <RenameInput className="field-input arrangement-rename" initial={rendered.name ?? ""} onDone={(value) => onRename(trackIndex, original, value)} />
         </span>
       ) : (
         !narrow && (
@@ -1515,6 +1515,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
                 <span className="arrangement-lane__name">
                   {renaming?.type === "track" && renaming.trackIndex === i ? (
                     <RenameInput
+                      className="field-input arrangement-rename"
                       initial={track.name ?? ""}
                       onDone={(value) => {
                         setRenaming(null);

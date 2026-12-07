@@ -28,7 +28,7 @@ import { AudioLoopLane } from "@/arrangement/AudioLoopLane";
 import { PianoRollLane } from "@/arrangement/PianoRollLane";
 import { pianoRollNotesEndBeats } from "@/nodes/pianoRollShared";
 import { modInputPorts } from "@/nodes/audioSwitchShared";
-import { RenameInput } from "@/arrangement/RenameInput";
+import { RenameInput } from "@/lib/RenameInput";
 import { RulerTicks, TimeGrid } from "@/arrangement/ArrangementRuler";
 import { MeterRow, TempoLaneRow } from "@/arrangement/TempoLane";
 import { AUDIO_LOOP_SONG_MAX_BEATS, audioLoopClipId, audioLoopContentEndBeats, useWholeFileWaveforms } from "@/nodes/audioLoopShared";
@@ -1417,6 +1417,7 @@ export function ArrangementTimeline({
               >
                 {renaming?.kind === "marker" && renaming.id === marker.id ? (
                   <RenameInput
+                    className="field-input arrangement-rename"
                     initial={marker.name}
                     onDone={(value) => {
                       if (value !== null) commit(renameMarker(stored, marker.id, value));
@@ -1718,6 +1719,7 @@ export function ArrangementTimeline({
                       )}
                       {isRenaming ? (
                         <RenameInput
+                          className="field-input arrangement-rename"
                           initial={clip.name}
                           onDone={(value) => {
                             if (value !== null) commit(renameClip(stored, ref, value));
