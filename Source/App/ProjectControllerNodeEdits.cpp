@@ -1109,10 +1109,10 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
 
     // Note edges first, while still resolvable, §3.1.
     // Incoming too: the knob's mod port may go.
-    std::vector<EdgeId> affected;
+    std::unordered_map<EdgeId, PortId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
         if (edge.fromNode == nodeId || edge.toNode == nodeId)
-            affected.push_back (edgeId);
+            affected[edgeId] = edge.fromPort;
 
     // Validate first: don't unexpose for a rejected removal.
     const auto* before = graphModel.getNodeDescriptor (nodeId);
@@ -1154,10 +1154,24 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
                 projectState.setGroupMirrorSourceParamNoTransaction (groupDesc->id, mirror.id,
                                                                      *mirror.groupExposedFromParam);
 
-    // Mirror exactly the edges that actually disappeared.
-    for (const auto edgeId : affected)
-        if (! graphModel.containsEdge (edgeId))
+    // Mirror dropped and re-pointed edges. Ids stay,
+    // so React Flow doesn't remount wires.
+    for (const auto& [edgeId, oldFromPort] : affected)
+    {
+        const auto* survivor = graphModel.getEdge (edgeId);
+        if (survivor == nullptr)
+        {
             projectState.disconnectNoTransaction (edgeId);
+            continue;
+        }
+
+        if (survivor->fromPort != oldFromPort)
+        {
+            projectState.disconnectNoTransaction (edgeId);
+            projectState.connectNoTransaction (edgeId, survivor->fromNode, survivor->fromPort, survivor->toNode,
+                                               survivor->toPort, survivor->amount, survivor->unipolar);
+        }
+    }
 
     return true;
 }

@@ -382,7 +382,7 @@ export const addMacroKnob = native<[nodeId: number], NodePatch | false>("addMacr
 /**
  * Removes knob `knobIndex` and its edges. Index is 1-based.
  * False for the last knob.
- * Knobs above RENUMBER: use the returned descriptor.
+ * Knobs above RENUMBER, edges too: use the returned patch.
  */
 export const removeMacroKnob = native<
   [nodeId: number, knobIndex: number],

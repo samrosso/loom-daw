@@ -416,21 +416,25 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
     for (const auto& param : newParams)
         survivingValues.push_back (param.defaultValue);
 
-    // Drop every modulation edge out of this node.
+    // Drop the removed knob's cables and its mod port's.
     // Ids overlap after renumbering, so orphan cleanup misses.
-    // Edges would silently drive a different target.
-    // Also drops the edge into removedKnobModPort.
-    std::vector<EdgeId> outgoing;
+    const auto removedPort = MacroProcessor::portIdForKnob (knobIndex);
+    std::vector<EdgeId> dropped;
     for (const auto& [edgeId, edge] : edges)
     {
-        if (edge.fromNode == id)
-            outgoing.push_back (edgeId);
+        if (edge.fromNode == id && edge.fromPort == removedPort)
+            dropped.push_back (edgeId);
         else if (removedKnobModPort.has_value() && edge.toNode == id && edge.toPort == *removedKnobModPort)
-            outgoing.push_back (edgeId);
+            dropped.push_back (edgeId);
     }
 
-    for (const auto edgeId : outgoing)
+    for (const auto edgeId : dropped)
         disconnect (edgeId);
+
+    // Later knobs' cables follow their knob down one id.
+    for (auto& [edgeId, edge] : edges)
+        if (edge.fromNode == id && edge.fromPort > removedPort && edge.fromPort <= (PortId) knobCount)
+            edge.fromPort = MacroProcessor::portIdForKnob ((int) edge.fromPort - 1);
 
     setNodePorts (id, newPorts, desc.pluginInputBuses);
     it->second.params = std::move (newParams);

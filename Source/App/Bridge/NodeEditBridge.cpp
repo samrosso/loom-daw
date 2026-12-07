@@ -346,7 +346,7 @@ juce::var NodeEditBridge::handleRemoveMacroKnob (const juce::Array<juce::var>& a
         return juce::var (false);
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
-    // Orphaned wires are dropped, never re-pointed.
+    // Patch `edges` carry later knobs' wires, re-pointed.
     const auto before = snapshotGraphTopology();
     if (! controller.removeMacroKnob (nodeId, static_cast<int> (args[1])))
         return juce::var (false);

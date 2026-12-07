@@ -77,6 +77,12 @@ public:
                    "re-pointing both an audio edge and a Level's own modulation edge");
         runMixerRemoveInputTest();
 
+        beginTest ("removeMacroKnob drops only the removed knob's wires and re-points later knobs' wires");
+        runMacroRemoveKnobTest();
+
+        beginTest ("Resampler upstream latency follows tunnels in the live graph");
+        runResamplerUpstreamLatencyTest();
+
         beginTest ("duplicateNodes re-creates edges between duplicated nodes, as a single undo step");
         runDuplicateNodesPreservesInternalEdgesTest();
 
@@ -433,6 +439,81 @@ private:
         controller.undo (44100.0, 512);
         expect (othersLive());
         expect (matchesFullLoad (controller));
+    }
+
+    static PortId firstPort (const NodeDescriptor& d, PortKind kind, PortDirection direction)
+    {
+        for (const auto& p : d.ports)
+            if (p.kind == kind && p.direction == direction)
+                return p.id;
+        return 0;
+    }
+
+    void runMacroRemoveKnobTest()
+    {
+        ProjectController controller;
+        const auto& graph = controller.getGraphModel();
+        const auto macro = controller.addNode (NodeKind::Macro, {});
+        expect (controller.addMacroKnob (macro) && controller.addMacroKnob (macro), "three knobs");
+
+        std::vector<EdgeId> wires;
+        for (PortId knob = 1; knob <= 3; ++knob)
+        {
+            const auto gain = controller.addNode (NodeKind::Gain, {});
+            const auto* gainDesc = graph.getNodeDescriptor (gain);
+            const auto modPort = controller.setControlTarget (gain, gainDesc->params.front().id, true);
+            expect (modPort.has_value(), "the Gain param becomes a modulation target");
+            wires.push_back (controller.connectEdge (macro, knob, gain, modPort->id));
+            expect (wires.back() != invalidEdgeId, "knob wire connects");
+        }
+
+        expect (controller.removeMacroKnob (macro, 2), "removing knob 2 succeeds");
+
+        expect (graph.containsEdge (wires[0]) && graph.getEdge (wires[0])->fromPort == 1, "knob 1's wire is untouched");
+        expect (! graph.containsEdge (wires[1]), "knob 2's wire is dropped");
+        expect (graph.containsEdge (wires[2]) && graph.getEdge (wires[2])->fromPort == 2,
+                "knob 3's wire follows it to port 2");
+
+        GraphModel fromTree;
+        ProjectState state;
+        expect (state.fromXmlString (controller.dumpProjectXml()), "dump parses back");
+        state.loadInto (fromTree);
+        expect (fromTree.containsEdge (wires[2]) && fromTree.getEdge (wires[2])->fromPort == 2,
+                "the re-pointed wire is persisted");
+        expect (! fromTree.containsEdge (wires[1]), "the dropped wire is gone from the tree");
+
+        controller.undo (44100.0, 512);
+        expect (graph.containsEdge (wires[1]) && graph.getEdge (wires[2])->fromPort == 3, "undo restores all three");
+    }
+
+    void runResamplerUpstreamLatencyTest()
+    {
+        ProjectController controller;
+        auto& graph = controller.getGraphModel();
+        const auto limiter = controller.addNode (NodeKind::Limiter, {});
+        const auto tunnelIn = controller.addNode (NodeKind::TunnelIn, {});
+        const auto tunnelOut = controller.addNode (NodeKind::TunnelOut, {});
+        const auto resampler = controller.addNode (NodeKind::Resampler, {});
+
+        auto* limiterProcessor = graph.getLiveProcessor (limiter);
+        expect (limiterProcessor != nullptr, "limiter is live");
+        limiterProcessor->prepareToPlay (44100.0, 512);
+        const int latency = limiterProcessor->getLatencySamples();
+        expect (latency > 0, "the limiter's lookahead adds latency");
+
+        expect (controller.setTunnelChannel (tunnelIn, "x") && controller.setTunnelChannel (tunnelOut, "x"),
+                "both tunnels join channel x");
+
+        const auto port = [&] (NodeId id, PortDirection direction)
+        { return firstPort (*graph.getNodeDescriptor (id), PortKind::Audio, direction); };
+
+        expect (controller.connectEdge (limiter, port (limiter, PortDirection::Out), tunnelIn, port (tunnelIn, PortDirection::In))
+                != invalidEdgeId);
+        expect (controller.connectEdge (tunnelOut, port (tunnelOut, PortDirection::Out), resampler,
+                                        port (resampler, PortDirection::In))
+                != invalidEdgeId);
+
+        expectEquals (graph.getUpstreamAudioLatencySamples (resampler), latency, "latency crosses the tunnel");
     }
 
     // Mixer removal renumbers all later survivors.

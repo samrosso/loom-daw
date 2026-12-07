@@ -708,71 +708,51 @@ int GraphModel::getUpstreamAudioLatencySamples (NodeId id) const
     if (descriptors.find (id) == descriptors.end())
         return 0;
 
-    // Is `port` an Audio port on `node`?
-    const auto isAudioPort = [this] (NodeId node, PortId port, PortDirection direction)
+    // DESIGN NOTE: walks live connections, not canvas edges.
+    // Tunnels, Group I/O and freeze players exist only there.
+    // Every source counts, as in RenderPlanBuilder's alignment.
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> sourcesOf;
+    for (const auto& c : graph.getConnections())
+        if (c.source.nodeID != c.destination.nodeID)
+            sourcesOf[c.destination.nodeID.uid].push_back (c.source.nodeID.uid);
+
+    const auto ownLatency = [this] (std::uint32_t uid)
     {
-        const auto it = descriptors.find (node);
-        if (it == descriptors.end())
-            return false;
-
-        for (const auto& p : it->second.ports)
-            if (p.id == port && p.direction == direction)
-                return p.kind == PortKind::Audio;
-
-        return false;
-    };
-
-    const auto ownLatency = [this] (NodeId node)
-    {
-        auto* proc = getLiveProcessor (node);
+        const auto* node = graph.getNodeForId (juce::AudioProcessorGraph::NodeID { uid });
+        const auto* proc = node != nullptr ? node->getProcessor() : nullptr;
         return proc != nullptr ? juce::jmax (0, proc->getLatencySamples()) : 0;
     };
 
-    // Memoized longest-path walk. Cycle back edges are cut.
-    // Results reached through a cut aren't memoized.
-    std::unordered_map<NodeId, int> memo;
-    std::unordered_set<NodeId> onPath;
+    // Iterative post-order: deep chains would overflow recursion.
+    const auto root = toGraphNodeId (id).uid;
+    std::unordered_map<std::uint32_t, int> outputLatency;
+    std::unordered_set<std::uint32_t> onStack { root };
+    std::vector<std::pair<std::uint32_t, size_t>> stack { { root, 0 } };
 
-    const std::function<int (NodeId, bool&)> visit = [&] (NodeId node, bool& sawCycle) -> int
+    while (! stack.empty())
     {
-        if (onPath.count (node) > 0)
+        const auto uid = stack.back().first;
+        const auto& sources = sourcesOf[uid];
+
+        if (auto& next = stack.back().second; next < sources.size())
         {
-            sawCycle = true;
-            return 0;
+            const auto source = sources[next++];
+            if (outputLatency.count (source) == 0 && onStack.insert (source).second)
+                stack.push_back ({ source, 0 });
+            continue;
         }
 
-        if (const auto cached = memo.find (node); cached != memo.end())
-            return cached->second;
+        int inputLatency = 0;
+        for (const auto source : sources)
+            if (const auto it = outputLatency.find (source); it != outputLatency.end())
+                inputLatency = juce::jmax (inputLatency, it->second);
 
-        onPath.insert (node);
+        outputLatency[uid] = inputLatency + (uid == root ? 0 : ownLatency (uid));
+        onStack.erase (uid);
+        stack.pop_back();
+    }
 
-        int best = 0;
-        bool cutACycle = false;
-
-        for (const auto& [edgeId, edge] : edges)
-        {
-            juce::ignoreUnused (edgeId);
-
-            if (edge.toNode != node || ! isAudioPort (node, edge.toPort, PortDirection::In))
-                continue;
-
-            bool childCut = false;
-            const int upstream = visit (edge.fromNode, childCut);
-            cutACycle = cutACycle || childCut;
-            best = juce::jmax (best, upstream + ownLatency (edge.fromNode));
-        }
-
-        onPath.erase (node);
-
-        if (! cutACycle)
-            memo[node] = best;
-
-        sawCycle = cutACycle;
-        return best;
-    };
-
-    bool cycleCutAtRoot = false;
-    return visit (id, cycleCutAtRoot);
+    return outputLatency[root];
 }
 
 } // namespace loom
