@@ -196,6 +196,7 @@ export function MidiPane() {
                 value=""
                 placeholder="Pick a param to map…"
                 autoFocus
+                onEscape={() => setPickerOpen(false)}
                 options={targetOptions}
                 onChange={(v) => {
                   const [nodeId, paramId] = v.split(":").map(Number);

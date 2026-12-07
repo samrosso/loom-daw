@@ -18,6 +18,7 @@ interface SearchableSelectProps<T extends string | number> {
   className?: string;
   autoFocus?: boolean;
   id?: string;
+  onEscape?: () => void;
 }
 
 export function SearchableSelect<T extends string | number>({
@@ -28,6 +29,7 @@ export function SearchableSelect<T extends string | number>({
   className = "",
   autoFocus = false,
   id,
+  onEscape,
 }: SearchableSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -84,6 +86,7 @@ export function SearchableSelect<T extends string | number>({
           if (e.key === "Escape") {
             setOpen(false);
             e.currentTarget.blur();
+            onEscape?.();
             return;
           }
           if (!open) {
