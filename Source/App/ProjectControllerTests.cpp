@@ -824,6 +824,41 @@ private:
                "ungroup should rejoin the boundary cables into direct edges");
         expectEquals (controller.getGraphModel().getAllEdges().size(), (size_t) 3,
                      "ungroup should leave no extra edges behind");
+
+        const auto member2 = controller.addNode (NodeKind::Gain, {});
+        controller.connectEdge (src, 2, member2, 1);
+        const auto fanGroup = controller.createGroup ({ member, member2 }, "Group");
+
+        NodeId fanInput = invalidNodeId, fanOutput = invalidNodeId;
+        for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
+        {
+            if (desc.parentGroupId != fanGroup)
+                continue;
+            if (desc.kind == NodeKind::GroupInput) fanInput = id;
+            if (desc.kind == NodeKind::GroupOutput) fanOutput = id;
+        }
+
+        const auto& fanInPorts = controller.getGraphModel().getNodeDescriptor (fanInput)->ports;
+        expectEquals ((int) fanInPorts.size(), 1, "one source feeding two members should share one Group port");
+        const auto fanInPort = fanInPorts[0].id;
+        const auto fanOutPort = controller.getGraphModel().getNodeDescriptor (fanOutput)->ports[0].id;
+        expectEquals ((int) fanInPort, (int) fanOutPort, "Input and Output number their ports separately");
+
+        expect (controller.removeGroupPort (fanInput, fanInPort), "removing a Group Input port should succeed");
+        expect (findEdge (fanGroup, fanOutPort, dst, 1),
+               "removing an input port must keep the output port that shares its id");
+        expectEquals ((int) controller.getGraphModel().getNodeDescriptor (fanGroup)->ports.size(), 1,
+                     "only the input mirror should leave the Group");
+
+        EdgeId boundaryOut = invalidEdgeId;
+        for (const auto& [id, edge] : controller.getGraphModel().getAllEdges())
+            if (edge.fromNode == fanGroup)
+                boundaryOut = id;
+
+        expect (controller.removeGroupPort (fanOutput, fanOutPort), "removing a Group Output port should succeed");
+        expect (! controller.getGraphModel().containsEdge (boundaryOut), "the port's boundary wire should drop");
+        expect (! controller.dumpProjectXml().contains ("edgeId=\"" + juce::String (boundaryOut) + "\""),
+               "the dropped wire must leave the saved tree too");
     }
 
     void runUngroupNestedTest()
