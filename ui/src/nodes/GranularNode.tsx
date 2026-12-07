@@ -285,90 +285,88 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      {sourceParam && (
-        <div className="node-box__params">
-          <ParamChips nodeId={nodeId} param={sourceParam} options={SOURCE_CHOICES} look="segment-fill" />
-        </div>
-      )}
+      <div className="granular-node__body node-box__params">
+        <div className="granular-node__col">
+          {sourceParam && (
+            <ParamChips nodeId={nodeId} param={sourceParam} options={SOURCE_CHOICES} look="segment-fill" />
+          )}
 
-      {/* Loading rebuilds the node, so hidden in Overview. */}
-      {!live && !isOverview && (
-        <div className="node-box__params">
-          <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
-        </div>
-      )}
+          {/* Loading rebuilds the node, so hidden in Overview. */}
+          {!live && !isOverview && (
+            <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
+          )}
 
-      <div className="node-box__params">
-        {live ? (
-          <GranularVisualizer
-            nodeId={nodeId}
-            live
-            waveform={null}
-            position={position}
-            sprayMs={sprayMs}
-            grainSizeMs={grainSizeMs}
-          />
-        ) : data.samplePath ? (
-          <SampleWaveform
-            nodeId={nodeId}
-            samplePath={data.samplePath}
-            position={position}
-            sprayMs={sprayMs}
-            grainSizeMs={grainSizeMs}
-          />
-        ) : (
-          <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
-        )}
-      </div>
+          {live ? (
+            <GranularVisualizer
+              nodeId={nodeId}
+              live
+              waveform={null}
+              position={position}
+              sprayMs={sprayMs}
+              grainSizeMs={grainSizeMs}
+            />
+          ) : data.samplePath ? (
+            <SampleWaveform
+              nodeId={nodeId}
+              samplePath={data.samplePath}
+              position={position}
+              sprayMs={sprayMs}
+              grainSizeMs={grainSizeMs}
+            />
+          ) : (
+            <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
+          )}
 
-      <div className="granular-node__params node-box__params">
-        <ParamGroup title="Grains">
-          {knob(POSITION_PARAM_ID)}
-          {knob(SPRAY_PARAM_ID)}
-          {knob(GRAIN_SIZE_PARAM_ID)}
-          {knob(DENSITY_PARAM_ID)}
-        </ParamGroup>
+          {windowParam && (
+            <ParamGroup
+              title="Window"
+              extra={<ParamChips nodeId={nodeId} param={windowParam} options={WINDOW_OPTIONS} look="segment" />}
+            />
+          )}
 
-        <ParamSide>
-          <ParamGroup title="Pitch">
-            {knob(PITCH_PARAM_ID)}
-            {knob(PITCH_SPREAD_PARAM_ID)}
-          </ParamGroup>
-          <ParamGroup title="Texture">
-            {knob(PAN_SPREAD_PARAM_ID)}
-            {knob(REVERSE_PARAM_ID)}
-          </ParamGroup>
-        </ParamSide>
-
-        {windowParam && (
           <ParamGroup
-            title="Window"
-            extra={<ParamChips nodeId={nodeId} param={windowParam} options={WINDOW_OPTIONS} look="segment" />}
-          />
-        )}
+            title="Output"
+            extra={
+              droneParam && (
+                <ParamToggle
+                  nodeId={nodeId}
+                  param={droneParam}
+                  label="Drone"
+                  title="Play grains at the root pitch with no MIDI"
+                />
+              )
+            }
+          >
+            {knob(GAIN_PARAM_ID)}
+          </ParamGroup>
+        </div>
 
-        <ParamGroup title="Envelope">
-          {knob(ATTACK_PARAM_ID)}
-          {knob(DECAY_PARAM_ID)}
-          {knob(SUSTAIN_PARAM_ID)}
-          {knob(RELEASE_PARAM_ID)}
-        </ParamGroup>
+        <div className="granular-node__col">
+          <ParamGroup title="Grains">
+            {knob(POSITION_PARAM_ID)}
+            {knob(SPRAY_PARAM_ID)}
+            {knob(GRAIN_SIZE_PARAM_ID)}
+            {knob(DENSITY_PARAM_ID)}
+          </ParamGroup>
 
-        <ParamGroup
-          title="Output"
-          extra={
-            droneParam && (
-              <ParamToggle
-                nodeId={nodeId}
-                param={droneParam}
-                label="Drone"
-                title="Play grains at the root pitch with no MIDI"
-              />
-            )
-          }
-        >
-          {knob(GAIN_PARAM_ID)}
-        </ParamGroup>
+          <ParamSide>
+            <ParamGroup title="Pitch">
+              {knob(PITCH_PARAM_ID)}
+              {knob(PITCH_SPREAD_PARAM_ID)}
+            </ParamGroup>
+            <ParamGroup title="Texture">
+              {knob(PAN_SPREAD_PARAM_ID)}
+              {knob(REVERSE_PARAM_ID)}
+            </ParamGroup>
+          </ParamSide>
+
+          <ParamGroup title="Envelope">
+            {knob(ATTACK_PARAM_ID)}
+            {knob(DECAY_PARAM_ID)}
+            {knob(SUSTAIN_PARAM_ID)}
+            {knob(RELEASE_PARAM_ID)}
+          </ParamGroup>
+        </div>
       </div>
     </div>
   );

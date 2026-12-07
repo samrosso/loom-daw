@@ -4682,17 +4682,30 @@ button.sequencer-editor__label--target:hover {
    Reuses some SamplerNode components and classes. */
 
 .granular-node {
-  width: var(--loom-node-width-lg);
+  width: var(--loom-node-width-xl);
 }
 
 .granular-node__waveform-svg {
   display: block;
 }
 
-.granular-node__params {
+/* Flex, so the base grid's full-row span is moot. */
+.granular-node__body {
   display: flex;
+  gap: var(--loom-node-pad-x);
+}
+
+.granular-node__col {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
   flex-direction: column;
-  gap: var(--loom-space-sm);
+  gap: var(--loom-node-gap);
+}
+
+.granular-node__col + .granular-node__col {
+  border-left: 1px solid var(--loom-node-rule-soft);
+  padding-left: var(--loom-node-pad-x);
 }
 
 /* === OscillatorNode.tsx === */
