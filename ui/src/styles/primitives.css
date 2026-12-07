@@ -590,7 +590,8 @@
   transition-timing-function: var(--loom-transition-timing);
 }
 
-.checkbox--disabled {
+/* Doubled class: outranks the state rules below. */
+.checkbox.checkbox--disabled {
   cursor: not-allowed;
   opacity: var(--loom-disabled-opacity);
 }
@@ -611,7 +612,7 @@
   background-color: oklch(var(--loom-surface));
 }
 
-.checkbox--unchecked:hover {
+.checkbox--unchecked:enabled:hover {
   border-color: oklch(var(--loom-color-neutral-400));
 }
 

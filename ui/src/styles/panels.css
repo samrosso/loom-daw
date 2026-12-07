@@ -3114,7 +3114,8 @@ body.bottom-dock-resizing {
   color: oklch(var(--loom-text-soft));
 }
 
-.song-export__check:has(.checkbox--disabled) {
+/* The box dims itself. */
+.song-export__check:has(.checkbox--disabled) > span {
   opacity: var(--loom-disabled-opacity);
 }
 

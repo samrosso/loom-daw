@@ -18,8 +18,8 @@ export function Checkbox({ checked, onChange, disabled, size = 13, color }: Chec
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`nodrag checkbox ${
-        disabled ? "checkbox--disabled" : checked ? "checkbox--checked" : "checkbox--unchecked"
+      className={`nodrag checkbox ${checked ? "checkbox--checked" : "checkbox--unchecked"}${
+        disabled ? " checkbox--disabled" : ""
       }`}
       style={{ width: size, height: size, ...(color === undefined ? null : { "--checkbox-color": color }) } as React.CSSProperties}
     >
