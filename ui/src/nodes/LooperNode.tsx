@@ -437,7 +437,7 @@ function LooperNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </div>
 
         {modeParam && (
-          <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} cell="full" />
+          <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} cell="full" look="segment-fill" />
         )}
         {lengthParam && (sync || (synced && hasLoop)) && (
           <LengthChoice nodeId={nodeId} param={lengthParam} />

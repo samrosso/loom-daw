@@ -10,6 +10,7 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn, tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { DETECT_OPTIONS, ParamChips } from "@/nodes/ParamChips";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
 
@@ -133,7 +134,9 @@ function CompressorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
         {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
         {makeupGainParam && <ParamKnob {...paramKnobProps(makeupGainParam)} />}
-        {detectionModeParam && <ParamKnob {...paramKnobProps(detectionModeParam)} />}
+        {detectionModeParam && (
+          <ParamChips nodeId={nodeId} param={detectionModeParam} options={DETECT_OPTIONS} look="segment-fill" cell={1} />
+        )}
       </div>
     </div>
   );

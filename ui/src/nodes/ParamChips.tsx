@@ -6,10 +6,14 @@
 import { commitParam } from "@/lib/params/commitParam";
 import { ChipRadios, chipGroupClass, ToggleChip, type ChipLook } from "@/lib/ChoiceChips";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
-import { ParamCell, type CellSpan } from "@/nodes/DeviceNode";
+import { cellLabel, ParamCell, type CellSpan } from "@/nodes/DeviceNode";
+import { Switch } from "@/lib/Switch";
 import type { ParamDescriptor } from "@/types";
 
 export type ParamChipOption = string | { label: string; title?: string };
+
+// Level detector choice, shared by Compressor and Envelope Follower.
+export const DETECT_OPTIONS: readonly ParamChipOption[] = ["Peak", "RMS"];
 
 export function ParamChips({
   nodeId,
@@ -18,6 +22,7 @@ export function ParamChips({
   offset = 0,
   look = "grid",
   cell,
+  name = param.name,
   className,
 }: {
   nodeId: number;
@@ -27,6 +32,8 @@ export function ParamChips({
   look?: ChipLook;
   // Wraps the chips in a named ParamCell of this span.
   cell?: CellSpan;
+  // The cell's name, when not the param's.
+  name?: string;
   className?: string;
 }) {
   const chips = (
@@ -44,7 +51,7 @@ export function ParamChips({
       />
     </MidiLearnMenu>
   );
-  return cell === undefined ? chips : <ParamCell name={param.name} span={cell}>{chips}</ParamCell>;
+  return cell === undefined ? chips : <ParamCell name={name} span={cell}>{chips}</ParamCell>;
 }
 
 export interface ParamToggleProps {
@@ -69,6 +76,37 @@ export function ParamToggle({ nodeId, param, label, title, disabled, onToggle }:
         disabled={disabled}
         onClick={onToggle ?? (() => commitParam(nodeId, param.id, on ? 0 : 1))}
       />
+    </MidiLearnMenu>
+  );
+}
+
+// A 0/1 param as a named switch cell, like ParamKnob's.
+export function ParamSwitch({
+  nodeId,
+  param,
+  name = param.name,
+  title,
+  disabled,
+  onToggle,
+}: Omit<ParamToggleProps, "label"> & { name?: string }) {
+  const on = param.value >= 0.5 && !disabled;
+  return (
+    <MidiLearnMenu
+      nodeId={nodeId}
+      paramId={param.id}
+      title={title}
+      className={`device-node__param device-node__param--control device-node__param--switch${on ? " device-node__param--on" : ""}`}
+    >
+      <span className="device-node__param-name">{cellLabel(name)}</span>
+      <div className="device-node__param-ctl">
+        <Switch
+          checked={on}
+          disabled={disabled}
+          title={title ?? param.name}
+          onChange={onToggle ?? ((checked) => void commitParam(nodeId, param.id, checked ? 1 : 0))}
+        />
+      </div>
+      <span className="device-node__param-value">{on ? "On" : "Off"}</span>
     </MidiLearnMenu>
   );
 }

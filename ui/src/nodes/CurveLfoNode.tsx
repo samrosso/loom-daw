@@ -9,7 +9,8 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamGroup, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import {
   curvePathD,
   DEFAULT_CURVE,
@@ -145,22 +146,24 @@ function CurveLfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="curve-lfo-node__params node-box__params">
-        {knob(syncParam)}
-        {timed(RATE_HZ_PARAM_ID, SYNC_DIVISION_PARAM_ID)}
-        {knob(byId(PHASE_OFFSET_PARAM_ID))}
-        {/* One Shot holds the last point after each trigger. */}
-        {knob(oneShotParam)}
-        {timed(DELAY_MS_PARAM_ID, DELAY_BEATS_PARAM_ID, 0)}
-        {timed(RISE_MS_PARAM_ID, RISE_BEATS_PARAM_ID, 0)}
+        <ParamGroup title="Timing" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+          {timed(RATE_HZ_PARAM_ID, SYNC_DIVISION_PARAM_ID)}
+          {knob(byId(PHASE_OFFSET_PARAM_ID))}
+          {/* One Shot holds the last point after each trigger. */}
+          {knob(oneShotParam)}
+          {timed(DELAY_MS_PARAM_ID, DELAY_BEATS_PARAM_ID, 0)}
+          {timed(RISE_MS_PARAM_ID, RISE_BEATS_PARAM_ID, 0)}
+        </ParamGroup>
 
         {/* Output stage, see CurveLfoProcessor.h. */}
-        {knob(byId(UNIPOLAR_PARAM_ID))}
-        {knob(byId(AMOUNT_PARAM_ID))}
-        {knob(byId(OFFSET_PARAM_ID))}
-        {knob(byId(SLEW_MS_PARAM_ID))}
-
-        {/* Quality: Low smooths per block, High per sample. */}
-        {knob(byId(QUALITY_PARAM_ID))}
+        <ParamGroup title="Output">
+          {knob(byId(UNIPOLAR_PARAM_ID))}
+          {knob(byId(AMOUNT_PARAM_ID))}
+          {knob(byId(OFFSET_PARAM_ID))}
+          {knob(byId(SLEW_MS_PARAM_ID))}
+          {/* Quality: Low smooths per block, High per sample. */}
+          {knob(byId(QUALITY_PARAM_ID))}
+        </ParamGroup>
       </div>
     </div>
   );

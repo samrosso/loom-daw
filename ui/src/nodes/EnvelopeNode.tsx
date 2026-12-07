@@ -7,7 +7,8 @@ import type { NodeProps } from "@xyflow/react";
 import { isParamAutomated, useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
-import { NodeTitle, ParamCell, ParamKnob, PortRow, GroupExposeButton } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, ParamGroup, ParamKnob, PortRow, GroupExposeButton } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
@@ -318,21 +319,24 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       {/* A, D, S, R, curves beneath, then options. */}
       <div className="envelope-node__params node-box__params">
-        {stageTime("Attack", attackMsParam, attackDivisionParam, attackModParam)}
-        {stageTime("Decay", decayMsParam, decayDivisionParam, decayModParam)}
-        {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
-        {stageTime("Release", releaseMsParam, releaseDivisionParam, releaseModParam)}
+        <ParamGroup title="Stages" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+          {stageTime("Attack", attackMsParam, attackDivisionParam, attackModParam)}
+          {stageTime("Decay", decayMsParam, decayDivisionParam, decayModParam)}
+          {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
+          {stageTime("Release", releaseMsParam, releaseDivisionParam, releaseModParam)}
 
-        {curve(attackCurveParam)}
-        {curve(decayCurveParam)}
-        {/* Server keeps Sustain's p.logarithmic in step. */}
-        {sustainLogParam && <ParamKnob {...paramKnobProps(sustainLogParam)} />}
-        {curve(releaseCurveParam)}
+          {curve(attackCurveParam)}
+          {curve(decayCurveParam)}
+          {/* Server keeps Sustain's p.logarithmic in step. */}
+          {sustainLogParam && <ParamKnob {...paramKnobProps(sustainLogParam)} />}
+          {curve(releaseCurveParam)}
+        </ParamGroup>
 
-        {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
-        {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
-        {/* Quality: Low smooths per block, High per sample. */}
-        {qualityParam && <ParamKnob {...paramKnobProps(qualityParam)} />}
+        <ParamGroup title="Output">
+          {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
+          {/* Quality: Low smooths per block, High per sample. */}
+          {qualityParam && <ParamKnob {...paramKnobProps(qualityParam)} />}
+        </ParamGroup>
       </div>
     </div>
   );

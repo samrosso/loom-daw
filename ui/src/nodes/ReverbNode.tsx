@@ -257,7 +257,6 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     );
 
   const syncParam = byId(SYNC_ID);
-  const freezeParam = byId(FREEZE_ID);
   const modeParam = byId(MODE_ID);
   const duckOn = value(DUCK_ID, 0) > 0;
 
@@ -319,13 +318,10 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {knob(SHIMMER_ID)}
             {knob(INTERVAL_ID, { disabled: value(SHIMMER_ID, 0) <= 0 })}
           </CollapsibleParamGroup>,
-          <ParamGroup
-            key="output"
-            title="Output"
-            extra={freezeParam && <ParamToggle nodeId={nodeId} param={freezeParam} label="Freeze" />}
-          >
+          <ParamGroup key="output" title="Output">
             {knob(WIDTH_ID)}
             {knob(MIX_ID)}
+            {knob(FREEZE_ID)}
           </ParamGroup>,
         ])}
       </div>

@@ -16,7 +16,7 @@ import { LiveText } from "@/live/overlay/LiveText";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
-import { ParamChips } from "@/nodes/ParamChips";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { formatBytes, formatElapsed } from "@/lib/format";
@@ -73,21 +73,6 @@ function ArmRecordButton({
     >
       {state === "recording" ? "Recording" : state === "waiting" ? "Next bar" : state === "armed" ? "Armed" : "Arm"}
     </RecordArmButton>
-  );
-}
-
-function MonitorButton({ nodeId, monitorParam }: { nodeId: number; monitorParam: ParamDescriptor }) {
-  const on = monitorParam.value >= 0.5;
-
-  return (
-    <button
-      type="button"
-      title={on ? "Monitor on — Audio Out carries the dry input" : "Monitor off — Audio Out is silent while recording"}
-      onClick={() => void commitParam(nodeId, monitorParam.id, on ? 0 : 1)}
-      className={chipButtonClass(on ? "selected" : "neutral")}
-    >
-      Monitor
-    </button>
   );
 }
 
@@ -254,7 +239,9 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <TakeHistoryPanel nodeId={nodeId} recording={recording} />
 
       <div className="recorder-node__footer node-box__params">
-        {monitorParam && <MonitorButton nodeId={nodeId} monitorParam={monitorParam} />}
+        {monitorParam && (
+          <ParamSwitch nodeId={nodeId} param={monitorParam} title="Audio Out carries the dry input. Off, it is silent while recording" />
+        )}
 
         {inputGainParam && (
           <ParamKnob
@@ -274,7 +261,7 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         )}
 
-        {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} />}
+        {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} look="segment-fill" />}
       </div>
     </div>
   );

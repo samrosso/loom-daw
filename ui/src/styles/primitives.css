@@ -888,6 +888,16 @@
 
 .searchable-select__input {
   width: 100%;
+  padding-right: calc(var(--loom-space-sm) * 2 + 8px);
+}
+
+/* Drawn like Select's, over the input's right edge. */
+.searchable-select__chevron {
+  position: absolute;
+  top: 50%;
+  right: var(--loom-space-sm);
+  translate: 0 -50%;
+  pointer-events: none;
 }
 
 .searchable-select__empty {

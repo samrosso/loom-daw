@@ -217,16 +217,20 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <DelayVisualizer leftMs={leftMs} rightMs={rightMs} feedbackPct={feedbackParam?.value ?? 0} pingPong={pingPongOn} />
       </div>
 
-      {/* Options row, then groups in side-by-side pairs. */}
+      {/* Groups in side-by-side pairs. Sync and Link reshape the time groups. */}
       <div className="delay-node__params node-box__params">
-        {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
-        {linkParam && <ParamKnob {...paramKnobProps(linkParam)} />}
-        {freezeParam && <ParamKnob {...paramKnobProps(freezeParam)} />}
-        {dryWetParam && <ParamKnob {...paramKnobProps(dryWetParam)} />}
-
         {pairGroups(
           [
-            <ParamGroup key="left" title={linked ? "L + R" : "Left"}>
+            <ParamGroup
+              key="left"
+              title={linked ? "L + R" : "Left"}
+              extra={
+                <span className="chip-row">
+                  {syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}
+                  {linkParam && <ParamToggle nodeId={nodeId} param={linkParam} label="Link" />}
+                </span>
+              }
+            >
               {channelTime(lTimeParam, lDivisionParam, lModParam)}
               {lOffsetParam && <ParamKnob {...paramKnobProps(lOffsetParam)} />}
             </ParamGroup>,
@@ -249,6 +253,10 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             >
               {filterFreqParam && <ParamKnob {...paramKnobProps(filterFreqParam)} disabled={!filterOn} />}
               {filterWidthParam && <ParamKnob {...paramKnobProps(filterWidthParam)} disabled={!filterOn} />}
+            </ParamGroup>,
+            <ParamGroup key="output" title="Output">
+              {freezeParam && <ParamKnob {...paramKnobProps(freezeParam)} />}
+              {dryWetParam && <ParamKnob {...paramKnobProps(dryWetParam)} />}
             </ParamGroup>,
           ].filter(Boolean)
         )}

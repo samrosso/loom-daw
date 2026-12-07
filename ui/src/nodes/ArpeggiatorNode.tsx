@@ -7,7 +7,9 @@ import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
+import { commitParam } from "@/lib/params/commitParam";
+import { Select } from "@/lib/Select";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -33,6 +35,7 @@ import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
 
 const MODE_OPTIONS = MODE_SHORT_LABELS.map((label, i) => ({ label, title: MODE_LABELS[i] }));
+const RATE_OPTIONS = RATE_LABELS.map((label, i) => ({ value: i, label }));
 
 const CELL_MAX_WIDTH = 30;
 const CELL_GAP = 2;
@@ -137,27 +140,31 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <StepStrip nodeId={nodeId} octaves={octaveCount} />
 
         {mode && (
-          <ParamChips nodeId={nodeId} param={mode} options={MODE_OPTIONS} className="arpeggiator-node__chips--mode" />
+          <ParamChips
+            nodeId={nodeId}
+            param={mode}
+            options={MODE_OPTIONS}
+            look="segment-wrap"
+            className="arpeggiator-node__chips--mode"
+          />
         )}
 
-        {rate && <ParamChips nodeId={nodeId} param={rate} options={RATE_LABELS} />}
-
-        <div className="arpeggiator-node__row">
-          {feel && <ParamChips nodeId={nodeId} param={feel} options={FEEL_LABELS} />}
-          {latch && (
-            <ParamToggle
-              nodeId={nodeId}
-              param={latch}
-              label="Latch"
-              title="Keep playing after the keys are released. A new press starts a new set."
-            />
-          )}
-        </div>
+        {rate && (
+          <ParamCell name="Rate">
+            <Select options={RATE_OPTIONS} value={Math.round(rate.value)} onChange={(v) => void commitParam(nodeId, rate.id, v)} />
+          </ParamCell>
+        )}
+        {feel && <ParamChips nodeId={nodeId} param={feel} options={FEEL_LABELS} look="segment-fill" cell={2} />}
 
         {octaves && (
-          <ParamCell name="Octaves" span="full">
-            <ParamChips nodeId={nodeId} param={octaves} options={OCTAVE_LABELS} offset={MIN_OCTAVES} />
-          </ParamCell>
+          <ParamChips nodeId={nodeId} param={octaves} options={OCTAVE_LABELS} offset={MIN_OCTAVES} look="segment-fill" cell={2} />
+        )}
+        {latch && (
+          <ParamSwitch
+            nodeId={nodeId}
+            param={latch}
+            title="Keep playing after the keys are released. A new press starts a new set."
+          />
         )}
 
         <div className="arpeggiator-node__knobs param-grid">

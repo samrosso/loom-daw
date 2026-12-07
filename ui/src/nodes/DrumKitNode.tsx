@@ -21,6 +21,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamSwitch } from "@/nodes/ParamChips";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { SamplePickerContent } from "@/nodes/SamplePicker";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -459,7 +460,8 @@ function PadWaveform({
 function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; params: ParamDescriptor[] }) {
   const param = (local: number) => params.find((p) => p.id === drumPadParamId(pad.index, local));
   const gate = (param(PAD_LOCAL.mode)?.value ?? 0) >= 0.5;
-  const reversed = (param(PAD_LOCAL.reverse)?.value ?? 0) >= 0.5;
+  const reverse = param(PAD_LOCAL.reverse);
+  const reversed = (reverse?.value ?? 0) >= 0.5;
   const onPort = (param(PAD_LOCAL.output)?.value ?? 0) >= 0.5;
   const choke = param(PAD_LOCAL.choke);
   const mode = param(PAD_LOCAL.mode);
@@ -514,6 +516,15 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
             />
           );
         })}
+        {reverse && (
+          <ParamSwitch
+            nodeId={nodeId}
+            param={reverse}
+            name="Reverse"
+            title="Play the sample backwards"
+            onToggle={() => void useGraphStore.getState().setDrumPadReverse(nodeId, pad.index, !reversed)}
+          />
+        )}
       </div>
 
       <div className="drum-kit-node__chips">
@@ -527,14 +538,6 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
             {gate ? "Gate" : "Trigger"}
           </button>
         )}
-        <button
-          type="button"
-          className={chipButtonClass(reversed ? "selected" : "neutral")}
-          title="Play the sample backwards"
-          onClick={() => void useGraphStore.getState().setDrumPadReverse(nodeId, pad.index, !reversed)}
-        >
-          Reverse
-        </button>
         {choke && (
           <div className="drum-kit-node__choke" title="Choke group: a hit silences the other pads in its group">
             <span>Choke</span>

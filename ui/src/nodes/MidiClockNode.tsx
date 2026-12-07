@@ -6,7 +6,8 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
-import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamGroup, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { glow, noGlow, tokenColor } from "@/live/overlay/slotStyle";
@@ -108,15 +109,18 @@ function MidiClockNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="device-node__params node-box__params">
-        {knob(syncParam)}
-        {/* Rate: one slot, two shapes. See MidiClockTraits.cpp. */}
-        {!synced && knob(rateMsParam)}
-        {synced && rateBeatsParam && (
-          <SyncLengthRow nodeId={nodeId} param={rateBeatsParam} canExposeToGroup={canExposeToGroup} />
-        )}
-        {knob(byId(GATE_PARAM_ID))}
-        {knob(byId(PITCH_PARAM_ID))}
-        {knob(byId(VELOCITY_PARAM_ID))}
+        <ParamGroup title="Rate" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+          {/* Rate: one slot, two shapes. See MidiClockTraits.cpp. */}
+          {!synced && knob(rateMsParam)}
+          {synced && rateBeatsParam && (
+            <SyncLengthRow nodeId={nodeId} param={rateBeatsParam} canExposeToGroup={canExposeToGroup} />
+          )}
+          {knob(byId(GATE_PARAM_ID))}
+        </ParamGroup>
+        <ParamGroup title="Note">
+          {knob(byId(PITCH_PARAM_ID))}
+          {knob(byId(VELOCITY_PARAM_ID))}
+        </ParamGroup>
       </div>
     </div>
   );

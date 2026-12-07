@@ -451,6 +451,7 @@ input.device-node__param-value {
 }
 
 .device-node__param-ctl > .select,
+.device-node__param-ctl > .searchable-select,
 .device-node__param-ctl > .length-field,
 .device-node__param-ctl > .note-length-menu {
   min-width: 0;
@@ -2502,16 +2503,10 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-soft));
 }
 
-/* Mode wraps on four columns. */
-.arpeggiator-node__chips--mode {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.arpeggiator-node__row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-sm);
+/* Mode wraps on four columns. The 1px pays the seam overlap. */
+.arpeggiator-node__chips--mode > .chip-button {
+  flex: 0 0 calc(25% + 1px);
+  justify-content: center;
 }
 
 /* === MidiClockNode.tsx === */
@@ -3986,13 +3981,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 .tunnel-node__kinds {
-  display: flex;
   flex: 1 1 auto;
-  gap: var(--loom-space-xs);
-}
-
-.tunnel-node__kind {
-  flex: 1 1 0;
 }
 
 .tunnel-node__kind-readout {

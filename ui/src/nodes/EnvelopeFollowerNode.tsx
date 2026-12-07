@@ -9,7 +9,7 @@ import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ParamToggle } from "@/nodes/ParamChips";
+import { DETECT_OPTIONS, ParamChips } from "@/nodes/ParamChips";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
@@ -221,9 +221,10 @@ function EnvelopeFollowerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <div className="envelope-follower-node__params node-box__params">
         {/* Detector: Peak or RMS, then Attack and Release. */}
-        <ParamGroup title="Detector" extra={rmsParam && <ParamToggle nodeId={nodeId} param={rmsParam} label="RMS" />}>
+        <ParamGroup title="Detector">
           {knob(byId(ATTACK_PARAM_ID))}
           {knob(byId(RELEASE_PARAM_ID))}
+          {rmsParam && <ParamChips nodeId={nodeId} param={rmsParam} options={DETECT_OPTIONS} look="segment-fill" cell={1} name="Detect" />}
         </ParamGroup>
 
         {/* Output: Gain, Floor..0 dBFS to 0..1, Quality. */}

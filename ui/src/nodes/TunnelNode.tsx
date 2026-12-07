@@ -10,6 +10,7 @@ import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RenameInput } from "@/lib/RenameInput";
 import type { PortKind } from "@/types";
@@ -167,23 +168,18 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {isIn ? (
           <div className="tunnel-node__row">
             <span className="tunnel-node__label">Type</span>
-            <div className="tunnel-node__kinds">
-              {KIND_OPTIONS.map((o) => (
-                <button
-                  key={o.kind}
-                  type="button"
-                  className={chipButtonClass(o.kind === kind ? "selected" : "neutral", "tunnel-node__kind")}
-                  title={
-                    o.kind === kind
-                      ? undefined
-                      : `Switch the whole channel to ${o.label}. Cables on the current type are removed.`
-                  }
-                  onClick={() => void changeKind(o.kind)}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
+            <ChoiceChips
+              options={KIND_OPTIONS.map((o) => ({
+                value: o.kind,
+                label: o.label,
+                title: o.kind === kind ? undefined : `Switch the whole channel to ${o.label}. Cables on the current type are removed.`,
+              }))}
+              value={kind}
+              onChange={(k) => void changeKind(k)}
+              look="segment-fill"
+              className="tunnel-node__kinds"
+              label="Type"
+            />
           </div>
         ) : (
           <div className="tunnel-node__row">

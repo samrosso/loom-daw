@@ -18,7 +18,7 @@ import {
   PortRow,
   SyncLengthRow,
 } from "@/nodes/DeviceNode";
-import { ParamToggle } from "@/nodes/ParamChips";
+import { ParamSwitch, ParamToggle } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -166,7 +166,7 @@ function NoiseScope({ nodeId, showB, showGates }: { nodeId: number; showB: boole
 }
 
 // Switching Freeze on stores the pass now playing.
-function FreezeChip({
+function FreezeSwitch({
   nodeId,
   freeze,
   passParam,
@@ -188,10 +188,9 @@ function FreezeChip({
     void commitParam(nodeId, freeze.id, on ? 0 : 1);
   };
   return (
-    <ParamToggle
+    <ParamSwitch
       nodeId={nodeId}
       param={freeze}
-      label="Freeze"
       title={looping ? "Keep the loop as it plays now" : "Set a Length to freeze the loop"}
       disabled={!looping}
       onToggle={toggle}
@@ -301,16 +300,12 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
         <ParamSide>
           {/* Loop: Length, Mutate, Freeze. */}
-          <ParamGroup
-            title="Loop"
-            extra={
-              freezeParam && (
-                <FreezeChip nodeId={nodeId} freeze={freezeParam} passParam={byId(FREEZE_PASS_PARAM_ID)} loopLength={loopLength} />
-              )
-            }
-          >
+          <ParamGroup title="Loop">
             {knob(byId(LENGTH_PARAM_ID))}
             {knob(byId(MUTATE_PARAM_ID), !looping || frozen)}
+            {freezeParam && (
+              <FreezeSwitch nodeId={nodeId} freeze={freezeParam} passParam={byId(FREEZE_PASS_PARAM_ID)} loopLength={loopLength} />
+            )}
           </ParamGroup>
           {/* Layers: faster copies summed, weighted by Rough. */}
           <ParamGroup title="Layers">

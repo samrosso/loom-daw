@@ -7,7 +7,8 @@ import { memo, useMemo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
-import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamGroup, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
 import { portsByDirection } from "@/lib/ports";
@@ -116,6 +117,25 @@ function LfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const qualityParam = byId(QUALITY_PARAM_ID);
   const synced = (syncParam?.value ?? 0) >= 0.5;
 
+  const knob = (p: ParamDescriptor | undefined) =>
+    p && (
+      <ParamKnob
+        nodeId={nodeId}
+        paramId={p.id}
+        name={p.name}
+        value={p.value}
+        rangeStart={p.rangeStart}
+        rangeEnd={p.rangeEnd}
+        resetValue={p.resetValue}
+        stepped={p.stepped}
+        logarithmic={p.logarithmic}
+        mappedControlPort={p.mappedControlPort}
+        kind="lfo"
+        exposedToGroup={p.exposedToGroup}
+        canExposeToGroup={data.parentGroupId !== 0}
+      />
+    );
+
   return (
     <div className={`lfo-node node-box ${selected ? "node-box--selected" : ""}`}>
       <div className="lfo-node__header node-box__header">
@@ -152,125 +172,29 @@ function LfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             mappedControlPort={waveformParam.mappedControlPort}
             kind="lfo"
             exposedToGroup={waveformParam.exposedToGroup}
+            span="full"
             canExposeToGroup={data.parentGroupId !== 0}
           />
         )}
 
-        {syncParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={syncParam.id}
-            name={syncParam.name}
-            value={syncParam.value}
-            rangeStart={syncParam.rangeStart}
-            rangeEnd={syncParam.rangeEnd}
-            resetValue={syncParam.resetValue}
-            stepped={syncParam.stepped}
-            logarithmic={syncParam.logarithmic}
-            mappedControlPort={syncParam.mappedControlPort}
-            kind="lfo"
-            exposedToGroup={syncParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
+        <ParamGroup title="Rate" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+          {/* Rate: Hz knob free, LengthField when synced. */}
+          {!synced && knob(rateHzParam)}
+          {synced && syncDivisionParam && (
+            <SyncLengthRow nodeId={nodeId} param={syncDivisionParam} canExposeToGroup={data.parentGroupId !== 0} />
+          )}
+          {/* Phase shifts the curve, not the playhead. */}
+          {knob(phaseOffsetParam)}
+        </ParamGroup>
 
-        {/* Rate: Hz knob free, LengthField when synced. */}
-        {!synced && rateHzParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={rateHzParam.id}
-            name={rateHzParam.name}
-            value={rateHzParam.value}
-            rangeStart={rateHzParam.rangeStart}
-            rangeEnd={rateHzParam.rangeEnd}
-            resetValue={rateHzParam.resetValue}
-            stepped={rateHzParam.stepped}
-            logarithmic={rateHzParam.logarithmic}
-            mappedControlPort={rateHzParam.mappedControlPort}
-            kind="lfo"
-            exposedToGroup={rateHzParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
-        {synced && syncDivisionParam && (
-          <SyncLengthRow nodeId={nodeId} param={syncDivisionParam} canExposeToGroup={data.parentGroupId !== 0} />
-        )}
-
-        {/* Phase shifts the curve, not the playhead. */}
-        {phaseOffsetParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={phaseOffsetParam.id}
-            name={phaseOffsetParam.name}
-            value={phaseOffsetParam.value}
-            rangeStart={phaseOffsetParam.rangeStart}
-            rangeEnd={phaseOffsetParam.rangeEnd}
-            resetValue={phaseOffsetParam.resetValue}
-            stepped={phaseOffsetParam.stepped}
-            logarithmic={phaseOffsetParam.logarithmic}
-            mappedControlPort={phaseOffsetParam.mappedControlPort}
-            kind="lfo"
-            exposedToGroup={phaseOffsetParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
-
-        {/* Output stage: clamp(wave * Amount + Offset).
-            Negative Amount inverts. */}
-        {amountParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={amountParam.id}
-            name={amountParam.name}
-            value={amountParam.value}
-            rangeStart={amountParam.rangeStart}
-            rangeEnd={amountParam.rangeEnd}
-            resetValue={amountParam.resetValue}
-            stepped={amountParam.stepped}
-            logarithmic={amountParam.logarithmic}
-            mappedControlPort={amountParam.mappedControlPort}
-            kind="lfo"
-            exposedToGroup={amountParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
-
-        {offsetParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={offsetParam.id}
-            name={offsetParam.name}
-            value={offsetParam.value}
-            rangeStart={offsetParam.rangeStart}
-            rangeEnd={offsetParam.rangeEnd}
-            resetValue={offsetParam.resetValue}
-            stepped={offsetParam.stepped}
-            logarithmic={offsetParam.logarithmic}
-            mappedControlPort={offsetParam.mappedControlPort}
-            kind="lfo"
-            exposedToGroup={offsetParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
-
-        {/* Quality: Low smooths per block, High per sample. */}
-        {qualityParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={qualityParam.id}
-            name={qualityParam.name}
-            value={qualityParam.value}
-            rangeStart={qualityParam.rangeStart}
-            rangeEnd={qualityParam.rangeEnd}
-            resetValue={qualityParam.resetValue}
-            stepped={qualityParam.stepped}
-            logarithmic={qualityParam.logarithmic}
-            mappedControlPort={qualityParam.mappedControlPort}
-            kind="lfo"
-            exposedToGroup={qualityParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
+        <ParamGroup title="Output">
+          {/* Output stage: clamp(wave * Amount + Offset).
+              Negative Amount inverts. */}
+          {knob(amountParam)}
+          {knob(offsetParam)}
+          {/* Quality: Low smooths per block, High per sample. */}
+          {knob(qualityParam)}
+        </ParamGroup>
       </div>
     </div>
   );

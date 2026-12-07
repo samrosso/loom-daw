@@ -85,6 +85,7 @@ export type CellSpan = 1 | 2 | "full";
 // The tooltip keeps the full name.
 const CELL_LABELS: Record<string, string> = {
   "Panic on Stop": "Panic",
+  Thru: "Monitor",
   "Low Cut Freq": "Low Cut",
   "High Cut Freq": "High Cut",
   Modulation: "Mod",

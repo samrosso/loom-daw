@@ -117,6 +117,15 @@ export function SearchableSelect<T extends string | number>({
         }}
         className="field-input searchable-select__input"
       />
+      <svg
+        width="8"
+        height="8"
+        viewBox="0 0 8 8"
+        aria-hidden
+        className={`select__chevron searchable-select__chevron${open ? " select__chevron--open" : ""}`}
+      >
+        <path d="M1 2.5 L4 5.5 L7 2.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
       {open && (
         <AnchoredPopup anchorRef={rootRef} onClose={() => setOpen(false)} className="select__menu searchable-select__menu">
           {filtered.length === 0 && <div className="searchable-select__empty">No matches</div>}

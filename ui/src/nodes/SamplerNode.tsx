@@ -20,7 +20,7 @@ import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformPlace
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/lib/math";
 import { portsByDirection } from "@/lib/ports";
-import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
+import { ParamChips, ParamSwitch, ParamToggle } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import type { ParamDescriptor, SampleWaveformWindow } from "@/types";
 import { formatMs, formatPercent, formatSeconds } from "@/lib/format";
@@ -558,24 +558,20 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <ParamGroup
             title="Sample"
             extra={
-              <>
-                {oneShotParam && (
-                  <ParamToggle
-                    nodeId={nodeId}
-                    param={oneShotParam}
-                    label="One-Shot"
-                    title="Play through with Fade In and Fade Out only"
-                  />
-                )}
-                {reverseParam && (
-                  <ParamToggle nodeId={nodeId} param={reverseParam} label="Reverse" title="Play the sample backwards" />
-                )}
-              </>
+              oneShotParam && (
+                <ParamToggle
+                  nodeId={nodeId}
+                  param={oneShotParam}
+                  label="One-Shot"
+                  title="Play through with Fade In and Fade Out only"
+                />
+              )
             }
           >
             {startParam && <ParamKnob {...paramKnobProps(startParam)} />}
             {endParam && <ParamKnob {...paramKnobProps(endParam)} />}
             {tuneParam && <ParamKnob {...paramKnobProps(tuneParam)} />}
+            {reverseParam && <ParamSwitch nodeId={nodeId} param={reverseParam} title="Play the sample backwards" />}
           </ParamGroup>
 
           <ParamGroup title="Play">
