@@ -741,8 +741,11 @@ body.palette-dock--resizing {
 /* === Settings.tsx ===
    Shared rules use .settings-dialog__, tab rules their own prefix. */
 
+/* Top-anchored: tabs differ in height, so centering moves the tab strip. */
 .settings-dialog__content {
   width: 460px;
+  top: var(--loom-space-2xl);
+  transform: translateX(-50%);
 }
 
 .settings-dialog__tabs-root {
