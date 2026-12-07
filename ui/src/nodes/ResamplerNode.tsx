@@ -26,6 +26,7 @@ import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizMarker, vizShade, vizVLine, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
+import { WaveformPlaceholder } from "@/lib/viz/SampleWaveform";
 import { clamp } from "@/nodes/pianoRollShared";
 import { useIsOverview } from "@/OverviewContext";
 import type { ParamDescriptor, PortDescriptor, ResamplerSection } from "@/types";
@@ -363,10 +364,7 @@ function WaveformPanel({
     if (!capturing) return null;
     return (
       <div className="resampler-node__waveform">
-        {/* +2 for the border, keeping height stable. */}
-        <div className="waveform-placeholder" style={{ height: WAVE_HEIGHT + 2 }}>
-          Capturing…
-        </div>
+        <WaveformPlaceholder height={WAVE_HEIGHT}>Capturing…</WaveformPlaceholder>
       </div>
     );
   }

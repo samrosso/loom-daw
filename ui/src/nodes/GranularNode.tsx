@@ -5,15 +5,22 @@
  * Newest sits left, which is Position 0.
  * Grain dots paint from granular-state-update.
  */
-import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { memo, useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { useGraphStore, type LoomNode } from "@/store";
+import type { LoomNode } from "@/store";
 import { NodeTitle, ParamGroup, ParamKnob, ParamSide, PortRow } from "@/nodes/DeviceNode";
 import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizMarker, vizWaveform, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
+import {
+  pointerFraction,
+  SampleWaveformStatus,
+  useSampleWaveform,
+  WaveformPlaceholder,
+  WaveformTimes,
+} from "@/lib/viz/SampleWaveform";
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/nodes/pianoRollShared";
 import { formatSeconds } from "@/lib/format";
@@ -152,16 +159,6 @@ function paintMarkers(ctx: CanvasRenderingContext2D, box: VizBox, m: Markers, gr
   vizMarker(ctx, box, box.x + m.positionX * sx, { width: 1.5 });
 }
 
-function WaveformTimes({ labels }: { labels: string[] }) {
-  return (
-    <div className="granular-node__times">
-      {labels.map((label, i) => (
-        <span key={i}>{label}</span>
-      ))}
-    </div>
-  );
-}
-
 function GranularVisualizer({
   nodeId,
   live,
@@ -190,9 +187,9 @@ function GranularVisualizer({
   // Canvas has no per-shape tooltips, so title follows.
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
     if (live) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * WAVEFORM_WIDTH;
-    const y = ((e.clientY - rect.top) / rect.height) * WAVEFORM_HEIGHT;
+    const f = pointerFraction(e);
+    const x = f.x * WAVEFORM_WIDTH;
+    const y = f.y * WAVEFORM_HEIGHT;
     const t =
       Math.abs(x - markers.positionX) <= 2
         ? `Position: ${Math.round(clamp(position, 0, 1) * 100)}%`
@@ -227,27 +224,9 @@ function GranularVisualizer({
 
 // Refetches peaks when `samplePath` changes.
 function SampleWaveform(props: { nodeId: number; samplePath: string; position: number; sprayMs: number; grainSizeMs: number }) {
-  const { samplePath } = props;
-  const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
-  const [waveform, setWaveform] = useState<SampleWaveformWindow | "error" | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setWaveform(null);
-    void getSampleWaveformWindow(samplePath, 0, 0, VIZ_WAVE_BUCKETS).then((wf) => {
-      if (!cancelled) setWaveform(wf.ok ? wf : "error");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [samplePath, getSampleWaveformWindow]);
-
+  const waveform = useSampleWaveform(props.samplePath);
   if (waveform === null || waveform === "error") {
-    return (
-      <div className="waveform-placeholder" style={{ height: WAVEFORM_HEIGHT + 2 }}>
-        {waveform === "error" ? "Waveform unavailable" : "Loading waveform…"}
-      </div>
-    );
+    return <SampleWaveformStatus state={waveform} height={WAVEFORM_HEIGHT} />;
   }
 
   return <GranularVisualizer {...props} live={false} waveform={waveform} />;
@@ -338,9 +317,7 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             grainSizeMs={grainSizeMs}
           />
         ) : (
-          <div className="waveform-placeholder" style={{ height: WAVEFORM_HEIGHT + 2 }}>
-            No sample loaded
-          </div>
+          <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
         )}
       </div>
 

@@ -34,9 +34,10 @@ import { insideBorder } from "@/live/overlay/slotStyle";
 import { PORT_COLORS } from "@/lib/portColors";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { vizMarker, vizShade, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
+import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformPlaceholder } from "@/lib/viz/SampleWaveform";
 import type { ParamFormat } from "@/lib/paramFormat";
-import type { DrumPadInfo, ParamDescriptor, PortDescriptor, SampleWaveformWindow } from "@/types";
+import type { DrumPadInfo, ParamDescriptor, PortDescriptor } from "@/types";
 
 // Hand-synced with DrumKitProcessor.h, AGENTS.md gotcha 8.
 const NUM_PADS = 16;
@@ -380,21 +381,10 @@ function PadWaveform({
   start: ParamDescriptor | undefined;
   end: ParamDescriptor | undefined;
 }) {
-  const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
-  const [waveform, setWaveform] = useState<SampleWaveformWindow | "error" | null>(null);
+  // Start/End refer to the played buffer, so reverse.
+  const waveform = useSampleWaveform(path, reversed);
   const [dragValue, setDragValue] = useState<{ which: "start" | "end"; value: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setWaveform(null);
-    void getSampleWaveformWindow(path, 0, 0, VIZ_WAVE_BUCKETS).then((wf) => {
-      if (!cancelled) setWaveform(wf.ok ? wf : "error");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, getSampleWaveformWindow]);
 
   // Newest voice playhead, -1 when silent.
   useLiveSlot({
@@ -410,23 +400,14 @@ function PadWaveform({
   });
 
   if (waveform === null || waveform === "error") {
-    return (
-      <div className="waveform-placeholder drum-kit-node__waveform" style={{ height: WAVEFORM_HEIGHT + 2 }}>
-        {waveform === null ? "Loading waveform…" : "Waveform unavailable"}
-      </div>
-    );
+    return <SampleWaveformStatus state={waveform} height={WAVEFORM_HEIGHT} className="drum-kit-node__waveform" />;
   }
 
-  // Start/End refer to the played buffer, so reverse.
-  const minPeaks = reversed ? [...waveform.minPeaks].reverse() : waveform.minPeaks;
-  const maxPeaks = reversed ? [...waveform.maxPeaks].reverse() : waveform.maxPeaks;
+  const { minPeaks, maxPeaks } = waveform;
   const startValue = dragValue?.which === "start" ? dragValue.value : (start?.value ?? 0);
   const endValue = dragValue?.which === "end" ? dragValue.value : (end?.value ?? 1);
 
-  const fractionAt = (e: PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-  };
+  const fractionAt = (e: PointerEvent<HTMLCanvasElement>) => pointerFraction(e).x;
   const clampFor = (which: "start" | "end", v: number) =>
     which === "start" ? Math.min(v, endValue - 0.005) : Math.max(v, startValue + 0.005);
 
@@ -496,13 +477,13 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
       </div>
 
       {pad.path === "" ? (
-        <div className="waveform-placeholder drum-kit-node__waveform" style={{ height: WAVEFORM_HEIGHT + 2 }}>
+        <WaveformPlaceholder height={WAVEFORM_HEIGHT} className="drum-kit-node__waveform">
           Drop a sample on the pad
-        </div>
+        </WaveformPlaceholder>
       ) : pad.missing ? (
-        <div className="waveform-placeholder drum-kit-node__waveform drum-kit-node__waveform--missing" style={{ height: WAVEFORM_HEIGHT + 2 }}>
+        <WaveformPlaceholder height={WAVEFORM_HEIGHT} className="drum-kit-node__waveform drum-kit-node__waveform--missing">
           File not found
-        </div>
+        </WaveformPlaceholder>
       ) : (
         <PadWaveform
           nodeId={nodeId}

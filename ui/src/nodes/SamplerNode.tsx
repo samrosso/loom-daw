@@ -8,14 +8,15 @@
  * Sustain fills what is left, never negative.
  * One-Shot draws linear fades ending at End.
  */
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { memo, useRef, useState, type PointerEvent } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizHLine, vizMarker, vizShade, vizShape, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
+import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformTimes } from "@/lib/viz/SampleWaveform";
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/nodes/pianoRollShared";
 import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
@@ -142,7 +143,7 @@ export interface SamplerMarkerParams {
 // Waveform, envelope, playhead and draggable markers.
 // Isolated: only this subscribes to samplerPlayback.
 // A press away from markers does nothing.
-// Reverse draws peaks reversed, matching marker measurement.
+// Peaks arrive already reversed when Reverse is on.
 function SamplerWaveformVisualizer({
   nodeId,
   waveform,
@@ -153,7 +154,6 @@ function SamplerWaveformVisualizer({
   markers,
   oneShot,
   looping,
-  reversed,
   loopFadeMs,
 }: {
   nodeId: number;
@@ -165,14 +165,11 @@ function SamplerWaveformVisualizer({
   markers: SamplerMarkerParams;
   oneShot: boolean;
   looping: boolean;
-  reversed: boolean;
   // 0 unless Loop Fade is active.
   loopFadeMs: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { durationSeconds } = waveform;
-  const minPeaks = useMemo(() => (reversed ? [...waveform.minPeaks].reverse() : waveform.minPeaks), [waveform, reversed]);
-  const maxPeaks = useMemo(() => (reversed ? [...waveform.maxPeaks].reverse() : waveform.maxPeaks), [waveform, reversed]);
+  const { durationSeconds, minPeaks, maxPeaks } = waveform;
 
   // `from` skips no-move commits; `offset` prevents snapping.
   const [drag, setDrag] = useState<{ key: MarkerKey; value: number; from: number; offset: number } | null>(null);
@@ -207,11 +204,8 @@ function SamplerWaveformVisualizer({
 
   // Fraction across, view units down.
   const pointerAt = (e: PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return {
-      fraction: clamp((e.clientX - rect.left) / rect.width, 0, 1),
-      y: ((e.clientY - rect.top) / rect.height) * WAVEFORM_HEIGHT,
-    };
+    const f = pointerFraction(e);
+    return { fraction: f.x, y: f.y * WAVEFORM_HEIGHT };
   };
 
   // Top band picks loop points, rest Start/End.
@@ -377,11 +371,7 @@ function SamplerWaveformVisualizer({
         onPointerCancel={onPointerUp}
         onPointerLeave={() => setHovering(false)}
       />
-      <div className="sampler-node__waveform-times">
-        {[0, 0.25, 0.5, 0.75, 1].map((t) => (
-          <span key={t}>{formatSeconds(t * durationSeconds)}</span>
-        ))}
-      </div>
+      <WaveformTimes labels={[0, 0.25, 0.5, 0.75, 1].map((t) => formatSeconds(t * durationSeconds))} />
     </div>
   );
 }
@@ -413,40 +403,9 @@ function SamplerWaveform({
   // 0 unless Loop Fade is active.
   loopFadeMs: number;
 }) {
-  const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
-  const [waveform, setWaveform] = useState<SampleWaveformWindow | "error" | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setWaveform(null);
-    void getSampleWaveformWindow(samplePath, 0, 0, VIZ_WAVE_BUCKETS).then((wf) => {
-      if (!cancelled) setWaveform(wf.ok ? wf : "error");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [samplePath, getSampleWaveformWindow]);
-
-  if (waveform === "error") {
-    return (
-      <div
-        className="waveform-placeholder"
-        style={{ height: WAVEFORM_HEIGHT + 2 }}
-      >
-        Waveform unavailable
-      </div>
-    );
-  }
-
-  if (!waveform) {
-    return (
-      <div
-        className="waveform-placeholder"
-        style={{ height: WAVEFORM_HEIGHT + 2 }}
-      >
-        Loading waveform…
-      </div>
-    );
+  const waveform = useSampleWaveform(samplePath, reversed);
+  if (waveform === null || waveform === "error") {
+    return <SampleWaveformStatus state={waveform} height={WAVEFORM_HEIGHT} />;
   }
 
   return (
@@ -460,7 +419,6 @@ function SamplerWaveform({
       markers={markers}
       oneShot={oneShot}
       looping={looping}
-      reversed={reversed}
       loopFadeMs={loopFadeMs}
     />
   );

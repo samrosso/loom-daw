@@ -291,6 +291,15 @@
   color: oklch(var(--loom-text-subtle));
 }
 
+.waveform-times {
+  margin-top: var(--loom-space-2xs);
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
+  color: oklch(var(--loom-text-subtle));
+}
+
 /* === DeviceNode.tsx === */
 
 .device-node {
@@ -4118,15 +4127,6 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-.sampler-node__waveform-times {
-  margin-top: var(--loom-space-2xs);
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--loom-font-size-xs);
-  line-height: 1;
-  color: oklch(var(--loom-text-subtle));
-}
-
 .sampler-node__waveform-svg {
   display: block;
   touch-action: none;
@@ -4689,15 +4689,6 @@ button.sequencer-editor__label--target:hover {
 
 .granular-node__waveform-svg {
   display: block;
-}
-
-.granular-node__times {
-  margin-top: var(--loom-space-2xs);
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--loom-font-size-xs);
-  line-height: 1;
-  color: oklch(var(--loom-text-subtle));
 }
 
 .granular-node__params {
