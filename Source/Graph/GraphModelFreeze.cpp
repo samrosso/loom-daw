@@ -45,13 +45,18 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
         return out;
     };
 
-    const auto tunnelPeers = [this] (const NodeDescriptor& d, NodeKind peerKind)
+    // Same link rule as the live graph: kind and named channel.
+    std::unordered_map<NodeId, std::vector<NodeId>> tunnelLinks;
+    forEachTunnelLink (descriptors, [&tunnelLinks] (NodeId inId, NodeId outId, PortKind)
     {
-        std::vector<NodeId> out;
-        for (const auto& [id, other] : descriptors)
-            if (other.kind == peerKind && other.tunnelChannel == d.tunnelChannel)
-                out.push_back (id);
-        return out;
+        tunnelLinks[inId].push_back (outId);
+        tunnelLinks[outId].push_back (inId);
+    });
+
+    const auto tunnelPeers = [&tunnelLinks] (NodeId id)
+    {
+        const auto it = tunnelLinks.find (id);
+        return it != tunnelLinks.end() ? it->second : std::vector<NodeId> {};
     };
 
     const auto producers = [&] (const Vertex& v)
@@ -73,7 +78,7 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
         if (d.kind == NodeKind::GroupInput && d.parentGroupId != invalidNodeId)
             out.push_back ({ d.parentGroupId, groupIn });
         if (d.kind == NodeKind::TunnelOut)
-            for (const auto peer : tunnelPeers (d, NodeKind::TunnelIn))
+            for (const auto peer : tunnelPeers (v.first))
                 out.push_back ({ peer, plain });
         return out;
     };
@@ -97,7 +102,7 @@ std::vector<NodeId> GraphModel::computeFreezeSet (NodeId target) const
         if (d.kind == NodeKind::GroupOutput && d.parentGroupId != invalidNodeId)
             out.push_back ({ d.parentGroupId, groupOut });
         if (d.kind == NodeKind::TunnelIn)
-            for (const auto peer : tunnelPeers (d, NodeKind::TunnelOut))
+            for (const auto peer : tunnelPeers (v.first))
                 out.push_back ({ peer, plain });
         return out;
     };
