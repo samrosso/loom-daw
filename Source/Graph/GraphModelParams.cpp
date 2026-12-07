@@ -475,7 +475,11 @@ void GraphModel::setMidiModulationRoutes (std::vector<MidiModulationRoute> route
     midiModulationRoutes = std::move (routes);
     midiTargetKeys.clear();
     for (const auto& r : midiModulationRoutes)
+    {
         midiTargetKeys.emplace (r.targetNodeId, r.targetParamId);
+        const auto resolved = resolveModulationTargetParam (r.targetNodeId, r.targetParamId);
+        midiTargetKeys.emplace (resolved.nodeId, resolved.paramId);
+    }
     republishModulationRoutes();
 }
 
@@ -661,14 +665,20 @@ void GraphModel::republishModulationRoutes()
     // MIDI Learn routes, targets named directly.
     // Unknown or stepped targets are skipped.
     // This is the authoritative stepped-param gate.
-    for (const auto& midiRoute : midiModulationRoutes)
+    for (const auto& mappedRoute : midiModulationRoutes)
     {
         if (snapshot.count >= ModulationSnapshot::maxRoutes)
         {
             juce::Logger::writeToLog ("GraphModel::republishModulationRoutes: dropped MIDI mapping "
-                                      + juce::String (midiRoute.mappingId) + " - ModulationSnapshot::maxRoutes exceeded");
+                                      + juce::String (mappedRoute.mappingId) + " - ModulationSnapshot::maxRoutes exceeded");
             break;
         }
+
+        // A Group knob is a mirror. Its Passthrough has no params.
+        auto midiRoute = mappedRoute;
+        const auto resolved = resolveModulationTargetParam (mappedRoute.targetNodeId, mappedRoute.targetParamId);
+        midiRoute.targetNodeId = resolved.nodeId;
+        midiRoute.targetParamId = resolved.paramId;
 
         const auto* targetDesc = getNodeDescriptor (midiRoute.targetNodeId);
         if (targetDesc == nullptr)

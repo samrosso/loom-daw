@@ -305,6 +305,8 @@ public:
         beginTest ("a live cycle through a Group's boundary redirect is still rejected by the ordinary metadata-level Tarjan check");
         runGroupBoundaryCycleRejectedTest();
 
+        beginTest ("A MIDI mapping on a Group mirror knob modulates the member param");
+        runMidiMappingOnGroupMirrorTest();
 
         beginTest ("An illegal cycle in a hand-corrupted project is rejected on batch restore");
         runIllegalCycleRejectedOnBatchRestoreTest();
@@ -965,6 +967,51 @@ private:
                "wiring the group's output back into the same external node's input should be rejected as a "
                "cycle, exactly like two ordinary nodes would be - the Group-boundary redirect must not create "
                "a live cycle Tarjan's metadata-level check can't see");
+    }
+
+    void runMidiMappingOnGroupMirrorTest()
+    {
+        GraphModel model;
+        auto& graph = model.getAudioProcessorGraph();
+        graph.setPlayConfigDetails (0, 2, 44100.0, 64);
+        graph.prepareToPlay (44100.0, 64);
+
+        NodeDescriptor group;
+        group.id = 10;
+        group.kind = NodeKind::Group;
+        ParamDescriptor mirror { 1, "Gain", 0.0f, { 0.0f, 1.0f }, true };
+        mirror.groupExposedFromNode = 11;
+        mirror.groupExposedFromParam = 1;
+        group.params.push_back (mirror);
+        model.addNode (group);
+
+        auto member = makeGainNode (11);
+        member.parentGroupId = 10;
+        member.params[0].defaultValue = 0.0f;
+        member.params[0].exposedToGroup = true;
+        model.addNode (member);
+
+        GraphModel::MidiModulationRoute route;
+        route.mappingId = 1;
+        route.targetNodeId = 10;
+        route.targetParamId = 1;
+        route.amount = 1.0f;
+        model.setMidiModulationRoutes ({ route });
+        model.getModulationRouter().getOrCreateMidiHeldValueCell (1)->store (1.0f);
+
+        juce::AudioBuffer<float> buffer (2, 64);
+        juce::MidiBuffer midi;
+        graph.processBlock (buffer, midi);
+        model.getModulationRouter().deliverBlock();
+
+        // Full bipolar depth sweeps half the travel.
+        const auto live = model.getModulationRouter().tryGetLiveValue (11, 1);
+        expect (live.has_value(), "the member param should be a live MIDI target");
+        if (live.has_value())
+            expectWithinAbsoluteError (*live, 0.5f, 0.02f);
+        expect (model.isMidiModulationTarget (11, 1), "setParam must keep the member's base cell in step");
+
+        graph.releaseResources();
     }
 
 
