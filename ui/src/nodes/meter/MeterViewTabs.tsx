@@ -24,6 +24,7 @@ export function MeterViewTabs({ activeView, onSelect }: { activeView: number; on
         options={VIEW_OPTIONS}
         value={activeIndex}
         onChange={onSelect}
+        look="segment-fill"
         className="meter-node__view-tabs"
         label="View"
       />

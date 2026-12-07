@@ -282,7 +282,7 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="reverb-node__top node-box__params">
-        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} className="reverb-node__modes" />}
+        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} look="segment-fill" />}
         <TailVisualizer
           shape={{
             mode: Math.round(value(MODE_ID, 2)),

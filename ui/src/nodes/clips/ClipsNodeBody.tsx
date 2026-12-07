@@ -693,7 +693,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
       </div>
 
       <div className="clips-node__controls node-box__params">
-        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODES} className="clips-node__modes" />}
+        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODES} look="segment-fill" className="clips-node__modes" />}
         {fadeParam && (
           <ParamKnob
             nodeId={nodeId}

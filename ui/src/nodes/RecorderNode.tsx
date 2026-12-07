@@ -286,7 +286,7 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         )}
 
-        {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} look="row" />}
+        {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} />}
       </div>
     </div>
   );

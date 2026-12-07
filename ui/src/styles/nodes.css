@@ -1609,10 +1609,6 @@ input.device-node__depth-readout {
   gap: var(--loom-node-gap);
 }
 
-.reverb-node__modes {
-  flex: 0 0 auto;
-}
-
 .reverb-node__duck-track {
   width: 2.5rem;
   height: 0.25rem;

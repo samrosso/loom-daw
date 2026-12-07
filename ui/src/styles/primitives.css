@@ -427,10 +427,10 @@
 }
 
 .chip-segment--fill > .chip-button {
+  min-width: 0;
   flex: 1 1 0%;
-  height: var(--loom-control-h);
-  font-size: var(--loom-font-size-sm);
-  letter-spacing: 0.02em;
+  justify-content: center;
+  padding-inline: var(--loom-space-2xs);
 }
 
 /* Overlapping borders stay single when wrapped. */
