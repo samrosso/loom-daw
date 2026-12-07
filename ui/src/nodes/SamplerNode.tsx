@@ -16,7 +16,7 @@ import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizHLine, vizMarker, vizShade, vizShape, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
-import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformTimes } from "@/lib/viz/SampleWaveform";
+import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformPlaceholder, WaveformTimes } from "@/lib/viz/SampleWaveform";
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/lib/math";
 import { portsByDirection } from "@/lib/ports";
@@ -503,7 +503,7 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
           )}
 
-          {data.samplePath && (
+          {data.samplePath ? (
             <SamplerWaveform
               nodeId={nodeId}
               samplePath={data.samplePath}
@@ -517,6 +517,8 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               reversed={isReversed}
               loopFadeMs={isLoopFading ? (loopFadeTimeParam?.value ?? 0) : 0}
             />
+          ) : (
+            <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
           )}
 
           {!isOneShot && (
