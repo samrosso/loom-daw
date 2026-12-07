@@ -18,6 +18,7 @@ import { Content, Item, Label, Separator, Sub, SubContent, SubTrigger } from "@/
 function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
   const nodes = useNodesIgnoringPosition();
   const setNodeColor = useGraphStore((s) => s.setNodeColor);
+  const previewNodeColor = useGraphStore((s) => s.previewNodeColor);
   const colors = nodes.filter((n) => nodeIds.includes(Number(n.id))).map((n) => n.data.nodeColor);
   const currentColor = colors.length > 0 && colors.every((c) => c === colors[0]) ? colors[0] : undefined;
   const anyColored = colors.some((c) => !!c);
@@ -50,6 +51,7 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
           inputRef={customInputRef}
           current={currentColor}
           onPick={(hex) => void setNodeColor(selectedIds, hex)}
+          onPreview={(hex) => previewNodeColor(selectedIds, hex)}
         />
         {anyColored && <Item onSelect={() => void setNodeColor(selectedIds, null)}>Reset Color</Item>}
       </SubContent>

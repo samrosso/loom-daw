@@ -61,6 +61,7 @@ export interface GraphSlice {
   renameNode: (nodeId: number, name: string) => Promise<void>;
   // `color` is hex. Null restores the default.
   setNodeColor: (nodeIds: number[], color: string | null) => Promise<void>;
+  previewNodeColor: (nodeIds: number[], color: string | null) => void;
   onNodesChange: (changes: NodeChange<LoomNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<LoomEdge>[]) => void;
   // `hotSwap` first removes wires on the target input.
@@ -247,7 +248,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
     await get().syncState();
   },
 
-  setNodeColor: async (nodeIds, color) => {
+  // Local only: no bridge call, so no undo step.
+  previewNodeColor: (nodeIds, color) => {
     set((s) => ({
       nodes: nodeIds.reduce(
         (nodes, id) =>
@@ -259,6 +261,10 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
         s.nodes
       ),
     }));
+  },
+
+  setNodeColor: async (nodeIds, color) => {
+    get().previewNodeColor(nodeIds, color);
     await Promise.all(nodeIds.map((id) => bridge.setNodeColor(id, color ?? "")));
     await get().syncState();
   },
