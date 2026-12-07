@@ -225,9 +225,9 @@ button {
   color: oklch(var(--loom-text-subtle));
 }
 
-/* Fits three digits plus one decimal. */
+/* Six mono glyphs, as in 120.46. Here ch resolves to 0.5em. */
 .tempo-field__input {
-  width: 5ch;
+  width: 3.6em;
   border: none;
   padding: 0;
   background-color: transparent;
