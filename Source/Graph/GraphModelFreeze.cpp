@@ -296,9 +296,11 @@ std::vector<juce::AudioProcessor*> GraphModel::getHelperProcessors (NodeId id) c
     {
         const auto uid = node->nodeID.uid;
         // Packed ids: MidiSwitch/ScaleFit bit 29, ButtonMacro bit 28.
+        // Group I/O MIDI ports set both.
         const bool packedInput = (uid & 0xE0000000u) == 0x20000000u && ((uid >> 4) & 0x1FFFFFFu) == (u & 0x1FFFFFFu);
         const bool packedButton = (uid & 0xF0000000u) == 0x10000000u && ((uid >> 5) & 0x7FFFFFu) == (u & 0x7FFFFFu);
-        if (uid == capture || uid == playback || packedInput || packedButton)
+        const bool groupMidiPort = (uid & 0xF0000000u) == 0x30000000u && ((uid >> 8) & 0xFFFFFu) == (u & 0xFFFFFu);
+        if (uid == capture || uid == playback || packedInput || packedButton || groupMidiPort)
             helpers.push_back (node->getProcessor());
     }
     return helpers;

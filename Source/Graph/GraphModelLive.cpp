@@ -449,11 +449,16 @@ std::optional<GraphModel::ResolvedEndpoint> GraphModel::resolveLiveEndpoint (Nod
 
             for (const auto& p : childDesc.ports)
                 if (p.id == portId && p.direction == childPortDirection)
-                    return ResolvedEndpoint { toGraphNodeId (childId), &childDesc, portId, childPortDirection };
+                    return ResolvedEndpoint { hasGroupMidiPortNode (childDesc, p) ? toGroupMidiPortGraphNodeId (childId, portId)
+                                                                                  : toGraphNodeId (childId),
+                                              &childDesc, portId, childPortDirection };
         }
 
         return std::nullopt;
     }
+
+    if (const auto* portDesc = findPort (desc, portId, direction); portDesc != nullptr && hasGroupMidiPortNode (desc, *portDesc))
+        return ResolvedEndpoint { toGroupMidiPortGraphNodeId (nodeId, portId), &desc, portId, direction };
 
     return ResolvedEndpoint { toGraphNodeId (nodeId), &desc, portId, direction };
 }

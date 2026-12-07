@@ -633,6 +633,15 @@ private:
     // 5 low bits: 4 would wrap id 16.
     static juce::AudioProcessorGraph::NodeID toButtonMacroButtonGraphNodeId (NodeId id, uint32_t buttonId) noexcept;
 
+    // Group I/O MIDI port node: bits 29 and 28 both set.
+    // 20 bits node id, 8 bits port id.
+    static juce::AudioProcessorGraph::NodeID toGroupMidiPortGraphNodeId (NodeId id, PortId portId) noexcept;
+
+    // One MIDI pin per graph node would merge ports.
+    // Each Group I/O MIDI port gets its own pass-through.
+    [[nodiscard]] static bool hasGroupMidiPortNode (const NodeDescriptor& desc, const PortDescriptor& port) noexcept;
+    void syncGroupMidiPortNodes (NodeId id, const std::vector<PortDescriptor>& oldPorts);
+
     void addLiveNode (const NodeDescriptor& descriptor);
     void addLiveFeedbackDelayNode (NodeId id);
 
