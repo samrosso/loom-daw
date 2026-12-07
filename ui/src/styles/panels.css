@@ -1199,7 +1199,8 @@ body.palette-dock--resizing {
 
 .shortcuts-dialog__body {
   margin-top: var(--loom-space-lg);
-  max-height: 24rem;
+  /* 16rem covers title, description, footer and margins. */
+  max-height: calc(100vh - 16rem);
   overflow-y: auto;
 }
 
