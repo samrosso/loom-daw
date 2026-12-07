@@ -69,6 +69,7 @@ function splitGeneric(source, from) {
 const text = (value) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 
 const anyValue = {};
+const MAX_NODE_SHOTS = 24;
 const briefSchema = { type: "boolean", description: "Keep only top-level scalars of each result, e.g. a new node's id" };
 const tools = [
   {
@@ -190,16 +191,71 @@ const tools = [
   },
   {
     name: "loom_screenshot",
-    description: "Captures the Loom window as a PNG, to see the result of a change.",
-    inputSchema: { type: "object", properties: { maxWidth: { type: "number", description: "Downscale wider shots. Default 1600." } } },
-    run: async ({ maxWidth = 1600 }) => {
-      const shot = await (await client()).call("screenshot", { maxWidth });
-      return {
-        content: [
-          { type: "image", data: shot.data, mimeType: shot.mimeType },
-          { type: "text", text: `${shot.width}x${shot.height}` },
-        ],
+    description:
+      "Captures Loom as PNG. With no target, the whole window. " +
+      "nodes: ids or kinds. Each node is framed alone at `scale` and cropped tight: sharp, and far fewer tokens " +
+      "than a window shot. Prefer it to shooting a canvas full of nodes. The canvas view is restored after. " +
+      "selector: crops to the first matching element, such as a dialog or dock tab.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nodes: {
+          type: "array",
+          items: { type: ["number", "string"] },
+          description: `Node ids, or kinds such as "filter" for every node of that kind. At most ${MAX_NODE_SHOTS}.`,
+        },
+        selector: { type: "string", description: "CSS selector of one element to crop to" },
+        scale: { type: "number", description: "Device pixels per CSS pixel for node shots. Default 2." },
+        maxWidth: { type: "number", description: "Downscale wider shots. Default 1600." },
+      },
+    },
+    run: async ({ nodes, selector, scale = 2, maxWidth = 1600 }) => {
+      const c = await client();
+      const content = [];
+      const note = (t) => content.push({ type: "text", text: t });
+      const shoot = async (label, crop) => {
+        const shot = await c.call("screenshot", crop ? { maxWidth, crop } : { maxWidth });
+        note(`${label}${shot.width}x${shot.height}`);
+        content.push({ type: "image", data: shot.data, mimeType: shot.mimeType });
       };
+
+      if (!nodes?.length && !selector) {
+        await shoot("window ");
+        return { content };
+      }
+      if (selector) {
+        const f = await c.call("ui.frame", { selector });
+        await shoot(`${selector}: `, f.rect);
+      }
+      if (nodes?.length) {
+        const { nodes: all } = await c.call("ui.state");
+        const ids = [];
+        for (const n of nodes) {
+          if (typeof n === "number" || /^\d+$/.test(n)) ids.push(Number(n));
+          else {
+            const hits = all.filter((x) => x.kind === n);
+            if (hits.length === 0) note(`No ${n} node on the canvas.`);
+            ids.push(...hits.map((x) => x.id));
+          }
+        }
+        const unique = [...new Set(ids)];
+        if (unique.length > MAX_NODE_SHOTS) note(`Shooting the first ${MAX_NODE_SHOTS} of ${unique.length} nodes.`);
+        try {
+          for (const id of unique.slice(0, MAX_NODE_SHOTS)) {
+            const node = all.find((x) => x.id === id);
+            const label = `node ${id} ${node?.kind ?? "?"}${node?.name ? ` "${node.name}"` : ""}`;
+            try {
+              const f = await c.call("ui.frame", { nodeId: id, scale });
+              await shoot(`${label} at ${f.scale}x: `, f.rect);
+            } catch (err) {
+              note(`${label}: ${err.message ?? err}`);
+            }
+          }
+        } finally {
+          await c.call("ui.frame", { restore: true }).catch(() => {});
+        }
+      }
+      return { content };
     },
   },
   {
@@ -322,7 +378,9 @@ async function handle(msg) {
           serverInfo: { name: "loom", version: "1.0.0" },
           instructions:
             "Drives the running Loom DAW. Call loom_describe first. Prefer loom_call for engine edits, " +
-            "loom_ui_* for UI-only state, loom_screenshot to check visual results.",
+            "loom_ui_* for UI-only state, loom_screenshot to check visual results. " +
+            "To look at nodes, pass loom_screenshot their ids or kinds, not a whole-canvas shot. " +
+            "For CSS values, loom_ui_inspect beats pixels.",
         },
       });
     }

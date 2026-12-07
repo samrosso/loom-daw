@@ -17,6 +17,7 @@ import {
   type ControlInfo,
   type InvokeAction,
 } from "./controls";
+import { frame } from "./frame";
 import { clearProposal, injectCss, listTokens, proposalState, setProposal, setToken, type Proposal } from "./design";
 
 interface AutomationRequest {
@@ -205,6 +206,8 @@ async function dispatch(method: string, p: Params): Promise<unknown> {
       return { settled: true };
     case "ui.inspect":
       return inspect(p);
+    case "ui.frame":
+      return frame(p);
     case "ui.css":
       return { injected: injectCss(str(p, "id"), p.css as string | null | undefined) };
     case "ui.token":

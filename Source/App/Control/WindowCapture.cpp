@@ -78,4 +78,22 @@ juce::Image captureTopLevelWindow (juce::Component& componentInWindow)
 #endif
 }
 
+juce::Image captureComponentArea (juce::Component& component)
+{
+#if JUCE_WINDOWS
+    auto window = captureTopLevelWindow (component);
+    auto* peer = component.getPeer();
+    RECT rect {};
+    if (! window.isValid() || peer == nullptr || ! GetWindowRect (static_cast<HWND> (peer->getNativeHandle()), &rect))
+        return {};
+
+    const auto physical = juce::Desktop::getInstance().getDisplays().logicalToPhysical (component.getScreenBounds());
+    const auto area = physical.translated (-rect.left, -rect.top).getIntersection (window.getBounds());
+    return area.isEmpty() ? juce::Image() : window.getClippedImage (area);
+#else
+    juce::ignoreUnused (component);
+    return {};
+#endif
+}
+
 } // namespace loom

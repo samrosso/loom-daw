@@ -10,4 +10,7 @@ namespace loom
 // Invalid image on failure or off Windows. Message thread.
 [[nodiscard]] juce::Image captureTopLevelWindow (juce::Component& componentInWindow);
 
+// Only the component's own area of that capture, physical pixels.
+[[nodiscard]] juce::Image captureComponentArea (juce::Component& component);
+
 } // namespace loom

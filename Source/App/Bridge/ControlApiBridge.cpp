@@ -38,7 +38,7 @@ const char* const readOnlyPrefixes[] = { "get", "list", "search", "is", "dump", 
 
 const char* const apiMethods[] = {
     "describe", "call", "transaction", "subscribe", "unsubscribe", "screenshot",
-    "ui.list", "ui.get", "ui.set", "ui.invoke", "ui.state", "ui.settle", "ui.inspect",
+    "ui.list", "ui.get", "ui.set", "ui.invoke", "ui.state", "ui.settle", "ui.inspect", "ui.frame",
     "ui.css", "ui.token", "ui.tokens", "ui.proposal.set", "ui.proposal.get", "ui.proposal.clear", "ui.reload",
 };
 
@@ -550,11 +550,29 @@ void ControlApiBridge::expirePageRequests()
 
 void ControlApiBridge::screenshot (int connectionId, const juce::var& id, const juce::var& params)
 {
-    auto image = captureTopLevelWindow (ctx.hostComponent);
+    // crop is in page device pixels, from ui.frame.
+    const auto crop = params.getProperty ("crop", {});
+    const bool cropped = crop.isObject() && ctx.browser != nullptr;
+    auto image = cropped ? captureComponentArea (*ctx.browser) : captureTopLevelWindow (ctx.hostComponent);
     if (! image.isValid())
     {
         replyError (connectionId, id, "Window capture failed");
         return;
+    }
+
+    if (cropped)
+    {
+        const juce::Rectangle<int> wanted (static_cast<int> (crop.getProperty ("x", 0)),
+                                           static_cast<int> (crop.getProperty ("y", 0)),
+                                           static_cast<int> (crop.getProperty ("width", 0)),
+                                           static_cast<int> (crop.getProperty ("height", 0)));
+        const auto area = wanted.getIntersection (image.getBounds());
+        if (area.isEmpty())
+        {
+            replyError (connectionId, id, "Crop lies outside the page");
+            return;
+        }
+        image = image.getClippedImage (area);
     }
 
     const int maxWidth = static_cast<int> (params.getProperty ("maxWidth", 0));

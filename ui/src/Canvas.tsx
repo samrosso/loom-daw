@@ -91,6 +91,7 @@ import { perfFlags, tokenColor } from "@/live/overlay/slotStyle";
 import { useFitClip } from "@/lib/fitClip";
 import { useCompositedViewport } from "@/lib/compositedViewport";
 import { notifyVizRescale } from "@/lib/viz/vizRescale";
+import { setCanvasCamera } from "@/lib/canvasCamera";
 import { LiveVisibility } from "@/live/visibility";
 import { PortConnectPreview } from "@/PortConnectPreview";
 import { DebugOverlay } from "@/DebugOverlay";
@@ -643,6 +644,11 @@ export function Canvas() {
     const raf = requestAnimationFrame(() => void fitView(FIT_VIEW_OPTIONS));
     return () => cancelAnimationFrame(raf);
   }, [scopeId, getViewport, setViewport, fitView]);
+
+  useEffect(() => {
+    setCanvasCamera({ getViewport, setViewport, fitView });
+    return () => setCanvasCamera(null);
+  }, [getViewport, setViewport, fitView]);
 
 // ShotDirector.tsx frames one node at a time.
   useEffect(() => {
