@@ -17,6 +17,7 @@ import { ArrangementPane } from "@/ArrangementPanel";
 import { OverviewPane } from "@/OverviewPanel";
 import { MidiPane } from "@/MidiPanel";
 import { tokenColor } from "@/live/overlay/slotStyle";
+import { TabStrip } from "@/lib/TabStrip";
 
 const MAX_HEIGHT_RATIO = 0.8;
 
@@ -124,51 +125,34 @@ export function BottomDock() {
         </div>
       )}
       <div className="bottom-dock__header">
-        <div className="bottom-dock__tabs" role="tablist">
-          {openEditor && (
-            <div
-              role="tab"
-              tabIndex={0}
-              aria-selected={tab === "editor"}
-              className="tab bottom-dock__tab bottom-dock__tab--editor"
-              onClick={() => showDockTab("editor")}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && showDockTab("editor")}
-              data-hint={`${EDITOR_TYPE_LABELS[openEditor.kind]} of ${editorName}   [Click] the cross to close it`}
-            >
-              <span className="bottom-dock__signal" style={{ background: editorColor }} />
-              <span className="bottom-dock__tab-name">{editorName}</span>
-              {/* Default names already say the type. */}
-              {editorName.toLowerCase() !== EDITOR_TYPE_LABELS[openEditor.kind].toLowerCase() && (
-                <span className="bottom-dock__tab-type">{EDITOR_TYPE_LABELS[openEditor.kind]}</span>
-              )}
-              <button
-                type="button"
-                className="bottom-dock__tab-close"
-                aria-label="Close editor"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeNodeEditor();
-                }}
-              >
-                <svg viewBox="0 0 10 10" aria-hidden>
-                  <path d="M2 2l6 6M8 2l-6 6" />
-                </svg>
-              </button>
-            </div>
-          )}
-          {FIXED_TABS.map((t) => (
-            <button
-              key={t.tab}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.tab}
-              className="tab bottom-dock__tab"
-              onClick={() => showDockTab(t.tab)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <TabStrip<DockTab>
+          className="bottom-dock__tabs"
+          value={tab}
+          onChange={showDockTab}
+          tabs={[
+            ...(openEditor
+              ? [
+                  {
+                    id: "editor" as const,
+                    hint: `${EDITOR_TYPE_LABELS[openEditor.kind]} of ${editorName}   [Click] the cross to close it`,
+                    onClose: closeNodeEditor,
+                    closeLabel: "Close editor",
+                    label: (
+                      <>
+                        <span className="bottom-dock__signal" style={{ background: editorColor }} />
+                        <span className="bottom-dock__tab-name">{editorName}</span>
+                        {/* Default names already say the type. */}
+                        {editorName.toLowerCase() !== EDITOR_TYPE_LABELS[openEditor.kind].toLowerCase() && (
+                          <span className="bottom-dock__tab-type">{EDITOR_TYPE_LABELS[openEditor.kind]}</span>
+                        )}
+                      </>
+                    ),
+                  },
+                ]
+              : []),
+            ...FIXED_TABS.map((t) => ({ id: t.tab, label: t.label })),
+          ]}
+        />
         <div ref={setMetaEl} className="bottom-dock__meta" />
         <div ref={setToolsEl} className="bottom-dock__tools" />
         <div className="bottom-dock__fixed">

@@ -15,6 +15,7 @@ import {
 } from "react";
 import { PianoRollPlayhead } from "@/nodes/pianoRollShared";
 import { KnobValueText } from "@/lib/knob/Knob";
+import { TabStrip } from "@/lib/TabStrip";
 import { clamp, findStep, playedStepOffset } from "@/nodes/sequencerShared";
 import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, fractionOf, viewRangeFor } from "@/nodes/sequencerEdit";
 import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
@@ -228,22 +229,20 @@ function SequencerLaneImpl({
 
   return (
     <div className="sequencer-lane">
-      <div className="sequencer-lane__tabs" role="tablist" aria-label="Step lane lens">
-        {VALUE_ROWS.map((row) => (
-          <button
-            key={row}
-            type="button"
-            role="tab"
-            aria-selected={lens === row}
-            onClick={() => setLens(nodeId, row)}
-            className={`nodrag sequencer-lane__tab sequencer-lane__tab--${row}${lens === row ? " sequencer-lane__tab--on" : ""}`}
-            title={`Draw ${ROW_LABELS[row]} in the lane`}
-          >
-            {ROW_LABELS[row]}
-          </button>
-        ))}
-        <span className="sequencer-lane__readout">{readout}</span>
-      </div>
+      <TabStrip
+        size="node"
+        label="Step lane lens"
+        className="sequencer-lane__tabs"
+        tabs={VALUE_ROWS.map((row) => ({
+          id: row,
+          label: ROW_LABELS[row],
+          title: `Draw ${ROW_LABELS[row]} in the lane`,
+          className: `sequencer-lane__tab--${row}`,
+        }))}
+        value={lens}
+        onChange={(row) => setLens(nodeId, row)}
+        trailing={<span className="sequencer-lane__readout">{readout}</span>}
+      />
 
       <StepWindow width={windowW} scrolls={numSteps * columnW > windowW + 0.5}>
         <SequencerStepMenu gestures={gestures} note={menuStep === undefined ? undefined : findStep(notes, menuStep, stepLengthBeats)}>

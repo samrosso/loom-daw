@@ -246,7 +246,7 @@ async function run() {
 
   key(",", true);
   await wait(SETTLE_MS);
-  for (const trigger of Array.from(document.querySelectorAll<HTMLElement>(".settings-dialog__tab-trigger"))) {
+  for (const trigger of Array.from(document.querySelectorAll<HTMLElement>(".settings-dialog__tabs-list > .tab"))) {
     trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     trigger.focus();
     await wait(SETTLE_MS);

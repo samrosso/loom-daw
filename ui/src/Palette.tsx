@@ -10,6 +10,7 @@ import type { AvailablePluginDescriptor, PaletteNodeKind, PresetEntry } from "@/
 import { KIND_FAMILY, type KindFamily } from "@/lib/kindFamily";
 import { FilesTab } from "@/FileBrowser";
 import { confirmDialog } from "@/ConfirmDialog";
+import { TabStrip } from "@/lib/TabStrip";
 
 // Drag payload kinds. "group" is not a PaletteNodeKind.
 export type DragKind = PaletteNodeKind | "group";
@@ -1620,22 +1621,16 @@ export function Palette() {
 
   return (
     <aside className="palette">
-      <div className="palette__tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => {
-              setTab(t.id);
-              setQuery("");
-              if (t.id === "files") setFilesVisited(true);
-            }}
-            className={`tab palette__tab ${tab === t.id ? "tab--active" : ""}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <TabStrip
+        className="palette__tabs"
+        tabs={TABS}
+        value={tab}
+        onChange={(id) => {
+          setTab(id);
+          setQuery("");
+          if (id === "files") setFilesVisited(true);
+        }}
+      />
       <div className="palette__body">
         <div className="palette__search">
           <span className="palette__search-icon-wrap">

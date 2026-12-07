@@ -3422,51 +3422,21 @@ input.device-node__depth-readout {
 }
 
 .sequencer-lane__tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--loom-space-2xs);
   padding-inline: var(--loom-space-xs);
-  border-bottom: 1px solid oklch(var(--loom-border-subtle));
 }
 
-.sequencer-lane__tab {
-  --lens: var(--loom-color-neutral-400);
-  position: relative;
-  background: transparent;
-  padding: var(--loom-space-xs) var(--loom-space-xs) var(--loom-space-xs);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.sequencer-lane__tab:hover {
-  color: oklch(var(--loom-text));
-}
-
-.sequencer-lane__tab--on {
-  color: oklch(var(--lens));
-}
-
-.sequencer-lane__tab--on:hover {
-  color: oklch(var(--lens));
-}
-
-.sequencer-lane__tab--on::after {
-  position: absolute;
-  right: 0.25rem;
-  bottom: -1px;
-  left: 0.25rem;
-  height: 2px;
-  border-radius: var(--loom-radius);
-  background-color: oklch(var(--lens));
-  content: "";
-}
-
+/* Each lens tab wears its lane color. */
 .sequencer-lane__tab--velocity { --lens: var(--loom-seq-velocity); }
 .sequencer-lane__tab--decay { --lens: var(--loom-seq-decay); }
 .sequencer-lane__tab--pitch { --lens: var(--loom-seq-pitch); }
 .sequencer-lane__tab--chance { --lens: var(--loom-seq-chance); }
 .sequencer-lane__tab--ratchet { --lens: var(--loom-seq-ratchet); }
 .sequencer-lane__tab--condition { --lens: var(--loom-seq-condition); }
+
+.sequencer-lane__tabs > .tab {
+  --tab-line: var(--lens);
+  --tab-on: var(--lens);
+}
 
 .sequencer-lane__readout {
   margin-left: auto;
@@ -4893,8 +4863,8 @@ button.sequencer-editor__label--target:hover {
   min-height: 0;
 }
 
-/* === Tabbed node shell, NodeTabs.tsx ===
-   A fixed side column, then tabs over a panel.
+/* === Tabbed node shell ===
+   A fixed side column, then a TabStrip over a panel.
    Saturation and Drum Synth use it. */
 
 /* Flex, so the base grid's full-row span is moot. */
@@ -4917,59 +4887,6 @@ button.sequencer-editor__label--target:hover {
   flex: 1 1 0%;
   flex-direction: column;
   gap: var(--loom-space-sm);
-}
-
-.tabbed-node__tabs {
-  display: flex;
-  gap: var(--loom-space-2xs);
-  border-bottom: 1px solid oklch(var(--loom-border-subtle));
-}
-
-/* Mirrors the Sequencer lane tabs, in the accent. */
-.tabbed-node__tab {
-  position: relative;
-  background: transparent;
-  padding: var(--loom-space-xs);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.tabbed-node__tab:hover {
-  color: oklch(var(--loom-text));
-}
-
-.tabbed-node__tab--on,
-.tabbed-node__tab--on:hover {
-  color: oklch(var(--loom-color-accent-400));
-}
-
-.tabbed-node__tab--on::after {
-  position: absolute;
-  right: 0.25rem;
-  bottom: -1px;
-  left: 0.25rem;
-  height: 2px;
-  border-radius: var(--loom-radius);
-  background-color: oklch(var(--loom-color-accent-500));
-  content: "";
-}
-
-/* Absolute, so marks never widen the strip. */
-.tabbed-node__tab-mark {
-  position: absolute;
-  top: 3px;
-  right: 0;
-  width: 4px;
-  height: 4px;
-  border-radius: var(--loom-radius-full);
-}
-
-.tabbed-node__tab-mark--changed {
-  background-color: oklch(var(--loom-color-accent-500));
-}
-
-.tabbed-node__tab-mark--driven {
-  background-color: oklch(var(--loom-color-purple-400));
 }
 
 /* === DrumSynthNode.tsx === */

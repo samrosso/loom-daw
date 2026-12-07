@@ -14,8 +14,18 @@ import { ARRANGEMENT_LIMITS, PAGE_ZOOM_STEPS } from "@/types";
 import { Switch } from "@/lib/Switch";
 import { ACCENT_PRESETS } from "@/lib/theme";
 import { SyncTab } from "@/sync/SyncTab";
+import { TabStrip, type TabItem } from "@/lib/TabStrip";
 
-const tabTriggerClass = "tab settings-dialog__tab-trigger";
+type SettingsTab = "general" | "visual" | "audio" | "midi" | "sync" | "plugins" | "files";
+const SETTINGS_TABS: TabItem<SettingsTab>[] = [
+  { id: "general", label: "General" },
+  { id: "visual", label: "Visual" },
+  { id: "audio", label: "Audio" },
+  { id: "midi", label: "MIDI" },
+  { id: "sync", label: "Sync" },
+  { id: "plugins", label: "Plugins" },
+  { id: "files", label: "Files" },
+];
 
 function FolderList({
   folders,
@@ -714,6 +724,7 @@ function FilesTab() {
 }
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [tab, setTab] = useState<SettingsTab>("general");
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -724,31 +735,13 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             Machine-level preferences — not part of any one project.
           </Dialog.Description>
 
-          <Tabs.Root defaultValue="general" className="settings-dialog__tabs-root">
-            <Tabs.List className="settings-dialog__tabs-list">
-              <Tabs.Trigger value="general" className={tabTriggerClass}>
-                General
-              </Tabs.Trigger>
-              <Tabs.Trigger value="visual" className={tabTriggerClass}>
-                Visual
-              </Tabs.Trigger>
-              <Tabs.Trigger value="audio" className={tabTriggerClass}>
-                Audio
-              </Tabs.Trigger>
-              <Tabs.Trigger value="midi" className={tabTriggerClass}>
-                MIDI
-              </Tabs.Trigger>
-              <Tabs.Trigger value="sync" className={tabTriggerClass}>
-                Sync
-              </Tabs.Trigger>
-              <Tabs.Trigger value="plugins" className={tabTriggerClass}>
-                Plugins
-              </Tabs.Trigger>
-              <Tabs.Trigger value="files" className={tabTriggerClass}>
-                Files
-              </Tabs.Trigger>
-            </Tabs.List>
-
+          <TabStrip
+            rootClassName="settings-dialog__tabs-root"
+            className="settings-dialog__tabs-list"
+            tabs={SETTINGS_TABS}
+            value={tab}
+            onChange={setTab}
+          >
             <Tabs.Content value="general" className="settings-dialog__tab-content">
               <GeneralTab />
             </Tabs.Content>
@@ -770,7 +763,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Tabs.Content value="files" className="settings-dialog__tab-content">
               <FilesTab />
             </Tabs.Content>
-          </Tabs.Root>
+          </TabStrip>
 
           <div className="panel-dialog__footer">
             <Dialog.Close asChild>

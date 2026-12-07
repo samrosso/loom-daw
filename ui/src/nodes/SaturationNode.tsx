@@ -9,7 +9,8 @@ import { memo, useRef, useState, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { ParamChips } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
@@ -298,7 +299,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {knob(PARAM.mix)}
           </div>
 
-          <NodeTabs tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
+          <TabStrip size="node" tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
 
           {/* Keyed so knob state never leaks between tabs. */}
           <div key={tab} className="saturation-node__panel param-grid" role="tabpanel">

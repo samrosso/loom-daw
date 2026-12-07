@@ -8,7 +8,8 @@ import type { NodeProps } from "@xyflow/react";
 import * as bridge from "@/bridge";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { NodeTabs, useTabMarks } from "@/nodes/NodeTabs";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { ParamChips } from "@/nodes/ParamChips";
 import { DRUM_TYPES, PARAM, drumTypeOf, soundParamId } from "@/nodes/drumSynthShared";
 import { Select } from "@/lib/Select";
@@ -240,7 +241,8 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </div>
 
         <div className="tabbed-node__main">
-          <NodeTabs
+          <TabStrip
+            size="node"
             tabs={[
               { id: "sound", label: spec.name, title: `${spec.name} sound`, mark: marks[0] },
               { id: "play", label: "Play", title: "Pitch and voices", mark: marks[1] },
