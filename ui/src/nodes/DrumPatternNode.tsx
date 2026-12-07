@@ -10,7 +10,7 @@ import { memo, useState, type PointerEvent } from "react";
 import { type NodeProps } from "@xyflow/react";
 import { useGraphStore, useNodesIgnoringPosition, type LoomNode } from "@/store";
 import { useLiveValue } from "@/live/useLive";
-import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { PianoRollPlayhead, pitchName } from "@/nodes/pianoRollShared";
 import { stepLengthBeatsForRateIndex } from "@/nodes/sequencerShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -194,22 +194,6 @@ function DrumPatternNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     <div className={`drum-pattern-node node-box ${selected ? "node-box--selected" : ""}`}>
       <div className="drum-pattern-node__header node-box__header">
         <NodeTitle nodeId={nodeId} name={data.name} fallback="Drum Pattern" className="drum-pattern-node__title" />
-        <div className="drum-pattern-node__field" title="Rate: the note value one step represents">
-          <span>Rate</span>
-          <Select
-            className="drum-pattern-node__rate-select"
-            options={RATE_OPTIONS}
-            value={Math.round(rateParam?.value ?? 1)}
-            onChange={(v) => void setDrumPatternRate(nodeId, Math.round(v))}
-          />
-        </div>
-        <LengthField
-          beats={patternLengthBeats}
-          onChange={changeLength}
-          min={MIN_STEPS * stepBeats}
-          max={MAX_STEPS * stepBeats}
-          className="drum-pattern-node__length-field"
-        />
         <button
           type="button"
           aria-pressed={compact}
@@ -264,6 +248,21 @@ function DrumPatternNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="drum-pattern-node__footer node-box__params">
+        <ParamCell name="Rate" title="The note value one step represents">
+          <Select
+            options={RATE_OPTIONS}
+            value={Math.round(rateParam?.value ?? 1)}
+            onChange={(v) => void setDrumPatternRate(nodeId, Math.round(v))}
+          />
+        </ParamCell>
+        <ParamCell name="Length">
+          <LengthField
+            beats={patternLengthBeats}
+            onChange={changeLength}
+            min={MIN_STEPS * stepBeats}
+            max={MAX_STEPS * stepBeats}
+          />
+        </ParamCell>
         {swingParam && (
           <ParamKnob
             nodeId={nodeId}

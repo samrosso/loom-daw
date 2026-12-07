@@ -59,13 +59,15 @@ function paramValue(data: NodeData, id: number, fallback: number): number {
   return data.params.find((p) => p.id === id)?.value ?? fallback;
 }
 
-/** Steps, Rate, Direction, Playback and Seed. detail adds Direction and One-Shot to the chip. */
+/** Steps, Rate, Direction, Playback and Seed. detail adds Direction and One-Shot to the chip.
+ *  timing false leaves Steps and Rate to the node body. */
 export function SequencerPatternMenu({
   nodeId,
   data,
   label,
   compact = false,
   detail = false,
+  timing = true,
   className = "",
 }: {
   nodeId: number;
@@ -73,6 +75,7 @@ export function SequencerPatternMenu({
   label?: string;
   compact?: boolean;
   detail?: boolean;
+  timing?: boolean;
   className?: string;
 }) {
   const setSequencerSteps = useGraphStore((s) => s.setSequencerSteps);
@@ -94,8 +97,9 @@ export function SequencerPatternMenu({
   }
 
   const rateLabel = NOTE_DIVISION_LABELS[rateIndex] ?? "1/16";
-  let value = `${numSteps} ${numSteps === 1 ? "step" : "steps"} · ${rateLabel}`;
-  if (detail) value += ` · ${DIRECTION_LABELS[direction] ?? "Forward"}${isOneShot ? " · One-Shot" : ""}`;
+  const playLabel = `${DIRECTION_LABELS[direction] ?? "Forward"}${isOneShot ? " · One-Shot" : ""}`;
+  let value = timing ? `${numSteps} ${numSteps === 1 ? "step" : "steps"} · ${rateLabel}` : playLabel;
+  if (detail && timing) value += ` · ${playLabel}`;
 
   return (
     <DockMenu
@@ -103,8 +107,9 @@ export function SequencerPatternMenu({
       value={value}
       compact={compact}
       className={className}
-      hint="Length, Rate, Direction and playback. The node's own settings"
+      hint={timing ? "Length, Rate, Direction and playback. The node's own settings" : "Direction, playback and Seed"}
     >
+      {timing && <>
       <DockPopSection title="Length">
         <DockPopRow>
           <DockField
@@ -124,6 +129,7 @@ export function SequencerPatternMenu({
           hint="The note value one step stands for. The pattern keeps its steps"
         />
       </DockPopSection>
+      </>}
       <DockPopSection title="Direction">
         <ChoiceChips look="segment-wrap" options={DIRECTION_OPTIONS} value={direction} onChange={(i) => commitParam(nodeId, DIRECTION_PARAM_ID, i)} />
       </DockPopSection>

@@ -1344,8 +1344,9 @@ input.device-node__depth-readout {
 /* Explicit, or some footers fall back to 16px. */
 .advanced-db-meter__select-label {
   display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--loom-space-2xs);
   font-size: var(--loom-font-size-xs);
   text-transform: uppercase;
   letter-spacing: var(--loom-letter-spacing-caps);
@@ -3431,6 +3432,7 @@ input.device-node__depth-readout {
 }
 
 .sequencer-node__footer {
+  --param-cols: 5;
   box-sizing: border-box;
 }
 
@@ -3839,11 +3841,8 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
-.piano-roll-node__length-field {
-  flex-shrink: 0;
-}
-
-.piano-roll-node__ports {
+.piano-roll-node__ports,
+.piano-roll-node__footer {
   flex-shrink: 0;
 }
 
@@ -3948,19 +3947,6 @@ button.sequencer-editor__label--target:hover {
 .tunnel-node--linked {
   outline: 1px dashed var(--node-kind-color, oklch(var(--loom-color-neutral-500)));
   outline-offset: 3px;
-}
-
-.tunnel-node__row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-sm);
-}
-
-.tunnel-node__label {
-  flex: none;
-  width: 3.25rem;
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
 }
 
 .tunnel-node__select {
@@ -4164,10 +4150,6 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
-.audio-loop-node__length-field {
-  flex-shrink: 0;
-}
-
 .audio-loop-node__ports {
   border-bottom-width: 1px;
   border-bottom-style: solid;
@@ -4216,24 +4198,6 @@ button.sequencer-editor__label--target:hover {
   white-space: nowrap;
 }
 
-.audio-loop-node__modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--loom-space-xs);
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-sm);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
-}
-
-.audio-loop-node__mode-label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--loom-space-2xs);
-}
 
 /* === Shared node-editor chrome ===
    Not .editor-panel, which is the hosting dock tab. */
@@ -5275,31 +5239,6 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-color-red-400));
 }
 
-.drum-kit-node__knobs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--loom-space-xs);
-}
-
-.drum-kit-node__chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
-
-.drum-kit-node__choke {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text-muted));
-}
-
-.drum-kit-node__choke-select {
-  min-width: 3.5rem;
-}
-
 /* === DrumPatternNode.tsx === */
 
 .drum-pattern-node {
@@ -5312,22 +5251,6 @@ button.sequencer-editor__label--target:hover {
 
 .drum-pattern-node__title {
   flex: 1;
-}
-
-.drum-pattern-node__field {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text-muted));
-}
-
-.drum-pattern-node__rate-select {
-  min-width: 3.5rem;
-}
-
-.drum-pattern-node__length-field {
-  width: 4.5rem;
 }
 
 .drum-pattern-node__grid-scroll {
@@ -5385,6 +5308,5 @@ button.sequencer-editor__label--target:hover {
 }
 
 .drum-pattern-node__footer {
-  display: flex;
-  gap: var(--loom-space-md);
+  --param-cols: 4;
 }

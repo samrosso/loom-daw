@@ -8,7 +8,7 @@
 import { memo, useMemo, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
 import { ChoiceChips } from "@/lib/ChoiceChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -127,8 +127,7 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="tunnel-node__body node-box__params">
-        <div className="tunnel-node__row">
-          <span className="tunnel-node__label">Channel</span>
+        <ParamCell name="Channel" span="full">
           {renaming ? (
             <RenameInput
               className="field-input tunnel-node__rename"
@@ -163,11 +162,10 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               </button>
             </>
           )}
-        </div>
+        </ParamCell>
 
         {isIn ? (
-          <div className="tunnel-node__row">
-            <span className="tunnel-node__label">Type</span>
+          <ParamCell name="Type" span="full">
             <ChoiceChips
               options={KIND_OPTIONS.map((o) => ({
                 value: o.kind,
@@ -180,12 +178,11 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               className="tunnel-node__kinds"
               label="Type"
             />
-          </div>
+          </ParamCell>
         ) : (
-          <div className="tunnel-node__row">
-            <span className="tunnel-node__label">Type</span>
+          <ParamCell name="Type" span="full">
             <span className="tunnel-node__kind-readout">{kindLabel}</span>
-          </div>
+          </ParamCell>
         )}
 
         <div className={`tunnel-node__status ${partnerCount === 0 ? "tunnel-node__status--alone" : ""}`}>

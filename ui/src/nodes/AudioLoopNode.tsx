@@ -13,7 +13,7 @@ import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { tokenColor } from "@/live/overlay/slotStyle";
-import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { clamp } from "@/lib/math";
@@ -188,13 +188,6 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           fallback="Audio Loop"
           className="audio-loop-node__title"
         />
-        <LengthField
-          beats={loopLengthBeats}
-          onChange={changeLoopLength}
-          min={SIXTEENTH_BEATS}
-          disabled={inArrangement}
-          className="audio-loop-node__length-field"
-        />
         <button
           type="button"
           onClick={() => openNodeEditor(nodeId, "audioLoop")}
@@ -242,25 +235,24 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <span className="audio-loop-node__song-text">Plays on the song timeline</span>
         </div>
       ) : (
-      <div className="audio-loop-node__modes">
-        <div className="audio-loop-node__mode-label">
-          Loop Mode
+      <div className="audio-loop-node__modes node-box__params">
+        <ParamCell name="Length">
+          <LengthField beats={loopLengthBeats} onChange={changeLoopLength} min={SIXTEENTH_BEATS} />
+        </ParamCell>
+        <ParamCell name="Loop Mode">
           <Select
             value={loopModeValue}
             options={LOOP_MODE_OPTIONS}
             onChange={(v) => void commitParam(nodeId, LOOP_MODE_PARAM_ID, v)}
-            className="select--compact audio-loop-node__mode-select"
           />
-        </div>
-        <div className="audio-loop-node__mode-label">
-          Trigger
+        </ParamCell>
+        <ParamCell name="Trigger">
           <Select
             value={triggerModeValue}
             options={TRIGGER_MODE_OPTIONS}
             onChange={(v) => void commitParam(nodeId, TRIGGER_MODE_PARAM_ID, v)}
-            className="select--compact audio-loop-node__mode-select"
           />
-        </div>
+        </ParamCell>
       </div>
       )}
     </div>

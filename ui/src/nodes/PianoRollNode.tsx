@@ -15,7 +15,7 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { useIsOverview } from "@/OverviewContext";
 import { tokenColor, tokenPx } from "@/live/overlay/slotStyle";
 import { subscribeVizRescale } from "@/lib/viz/vizRescale";
-import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
 import { LengthField } from "@/lib/length/LengthField";
 import { ArrangementBadge } from "@/arrangement/ArrangementBadge";
 import {
@@ -266,16 +266,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             fallback="Piano Roll"
             className="piano-roll-node__title"
           />
-          {inArrangement ? (
-            <ArrangementBadge nodeId={nodeId} />
-          ) : (
-            <LengthField
-              beats={patternLengthBeats}
-              onChange={changePatternLength}
-              min={STEP_LENGTH_BEATS}
-              className="piano-roll-node__length-field"
-            />
-          )}
+          {inArrangement && <ArrangementBadge nodeId={nodeId} />}
           <button
             type="button"
             onClick={() => setFolded((f) => !f)}
@@ -285,7 +276,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           >
             Fold
           </button>
-          <PianoRollArmButton nodeId={nodeId} label={false} />
+          <PianoRollArmButton nodeId={nodeId} />
           <button
             type="button"
             onClick={() => openNodeEditor(nodeId, "pianoroll")}
@@ -323,6 +314,14 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             />
           </div>
         </div>
+
+        {!inArrangement && (
+          <div className="piano-roll-node__footer node-box__params">
+            <ParamCell name="Length">
+              <LengthField beats={patternLengthBeats} onChange={changePatternLength} min={STEP_LENGTH_BEATS} />
+            </ParamCell>
+          </div>
+        )}
       </div>
     </>
   );
