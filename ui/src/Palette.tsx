@@ -1646,6 +1646,11 @@ export function Palette() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              if (query !== "") setQuery("");
+              else e.currentTarget.blur();
+            }}
             placeholder={SEARCH_PLACEHOLDER[tab]}
             className="palette__search-input"
           />
