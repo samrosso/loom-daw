@@ -10,7 +10,7 @@
  */
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { ArrangementBadge } from "@/arrangement/ArrangementBadge";
 import { useGraphStore, type LoomNode } from "@/store";
 import { liveStore } from "@/live/liveStore";
@@ -257,8 +257,8 @@ function InputRow({
         : `Click to play ${port.name} on the next Quantize boundary`;
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <div
           {...hover}
           className={`nodrag clips-node__row clips-node__row--${state}${timed ? " clips-node__row--count" : ""}`}
@@ -311,27 +311,17 @@ function InputRow({
             </button>
           )}
         </div>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="clips-node__menu popup-surface popup-menu" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <RadixContextMenu.Item onSelect={() => setRenaming(true)} className="popup-surface__item">
-            Rename
-          </RadixContextMenu.Item>
-          <RadixContextMenu.Item onSelect={learn.toggle} className="popup-surface__item">
-            {learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}
-          </RadixContextMenu.Item>
-          {!isOverview && (
-            <RadixContextMenu.Item
-              disabled={!canRemove}
-              onSelect={() => void remove(nodeId, port.id)}
-              className="popup-surface__item"
-            >
-              Remove
-            </RadixContextMenu.Item>
-          )}
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+      </Menu.Trigger>
+      <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+        <Menu.Item onSelect={() => setRenaming(true)}>Rename</Menu.Item>
+        <Menu.Item onSelect={learn.toggle}>{learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+        {!isOverview && (
+          <Menu.Item disabled={!canRemove} onSelect={() => void remove(nodeId, port.id)}>
+            Remove
+          </Menu.Item>
+        )}
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
@@ -340,8 +330,8 @@ function StopRow({ kind, nodeId, stopped, queued }: { kind: ClipsKind; nodeId: n
   const learn = useMidiLearn(nodeId, SWITCH_STOP_PORT_ID);
   const state = stopped ? "stopped" : queued ? "next" : "idle";
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <div
           className={`nodrag clips-node__row clips-node__row--stop clips-node__row--${state}${queued ? " clips-node__row--count" : ""}`}
           onClick={() => void queue(nodeId, SWITCH_STOP_PORT_ID)}
@@ -360,15 +350,11 @@ function StopRow({ kind, nodeId, stopped, queued }: { kind: ClipsKind; nodeId: n
           {learn.learning && <span className="midi-learn-dot" title="Listening for MIDI…" />}
           {!learn.learning && learn.mapped && <span className="clips-node__mapped" title="Mapped to a MIDI controller" />}
         </div>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="clips-node__menu popup-surface popup-menu" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <RadixContextMenu.Item onSelect={learn.toggle} className="popup-surface__item">
-            {learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}
-          </RadixContextMenu.Item>
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+      </Menu.Trigger>
+      <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+        <Menu.Item onSelect={learn.toggle}>{learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 

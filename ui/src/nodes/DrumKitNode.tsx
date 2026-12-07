@@ -26,7 +26,7 @@ import { chipButtonClass } from "@/lib/buttonStyles";
 import { RenameInput } from "@/lib/RenameInput";
 import { Select, type SelectOption } from "@/lib/Select";
 import { DRAG_SAMPLE_PATH_MIME_TYPE } from "@/Palette";
-import * as Menu from "@/ContextMenu";
+import * as Menu from "@/lib/ContextMenu";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";

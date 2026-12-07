@@ -3,7 +3,7 @@
  * `className` styles the wrapper, for layout only.
  */
 import type { HTMLAttributes, ReactNode } from "react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useGraphStore } from "@/store";
 
 export function MidiLearnMenu({
@@ -28,20 +28,16 @@ export function MidiLearnMenu({
     else void graph.startMidiLearn(nodeId, paramId);
   };
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <div {...rest} className={className}>
           {children}
           {isLearning && <span className="midi-learn-dot" title="Listening for MIDI…" />}
         </div>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-          <RadixContextMenu.Item onSelect={toggle} className="device-node__context-menu-item popup-surface__item">
-            {isLearning ? "Cancel MIDI Learn" : "MIDI Learn"}
-          </RadixContextMenu.Item>
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item onSelect={toggle}>{isLearning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
   );
 }

@@ -6,7 +6,7 @@
  */
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle } from "@/nodes/DeviceNode";
 import { PORT_COLORS } from "@/lib/portColors";
@@ -85,8 +85,8 @@ function ButtonRow({
   };
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <div className="button-macro-node__button">
           <div className="button-macro-node__button-row node-list__row">
             <div className="button-macro-node__button-name">
@@ -176,26 +176,12 @@ function ButtonRow({
             </div>
           )}
         </div>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="button-macro-node__context-menu popup-surface popup-menu">
-          <RadixContextMenu.Item
-            onSelect={toggleMidiLearn}
-            className="button-macro-node__context-menu-item popup-surface__item"
-          >
-            {isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}
-          </RadixContextMenu.Item>
-          {mapping && (
-            <RadixContextMenu.Item
-              onSelect={() => void removeMidiMapping(mapping.id)}
-              className="button-macro-node__context-menu-item popup-surface__item"
-            >
-              Remove Mapping
-            </RadixContextMenu.Item>
-          )}
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item onSelect={toggleMidiLearn}>{isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+        {mapping && <Menu.Item onSelect={() => void removeMidiMapping(mapping.id)}>Remove Mapping</Menu.Item>}
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 

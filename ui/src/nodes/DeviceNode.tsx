@@ -6,7 +6,7 @@
  */
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Handle, Position, useNodeId, type NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import * as RadixPopover from "@radix-ui/react-popover";
 import { DismissiblePopoverContent } from "@/lib/DismissiblePopoverContent";
 import { useShallow } from "zustand/react/shallow";
@@ -844,17 +844,15 @@ export function ParamKnob({
   const liveStep = useLiveValue("modulatedValues", stepped && isAutomated ? `${nodeId}:${paramId}` : undefined);
   const shownStep = liveStep ?? localValue;
   const arrangementItem = (
-    <RadixContextMenu.Item onSelect={toggleArrangement} className="device-node__context-menu-item popup-surface__item">
-      {isAutomated ? "Remove from Arrangement" : "Add to Arrangement"}
-    </RadixContextMenu.Item>
+    <Menu.Item onSelect={toggleArrangement}>{isAutomated ? "Remove from Arrangement" : "Add to Arrangement"}</Menu.Item>
   );
 
   // One named step reads as a select.
   if (stepped && rangeEnd - rangeStart === 1 && !options) {
     const on = shownStep >= 0.5;
     return (
-      <RadixContextMenu.Root>
-        <RadixContextMenu.Trigger asChild>
+      <Menu.Root>
+        <Menu.Trigger asChild>
           <div
             className={`device-node__param device-node__param--control device-node__param--switch${on ? " device-node__param--on" : ""}`}
           >
@@ -868,37 +866,26 @@ export function ParamKnob({
             <span className="device-node__param-value">{on ? "On" : "Off"}</span>
             {groupCorner}
           </div>
-        </RadixContextMenu.Trigger>
-        <RadixContextMenu.Portal>
-          <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-            <RadixContextMenu.Item
-              onSelect={toggleMidiLearn}
-              className="device-node__context-menu-item popup-surface__item"
-            >
-              {isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}
-            </RadixContextMenu.Item>
-            {arrangementItem}
-          </RadixContextMenu.Content>
-        </RadixContextMenu.Portal>
-      </RadixContextMenu.Root>
+        </Menu.Trigger>
+        <Menu.Content>
+          <Menu.Item onSelect={toggleMidiLearn}>{isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+          {arrangementItem}
+        </Menu.Content>
+      </Menu.Root>
     );
   }
 
   if (stepped) {
     const choices = steppedOptions(options, rangeStart, rangeEnd);
     return (
-      <RadixContextMenu.Root>
-        <RadixContextMenu.Trigger asChild>
+      <Menu.Root>
+        <Menu.Trigger asChild>
           <ParamCell name={name} span={span ?? selectSpan(choices)} corner={groupCorner}>
             <Select options={choices} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
           </ParamCell>
-        </RadixContextMenu.Trigger>
-        <RadixContextMenu.Portal>
-          <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-            {arrangementItem}
-          </RadixContextMenu.Content>
-        </RadixContextMenu.Portal>
-      </RadixContextMenu.Root>
+        </Menu.Trigger>
+        <Menu.Content>{arrangementItem}</Menu.Content>
+      </Menu.Root>
     );
   }
 

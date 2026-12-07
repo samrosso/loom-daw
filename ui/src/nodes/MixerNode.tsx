@@ -10,7 +10,7 @@
  * The edge tap sits upstream of that gain.
  */
 import { memo, useEffect, useState } from "react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { isParamAutomated } from "@/store/selectors";
@@ -156,8 +156,8 @@ function MixerMuteButton({ nodeId, muteParam }: { nodeId: number; muteParam: Par
   const muted = (liveMute ?? muteParam.value) >= 0.5;
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <button
           type="button"
           title={
@@ -182,18 +182,13 @@ function MixerMuteButton({ nodeId, muteParam }: { nodeId: number; muteParam: Par
         >
           M
         </button>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-          <RadixContextMenu.Item
-            onSelect={() => void useGraphStore.getState().setParamInArrangement(nodeId, muteParam.id, !isAutomated)}
-            className="device-node__context-menu-item popup-surface__item"
-          >
-            {isAutomated ? "Remove Mute from Arrangement" : "Add Mute to Arrangement"}
-          </RadixContextMenu.Item>
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item onSelect={() => void useGraphStore.getState().setParamInArrangement(nodeId, muteParam.id, !isAutomated)}>
+          {isAutomated ? "Remove Mute from Arrangement" : "Add Mute to Arrangement"}
+        </Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 

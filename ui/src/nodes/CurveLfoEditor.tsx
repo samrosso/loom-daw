@@ -59,7 +59,7 @@ import { nextCurvePresetName, useCurvePresets } from "@/nodes/useCurvePresets";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { Select } from "@/lib/Select";
 import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
-import { Root as CtxRoot, Trigger as CtxTrigger } from "@/ContextMenu";
+import { Root as CtxRoot, Trigger as CtxTrigger } from "@/lib/ContextMenu";
 import type { CurveLfoPoint } from "@/types";
 import { tokenColor } from "@/live/overlay/slotStyle";
 

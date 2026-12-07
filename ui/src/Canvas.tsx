@@ -105,7 +105,8 @@ import {
   draggingKind,
   type DragKind,
 } from "@/Palette";
-import * as ContextMenu from "@/ContextMenu";
+import * as ContextMenu from "@/lib/ContextMenu";
+import * as CanvasMenus from "@/CanvasMenus";
 import { findSpliceCandidate, rectIntersectsAnyEdge, type Rect } from "@/lib/edgeSplice";
 import { findDroppedMidiFile, isExternalFileDrag, stageDroppedMidiFile } from "@/lib/externalMidiDrop";
 import { findNearestCompatiblePort, readHandleElement } from "@/lib/nearestPort";
@@ -1516,14 +1517,14 @@ export function Canvas() {
           </LiveOverlayProvider>
         </div>
       </ContextMenu.Trigger>
-      {menuTarget?.type === "node" && <ContextMenu.NodeMenuContent nodeId={menuTarget.id} />}
-      {menuTarget?.type === "selection" && <ContextMenu.SelectionMenuContent nodeIds={menuTarget.ids} />}
-      {menuTarget?.type === "edge" && <ContextMenu.EdgeMenuContent edgeId={menuTarget.id} />}
+      {menuTarget?.type === "node" && <CanvasMenus.NodeMenuContent nodeId={menuTarget.id} />}
+      {menuTarget?.type === "selection" && <CanvasMenus.SelectionMenuContent nodeIds={menuTarget.ids} />}
+      {menuTarget?.type === "edge" && <CanvasMenus.EdgeMenuContent edgeId={menuTarget.id} />}
       {menuTarget?.type === "pane" && (
-        <ContextMenu.PaneMenuContent position={menuTarget.position} onAddNode={(kind, pos) => void addNodeAt(kind, pos)} />
+        <CanvasMenus.PaneMenuContent position={menuTarget.position} onAddNode={(kind, pos) => void addNodeAt(kind, pos)} />
       )}
       {menuTarget?.type === "connect-void" && (
-        <ContextMenu.ConnectDropMenuContent
+        <CanvasMenus.ConnectDropMenuContent
           kinds={menuTarget.compatibleKinds}
           onAddNode={(kind) => void handleConnectVoidAddNode(kind, menuTarget)}
         />

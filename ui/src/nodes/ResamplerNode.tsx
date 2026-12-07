@@ -10,7 +10,7 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useGraphStore, type LoomNode } from "@/store";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
@@ -560,8 +560,8 @@ function SectionStrip({
         ) : (
           // Rename lives in the right-click menu.
           // Double-click would flicker the list open and shut.
-          <RadixContextMenu.Root>
-            <RadixContextMenu.Trigger asChild>
+          <Menu.Root>
+            <Menu.Trigger asChild>
               <button
                 type="button"
                 className="nodrag resampler-node__section-label"
@@ -574,31 +574,27 @@ function SectionStrip({
                   <span className="midi-learn-dot" title="Listening for MIDI…" />
                 )}
               </button>
-            </RadixContextMenu.Trigger>
-            <RadixContextMenu.Portal>
-              <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-                <RadixContextMenu.Item
-                  disabled={!current}
-                  onSelect={() => {
-                    setListOpen(false);
-                    setIsEditing(true);
-                  }}
-                  className="device-node__context-menu-item popup-surface__item"
-                >
-                  Rename
-                </RadixContextMenu.Item>
-                <RadixContextMenu.Item
-                  onSelect={() => {
-                    if (isMidiLearningSection) void cancelMidiLearn();
-                    else void startMidiLearn(nodeId, SECTION_PARAM_ID);
-                  }}
-                  className="device-node__context-menu-item popup-surface__item"
-                >
-                  {isMidiLearningSection ? "Cancel MIDI Learn" : "MIDI Learn"}
-                </RadixContextMenu.Item>
-              </RadixContextMenu.Content>
-            </RadixContextMenu.Portal>
-          </RadixContextMenu.Root>
+            </Menu.Trigger>
+            <Menu.Content>
+              <Menu.Item
+                disabled={!current}
+                onSelect={() => {
+                  setListOpen(false);
+                  setIsEditing(true);
+                }}
+              >
+                Rename
+              </Menu.Item>
+              <Menu.Item
+                onSelect={() => {
+                  if (isMidiLearningSection) void cancelMidiLearn();
+                  else void startMidiLearn(nodeId, SECTION_PARAM_ID);
+                }}
+              >
+                {isMidiLearningSection ? "Cancel MIDI Learn" : "MIDI Learn"}
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Root>
         )}
 
         <button

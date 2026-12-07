@@ -12,7 +12,7 @@
  * Use useNumericValueEdit and KnobValueText below.
  */
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useLiveEffect, useLiveSelector } from "@/live/useLive";
 
 import { liveStore } from "@/live/liveStore";
@@ -453,8 +453,8 @@ export function Knob({
   );
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild disabled={disabled}>
+    <Menu.Root>
+      <Menu.Trigger asChild disabled={disabled}>
         <svg
           ref={svgRef}
           width={size}
@@ -524,37 +524,26 @@ export function Knob({
             </g>
           )}
         </svg>
-      </RadixContextMenu.Trigger>
+      </Menu.Trigger>
       {!disabled && (
-        <RadixContextMenu.Portal>
-          {/* Otherwise Radix refocuses the SVG after close.
-              That blurs the new input, which commits and closes it. */}
-          <RadixContextMenu.Content
-            className="knob__menu popup-surface popup-menu"
-            onCloseAutoFocus={(e) => e.preventDefault()}
-          >
-            <RadixContextMenu.Item onSelect={onRequestEdit} className="knob__menu-item popup-surface__item">
-              Set Value…
-            </RadixContextMenu.Item>
-            {onRequestMidiLearn && (
-              <RadixContextMenu.Item onSelect={onRequestMidiLearn} className="knob__menu-item popup-surface__item">
-                {learning ? "Cancel MIDI Learn" : "MIDI Learn"}
-              </RadixContextMenu.Item>
-            )}
-            {onToggleArrangement && (
-              <RadixContextMenu.Item onSelect={onToggleArrangement} className="knob__menu-item popup-surface__item">
-                {inArrangement ? "Remove from Arrangement" : "Add to Arrangement"}
-              </RadixContextMenu.Item>
-            )}
-            {menuItems?.map((item) => (
-              <RadixContextMenu.Item key={item.label} onSelect={item.onSelect} className="knob__menu-item popup-surface__item">
-                {item.label}
-              </RadixContextMenu.Item>
-            ))}
-          </RadixContextMenu.Content>
-        </RadixContextMenu.Portal>
+        <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+          <Menu.Item onSelect={onRequestEdit}>Set Value…</Menu.Item>
+          {onRequestMidiLearn && (
+            <Menu.Item onSelect={onRequestMidiLearn}>{learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+          )}
+          {onToggleArrangement && (
+            <Menu.Item onSelect={onToggleArrangement}>
+              {inArrangement ? "Remove from Arrangement" : "Add to Arrangement"}
+            </Menu.Item>
+          )}
+          {menuItems?.map((item) => (
+            <Menu.Item key={item.label} onSelect={item.onSelect}>
+              {item.label}
+            </Menu.Item>
+          ))}
+        </Menu.Content>
       )}
-    </RadixContextMenu.Root>
+    </Menu.Root>
   );
 }
 

@@ -16,7 +16,8 @@ import { nodeTypes } from "@/Canvas";
 import { LiveOverlayCanvas, LiveOverlayProvider } from "@/live/overlay/LiveOverlayReact";
 import { useFitClip } from "@/lib/fitClip";
 import { OverviewContext } from "@/OverviewContext";
-import * as ContextMenu from "@/ContextMenu";
+import * as ContextMenu from "@/lib/ContextMenu";
+import { OverviewNodeMenuContent } from "@/CanvasMenus";
 import { tokenColor } from "@/live/overlay/slotStyle";
 
 // Stable empty array for React Flow's identity checks.
@@ -232,7 +233,7 @@ export function OverviewCanvas() {
           </LiveOverlayProvider>
         </div>
       </ContextMenu.Trigger>
-      {menuNodeId !== null && <ContextMenu.OverviewNodeMenuContent nodeId={menuNodeId} />}
+      {menuNodeId !== null && <OverviewNodeMenuContent nodeId={menuNodeId} />}
     </ContextMenu.Root>
   );
 }
