@@ -14,7 +14,7 @@ import { useLiveValue } from "@/live/useLive";
 import { evaluateOneShotCurve } from "@/nodes/curveLfoShared";
 import { CURVE_CANVAS_WIDTH, CurvePointCanvas, curveYToPixel } from "@/nodes/CurvePointCanvas";
 import { GRID_DIVISION_OPTIONS } from "@/nodes/OscillatorWaveformEditor";
-import { COPY_MODE_POINT_COUNT, DEFAULT_SATURATION_CURVE, mirrorCurve } from "@/nodes/saturationShared";
+import { COPY_MODE_POINT_COUNT, DEFAULT_SATURATION_CURVE, MODE_CUSTOM, PARAM, mirrorCurve } from "@/nodes/saturationShared";
 import type { CurveLfoPoint } from "@/types";
 import { Select } from "@/lib/Select";
 import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
@@ -53,6 +53,8 @@ export function SaturationCurveEditorPanel({ nodeId }: { nodeId: number }) {
   const node = useGraphStore((s) => s.nodes.find((n) => Number(n.id) === nodeId));
   const setSaturationCurve = useGraphStore((s) => s.setSaturationCurve);
   const points = node?.data.curvePoints && node.data.curvePoints.length >= 2 ? node.data.curvePoints : DEFAULT_SATURATION_CURVE;
+  // Copying Custom onto itself would only resample it.
+  const modeAIsCustom = Math.round(node?.data.params.find((p) => p.id === PARAM.modeA)?.value ?? 0) === MODE_CUSTOM;
 
   const [gridDivisions, setGridDivisions] = useState(DEFAULT_GRID_DIVISIONS);
   const [mirror, setMirror] = useState(true);
@@ -87,7 +89,8 @@ export function SaturationCurveEditorPanel({ nodeId }: { nodeId: number }) {
             <button
               type="button"
               onClick={() => void copyModeA()}
-              title="Replace the curve with Mode A's current shape"
+              disabled={modeAIsCustom}
+              title={modeAIsCustom ? "Mode A is Custom: set it to a built-in shape to copy it" : "Replace the curve with Mode A's current shape"}
               className={chipButtonClass("action")}
             >
               Copy Mode A
