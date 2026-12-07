@@ -26,6 +26,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
+#include <map>
 #include <set>
 
 #include <algorithm>
@@ -76,6 +77,9 @@ public:
         beginTest ("removeMixerInput fully renumbers every surviving input after the removed one, "
                    "re-pointing both an audio edge and a Level's own modulation edge");
         runMixerRemoveInputTest();
+
+        beginTest ("removeMixerInput drops the removed Level's Group mirror and re-points later ones");
+        runMixerRemoveInputGroupMirrorTest();
 
         beginTest ("removeMacroKnob drops only the removed knob's wires and re-points later knobs' wires");
         runMacroRemoveKnobTest();
@@ -613,6 +617,45 @@ private:
 
         expect (! controller.removeMixerInput (mixer, 99), "an unknown port id must be refused");
         expect (! controller.removeMixerInput (gainA, 1), "a non-Mixer node must be refused");
+    }
+
+    void runMixerRemoveInputGroupMirrorTest()
+    {
+        ProjectController controller;
+        const auto& graph = controller.getGraphModel();
+        const auto mixer = controller.addNode (NodeKind::Mixer, {});
+        expect (controller.addMixerInput (mixer), "third input");
+        const auto group = controller.createGroup ({ mixer }, "Group");
+        expect (group != invalidNodeId, "the Mixer is grouped");
+
+        const auto mirror2 = controller.setGroupParamExposed (mixer, 2, true);
+        const auto mirror3 = controller.setGroupParamExposed (mixer, 3, true);
+        expect (mirror2.has_value() && mirror3.has_value(), "Levels 2 and 3 get Group mirrors");
+
+        // Mirror id to source param id.
+        const auto mirrorsOf = [&] (const GraphModel& g)
+        {
+            std::map<uint32_t, uint32_t> sources;
+            for (const auto& p : g.getNodeDescriptor (group)->params)
+                if (p.groupExposedFromNode == mixer && p.groupExposedFromParam.has_value())
+                    sources[p.id] = *p.groupExposedFromParam;
+            return sources;
+        };
+
+        expect (controller.removeMixerInput (mixer, 3), "removing input 2 succeeds");
+
+        const std::map<uint32_t, uint32_t> expected { { mirror3->id, 2u } };
+        expect (mirrorsOf (graph) == expected, "Level 2's mirror goes, Level 3's follows it to id 2");
+
+        GraphModel fromTree;
+        ProjectState state;
+        expect (state.fromXmlString (controller.dumpProjectXml()), "dump parses back");
+        state.loadInto (fromTree);
+        expect (mirrorsOf (fromTree) == expected, "the tree holds the same mirrors");
+
+        controller.undo (44100.0, 512);
+        const std::map<uint32_t, uint32_t> restored { { mirror2->id, 2u }, { mirror3->id, 3u } };
+        expect (mirrorsOf (graph) == restored, "one undo restores both mirrors");
     }
 
     void runDuplicateNodesPreservesInternalEdgesTest()

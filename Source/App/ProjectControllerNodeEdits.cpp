@@ -10,6 +10,7 @@
 #include "../Nodes/CurveLfoProcessor.h"
 #include "../Nodes/MacroProcessor.h"
 #include "../Nodes/MeterProcessor.h"
+#include "../Nodes/MixerProcessor.h"
 #include "../Nodes/SaturationProcessor.h"
 #include "../Nodes/MidiSwitchProcessor.h"
 #include "../Nodes/PianoRollProcessor.h"
@@ -840,8 +841,43 @@ bool ProjectController::removeMixerInput (NodeId id, PortId portId)
         if (edge.toNode == id)
             oldEdges[edgeId] = { edge.fromNode, edge.fromPort, edge.toPort, edge.amount, edge.unipolar };
 
+    // Validate first: don't unexpose for a rejected removal.
+    const auto* before = graphModel.getNodeDescriptor (id);
+    if (before == nullptr || before->kind != NodeKind::Mixer)
+        return false;
+
+    int inputCount = 0;
+    int removedIndex = 0;
+    for (const auto& p : before->ports)
+    {
+        if (p.kind != PortKind::Audio || p.direction != PortDirection::In)
+            continue;
+
+        ++inputCount;
+        if (p.id == portId)
+            removedIndex = inputCount;
+    }
+
+    if (removedIndex == 0 || inputCount <= MixerProcessor::minInputs)
+        return false;
+
+    const auto removedLevelId = (uint32_t) removedIndex;
+    std::vector<uint32_t> exposedRemovedParams;
+    for (const auto& p : before->params)
+        if (p.exposedToGroup
+            && (p.id == removedLevelId || p.id == MixerProcessor::muteParamBase + removedLevelId
+                || p.id == MixerProcessor::recordArmParamBase + removedLevelId))
+            exposedRemovedParams.push_back (p.id);
+
     // Indices shift, so close open takes first.
     finalizeMixerTakes (id);
+
+    // One undo step: all mutators below are NoTransaction.
+    projectState.beginUndoStep();
+
+    // Removed params take their Group mirrors along.
+    for (const auto paramId : exposedRemovedParams)
+        persistGroupUnexposes (unexposeGroupParamChain (id, paramId), false);
 
     if (! graphModel.removeMixerInput (id, portId))
         return false;
@@ -850,8 +886,15 @@ bool ProjectController::removeMixerInput (NodeId id, PortId portId)
     if (desc == nullptr)
         return false;
 
-    // Opens the one transaction. Level/Mute ids renumber too.
-    projectState.setNodePortsAndParams (id, desc->ports, desc->params);
+    // Level/Mute ids renumber too.
+    projectState.setNodePortsAndParamsNoTransaction (id, desc->ports, desc->params);
+
+    // Persist mirrors re-pointed by the renumber.
+    if (const auto* groupDesc = graphModel.getNodeDescriptor (desc->parentGroupId))
+        for (const auto& mirror : groupDesc->params)
+            if (mirror.groupExposedFromNode == id && mirror.groupExposedFromParam.has_value())
+                projectState.setGroupMirrorSourceParamNoTransaction (groupDesc->id, mirror.id,
+                                                                     *mirror.groupExposedFromParam);
 
     // Mirror dropped and re-pointed edges. Keep edge ids,
     // so React Flow doesn't remount wires.

@@ -119,6 +119,17 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         return false;
     }
 
+    // Drop the removed pair's Group mirrors, as removeMacroKnob does.
+    const auto removedLevelId = (uint32_t) (removedIndex + 1);
+    for (const auto paramId : { removedLevelId, MixerProcessor::muteParamBase + removedLevelId,
+                                MixerProcessor::recordArmParamBase + removedLevelId })
+        for (const auto& p : desc.params)
+            if (p.id == paramId && p.exposedToGroup)
+            {
+                (void) setGroupParamExposed (id, paramId, false);
+                break;
+            }
+
     // Mixer ids and channels are positional, so renumber.
     // Unwire all input edges, including Level mod edges.
     // Rewire survivors under new ids; drop removed ones.
@@ -176,6 +187,8 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
             newParams.push_back (p);
     }
 
+    std::unordered_map<uint32_t, uint32_t> newParamIdFor;
+
     int newIndex = 1;
     for (int oldIndex = 0; oldIndex < (int) oldInputs.size(); ++oldIndex)
     {
@@ -195,27 +208,29 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         // Keep user settings; only id and name shift.
         for (const auto& p : desc.params)
         {
+            ParamDescriptor renumbered = p;
             if (p.id == oldLevelId)
             {
-                ParamDescriptor renumbered = p;
                 renumbered.id = (uint32_t) newIndex;
                 renumbered.name = "Level " + juce::String (newIndex);
-                newParams.push_back (renumbered);
             }
             else if (p.id == MixerProcessor::muteParamBase + oldLevelId)
             {
-                ParamDescriptor renumbered = p;
                 renumbered.id = MixerProcessor::muteParamBase + (uint32_t) newIndex;
                 renumbered.name = "Mute " + juce::String (newIndex);
-                newParams.push_back (renumbered);
             }
             else if (p.id == MixerProcessor::recordArmParamBase + oldLevelId)
             {
-                ParamDescriptor renumbered = p;
                 renumbered.id = MixerProcessor::recordArmParamBase + (uint32_t) newIndex;
                 renumbered.name = "Rec " + juce::String (newIndex);
-                newParams.push_back (renumbered);
             }
+            else
+            {
+                continue;
+            }
+
+            newParamIdFor[p.id] = renumbered.id;
+            newParams.push_back (renumbered);
         }
 
         ++newIndex;
@@ -233,6 +248,13 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
 
     desc.ports = std::move (newPorts);
     desc.params = std::move (newParams);
+
+    // Group mirrors follow their param to its new id.
+    if (const auto groupIt = descriptors.find (desc.parentGroupId); groupIt != descriptors.end())
+        for (auto& mirror : groupIt->second.params)
+            if (mirror.groupExposedFromNode == id && mirror.groupExposedFromParam.has_value())
+                if (const auto moved = newParamIdFor.find (*mirror.groupExposedFromParam); moved != newParamIdFor.end())
+                    mirror.groupExposedFromParam = moved->second;
 
     // Re-point survivors and rewire, which re-resolves channels.
     for (const auto& a : affected)
