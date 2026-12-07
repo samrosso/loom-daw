@@ -1,6 +1,7 @@
 #include "NodeKindTraits.h"
 #include "NodeTraitsSupport.h"
 #include "PianoInputProcessor.h"
+#include "../Graph/GraphModel.h"
 
 namespace loom
 {
@@ -36,6 +37,11 @@ void writePianoInputBridge (const NodeDescriptor& d, juce::DynamicObject& obj, b
     obj.setProperty ("midiInputDeviceId", d.midiInputDeviceId);
     obj.setProperty ("midiInputDeviceName", d.midiInputDeviceName);
 }
+void pollPianoInput (const NodePollContext& ctx)
+{
+    if (auto* piano = dynamic_cast<PianoInputProcessor*> (ctx.graph.getLiveProcessor (ctx.id)))
+        piano->logDroppedMessages();
+}
 } // namespace
 
 const NodeKindTraits& pianoInputTraits()
@@ -45,6 +51,7 @@ const NodeKindTraits& pianoInputTraits()
         .wireName = "pianoInput",
         .buildDescriptor = &buildPianoInput,
         .createProcessor = &makeNodeProcessor<PianoInputProcessor>,
+        .pollState = &pollPianoInput,
         .saveState = &savePianoInput,
         .loadState = &loadPianoInput,
         .writeBridgeState = &writePianoInputBridge,

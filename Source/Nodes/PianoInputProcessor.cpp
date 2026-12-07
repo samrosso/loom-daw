@@ -164,6 +164,10 @@ void PianoInputProcessor::stopCurrentInput()
 
 void PianoInputProcessor::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
 {
+    // Ticks would fill the ring and reach every instrument.
+    if (message.isMidiClock() || message.isActiveSense())
+        return;
+
     const auto scope = fifo.write (1);
     if (scope.blockSize1 > 0)
     {
@@ -172,7 +176,14 @@ void PianoInputProcessor::handleIncomingMidiMessage (juce::MidiInput*, const juc
         ringBuffer[(size_t) scope.startIndex1] = message;
     }
     else
-        juce::Logger::writeToLog ("PianoInputProcessor: ring buffer full, dropping incoming message");
+        droppedMessages.fetch_add (1, std::memory_order_relaxed);   // never log here
+}
+
+void PianoInputProcessor::logDroppedMessages()
+{
+    if (const int dropped = droppedMessages.exchange (0, std::memory_order_relaxed); dropped > 0)
+        juce::Logger::writeToLog ("PianoInputProcessor: ring buffer full, dropped " + juce::String (dropped)
+                                  + " incoming message(s)");
 }
 
 } // namespace loom

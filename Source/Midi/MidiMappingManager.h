@@ -153,6 +153,7 @@ public:
     void beginLearnForDrumPad (NodeId targetNodeId, int pad);
 
     // Rebinds the source only. Target and depth stay.
+    // A relative position recenters.
     void beginRelearn (MidiMappingId mappingId);
 
     // invalidMidiMappingId unless re-learning.

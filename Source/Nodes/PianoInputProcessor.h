@@ -82,7 +82,11 @@ public:
     void setStateInformation (const void*, int) override {}
 
     // Public so tests can drive it. RT-safe.
+    // Clock and active sensing are dropped as unused.
     void handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& message) override;
+
+    // Message thread. Logging can lock, so the MIDI thread counts.
+    void logDroppedMessages();
 
     // Tests only, before any message or block.
     void setClockForTest (double (*clock)() noexcept) noexcept { clockMs = clock; }
@@ -93,6 +97,7 @@ private:
 
     juce::AbstractFifo fifo { fifoCapacity };
     std::array<juce::MidiMessage, fifoCapacity> ringBuffer;
+    std::atomic<int> droppedMessages { 0 };
 
     std::unique_ptr<juce::MidiInput> midiInput;
     juce::String openDeviceIdentifier;
