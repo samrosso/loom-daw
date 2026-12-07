@@ -17,6 +17,7 @@ interface SearchableSelectProps<T extends string | number> {
   placeholder?: string;
   className?: string;
   autoFocus?: boolean;
+  id?: string;
 }
 
 export function SearchableSelect<T extends string | number>({
@@ -26,6 +27,7 @@ export function SearchableSelect<T extends string | number>({
   placeholder = "Search…",
   className = "",
   autoFocus = false,
+  id,
 }: SearchableSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -63,6 +65,7 @@ export function SearchableSelect<T extends string | number>({
     // The portaled list escapes node bounds and the live overlay.
     <div ref={rootRef} className={`nodrag nowheel searchable-select ${className}`}>
       <input
+        id={id}
         type="text"
         value={open ? query : selectedLabel}
         placeholder={placeholder}
@@ -70,6 +73,8 @@ export function SearchableSelect<T extends string | number>({
         aria-expanded={open}
         autoFocus={autoFocus}
         onFocus={openList}
+        // Wheel or resize closes the list but keeps focus.
+        onClick={() => !open && openList()}
         onChange={(e) => {
           setQuery(e.target.value);
           setActiveIndex(0);

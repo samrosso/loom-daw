@@ -460,8 +460,9 @@ function AudioTab() {
       {audioDeviceOptions && audioDeviceSettings ? (
         <div className="settings-dialog__stack--tight">
           <div>
-            <label className="settings-dialog__label">Driver type</label>
+            <label htmlFor="audio-driver-type" className="settings-dialog__label">Driver type</label>
             <SearchableSelect
+              id="audio-driver-type"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.deviceType}
               options={audioDeviceOptions.deviceTypes.map((t) => ({ value: t, label: t }))}
@@ -470,8 +471,9 @@ function AudioTab() {
           </div>
 
           <div>
-            <label className="settings-dialog__label">Output device</label>
+            <label htmlFor="audio-output-device" className="settings-dialog__label">Output device</label>
             <SearchableSelect
+              id="audio-output-device"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.outputDeviceName}
               options={audioDeviceOptions.outputDeviceNames.map((n) => ({ value: n, label: n }))}
@@ -480,8 +482,9 @@ function AudioTab() {
           </div>
 
           <div>
-            <label className="settings-dialog__label">Input device</label>
+            <label htmlFor="audio-input-device" className="settings-dialog__label">Input device</label>
             <SearchableSelect
+              id="audio-input-device"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.inputDeviceName}
               options={[
@@ -494,8 +497,9 @@ function AudioTab() {
 
           <div className="settings-dialog__row">
             <div className="settings-dialog__row-item">
-              <label className="settings-dialog__label">Sample rate</label>
+              <label htmlFor="audio-sample-rate" className="settings-dialog__label">Sample rate</label>
               <SearchableSelect
+                id="audio-sample-rate"
                 className="settings-dialog__field-control"
                 value={audioDeviceSettings.sampleRate}
                 options={audioDeviceOptions.sampleRates.map((r) => ({ value: r, label: `${r} Hz` }))}
@@ -503,8 +507,9 @@ function AudioTab() {
               />
             </div>
             <div className="settings-dialog__row-item">
-              <label className="settings-dialog__label">Buffer size</label>
+              <label htmlFor="audio-buffer-size" className="settings-dialog__label">Buffer size</label>
               <SearchableSelect
+                id="audio-buffer-size"
                 className="settings-dialog__field-control"
                 value={audioDeviceSettings.bufferSize}
                 options={audioDeviceOptions.bufferSizes.map((b) => ({ value: b, label: `${b} samples` }))}
@@ -512,8 +517,9 @@ function AudioTab() {
               />
             </div>
             <div className="settings-dialog__row-item">
-              <label className="settings-dialog__label">Modulation block</label>
+              <label htmlFor="audio-modulation-block" className="settings-dialog__label">Modulation block</label>
               <SearchableSelect
+                id="audio-modulation-block"
                 className="settings-dialog__field-control"
                 value={audioDeviceSettings.modulationBlockSize}
                 options={audioDeviceOptions.modulationBlockSizes.map((n) => ({
@@ -533,8 +539,9 @@ function AudioTab() {
           </div>
 
           <div>
-            <label className="settings-dialog__label">Audio threads</label>
+            <label htmlFor="audio-threads" className="settings-dialog__label">Audio threads</label>
             <SearchableSelect
+              id="audio-threads"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.audioThreads}
               options={[
@@ -606,8 +613,9 @@ function MidiTab() {
   return (
     <div className="settings-dialog__stack--tight">
       <div>
-        <label className="settings-dialog__label">Input device</label>
+        <label htmlFor="midi-input-device" className="settings-dialog__label">Input device</label>
         <SearchableSelect
+          id="midi-input-device"
           className="settings-dialog__field-control"
           value={midiDeviceOptions.openIdentifier}
           options={[
