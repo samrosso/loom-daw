@@ -301,23 +301,43 @@ function withMeasuredNode(
 }
 
 // Palette double-click placement.
-// Walks outward in rings until no wire is crossed.
+// Rings outward until no wire or node is hit.
 // Falls back to centre on dense canvases.
 const CENTER_ADD_RING_STEP = 48;
 const CENTER_ADD_MAX_RADIUS = 720;
+const CENTER_ADD_NODE_GAP = 16;
+// Typical node size. The splice probe is far smaller.
+const CENTER_ADD_FOOTPRINT = { width: 240, height: 300 };
+
+function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
 
 function findClearCenterPosition(
   center: { x: number; y: number },
   edges: LoomEdge[],
+  nodeIds: string[],
   getInternalNode: (id: string) => InternalNode | undefined
 ): { x: number; y: number } {
   const { width, height } = PALETTE_PREVIEW_SIZE;
   const topLeftOf = (cx: number, cy: number) => ({ x: cx - width / 2, y: cy - height / 2 });
   const rectAt = (cx: number, cy: number): Rect => ({ ...topLeftOf(cx, cy), width, height });
-
-  if (!rectIntersectsAnyEdge(rectAt(center.x, center.y), edges, getInternalNode)) {
-    return topLeftOf(center.x, center.y);
+  const gap = CENTER_ADD_NODE_GAP;
+  const nodeRects: Rect[] = [];
+  for (const id of nodeIds) {
+    const internal = getInternalNode(id);
+    const { width: w, height: h } = internal?.measured ?? {};
+    if (!internal || w == null || h == null) continue;
+    const p = internal.internals.positionAbsolute;
+    nodeRects.push({ x: p.x - gap, y: p.y - gap, width: w + 2 * gap, height: h + 2 * gap });
   }
+  const isClear = (cx: number, cy: number) => {
+    const footprint = { ...topLeftOf(cx, cy), ...CENTER_ADD_FOOTPRINT };
+    if (nodeRects.some((r) => rectsOverlap(footprint, r))) return false;
+    return !rectIntersectsAnyEdge(rectAt(cx, cy), edges, getInternalNode);
+  };
+
+  if (isClear(center.x, center.y)) return topLeftOf(center.x, center.y);
 
   for (let radius = CENTER_ADD_RING_STEP; radius <= CENTER_ADD_MAX_RADIUS; radius += CENTER_ADD_RING_STEP) {
     const directions = Math.max(8, Math.round((2 * Math.PI * radius) / CENTER_ADD_RING_STEP));
@@ -325,7 +345,7 @@ function findClearCenterPosition(
       const angle = (i / directions) * 2 * Math.PI;
       const cx = center.x + Math.cos(angle) * radius;
       const cy = center.y + Math.sin(angle) * radius;
-      if (!rectIntersectsAnyEdge(rectAt(cx, cy), edges, getInternalNode)) return topLeftOf(cx, cy);
+      if (isClear(cx, cy)) return topLeftOf(cx, cy);
     }
   }
 
@@ -1393,7 +1413,8 @@ export function Canvas() {
     if (!canvasEl) return;
     const bounds = canvasEl.getBoundingClientRect();
     const center = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
-    const position = findClearCenterPosition(center, visibleEdges, getInternalNode);
+    const nodeIds = visibleNodesRef.current.map((n) => n.id);
+    const position = findClearCenterPosition(center, visibleEdges, nodeIds, getInternalNode);
     void (async () => {
       const newId =
         request.kind === "group" ? await createEmptyGroup(position) : await addNodeAt(request.kind, position);
