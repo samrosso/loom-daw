@@ -244,6 +244,14 @@ export function ArrangementTimeline({
   const [renaming, setRenaming] = useState<Renaming>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewWidth, setViewWidth] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const innerRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const headerPlayheadRef = useRef<HTMLDivElement>(null);
@@ -302,7 +310,9 @@ export function ArrangementTimeline({
       audioLoopEnd = Math.max(audioLoopEnd, audioLoopContentEndBeats(byId.get(lane.nodeId)?.data.audioLoopTracks ?? []));
     else if (lane.kind === "pianoRoll")
       audioLoopEnd = Math.max(audioLoopEnd, pianoRollNotesEndBeats(byId.get(lane.nodeId)?.data.notes ?? []));
-  const contentBeats = barCeil(a, Math.max(contentEndBeats(a), audioLoopEnd)) + TAIL_BEATS;
+  // Fills the panel, so the grid never stops short.
+  const fillBeats = Math.max(0, viewWidth - LABEL_WIDTH) / pxPerBeat;
+  const contentBeats = Math.max(barCeil(a, Math.max(contentEndBeats(a), audioLoopEnd)) + TAIL_BEATS, fillBeats);
   const contentWidth = contentBeats * pxPerBeat;
 
   const commit = useCallback(

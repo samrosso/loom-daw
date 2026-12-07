@@ -2111,6 +2111,8 @@ body.bottom-dock-resizing {
 
 .arrangement-ruler {
   cursor: pointer;
+  /* The last bar label would widen the scroll area. */
+  overflow-x: clip;
 }
 
 .arrangement-ruler__tick {
