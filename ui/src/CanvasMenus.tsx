@@ -9,7 +9,7 @@ import { canFreeze as canFreezeNode, freezeTargets } from "@/lib/freezeLock";
 import { CATEGORIES, KindIcon, LABELS } from "@/Palette";
 import { KIND_FAMILY } from "@/lib/kindFamily";
 import { PALETTE_KINDS, type PaletteNodeKind } from "@/types";
-import { ColorSwatchGrid } from "@/lib/ColorSwatchGrid";
+import { ColorSwatchGrid, CustomColorInput } from "@/lib/ColorSwatchGrid";
 import { alignedPositions, type AlignMode } from "@/lib/alignNodes";
 import { Content, Item, Label, Separator, Sub, SubContent, SubTrigger } from "@/lib/ContextMenu";
 
@@ -46,13 +46,10 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
         >
           <span className="context-menu__text">Custom…</span>
         </RadixContextMenu.Item>
-        <input
-          ref={customInputRef}
-          type="color"
-          className="context-menu__color-custom-input"
-          value={currentColor ?? "#3b82f6"}
-          onChange={(e) => void setNodeColor(selectedIds, e.target.value)}
-          aria-label="Custom node color"
+        <CustomColorInput
+          inputRef={customInputRef}
+          current={currentColor}
+          onPick={(hex) => void setNodeColor(selectedIds, hex)}
         />
         {anyColored && <Item onSelect={() => void setNodeColor(selectedIds, null)}>Reset Color</Item>}
       </SubContent>

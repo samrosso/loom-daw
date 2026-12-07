@@ -3,7 +3,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ColorSwatchGrid } from "@/lib/ColorSwatchGrid";
+import { ColorSwatchGrid, CustomColorInput } from "@/lib/ColorSwatchGrid";
 
 // Palette grid plus a custom pick.
 export interface ArrangementColorPicker {
@@ -36,29 +36,8 @@ interface Props {
   onClose: () => void;
 }
 
-// Native input events only preview. The change event commits.
-// So a picker drag is one undo step.
-// Closing the menu commits a pending preview.
 function ColorPanel({ picker, onClose }: { picker: ArrangementColorPicker; onClose: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const pending = useRef<string | null>(null);
-  const latest = useRef({ picker, onClose });
-  latest.current = { picker, onClose };
-
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) return;
-    const onChange = () => {
-      pending.current = null;
-      latest.current.picker.onPick(input.value);
-      latest.current.onClose();
-    };
-    input.addEventListener("change", onChange);
-    return () => {
-      input.removeEventListener("change", onChange);
-      if (pending.current) latest.current.picker.onPick(pending.current);
-    };
-  }, []);
 
   return (
     <>
@@ -74,16 +53,14 @@ function ColorPanel({ picker, onClose }: { picker: ArrangementColorPicker; onClo
         <span className="arrangement-menu__check" />
         <span className="arrangement-menu__label">Custom…</span>
       </button>
-      <input
-        ref={inputRef}
-        type="color"
-        className="context-menu__color-custom-input"
-        defaultValue={picker.current ?? "#3b82f6"}
-        onInput={(e) => {
-          pending.current = e.currentTarget.value;
-          picker.onPreview?.(e.currentTarget.value);
+      <CustomColorInput
+        inputRef={inputRef}
+        current={picker.current}
+        onPreview={picker.onPreview}
+        onPick={(hex) => {
+          picker.onPick(hex);
+          onClose();
         }}
-        aria-label="Custom color"
       />
     </>
   );
