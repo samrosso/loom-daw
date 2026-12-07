@@ -14,6 +14,7 @@ import { chipButtonClass } from "@/lib/buttonStyles";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { fitPath, screenPx, vizCornerLabel, vizDot, vizHLine, vizShape, vizVLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
+import { formatSignedFixed } from "@/lib/format";
 import { liveStore } from "@/live/liveStore";
 import { useLiveValue } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -98,7 +99,7 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
       }
 
       const ag = s?.autoGainDb ?? 0;
-      drawTextIn(ctx, autoGain, `AG ${ag >= 0 ? "+" : ""}${ag.toFixed(1)} dB`);
+      drawTextIn(ctx, autoGain, `AG ${formatSignedFixed(ag, 1)} dB`);
     },
     debug: () => shown.current,
   });

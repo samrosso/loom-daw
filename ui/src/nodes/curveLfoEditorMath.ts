@@ -3,6 +3,7 @@
  */
 import { evaluateCurve, locateSegment, MAX_POINTS } from "@/nodes/curveLfoShared";
 import type { CurveLfoPoint } from "@/types";
+import { formatSignedFixed } from "@/lib/format";
 
 export const WIDTH = 640;
 export const HEIGHT = 280;
@@ -219,7 +220,7 @@ export const SCALE_Y_PRESETS = [
 ];
 
 export function signed(v: number): string {
-  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
+  return formatSignedFixed(v, 2);
 }
 // "25.0% · +0.50".
 export function formatPointReadout(p: CurveLfoPoint): string {

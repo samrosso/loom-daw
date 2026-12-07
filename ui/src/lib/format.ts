@@ -28,6 +28,12 @@ function roundTo(value: number, decimals: number): number {
   return r === 0 ? 0 : r;
 }
 
+// "+0.25", "-0.25", and zero unsigned.
+export function formatSignedFixed(value: number, decimals: number): string {
+  const r = roundTo(value, decimals);
+  return signed(Math.abs(r).toFixed(decimals), r, true);
+}
+
 // Fewer decimals as values grow.
 function adaptiveDecimals(abs: number): number {
   if (abs < 10) return 2;
@@ -36,8 +42,13 @@ function adaptiveDecimals(abs: number): number {
 }
 
 export function formatNumber(value: number): string {
-  const d = adaptiveDecimals(Math.abs(value));
-  const r = roundTo(value, d);
+  let d = adaptiveDecimals(Math.abs(value));
+  let r = roundTo(value, d);
+  const rounded = adaptiveDecimals(Math.abs(r));
+  if (rounded !== d) {
+    d = rounded;
+    r = roundTo(value, d);
+  }
   return signed(Math.abs(r).toFixed(d), r, false);
 }
 
@@ -48,12 +59,19 @@ export function formatDb(db: number, options: { silent?: boolean } = {}): string
   return `${signed(Math.abs(r).toFixed(1), r, true)} dB`;
 }
 
-export function formatHz(hz: number): string {
-  if (Math.abs(hz) >= 1000) {
-    const k = hz / 1000;
-    const d = Math.abs(k) < 10 ? 2 : 1;
-    return `${signed(Math.abs(roundTo(k, d)).toFixed(d), k, false)} kHz`;
+// Picks decimals after rounding, so 9999.6 never reads "10.00".
+function scaled(value: number, unit: string): string {
+  let d = 2;
+  let r = roundTo(value, d);
+  if (Math.abs(r) >= 10) {
+    d = 1;
+    r = roundTo(value, d);
   }
+  return `${signed(Math.abs(r).toFixed(d), r, false)} ${unit}`;
+}
+
+export function formatHz(hz: number): string {
+  if (Math.abs(roundTo(hz, 0)) >= 1000) return scaled(hz / 1000, "kHz");
   return `${formatNumber(hz)} Hz`;
 }
 
@@ -72,9 +90,7 @@ export function formatMs(ms: number): string {
 export function formatSeconds(seconds: number): string {
   if (!Number.isFinite(seconds)) return "0 ms";
   if (Math.abs(seconds) < 1) return formatMs(seconds * 1000);
-  const d = Math.abs(seconds) < 10 ? 2 : 1;
-  const r = roundTo(seconds, d);
-  return `${signed(Math.abs(r).toFixed(d), r, false)} s`;
+  return scaled(seconds, "s");
 }
 
 // Bars.Beat.16th, like LengthField.

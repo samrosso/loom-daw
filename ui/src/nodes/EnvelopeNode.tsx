@@ -11,6 +11,7 @@ import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
+import { formatSignedFixed } from "@/lib/format";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 const SYNC_ENABLED_PARAM_ID = 1;
@@ -205,8 +206,7 @@ function CurveKnob({ nodeId, paramId, value }: { nodeId: number; paramId: number
       />
       </div>
       <KnobValueText edit={valueEdit} className="device-node__param-value">
-        {localValue >= 0 ? "+" : ""}
-        {localValue.toFixed(2)}
+        {formatSignedFixed(localValue, 2)}
       </KnobValueText>
     </div>
   );
