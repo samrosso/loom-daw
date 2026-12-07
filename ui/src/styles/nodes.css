@@ -5074,7 +5074,7 @@ button.sequencer-editor__label--target:hover {
 /* === DrumKitNode.tsx === */
 
 .drum-kit-node {
-  width: 260px;
+  width: var(--loom-node-width-xl);
 }
 
 .drum-kit-node__title {
@@ -5112,9 +5112,16 @@ button.sequencer-editor__label--target:hover {
   border-radius: var(--loom-radius);
   border: 1px solid oklch(var(--loom-border));
   background-color: oklch(var(--loom-surface-raised));
+.drum-kit-node__body {
+  display: flex;
+}
+
   color: oklch(var(--loom-text));
   text-align: left;
+  flex: 1 1 0%;
+  min-width: 0;
   cursor: pointer;
+  align-content: start;
 }
 
 .drum-kit-node__pad:hover {
@@ -5214,8 +5221,12 @@ button.sequencer-editor__label--target:hover {
   text-overflow: ellipsis;
 }
 
+  flex: 1 1 0%;
+  min-width: 0;
 .drum-kit-node__editor-note {
   flex: none;
+  border-top: 0;
+  border-left: 1px solid var(--loom-node-rule);
   color: oklch(var(--loom-text-subtle));
   font-size: var(--loom-font-size-xs);
 }

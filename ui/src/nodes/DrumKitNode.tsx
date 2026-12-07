@@ -586,26 +586,28 @@ function DrumKitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="drum-kit-node__grid">
-        {GRID_ROWS.flat().map((i) => (
-          <PadButton
-            key={i}
-            nodeId={nodeId}
-            pad={pads[i]}
-            selected={i === selectedPad}
-            chokeGroup={Math.round(paramValue(i, PAD_LOCAL.choke))}
-            onPort={paramValue(i, PAD_LOCAL.output) >= 0.5}
-            renaming={renamingPad === i}
-            buttonRef={(el) => {
-              padRefs.current[i] = el;
-            }}
-            onSelect={setSelectedPad}
-            onRename={setRenamingPad}
-          />
-        ))}
-      </div>
+      <div className="drum-kit-node__body">
+        <div className="drum-kit-node__grid">
+          {GRID_ROWS.flat().map((i) => (
+            <PadButton
+              key={i}
+              nodeId={nodeId}
+              pad={pads[i]}
+              selected={i === selectedPad}
+              chokeGroup={Math.round(paramValue(i, PAD_LOCAL.choke))}
+              onPort={paramValue(i, PAD_LOCAL.output) >= 0.5}
+              renaming={renamingPad === i}
+              buttonRef={(el) => {
+                padRefs.current[i] = el;
+              }}
+              onSelect={setSelectedPad}
+              onRename={setRenamingPad}
+            />
+          ))}
+        </div>
 
-      <PadEditor nodeId={nodeId} pad={pads[selectedPad]} params={data.params} />
+        <PadEditor nodeId={nodeId} pad={pads[selectedPad]} params={data.params} />
+      </div>
     </div>
   );
 }
