@@ -7,6 +7,7 @@
 #include "../Nodes/DelayProcessor.h"
 #include "../Nodes/EnvelopeProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
+#include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
 #include "../Nodes/SaturationProcessor.h"
 #include "../Nodes/ScaleFitProcessor.h"
@@ -500,6 +501,18 @@ private:
         auto tree = juce::ValueTree::fromXml (saved.toXmlString());
         expectEquals (ProjectState::migrateLegacyParams (tree), 4, "two Rates, the Delay name and the mirror are rewritten");
         expectEquals (ProjectState::migrateLegacyParams (tree), 0, "a second pass is a no-op");
+
+        NodeDescriptor resampler;
+        resampler.id = 5;
+        resampler.kind = NodeKind::Resampler;
+        resampler.params.push_back ({ ResamplerCaptureProcessor::lengthParamId, "Length", 3.0f, { 0.0f, 5.0f }, true, std::nullopt, true });
+        ProjectState oldResampler;
+        oldResampler.addNode (resampler);
+        auto resamplerTree = juce::ValueTree::fromXml (oldResampler.toXmlString());
+        expectEquals (ProjectState::migrateLegacyParams (resamplerTree), 1, "the Resampler Length converts");
+        const auto length = resamplerTree.getChildWithName (VT::Node).getChildWithName (VT::Param);
+        expectEquals (static_cast<double> (length.getProperty (VT::paramDefault)), 16.0, "index 3 (4 bars) loads as 16 beats");
+        expect (! static_cast<bool> (length.getProperty (VT::paramStepped)), "Length is continuous now");
 
         ProjectState loaded;
         expect (loaded.fromXmlString (saved.toXmlString()), "the old project should parse");

@@ -3185,6 +3185,16 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-color-red-400));
 }
 
+.resampler-node__length-row > .length-field {
+  min-width: 0;
+  align-self: stretch;
+}
+
+/* Shows the length Free off would restore. */
+.resampler-node__length-field--free {
+  opacity: 0.5;
+}
+
 .resampler-node__meter {
   border-top-width: 1px;
   border-top-style: solid;

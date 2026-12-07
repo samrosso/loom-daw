@@ -27,10 +27,6 @@ namespace
     {
         return 1.0f - decayCoeffFor (sampleRate, samplesPerBlock, seconds);
     }
-
-    // Beats per segment. Index 0, Free, never cuts.
-    constexpr double lengthChoiceBeats[ResamplerCaptureProcessor::lengthChoiceCount]
-        = { 0.0, 4.0, 8.0, 16.0, 32.0, 64.0 };
 }
 
 // --- ResamplerCaptureProcessor -------------------------------------------
@@ -208,8 +204,7 @@ void ResamplerCaptureProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     totalSamplesWritten.store (blockStartAbs + numSamples, std::memory_order_release);
 
     // --- Length grid: the boundary every segment is cut at ---
-    const int lengthIdx = juce::jlimit (0, lengthChoiceCount - 1, lengthChoice.load (std::memory_order_relaxed));
-    const double lengthBeats = lengthChoiceBeats[lengthIdx];   // 0 is Free
+    const double lengthBeats = lengthSetting.load (std::memory_order_relaxed);   // 0 is Free
 
     // Block ppq from sample position, never start plus length.
     // Fires on every boundary of a session.
@@ -373,7 +368,8 @@ void ResamplerCaptureProcessor::setParamValue (uint32_t paramId, float value)
     else if (paramId == inputGainParamId)
         inputGain.setTargetValue (juce::Decibels::decibelsToGain (juce::jlimit (-24.0f, 24.0f, value), -100.0f));
     else if (paramId == lengthParamId)
-        lengthChoice.store (juce::jlimit (0, lengthChoiceCount - 1, static_cast<int> (std::lround (value))), std::memory_order_relaxed);
+        lengthSetting.store (juce::jlimit (0.0, maxLengthBeats, std::round ((double) value / lengthStepBeats) * lengthStepBeats),
+                             std::memory_order_relaxed);
 }
 
 void ResamplerCaptureProcessor::setParamValueRamp (uint32_t paramId, const float* values, int numSamples)

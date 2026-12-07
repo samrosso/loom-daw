@@ -28,6 +28,8 @@ import { clamp } from "@/nodes/pianoRollShared";
 import { useIsOverview } from "@/OverviewContext";
 import type { ParamDescriptor, PortDescriptor, ResamplerSection } from "@/types";
 import { formatSeconds } from "@/lib/format";
+import { LengthField } from "@/lib/length/LengthField";
+import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 
 const ARM_PARAM_ID = 1;
 const INPUT_GAIN_PARAM_ID = 2;
@@ -39,15 +41,10 @@ const LENGTH_PARAM_ID = 8;
 // Exists so MIDI Learn can step through takes.
 const SECTION_PARAM_ID = 7;
 
-// Short labels fit one row; titles explain.
-const LENGTH_CHOICES = [
-  { label: "Free", title: "No cutting — one open-ended segment that runs until you disarm or the transport stops" },
-  { label: "1", title: "Cut a new segment every bar, for as long as you stay armed" },
-  { label: "2", title: "Cut a new segment every 2 bars, for as long as you stay armed" },
-  { label: "4", title: "Cut a new segment every 4 bars, for as long as you stay armed" },
-  { label: "8", title: "Cut a new segment every 8 bars, for as long as you stay armed" },
-  { label: "16", title: "Cut a new segment every 16 bars, for as long as you stay armed" },
-];
+// ResamplerCaptureProcessor::maxLengthBeats. 0 is Free.
+const MAX_LENGTH_BEATS = 64;
+const DEFAULT_FIXED_BEATS = 4;
+const BEATS_PER_BAR = 4;
 
 // 16rem minus borders and padding leaves 238px.
 const WAVE_WIDTH = 236;
@@ -121,40 +118,43 @@ function ArmButton({
   );
 }
 
-// A stepped param as chips under its name.
-function ChipRow({
-  nodeId,
-  param,
-  label,
-  choices,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  label: string;
-  choices: { label: string; title: string }[];
-}) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const choice = Math.round(param.value);
+// Free is 0. In Free the field shows the last fixed length.
+function LengthChoice({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
+  const free = param.value <= 0;
+  const lastFixed = useRef(free ? DEFAULT_FIXED_BEATS : param.value);
+  if (!free) lastFixed.current = param.value;
+
+  const live = (beats: number) => useGraphStore.getState().setParamValueLive(nodeId, param.id, beats);
+  const commit = (beats: number) => {
+    live(beats);
+    void useGraphStore.getState().setParamValue(nodeId, param.id, beats);
+  };
 
   return (
     <div className="node-box__params">
-      <ParamCell name={label} span="full">
-        <div className="param-chips">
-          {choices.map((c, i) => (
-            <button
-              key={c.label}
-              type="button"
-              title={c.title}
-              onClick={() => {
-                setParamValueLive(nodeId, param.id, i);
-                void setParamValue(nodeId, param.id, i);
-              }}
-              className={chipButtonClass(choice === i ? "selected" : "neutral")}
-            >
-              {c.label}
-            </button>
-          ))}
+      <ParamCell name={param.name} span="full">
+        <div className="resampler-node__length-row param-chips">
+          <button
+            type="button"
+            title={
+              free
+                ? "Free: one open-ended segment until you disarm or the transport stops. Click for a fixed length"
+                : "No cutting: one open-ended segment until you disarm or the transport stops"
+            }
+            aria-pressed={free}
+            onClick={() => commit(free ? lastFixed.current : 0)}
+            className={chipButtonClass(free ? "selected" : "neutral")}
+          >
+            Free
+          </button>
+          <LengthField
+            className={free ? "resampler-node__length-field--free" : undefined}
+            beats={free ? lastFixed.current : param.value}
+            onChange={live}
+            onCommit={commit}
+            min={SIXTEENTH_BEATS}
+            max={MAX_LENGTH_BEATS}
+          />
         </div>
       </ParamCell>
     </div>
@@ -254,7 +254,7 @@ function useSectionWaveform(nodeId: number, index: number, section: ResamplerSec
  * Buckets sweep in; each boundary clears and restarts.
  * Free stretches whatever arrived to full width.
  *
- * Idle: width is the section rounded up to bars.
+ * Idle: width is the cut Length, Free rounds up to bars.
  * Partial segments visibly stop short.
  * Bars come from the section, not current Length.
  *
@@ -296,24 +296,23 @@ function WaveformPanel({
   // Look-back head plus segment, as the backend reads.
   const stripSeconds = preRoll + duration;
 
-  // Bars wide, preferably from the cut Length.
+  // Beats wide, preferably from the cut Length.
   // So partials look partial.
-  // Else round up, tolerating sample-count error.
-  // A bar is 4 beats, as in lengthChoiceBeats.
+  // Free rounds up to bars, tolerating sample-count error.
   const sectionBeats = section?.lengthBeats ?? 0;
   const nominalBeats = section?.nominalLengthBeats ?? 0;
-  const sectionBars =
+  const gridBeats =
     sectionBeats <= 0
       ? 0
       : nominalBeats > 0
-        ? Math.max(1, Math.round(nominalBeats / 4))
-        : Math.max(1, Math.ceil(sectionBeats / 4 - 0.02));
+        ? nominalBeats
+        : Math.max(1, Math.ceil(sectionBeats / BEATS_PER_BAR - 0.02)) * BEATS_PER_BAR;
 
   // Box width in strip seconds.
   // The look-back head sits before the bar grid.
   // So negative Start Offset has something to point at.
-  const nominalSeconds = sectionBars > 0 ? (duration * sectionBars * 4) / sectionBeats : duration;
-  const canvasSeconds = sectionBars > 0 ? preRoll + nominalSeconds : stripSeconds;
+  const nominalSeconds = gridBeats > 0 ? (duration * gridBeats) / sectionBeats : duration;
+  const canvasSeconds = gridBeats > 0 ? preRoll + nominalSeconds : stripSeconds;
   const secondsToX = (seconds: number) =>
     canvasSeconds > 0 ? clamp(seconds / canvasSeconds, 0, 1) * WAVE_WIDTH : 0;
 
@@ -391,12 +390,13 @@ function WaveformPanel({
 
   // Bar lines; idle ones start at the bar line.
   // Dropped once they crowd.
-  const gridBars = capturing ? (limitBeats > 0 ? Math.round(limitBeats / 4) : 0) : sectionBars;
+  const tickBeats = capturing ? limitBeats : gridBeats;
   const gridOriginX = capturing ? 0 : secondsToX(preRoll);
   const gridSpan = WAVE_WIDTH - gridOriginX;
+  const tickCount = tickBeats > 0 ? Math.ceil(tickBeats / BEATS_PER_BAR - 1e-6) - 1 : 0;
   const barTicks =
-    gridBars > 1 && gridSpan / gridBars >= 8
-      ? Array.from({ length: gridBars - 1 }, (_, i) => gridOriginX + ((i + 1) / gridBars) * gridSpan)
+    tickCount > 0 && (gridSpan * BEATS_PER_BAR) / tickBeats >= 8
+      ? Array.from({ length: tickCount }, (_, i) => gridOriginX + (((i + 1) * BEATS_PER_BAR) / tickBeats) * gridSpan)
       : [];
 
   const barLineX = showMarkers ? offsetToX(0) : -1;
@@ -779,7 +779,7 @@ function ResamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         )}
       </div>
 
-      {lengthParam && <ChipRow nodeId={nodeId} param={lengthParam} label="Bars" choices={LENGTH_CHOICES} />}
+      {lengthParam && <LengthChoice nodeId={nodeId} param={lengthParam} />}
 
       <div className="resampler-node__meter">
         <ChannelDbMeter

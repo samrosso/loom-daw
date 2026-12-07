@@ -144,7 +144,6 @@ Table buildTable()
         { "pitchShifter", { { "Mode", { "Live", "HQ" } } } },
         { "pitchTracker", { { "Range Low", pitchNames (24, 96) }, { "Range High", pitchNames (24, 96) } } },
         { "recorder", { { "Bit Depth", { "16-bit", "24-bit", "32-bit float" } } } },
-        { "resampler", { { "Length", { "Free", "1", "2", "4", "8", "16" } } } },
         { "reverb", { { "Mode", { "Room", "Chamber", "Hall", "Plate", "Ambient" } },
                       { "Interval", { "+12", "+7", "+19", "-12" } },
                       { "Division", divisions }, { "Note Mod", noteMods } } },

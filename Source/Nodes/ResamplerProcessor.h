@@ -43,8 +43,9 @@ public:
 
     // Id 3, the old Snap, stays unused.
 
-    static constexpr uint32_t lengthParamId = 8;        // 0=Free, then 1, 2, 4, 8, 16 bars
-    static constexpr int lengthChoiceCount = 6;
+    static constexpr uint32_t lengthParamId = 8;        // beats, 0 Free
+    static constexpr double maxLengthBeats = 64.0;
+    static constexpr double lengthStepBeats = 0.25;
 
     static constexpr float preRollSeconds = 0.5f;
 
@@ -163,7 +164,7 @@ private:
     std::atomic<bool> armed { false };
     std::atomic<bool> capturing { false };   // true for a whole session
     std::atomic<bool> overran { false };
-    std::atomic<int> lengthChoice { 0 };     // 0 = Free
+    std::atomic<double> lengthSetting { 0.0 };   // beats, 0 = Free
     std::atomic<double> captureLimitBeats { 0.0 };   // running segment's length
     ModulatableParam inputGain { 1.0f };     // linear
 

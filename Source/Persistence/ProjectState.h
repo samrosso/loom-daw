@@ -337,6 +337,7 @@ public:
     // Rewrites old params under `root`. Safe to run twice.
     //  - Linear gains become dB.
     //  - Synced LFO and Noise Rate indices become beats.
+    //  - Resampler Length choices become beats.
     //  - Delay's "Dry/Wet" becomes "Mix".
     //  - Reverb, Filter, EQ and Envelope gain missing params.
     // Group mirrors are resynced. Preset loaders share this.

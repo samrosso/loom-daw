@@ -23,6 +23,7 @@
 #include "../Nodes/OscillatorProcessor.h"
 #include "../Nodes/ParametricEqProcessor.h"
 #include "../Nodes/RecorderProcessor.h"
+#include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/ReverbProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
 #include "../Nodes/SaturationProcessor.h"
@@ -2022,6 +2023,13 @@ namespace
         return juce::jlimit (0.25f, 64.0f, beatsPerDivision[i]);
     }
 
+    // Old Resampler Length was a choice: Free, then 1 to 16 bars.
+    float resamplerLengthIndexToBeats (float index)
+    {
+        static constexpr float beats[6] = { 0.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f };
+        return beats[juce::jlimit (0, 5, static_cast<int> (std::round (index)))];
+    }
+
     bool isLegacySyncDivision (NodeKind kind, int paramId)
     {
         return (kind == NodeKind::CurveLfo && paramId == static_cast<int> (CurveLfoProcessor::syncDivisionParamId))
@@ -2116,6 +2124,21 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
                 param.setProperty (VT::paramReset, syncDivisionIndexToBeats (resetIndex), nullptr);
                 param.setProperty (VT::paramRangeStart, 0.25f, nullptr);
                 param.setProperty (VT::paramRangeEnd, 64.0f, nullptr);
+                param.setProperty (VT::paramStepped, false, nullptr);
+                migrated.insert (paramKeyOf (node, param));
+                ++converted;
+                continue;
+            }
+
+            if (kind == NodeKind::Resampler && paramId == static_cast<int> (ResamplerCaptureProcessor::lengthParamId)
+                && static_cast<bool> (param.getProperty (VT::paramStepped, false)))
+            {
+                const auto index = static_cast<float> (static_cast<double> (param.getProperty (VT::paramDefault, 0.0)));
+                const auto resetIndex = static_cast<float> (static_cast<double> (param.getProperty (VT::paramReset, index)));
+                param.setProperty (VT::paramDefault, resamplerLengthIndexToBeats (index), nullptr);
+                param.setProperty (VT::paramReset, resamplerLengthIndexToBeats (resetIndex), nullptr);
+                param.setProperty (VT::paramRangeStart, 0.0f, nullptr);
+                param.setProperty (VT::paramRangeEnd, (float) ResamplerCaptureProcessor::maxLengthBeats, nullptr);
                 param.setProperty (VT::paramStepped, false, nullptr);
                 migrated.insert (paramKeyOf (node, param));
                 ++converted;
