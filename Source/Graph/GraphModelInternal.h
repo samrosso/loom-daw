@@ -223,7 +223,9 @@ namespace loom::graphmodel_detail
                    NodeId extraFrom, NodeId extraTo)
         {
             buildAdjacency (nodes, edges);
-            adjacency[extraFrom].push_back (extraTo);   // callers pass uncut non-Control edges.
+            extraToVertex = vertexFor (extraTo, PortDirection::In);
+            // Callers pass uncut non-Control edges.
+            adjacency[vertexFor (extraFrom, PortDirection::Out)].push_back (extraToVertex);
             runTarjan (nodes);
         }
 
@@ -248,7 +250,24 @@ namespace loom::graphmodel_detail
         // All components, trivial ones included.
         [[nodiscard]] const std::vector<std::vector<NodeId>>& allComponents() const { return sccs; }
 
+        // True if the hypothetical edge closes a loop.
+        [[nodiscard]] bool extraEdgeInCycle() const { return sccContaining (extraToVertex).size() > 1; }
+
+        // DESIGN NOTE: a Group endpoint stands for its I/O child.
+        // That child is the live node, so inner paths count.
+        // Tunnels can cross the boundary; a Group vertex hid them.
+        [[nodiscard]] NodeId vertexFor (NodeId id, PortDirection direction) const
+        {
+            const auto it = groupIo.find (id);
+            if (it == groupIo.end())
+                return id;
+            const auto child = direction == PortDirection::In ? it->second.first : it->second.second;
+            return child != invalidNodeId ? child : id;
+        }
+
     private:
+        std::unordered_map<NodeId, std::pair<NodeId, NodeId>> groupIo;
+        NodeId extraToVertex = invalidNodeId;
         std::unordered_map<NodeId, std::vector<NodeId>> adjacency;
         std::unordered_map<NodeId, int> indices, lowlink;
         std::unordered_map<NodeId, bool> onStack;
@@ -262,7 +281,16 @@ namespace loom::graphmodel_detail
                              const TunnelChannelOverride& tunnelOverride = {})
         {
             for (const auto& [id, desc] : nodes)
+            {
                 adjacency[id];
+
+                if (desc.parentGroupId == invalidNodeId)
+                    continue;
+                if (desc.kind == NodeKind::GroupInput)
+                    groupIo.try_emplace (desc.parentGroupId, invalidNodeId, invalidNodeId).first->second.first = id;
+                else if (desc.kind == NodeKind::GroupOutput)
+                    groupIo.try_emplace (desc.parentGroupId, invalidNodeId, invalidNodeId).first->second.second = id;
+            }
 
             for (const auto& [id, edge] : edges)
             {
@@ -275,7 +303,8 @@ namespace loom::graphmodel_detail
                 if (outPort != nullptr && outPort->kind == PortKind::Control)
                     continue;
 
-                adjacency[edge.fromNode].push_back (edge.toNode);
+                adjacency[vertexFor (edge.fromNode, PortDirection::Out)]
+                    .push_back (vertexFor (edge.toNode, PortDirection::In));
             }
 
             // Audio/MIDI tunnels are real connections; count them.

@@ -369,7 +369,7 @@ bool GraphModel::wouldCreateInvalidCycle (NodeId from, NodeId to, PortId toPort)
 
     // The finder omits breakers, so any new component is illegal.
     const SccFinder finder (descriptors, edges, from, to);
-    return finder.sccContaining (to).size() > 1;
+    return finder.extraEdgeInCycle();
 }
 
 EdgeId GraphModel::connect (NodeId from, PortId fromPort, NodeId to, PortId toPort)
@@ -545,7 +545,10 @@ void GraphModel::rejectIllegalCyclesAfterBatchRestore()
             std::optional<EdgeId> last;
 
             for (const auto& [edgeId, edge] : edges)
-                if (members.count (edge.fromNode) != 0 && members.count (edge.toNode) != 0 && ! isControlEdgeSource (edge)
+                if (members.count (finder.vertexFor (edge.fromNode, PortDirection::Out)) != 0
+                    && members.count (finder.vertexFor (edge.toNode, PortDirection::In)) != 0
+                    && ! isControlEdgeSource (edge)
+                    && ! edgeCutByCycleBreaker (descriptors, edge.fromNode, edge.toNode, edge.toPort)
                     && (! last.has_value() || edgeId > *last))
                     last = edgeId;
 

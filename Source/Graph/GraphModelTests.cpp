@@ -342,6 +342,9 @@ public:
         beginTest ("a live cycle through a Group's boundary redirect is still rejected by the ordinary metadata-level Tarjan check");
         runGroupBoundaryCycleRejectedTest();
 
+        beginTest ("Group cycle checks follow inner paths and tunnels across the boundary");
+        runGroupInnerPathCycleTest();
+
         beginTest ("A MIDI mapping on a Group mirror knob modulates the member param");
         runMidiMappingOnGroupMirrorTest();
 
@@ -1007,6 +1010,74 @@ private:
                "wiring the group's output back into the same external node's input should be rejected as a "
                "cycle, exactly like two ordinary nodes would be - the Group-boundary redirect must not create "
                "a live cycle Tarjan's metadata-level check can't see");
+    }
+
+    void runGroupInnerPathCycleTest()
+    {
+        const auto addGroup = [] (GraphModel& model, NodeId group)
+        {
+            NodeDescriptor g;
+            g.id = group;
+            g.kind = NodeKind::Group;
+            g.ports.push_back ({ 1, "In",  PortKind::Audio, PortDirection::In,  2 });
+            g.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::Out, 2 });
+            model.addNode (g);
+
+            NodeDescriptor in;
+            in.id = group + 1;
+            in.kind = NodeKind::GroupInput;
+            in.parentGroupId = group;
+            in.ports.push_back ({ 1, "In", PortKind::Audio, PortDirection::Out, 2 });
+            model.addNode (in);
+
+            NodeDescriptor out;
+            out.id = group + 2;
+            out.kind = NodeKind::GroupOutput;
+            out.parentGroupId = group;
+            out.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::In, 2 });
+            model.addNode (out);
+        };
+
+        {
+            // No inner path, so the outer loop is not live.
+            GraphModel model;
+            addGroup (model, 1);
+            model.addNode (makeGainNode (10));
+            model.addNode (makeGainNode (11));
+
+            expect (model.connect (10, 2, 1, 1) != invalidEdgeId);
+            expect (model.connect (1, 1, 10, 1) != invalidEdgeId, "no inner path: the outer loop is open");
+            expect (model.connect (2, 1, 11, 1) != invalidEdgeId);
+            expect (model.connect (11, 2, 3, 1) == invalidEdgeId, "the inner cable closing the loop is refused");
+        }
+
+        {
+            // A Tunnel In inside, its Out outside.
+            GraphModel model;
+            addGroup (model, 1);
+
+            auto tunnelIn = NodeDescriptor {};
+            tunnelIn.id = 10;
+            tunnelIn.kind = NodeKind::TunnelIn;
+            tunnelIn.parentGroupId = 1;
+            tunnelIn.tunnelChannel = "G";
+            tunnelIn.ports.push_back (tunnelPortDescriptor (NodeKind::TunnelIn, PortKind::Audio));
+            model.addNode (tunnelIn);
+
+            auto tunnelOut = NodeDescriptor {};
+            tunnelOut.id = 11;
+            tunnelOut.kind = NodeKind::TunnelOut;
+            tunnelOut.tunnelChannel = "G";
+            tunnelOut.ports.push_back (tunnelPortDescriptor (NodeKind::TunnelOut, PortKind::Audio));
+            model.addNode (tunnelOut);
+
+            model.addNode (makeGainNode (12));
+
+            expect (model.connect (2, 1, 10, 1) != invalidEdgeId);
+            expect (model.connect (11, 1, 12, 1) != invalidEdgeId);
+            expect (model.connect (12, 2, 1, 1) == invalidEdgeId,
+                    "Gain -> Group -> Tunnel -> Gain is a live loop and must be refused");
+        }
     }
 
     void runGroupMidiPortsStaySeparateTest()
