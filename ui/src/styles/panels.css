@@ -762,7 +762,7 @@ body.palette-dock--resizing {
 
 .settings-dialog__tab-content {
   margin-top: var(--loom-space-lg);
-  /* 16rem covers title, tabs, footer and margin. */
+  /* 16rem covers title, tabs, footer and both margins. */
   max-height: calc(100vh - 16rem);
   overflow-y: auto;
   padding-right: var(--loom-space-2xs);
