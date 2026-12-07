@@ -160,8 +160,9 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
     std::unordered_map<int, PortId> oldIndexToNewPortId;
 
     // Non-input ports and params pass through.
+    // Control In ports are appended below.
     for (const auto& p : desc.ports)
-        if (! (p.kind == PortKind::Audio && p.direction == PortDirection::In))
+        if (p.direction != PortDirection::In)
             newPorts.push_back (p);
 
     for (const auto& p : desc.params)
@@ -220,9 +221,14 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         ++newIndex;
     }
 
-    // Level mod ports keep their ids. Nothing to do.
+    // Level mod ports keep their ids. The removed Level's goes.
+    std::optional<PortId> removedLevelModPort;
+    for (const auto& p : desc.params)
+        if (p.id == (uint32_t) (removedIndex + 1))
+            removedLevelModPort = p.mappedControlPort;
+
     for (const auto& p : desc.ports)
-        if (p.kind == PortKind::Control && p.direction == PortDirection::In)
+        if (p.kind == PortKind::Control && p.direction == PortDirection::In && p.id != removedLevelModPort)
             newPorts.push_back (p);
 
     desc.ports = std::move (newPorts);

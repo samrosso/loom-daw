@@ -1108,9 +1108,10 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
         return false;
 
     // Note edges first, while still resolvable, §3.1.
+    // Incoming too: the knob's mod port may go.
     std::vector<EdgeId> affected;
     for (const auto& [edgeId, edge] : graphModel.getAllEdges())
-        if (edge.fromNode == nodeId)
+        if (edge.fromNode == nodeId || edge.toNode == nodeId)
             affected.push_back (edgeId);
 
     // Validate first: don't unexpose for a rejected removal.

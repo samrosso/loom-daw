@@ -457,6 +457,7 @@ private:
         expect (modPort.has_value(), "enabling modulation on Level 2 should succeed");
         const auto edgeMod = controller.connectEdge (macro, 1, mixer, modPort->id);
         expect (edgeMod != invalidEdgeId, "wiring the Macro's Control Out into Level 2's mod port should succeed");
+        expect (controller.setControlTarget (mixer, 3, true).has_value(), "a survivor's mod port must not be duplicated");
 
         expect (controller.removeMixerInput (mixer, 3), "removing input 2 (port id 3) should succeed");
 
@@ -504,6 +505,13 @@ private:
         // The removed input's mod edge is dropped.
         expect (! controller.getGraphModel().containsEdge (edgeMod),
                "the removed input's own Control mod edge must be dropped");
+        expect (std::none_of (desc->ports.begin(), desc->ports.end(),
+                              [&] (const PortDescriptor& p) { return p.id == modPort->id; }),
+                "the removed Level's mod port must go with it");
+        std::set<PortId> uniquePortIds;
+        for (const auto& p : desc->ports)
+            uniquePortIds.insert (p.id);
+        expectEquals (uniquePortIds.size(), desc->ports.size(), "no port may be listed twice");
 
         GraphModel fromTree;
         ProjectState state;

@@ -11,6 +11,7 @@
 #include "../Nodes/NoiseModulatorProcessor.h"
 
 #include <algorithm>
+#include <array>
 #include <unordered_set>
 
 namespace loom
@@ -526,6 +527,8 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
     if (it == descriptors.end())
         return;
 
+    const auto renderBatch = batchLiveGraphChanges();
+
     // Unwire edges the new ports orphan, before the swap.
     // Channel ranges come from the old port list.
     auto portExists = [&ports] (PortId portId, PortDirection direction)
@@ -536,7 +539,39 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
         return false;
     };
 
+    // Audio channel ranges per end; -1 for other kinds.
+    const auto channelWiring = [this] (const Edge& edge)
+    {
+        std::array<int, 4> wiring { -1, -1, -1, -1 };
+        const auto from = resolveLiveEndpoint (edge.fromNode, edge.fromPort, PortDirection::Out);
+        const auto to = resolveLiveEndpoint (edge.toNode, edge.toPort, PortDirection::In);
+
+        if (from.has_value())
+        {
+            if (const auto range = audioChannelRangeForPort (*from->descriptor, from->portId, from->direction))
+            {
+                wiring[0] = range->offset;
+                wiring[1] = range->count;
+            }
+        }
+
+        if (to.has_value())
+        {
+            if (const auto range = audioChannelRangeForPort (*to->descriptor, to->portId, to->direction))
+            {
+                wiring[2] = range->offset;
+                wiring[3] = range->count;
+            }
+        }
+
+        return wiring;
+    };
+
     std::vector<EdgeId> orphaned;
+    std::vector<std::pair<EdgeId, std::array<int, 4>>> survivors;
+    std::vector<NodeId> fedNodes;
+    bool orphanedControlEdge = false;
+
     for (const auto& [edgeId, edge] : edges)
     {
         if (edge.fromNode != id && edge.toNode != id)
@@ -546,11 +581,19 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
             (edge.fromNode != id || portExists (edge.fromPort, PortDirection::Out))
             && (edge.toNode != id || portExists (edge.toPort, PortDirection::In));
 
-        if (! stillValid)
+        if (stillValid)
         {
-            unwireLiveConnection (edge);
-            orphaned.push_back (edgeId);
+            survivors.emplace_back (edgeId, channelWiring (edge));
+            continue;
         }
+
+        const auto* fromDesc = getNodeDescriptor (edge.fromNode);
+        const auto* outPort = fromDesc != nullptr ? findPort (*fromDesc, edge.fromPort, PortDirection::Out) : nullptr;
+        orphanedControlEdge = orphanedControlEdge || (outPort != nullptr && outPort->kind == PortKind::Control);
+
+        unwireLiveConnection (edge);
+        orphaned.push_back (edgeId);
+        fedNodes.push_back (edge.toNode);
     }
 
     it->second.ports = std::move (ports);
@@ -559,6 +602,24 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
     // Don't leave dangling metadata, as removeNode() does.
     for (const auto edgeId : orphaned)
         edges.erase (edgeId);
+
+    // Bus changes shift channel offsets of surviving ports.
+    for (const auto& [edgeId, oldWiring] : survivors)
+    {
+        const auto& edge = edges.at (edgeId);
+        if (channelWiring (edge) == oldWiring)
+            continue;
+
+        unwireLiveConnection (edge);
+        wireLiveConnection (edge);
+    }
+
+    // unwire ignored one edge each; siblings may also be gone.
+    for (const auto fed : fedNodes)
+        refreshKeyInputWired (fed);
+
+    if (orphanedControlEdge)
+        republishModulationRoutes();
 }
 
 void GraphModel::setNodePosition (NodeId id, juce::Point<float> position)

@@ -332,8 +332,44 @@ bool ProjectController::setPluginBusEnabled (NodeId id, int busIndex, bool enabl
     if (processor->producesMidi())
         rebuilt.ports.push_back ({ nextPortId++, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
 
-    graphModel.setNodePorts (id, rebuilt.ports, rebuilt.pluginInputBuses);
-    projectState.setNodePorts (id, rebuilt.ports, rebuilt.pluginInputBuses);
+    // Unchanged ports keep their ids, so their cables survive.
+    // Fresh numbering shifted Audio Out onto a new input.
+    PortId nextFreeId = 1;
+    for (const auto& p : desc->ports)
+        nextFreeId = juce::jmax (nextFreeId, (PortId) (p.id + 1));
+
+    std::vector<PortDescriptor> ports;
+    std::unordered_set<PortId> claimed;
+    for (auto port : rebuilt.ports)
+    {
+        const auto old = std::find_if (desc->ports.begin(), desc->ports.end(), [&] (const PortDescriptor& p)
+        {
+            return p.kind == port.kind && p.direction == port.direction && p.name == port.name
+                   && claimed.count (p.id) == 0;
+        });
+
+        port.id = old != desc->ports.end() ? old->id : nextFreeId++;
+        claimed.insert (port.id);
+        ports.push_back (port);
+    }
+
+    // Mapped param mod ports don't come from the buses.
+    for (const auto& p : desc->ports)
+        if (p.kind == PortKind::Control)
+            ports.push_back (p);
+
+    std::vector<EdgeId> touching;
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
+        if (edge.fromNode == id || edge.toNode == id)
+            touching.push_back (edgeId);
+
+    graphModel.setNodePorts (id, ports, rebuilt.pluginInputBuses);
+    projectState.setNodePorts (id, ports, rebuilt.pluginInputBuses);
+
+    for (const auto edgeId : touching)
+        if (! graphModel.containsEdge (edgeId))
+            projectState.disconnectNoTransaction (edgeId);
+
     return true;
 }
 
