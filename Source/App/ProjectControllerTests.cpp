@@ -817,6 +817,13 @@ private:
                "a single undo() must restore the ORIGINAL direct edges exactly (same ids), not leave dangling boundary edges behind");
         expectEquals (controller.getGraphModel().getAllEdges().size(), (size_t) 3,
                      "only the original 2 direct edges plus the default Mixer->Output edge should remain after undoing the whole gesture");
+
+        const auto regrouped = controller.createGroup ({ member }, "Group");
+        expect (controller.ungroupNode (regrouped), "ungrouping should succeed");
+        expect (findEdge (src, 2, member, 1) && findEdge (member, 2, dst, 1),
+               "ungroup should rejoin the boundary cables into direct edges");
+        expectEquals (controller.getGraphModel().getAllEdges().size(), (size_t) 3,
+                     "ungroup should leave no extra edges behind");
     }
 
     void runUngroupNestedTest()
@@ -846,6 +853,22 @@ private:
                "outside their own group");
         expectEquals (controller.getGraphModel().getNodeDescriptor (c)->parentGroupId, outerGroup,
                      "node c must be promoted to the OUTER group, not all the way to root");
+
+        NodeId outerInput = invalidNodeId;
+        for (const auto& [id, desc] : controller.getGraphModel().getAllNodes())
+            if (desc.parentGroupId == outerGroup && desc.kind == NodeKind::GroupInput)
+                outerInput = id;
+
+        const auto regrouped = controller.createGroup ({ c, outerInput }, "Again");
+        expect (regrouped != invalidNodeId, "grouping inside a Group should succeed");
+        expectEquals (controller.getGraphModel().getNodeDescriptor (regrouped)->parentGroupId, outerGroup,
+                     "a Group made inside a Group must stay inside it");
+        expectEquals (controller.getGraphModel().getNodeDescriptor (outerInput)->parentGroupId, outerGroup,
+                     "a selected Group Input must stay with its own Group");
+
+        const auto stray = controller.addNode (NodeKind::Gain, {});
+        expect (controller.createGroup ({ c, stray }, "Mixed") == invalidNodeId,
+               "members from different Groups must be refused");
     }
 
     void runRemoveNodeOnGroupTest()
