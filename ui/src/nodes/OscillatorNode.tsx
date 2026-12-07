@@ -5,13 +5,13 @@
  */
 import { memo } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { ParamToggle } from "@/nodes/ParamChips";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import {
   CollapsibleParamGroup,
   NodeTitle,
   ParamGroup,
-  ParamGroupToggle,
   ParamKnob,
   ParamSide,
   PortRow,
@@ -181,7 +181,7 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <ParamGroup
           title="Envelope"
           off={isAlwaysOn}
-          extra={alwaysOnParam && <ParamGroupToggle nodeId={nodeId} param={alwaysOnParam} label="Always On" />}
+          extra={alwaysOnParam && <ParamToggle nodeId={nodeId} param={alwaysOnParam} label="Always On" />}
         >
           {knob(ATTACK_PARAM_ID, isAlwaysOn)}
           {knob(DECAY_PARAM_ID, isAlwaysOn)}

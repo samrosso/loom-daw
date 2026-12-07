@@ -1,6 +1,6 @@
 /**
  * One choice among a few, as a row of chips.
- * ParamChips in nodes/ binds it to a param.
+ * Also one on/off chip. nodes/ParamChips binds both to params.
  */
 import { chipButtonClass } from "@/lib/buttonStyles";
 
@@ -55,6 +55,35 @@ export function ChipRadios<T extends string | number>({
       {o.label}
     </button>
   ));
+}
+
+// A disabled chip never shows as on.
+export function ToggleChip({
+  on,
+  label,
+  title,
+  disabled,
+  onClick,
+}: {
+  on: boolean;
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const shown = on && !disabled;
+  return (
+    <button
+      type="button"
+      aria-pressed={shown}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={chipButtonClass(shown ? "selected" : "neutral")}
+    >
+      {label}
+    </button>
+  );
 }
 
 export function ChoiceChips<T extends string | number>({

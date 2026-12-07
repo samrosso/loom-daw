@@ -6,12 +6,9 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
-import { ParamChips } from "@/nodes/ParamChips";
+import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
 import { pitchName } from "@/nodes/pianoRollShared";
-import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder, textStyleOf, tokenColor } from "@/live/overlay/slotStyle";
@@ -127,7 +124,6 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const knobs = [byId(GATE_PARAM_ID), byId(SWING_PARAM_ID)].filter((p): p is ParamDescriptor => p !== undefined);
 
   const octaveCount = Math.round(octaves?.value ?? MIN_OCTAVES);
-  const latched = (latch?.value ?? 0) >= 0.5;
 
   return (
     <div className={`arpeggiator-node node-box ${selected ? "node-box--selected" : ""}`}>
@@ -152,17 +148,12 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div className="arpeggiator-node__row">
           {feel && <ParamChips nodeId={nodeId} param={feel} options={FEEL_LABELS} />}
           {latch && (
-            <MidiLearnMenu nodeId={nodeId} paramId={latch.id} className="arpeggiator-node__latch">
-              <button
-                type="button"
-                title="Keep playing after the keys are released. A new press starts a new set."
-                aria-pressed={latched}
-                onClick={() => commitParam(nodeId, latch.id, latched ? 0 : 1)}
-                className={chipButtonClass(latched ? "selected" : "neutral")}
-              >
-                Latch
-              </button>
-            </MidiLearnMenu>
+            <ParamToggle
+              nodeId={nodeId}
+              param={latch}
+              label="Latch"
+              title="Keep playing after the keys are released. A new press starts a new set."
+            />
           )}
         </div>
 

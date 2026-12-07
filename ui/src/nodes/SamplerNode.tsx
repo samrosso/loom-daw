@@ -10,9 +10,7 @@
  */
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { chipButtonClass } from "@/lib/buttonStyles";
 import { useGraphStore, type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
@@ -20,8 +18,7 @@ import { fitPath, vizHLine, vizMarker, vizShade, vizShape, vizWaveform, vizZeroL
 import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/nodes/pianoRollShared";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
-import { ParamChips } from "@/nodes/ParamChips";
+import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import type { ParamDescriptor, PortDescriptor, SampleWaveformWindow } from "@/types";
 import { formatMs, formatPercent, formatSeconds } from "@/lib/format";
@@ -466,24 +463,6 @@ function SamplerWaveform({
       reversed={reversed}
       loopFadeMs={loopFadeMs}
     />
-  );
-}
-
-// A 0/1 param as a chip.
-export function ParamToggle({ nodeId, param, label, title }: { nodeId: number; param: ParamDescriptor; label: string; title: string }) {
-  const on = param.value >= 0.5;
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="sampler-node__learn-wrap">
-      <button
-        type="button"
-        title={title}
-        aria-pressed={on}
-        onClick={() => commitParam(nodeId, param.id, on ? 0 : 1)}
-        className={chipButtonClass(on ? "selected" : "neutral")}
-      >
-        {label}
-      </button>
-    </MidiLearnMenu>
   );
 }
 

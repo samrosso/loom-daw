@@ -8,7 +8,8 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
-import { NodeTitle, ParamKnob, ParamToggleDuo, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamToggles } from "@/nodes/ParamChips";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
@@ -160,10 +161,10 @@ function StereoUtilityNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="stereo-utility-node__params node-box__params">
         {knob(byId(WIDTH_PARAM_ID))}
         {invertL && invertR && (
-          <ParamToggleDuo
+          <ParamToggles
             nodeId={nodeId}
             name="Invert"
-            params={[
+            toggles={[
               { param: invertL, label: "L" },
               { param: invertR, label: "R" },
             ]}

@@ -134,7 +134,7 @@
 }
 
 /* The only way to title a set of controls.
-   CollapsibleParamGroup and ParamGroupToggle put chips in titles. */
+   CollapsibleParamGroup and ParamToggle put chips in titles. */
 .param-group {
   display: flex;
   min-width: 0;
@@ -163,13 +163,8 @@
   background-color: oklch(var(--loom-surface-raised));
 }
 
-.param-group__toggle-wrap {
-  display: flex;
-}
-
-.chip-button.param-group__toggle {
+.param-group__header .chip-button {
   height: 15px;
-  font-size: var(--loom-font-size-xs);
 }
 
 .param-group--off > .param-grid {
@@ -465,41 +460,33 @@ input.device-node__param-value {
   position: static;
 }
 
-.param-duo {
-  display: inline-flex;
-}
-
-.param-duo__wrap {
+/* === ParamChips.tsx === */
+.param-toggle {
   display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
 }
 
-.param-duo__chip {
-  min-width: 18px;
-  height: 16px;
-  border: 1px solid oklch(var(--loom-border));
-  background: transparent;
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text-subtle));
-  cursor: pointer;
-}
-
-.param-duo__wrap + .param-duo__wrap .param-duo__chip {
-  border-left-width: 0;
-}
-
-.param-duo__chip:hover {
-  color: oklch(var(--loom-text-soft));
-}
-
-.param-duo__chip--on {
-  border-color: oklch(var(--loom-color-accent-500));
-  background-color: oklch(var(--loom-color-accent-500) / .1);
-  color: oklch(var(--loom-color-accent-400));
-}
-
-.param-duo__wrap + .param-duo__wrap .param-duo__chip--on {
-  border-left-width: 1px;
+/* Each chip sits in its own learn wrapper. */
+.chip-segment--toggles > .param-toggle + .param-toggle {
   margin-left: -1px;
+}
+
+.chip-segment--toggles .chip-button {
+  border-radius: 0;
+}
+
+.chip-segment--toggles > .param-toggle:first-child .chip-button {
+  border-radius: var(--loom-radius) 0 0 var(--loom-radius);
+}
+
+.chip-segment--toggles > .param-toggle:last-child .chip-button {
+  border-radius: 0 var(--loom-radius) var(--loom-radius) 0;
+}
+
+.chip-segment--toggles .chip-button--selected {
+  position: relative;
+  z-index: 1;
 }
 
 /* Chips start level with the dial's top. */
@@ -2492,11 +2479,6 @@ input.device-node__depth-readout {
   gap: var(--loom-space-sm);
 }
 
-.arpeggiator-node__latch {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
 
 /* === MidiClockNode.tsx === */
 
@@ -4189,12 +4171,6 @@ button.sequencer-editor__label--target:hover {
 /* Groups swap by mode instead of greying out. */
 
 /* Context menu target around a chip or row. */
-.sampler-node__learn-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
-
 /* === AudioLoopNode.tsx === */
 
 .audio-loop-node {

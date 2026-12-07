@@ -21,7 +21,7 @@ import {
 } from "@/store";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { Switch } from "@/lib/Switch";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ToggleChip } from "@/lib/ChoiceChips";
 import { Select, type SelectOption } from "@/lib/Select";
 import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
@@ -199,52 +199,6 @@ export function pairGroups(groups: React.ReactNode[]): React.ReactNode[] {
   return out;
 }
 
-// The only control a group title carries.
-export function ParamGroupChip({
-  on,
-  label,
-  title,
-  disabled,
-  onClick,
-}: {
-  on: boolean;
-  label: string;
-  title?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      title={title}
-      disabled={disabled}
-      onClick={onClick}
-      className={chipButtonClass(on ? "selected" : "neutral", "param-group__toggle")}
-    >
-      {label}
-    </button>
-  );
-}
-
-// One-step param as a group title chip.
-export function ParamGroupToggle({ nodeId, param, label }: { nodeId: number; param: ParamDescriptor; label: string }) {
-  const on = param.value >= 0.5;
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="param-group__toggle-wrap">
-      <ParamGroupChip
-        on={on}
-        label={label}
-        onClick={() => {
-          const v = on ? 0 : 1;
-          useGraphStore.getState().setParamValueLive(nodeId, param.id, v);
-          void useGraphStore.getState().setParamValue(nodeId, param.id, v);
-        }}
-      />
-    </MidiLearnMenu>
-  );
-}
-
 // On-demand group behind its title chip.
 // Open state is session-only, not persisted.
 const openParamGroups = new Map<string, boolean>();
@@ -271,7 +225,7 @@ export function CollapsibleParamGroup({
       title={title}
       cols={cols}
       extra={
-        <ParamGroupChip
+        <ToggleChip
           on={open}
           label={open ? "Hide" : "Show"}
           title={open ? `Hide ${title}` : `Show ${title}`}
@@ -281,44 +235,6 @@ export function CollapsibleParamGroup({
     >
       {open ? children : undefined}
     </ParamGroup>
-  );
-}
-
-// Two toggle params as a chip pair.
-export function ParamToggleDuo({
-  nodeId,
-  name,
-  params,
-}: {
-  nodeId: number;
-  name: string;
-  params: readonly { param: ParamDescriptor; label: string }[];
-}) {
-  return (
-    <ParamCell name={name}>
-      <span className="param-duo">
-        {params.map(({ param, label }) => {
-          const on = param.value >= 0.5;
-          return (
-            <MidiLearnMenu key={param.id} nodeId={nodeId} paramId={param.id} className="param-duo__wrap">
-              <button
-                type="button"
-                aria-pressed={on}
-                title={param.name}
-                onClick={() => {
-                  const v = on ? 0 : 1;
-                  useGraphStore.getState().setParamValueLive(nodeId, param.id, v);
-                  void useGraphStore.getState().setParamValue(nodeId, param.id, v);
-                }}
-                className={`nodrag param-duo__chip${on ? " param-duo__chip--on" : ""}`}
-              >
-                {label}
-              </button>
-            </MidiLearnMenu>
-          );
-        })}
-      </span>
-    </ParamCell>
   );
 }
 

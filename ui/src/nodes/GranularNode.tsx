@@ -9,8 +9,7 @@ import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } 
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamGroup, ParamKnob, ParamSide, PortRow } from "@/nodes/DeviceNode";
-import { ParamToggle } from "@/nodes/SamplerNode";
-import { ParamChips } from "@/nodes/ParamChips";
+import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizMarker, vizWaveform, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";

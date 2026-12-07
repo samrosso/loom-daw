@@ -12,14 +12,12 @@ import {
   CollapsibleParamGroup,
   NodeTitle,
   ParamGroup,
-  ParamGroupChip,
-  ParamGroupToggle,
   ParamKnob,
   ParamSide,
   PortRow,
   SyncLengthRow,
 } from "@/nodes/DeviceNode";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -196,15 +194,14 @@ function FreezeChip({
     void graph.setParamValue(nodeId, freeze.id, v);
   };
   return (
-    <MidiLearnMenu nodeId={nodeId} paramId={freeze.id} className="param-group__toggle-wrap">
-      <ParamGroupChip
-        on={on && looping}
-        label="Freeze"
-        title={looping ? "Keep the loop as it plays now" : "Set a Length to freeze the loop"}
-        disabled={!looping}
-        onClick={toggle}
-      />
-    </MidiLearnMenu>
+    <ParamToggle
+      nodeId={nodeId}
+      param={freeze}
+      label="Freeze"
+      title={looping ? "Keep the loop as it plays now" : "Set a Length to freeze the loop"}
+      disabled={!looping}
+      onToggle={toggle}
+    />
   );
 }
 
@@ -284,7 +281,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <div className="noise-node__params node-box__params">
         {/* Clock: Rate slot, Jitter and Retrig. */}
-        <ParamGroup title="Clock" extra={syncParam && <ParamGroupToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+        <ParamGroup title="Clock" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
           {synced
             ? rateParam && <SyncLengthRow nodeId={nodeId} param={rateParam} canExposeToGroup={canExposeToGroup} />
             : knob(rateParam)}

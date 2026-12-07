@@ -7,7 +7,8 @@
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, ParamCell, ParamGroup, ParamGroupToggle, ParamKnob, PortRow, GroupExposeButton, pairGroups } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, ParamGroup, ParamKnob, PortRow, GroupExposeButton, pairGroups } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, screenPx, vizCornerLabel, vizLabel, vizZeroLine } from "@/lib/viz/vizDraw";
@@ -254,7 +255,7 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               key="filter"
               title="Filter"
               off={!filterOn}
-              extra={filterOnParam && <ParamGroupToggle nodeId={nodeId} param={filterOnParam} label={filterOn ? "On" : "Off"} />}
+              extra={filterOnParam && <ParamToggle nodeId={nodeId} param={filterOnParam} label={filterOn ? "On" : "Off"} />}
             >
               {filterFreqParam && <ParamKnob {...paramKnobProps(filterFreqParam)} disabled={!filterOn} />}
               {filterWidthParam && <ParamKnob {...paramKnobProps(filterWidthParam)} disabled={!filterOn} />}

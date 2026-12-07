@@ -13,12 +13,11 @@ import {
   NodeTitle,
   ParamCell,
   ParamGroup,
-  ParamGroupToggle,
   ParamKnob,
   PortRow,
   pairGroups,
 } from "@/nodes/DeviceNode";
-import { ParamChips } from "@/nodes/ParamChips";
+import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, linePaths, vizCornerLabel, vizHLine, vizShape } from "@/lib/viz/vizDraw";
@@ -302,7 +301,7 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <ParamGroup
             key="space"
             title="Space"
-            extra={syncParam && <ParamGroupToggle nodeId={nodeId} param={syncParam} label="Sync" />}
+            extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}
           >
             {knob(ROOM_SIZE_ID)}
             {knob(DECAY_ID)}
@@ -331,7 +330,7 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <ParamGroup
             key="output"
             title="Output"
-            extra={freezeParam && <ParamGroupToggle nodeId={nodeId} param={freezeParam} label="Freeze" />}
+            extra={freezeParam && <ParamToggle nodeId={nodeId} param={freezeParam} label="Freeze" />}
           >
             {knob(WIDTH_ID)}
             {knob(MIX_ID)}
