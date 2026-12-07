@@ -10,6 +10,13 @@ import type {
 import { applySelection, applyGraphDelta, nodePatchState } from "./flow";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
+// Canvas frames the new graph and drops camera memory.
+export const PROJECT_LOADED_EVENT = "loom:project-loaded";
+
+export function announceProjectLoaded(): void {
+  window.dispatchEvent(new Event(PROJECT_LOADED_EVENT));
+}
+
 export interface FilesSlice {
   // File folders from Settings.
   fileFolders: string[];
@@ -142,6 +149,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
   newProject: async () => {
     await bridge.newProject();
     await get().refresh();
+    announceProjectLoaded();
     void get().fetchMidiMappings();
   },
 
@@ -152,6 +160,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
       return;
     }
     await get().refresh();
+    announceProjectLoaded();
     void bridge.frontendReady();
     void get().fetchMidiMappings();
   },

@@ -4,6 +4,7 @@ import * as bridge from "@/bridge";
 import { liveStore, publish, type LiveRecordingTake } from "@/live/liveStore";
 import { confirmDialog } from "@/ConfirmDialog";
 import { nodePatchState } from "./flow";
+import { announceProjectLoaded } from "./filesSlice";
 import { TAKE_ARM_KINDS, TAKE_ARM_PARAM_ID } from "./paramsSlice";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
@@ -601,7 +602,10 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         set({ lastError: `Could not open ${fileName} — the current project is unchanged.` });
         return;
       }
-      void get().refresh().finally(() => void bridge.frontendReady());
+      void get()
+        .refresh()
+        .then(announceProjectLoaded)
+        .finally(() => void bridge.frontendReady());
       void get().fetchMidiMappings();
     });
 

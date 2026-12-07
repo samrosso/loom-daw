@@ -25,6 +25,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useGraphStore, useNodesIgnoringPosition, CANVAS_GRID_SIZE, type LoomEdge, type LoomNode } from "@/store";
+import { PROJECT_LOADED_EVENT } from "@/store/filesSlice";
 import { freezeLocksEdge, isFrozen } from "@/lib/freezeLock";
 import { DeviceNode } from "@/nodes/DeviceNode";
 import { PluginDeviceNode } from "@/nodes/PluginDeviceNode";
@@ -652,6 +653,16 @@ export function Canvas() {
     const onFit = (e: Event) => void fitView({ ...FIT_VIEW_OPTIONS, ...(e as CustomEvent<object>).detail });
     window.addEventListener("loom:fit-view", onFit);
     return () => window.removeEventListener("loom:fit-view", onFit);
+  }, [fitView]);
+
+  // Queued fitView waits for the new nodes' measurement.
+  useEffect(() => {
+    const onLoaded = () => {
+      scopeViewportsRef.current.clear();
+      void fitView(FIT_VIEW_OPTIONS);
+    };
+    window.addEventListener(PROJECT_LOADED_EVENT, onLoaded);
+    return () => window.removeEventListener(PROJECT_LOADED_EVENT, onLoaded);
   }, [fitView]);
 
   // Mirrors the backend's same-kind rule.
