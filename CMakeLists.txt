@@ -61,13 +61,13 @@ add_subdirectory (TestFixtures/LoomClapSynthTestPlugin)
 # --- Application target ---
 # NEEDS_WEBVIEW2 links the static loader from the NuGet folder.
 # Override its location with -DJUCE_WEBVIEW2_PACKAGE_LOCATION=<dir>.
-set (LOOM_COPYRIGHT "Copyright (C) 2026 Samuel Rosso")
+set (LOOM_COPYRIGHT "Copyright (C) 2026 Loom contributors")
 
 # Help > About link. AGPL: a fork must point at its source.
 set (LOOM_SOURCE_URL "https://github.com/samrosso/loom-daw" CACHE STRING "Source repository shown in Help > About")
 
 juce_add_gui_app (Loom
-    COMPANY_NAME      "Samuel Rosso"
+    COMPANY_NAME      "Loom contributors"
     COMPANY_COPYRIGHT "${LOOM_COPYRIGHT}"
     PRODUCT_NAME      "Loom"
     VERSION           ${PROJECT_VERSION}

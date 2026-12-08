@@ -76,7 +76,7 @@ after you agree.
 
 ## Licence
 
-Copyright (C) 2026 Samuel Rosso. Loom is free software under the
+Copyright (C) 2026 Loom contributors. Loom is free software under the
 [GNU Affero General Public License](LICENSE), version 3 or later. It
 comes with no warranty.
 
