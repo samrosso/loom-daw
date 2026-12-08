@@ -5,12 +5,12 @@
  * Newest sits left, which is Position 0.
  * Grain dots paint from granular-state-update.
  */
-import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { memo, useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
@@ -236,9 +236,6 @@ function SampleWaveform(props: { nodeId: number; samplePath: string; position: n
 
 type TabId = "texture" | "env" | "out";
 
-// Session-only, like Drum Synth's tabs.
-const openTabs = new Map<number, TabId>();
-
 function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
@@ -258,11 +255,7 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const sprayMs = sprayParam?.value ?? 0;
   const grainSizeMs = grainSizeParam?.value ?? 0;
 
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "texture");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("granular", nodeId, "texture");
   const marks = useTabMarks(nodeId, data.params, [
     [PITCH_PARAM_ID, PITCH_SPREAD_PARAM_ID, PAN_SPREAD_PARAM_ID, REVERSE_PARAM_ID],
     [ATTACK_PARAM_ID, DECAY_PARAM_ID, SUSTAIN_PARAM_ID, RELEASE_PARAM_ID],

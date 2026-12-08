@@ -5,11 +5,11 @@
  * Meters, dot and readout paint on the overlay.
  * Param ids are hand-synced with saturationShared.ts.
  */
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { ParamChips } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
@@ -162,19 +162,12 @@ const TABS: readonly { id: TabId; label: string; title: string; params: readonly
 ];
 const TAB_PARAMS = TABS.map((t) => t.params);
 
-// Session-only, like CollapsibleParamGroup.
-const openTabs = new Map<number, TabId>();
-
 function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
   const inputs = data.ports.filter((p) => p.direction === "in");
   const outputs = data.ports.filter((p) => p.direction === "out");
   const openNodeEditor = useGraphStore((s) => s.openNodeEditor);
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "out");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("saturation", nodeId, "out");
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const isCustom = (paramId: number) => Math.round(byId(paramId)?.value ?? 0) === MODE_CUSTOM;

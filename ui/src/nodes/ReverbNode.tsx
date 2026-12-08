@@ -5,13 +5,13 @@
  * Time uses a square-root axis for early detail.
  * Tables mirror FdnReverb.cpp and EarlyReflections.h, hand-synced.
  */
-import { memo, useRef, useState } from "react";
+import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { GroupExposeButton, NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
@@ -81,9 +81,6 @@ const TABS: readonly { id: TabId; label: string; title: string; params: readonly
   { id: "motion", label: "Motion", title: "Modulation and shimmer", params: [MODULATION_ID, SHIMMER_ID, INTERVAL_ID] },
 ];
 const TAB_PARAMS = TABS.map((t) => t.params);
-
-// Session-only, like the other tabbed nodes.
-const openTabs = new Map<number, TabId>();
 
 export function resolveSyncedPreDelayMs(division: number, noteMod: number, bpm: number): number {
   const beats = (BEATS_PER_DIVISION[Math.round(division)] ?? 0.25) * (NOTE_MOD_MULTIPLIER[Math.round(noteMod)] ?? 1);
@@ -198,11 +195,7 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputs = portsByDirection(data.ports, "out");
   const tempo = useGraphStore((s) => s.tempo);
   const canExposeToGroup = data.parentGroupId !== 0;
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "space");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("reverb", nodeId, "space");
   const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);

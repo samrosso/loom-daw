@@ -8,7 +8,7 @@ import type { NodeProps } from "@xyflow/react";
 import * as bridge from "@/bridge";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { ParamChips } from "@/nodes/ParamChips";
 import { DRUM_TYPES, PARAM, drumTypeOf, soundParamId } from "@/nodes/drumSynthShared";
@@ -28,9 +28,6 @@ const TYPE_OPTIONS = DRUM_TYPES.map((t, i) => ({ value: i, label: t.name }));
 type TabId = "sound" | "play" | "out";
 const PLAY_PARAMS = [PARAM.root, PARAM.keyTrack, PARAM.tune, PARAM.bendRange, PARAM.listen, PARAM.voices];
 const OUT_PARAMS = [PARAM.level, PARAM.pan, PARAM.velocity];
-
-// Session-only, like Saturation's tabs.
-const openTabs = new Map<number, TabId>();
 
 interface Peaks {
   min: Float32Array;
@@ -148,11 +145,7 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
   const inputs = data.ports.filter((p) => p.direction === "in");
   const outputs = data.ports.filter((p) => p.direction === "out");
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "sound");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("drumSynth", nodeId, "sound");
 
   const type = drumTypeOf(data.params);
   const spec = DRUM_TYPES[type];

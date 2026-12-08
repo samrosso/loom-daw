@@ -4,12 +4,12 @@
  * Pitch drives only Saw, so greys out otherwise.
  * Param ids are hand-synced with VocoderProcessor.h.
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ParamChips } from "@/nodes/ParamChips";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -51,9 +51,6 @@ const TABS: readonly { id: TabId; label: string; title: string; params: readonly
 ];
 const TAB_PARAMS = TABS.map((t) => t.params);
 
-// Session-only, like the other tabbed nodes.
-const openTabs = new Map<number, TabId>();
-
 function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
   const trackRef = useRef<HTMLCanvasElement>(null);
   const bands = () => liveStore.get("vocoderBands", nodeId);
@@ -89,11 +86,7 @@ function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
 
 function VocoderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "bands");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("vocoder", nodeId, "bands");
   const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
   const inputs = data.ports.filter((p) => p.direction === "in");
   const outputs = data.ports.filter((p) => p.direction === "out");

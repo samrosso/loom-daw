@@ -2,10 +2,24 @@
  * Tab marks for the tabbed node shell, see nodes.css.
  * A dot marks a tab with edited or driven knobs.
  */
+import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useGraphStore, edgesTargeting, isParamAutomated, midiMappingsForParam } from "@/store";
 import type { TabMark } from "@/lib/TabStrip";
 import type { ParamDescriptor } from "@/types";
+
+const openTabs = new Map<string, string>();
+
+// The open tab survives remounts for the session, not reloads.
+export function useNodeTab<T extends string>(kind: string, nodeId: number, initial: T): [T, (next: T) => void] {
+  const key = `${kind}:${nodeId}`;
+  const [tab, setTab] = useState<T>(() => (openTabs.get(key) as T | undefined) ?? initial);
+  const chooseTab = (next: T) => {
+    openTabs.set(key, next);
+    setTab(next);
+  };
+  return [tab, chooseTab];
+}
 
 // One mark per group of param ids. Driven beats changed.
 // `resetOf` overrides a param's reset value.

@@ -5,13 +5,13 @@
  * The backend evaluates the hash; never mirror it.
  * Param and port ids are hand-synced with NoiseModulatorProcessor.h.
  */
-import { memo, useRef, useState } from "react";
+import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
 import { ParamSwitch } from "@/nodes/ParamChips";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
@@ -92,9 +92,6 @@ const TABS: readonly { id: TabId; label: string; title: string; params: readonly
   { id: "outB", label: "Out B", title: "Out B and Gate Out", params: [CORR_B_PARAM_ID, GATE_LENGTH_PARAM_ID, ROOT_PARAM_ID, RANGE_PARAM_ID] },
 ];
 const TAB_PARAMS = TABS.map((t) => t.params);
-
-// Session-only, like the other tabbed nodes.
-const openTabs = new Map<number, TabId>();
 
 function noiseLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   vizCornerLabel(ctx, box, "+1", "tl");
@@ -224,11 +221,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
   const canExposeToGroup = data.parentGroupId !== 0;
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "clock");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("noise", nodeId, "clock");
   const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
 
   // Drawn only while wired.

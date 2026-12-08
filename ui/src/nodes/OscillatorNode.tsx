@@ -3,13 +3,13 @@
  * The side shows the current waveform and output.
  * Param ids are hand-synced with OscillatorProcessor.h.
  */
-import { memo, useState } from "react";
+import { memo } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { ParamSwitch } from "@/nodes/ParamChips";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { curvePathD } from "@/nodes/curveLfoShared";
 import { DEFAULT_OSC_WAVEFORM } from "@/nodes/OscillatorWaveformEditor";
@@ -118,16 +118,9 @@ const TAB_PARAMS: readonly (readonly number[])[] = [
   [VOICE_MODE_PARAM_ID, POLYPHONY_PARAM_ID, VELOCITY_AMOUNT_PARAM_ID, GLIDE_PARAM_ID, GLIDE_MODE_PARAM_ID, BEND_RANGE_PARAM_ID],
 ];
 
-// Session-only, like Drum Synth's tabs.
-const openTabs = new Map<number, TabId>();
-
 function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "tone");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("oscillator", nodeId, "tone");
   const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");

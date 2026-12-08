@@ -13,7 +13,7 @@ import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { useTabMarks } from "@/nodes/NodeTabs";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
 import { TabStrip } from "@/lib/TabStrip";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizHLine, vizMarker, vizShade, vizShape, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
@@ -435,9 +435,6 @@ const MODE_CHOICES = [
 
 type TabId = "sample" | "env" | "loop" | "play" | "out";
 
-// Session-only, like Drum Synth's tabs.
-const openTabs = new Map<number, TabId>();
-
 function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
@@ -479,11 +476,7 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isLooping = !isOneShot && (loopParam?.value ?? 0) >= 0.5;
   const isLoopFading = isLooping && (loopFadeParam?.value ?? 0) >= 0.5;
 
-  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "sample");
-  const chooseTab = (next: TabId) => {
-    openTabs.set(nodeId, next);
-    setTab(next);
-  };
+  const [tab, chooseTab] = useNodeTab<TabId>("sampler", nodeId, "sample");
   const shownTab: TabId = isOneShot && tab === "loop" ? "sample" : tab;
   const marks = useTabMarks(nodeId, data.params, [
     [START_PARAM_ID, END_PARAM_ID, TUNE_PARAM_ID, REVERSE_PARAM_ID],
