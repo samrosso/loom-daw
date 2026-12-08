@@ -10,6 +10,7 @@ import type { FreezeResult } from "@/bridge";
 import { useGraphStore } from "@/store";
 import { LABELS } from "@/Palette";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { formatDuration } from "@/lib/format";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
 import { beatOfBar, buildTempoMap, tempoPointsInEffect } from "@/arrangement/arrangementMath";
 
@@ -22,12 +23,6 @@ const useFreezeDialog = create<{ nodeIds: number[] }>(() => ({ nodeIds: [] }));
 
 export function openFreezeDialog(nodeIds: number | number[]) {
   useFreezeDialog.setState({ nodeIds: Array.isArray(nodeIds) ? nodeIds : [nodeIds] });
-}
-
-function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}:${(whole % 60).toString().padStart(2, "0")}`;
 }
 
 export function FreezeDialogHost() {

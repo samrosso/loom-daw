@@ -9,10 +9,7 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn, tokenColor } from "@/live/overlay/slotStyle";
 import { meterColor, METER_CEILING_DB, METER_FLOOR_DB } from "@/nodes/meterShared";
 import type { MeterSession } from "@/nodes/meter/meterSession";
-
-function formatLufs(value: number): string {
-  return value <= -99 ? "−∞" : value.toFixed(1);
-}
+import { formatLufs } from "@/lib/format";
 
 export function MeterStatusStrip({ nodeId, session }: { nodeId: number; session: MeterSession }) {
   const leftRef = useRef<HTMLDivElement>(null);

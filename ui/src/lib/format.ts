@@ -13,6 +13,18 @@ export function formatElapsed(totalSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+// m:ss, rounded to the second. Song and render lengths.
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${(whole % 60).toString().padStart(2, "0")}`;
+}
+
+// LoudnessMeter's -100 silence sentinel reads "−∞". No unit.
+export function formatLufs(value: number): string {
+  return value <= -99 ? "−∞" : value.toFixed(1);
+}
+
 // Plain hyphen-minus, like the meter readouts.
 const MINUS = "-";
 

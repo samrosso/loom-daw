@@ -18,6 +18,7 @@ import {
   type MeterSource,
 } from "@/arrangement/arrangementMath";
 import { Checkbox } from "@/lib/Checkbox";
+import { formatDuration } from "@/lib/format";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
 
 type RangeMode = "song" | "loop" | "custom";
@@ -25,14 +26,6 @@ type Format = SongExportOptions["format"];
 type BitDepth = SongExportOptions["bitDepth"];
 
 const SAMPLE_RATES = [44100, 48000, 88200, 96000];
-
-function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
-  const whole = Math.round(seconds);
-  const m = Math.floor(whole / 60);
-  const s = whole % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
 
 // Fractional 1-based bar to beats via the meter map.
 function beatsOfBarNumber(a: MeterSource, barNumber: number): number {
