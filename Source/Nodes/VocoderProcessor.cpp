@@ -1,5 +1,7 @@
 #include "VocoderProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 
 namespace loom
@@ -7,14 +9,7 @@ namespace loom
 
 namespace
 {
-    // Reaches ~0.1% of the error after `seconds`.
-    float onePoleCoeff (double sampleRate, float seconds) noexcept
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return 1.0f;
-
-        return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
-    }
+    using dspcoeff::onePoleCoeff;
 
     // Scales each Q so cascaded pairs keep bandwidth.
     constexpr float cascadeQScale = 0.6426f;

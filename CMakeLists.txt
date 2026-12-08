@@ -242,6 +242,7 @@ target_sources (Loom PRIVATE
     Source/Persistence/ProjectStateTests.cpp
     Source/Nodes/ParameterizedNode.h
     Source/Nodes/NodeProcessorBase.h
+    Source/Nodes/DspCoefficients.h
     Source/Nodes/NodeKindTraits.h
     Source/Nodes/NodeKindRegistry.cpp
     Source/Nodes/ParamOptionLabels.h

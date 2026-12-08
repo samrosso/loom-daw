@@ -1,5 +1,7 @@
 #include "LevelTapProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 
 namespace loom
@@ -13,15 +15,7 @@ namespace
     // ~300ms, like real RMS meters.
     constexpr float rmsSmoothingSeconds = 0.3f;
 
-    // Per-sample exponent reaching ~0.1% after `seconds`.
-    // Wall-clock, so any block length works.
-    float decayExponentFor (double sampleRate, float seconds)
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return -1.0e30f;   // exp underflows to 0: instant decay
-
-        return static_cast<float> (std::log (0.001) / (static_cast<double> (seconds) * sampleRate));
-    }
+    using dspcoeff::decayExponentFor;
 
     // Below this block RMS, the tilt estimate freezes.
     constexpr float tiltSilenceFloor = 1.0e-4f;   // ~-80 dBFS

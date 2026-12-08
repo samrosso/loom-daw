@@ -1,5 +1,7 @@
 #include "HardwareInputProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 
 namespace loom
@@ -11,14 +13,7 @@ namespace
     constexpr float meterReleaseSeconds = 0.3f;
     constexpr float meterRmsSmoothingSeconds = 0.3f;
 
-    float decayCoeffFor (double sampleRate, int samplesPerBlock, float releaseSeconds)
-    {
-        if (sampleRate <= 0.0 || samplesPerBlock <= 0)
-            return 0.0f;
-
-        const auto blocksPerRelease = (releaseSeconds * sampleRate) / static_cast<double> (samplesPerBlock);
-        return static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, blocksPerRelease)));
-    }
+    using dspcoeff::decayCoeffFor;
 } // namespace
 
 HardwareInputProcessor::ChannelPair HardwareInputProcessor::channelsForChoice (int choice) noexcept

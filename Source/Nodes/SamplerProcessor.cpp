@@ -1,5 +1,7 @@
 #include "SamplerProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 #include <limits>
 
@@ -8,16 +10,7 @@ namespace loom
 
 namespace
 {
-    // Exponential fall landing exactly on 0.
-    // fallFloor is literal, avoiding static init.
-    // SamplerNode.tsx's exponentialFall() mirrors this.
-    constexpr float fallCurvature = 3.0f;
-    constexpr float fallFloor = 0.049787068f;
-
-    inline float exponentialFall (float x) noexcept
-    {
-        return (std::exp (-fallCurvature * x) - fallFloor) / (1.0f - fallFloor);
-    }
+    using dspcoeff::exponentialFall;
 
     // 4-point Catmull-Rom Hermite.
     inline float hermite (float ym1, float y0, float y1, float y2, float f) noexcept

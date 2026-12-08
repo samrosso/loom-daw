@@ -80,7 +80,7 @@ function envelopeCurveXs(
   return [x1, x2, x3];
 }
 
-// Mirrors exponentialFall() in SamplerProcessor.cpp.
+// Mirrors exponentialFall() in DspCoefficients.h.
 const FALL_CURVATURE = 3;
 const FALL_FLOOR = Math.exp(-FALL_CURVATURE);
 function exponentialFall(u: number): number {

@@ -31,14 +31,6 @@ namespace
         const float t = juce::jlimit (0.0f, 1.0f, (levelDb - thresholdDb) / (top - thresholdDb));
         return 0.2f + 0.8f * t;
     }
-
-    int nextPowerOfTwo (int n) noexcept
-    {
-        int p = 1;
-        while (p < n)
-            p <<= 1;
-        return p;
-    }
 }
 
 // --- static helpers ---------------------------------------------------------
@@ -150,7 +142,7 @@ void PitchTrackerProcessor::prepareToPlay (double sampleRate, int)
     hopSize = juce::jmax (1, (int) std::lround (analysisRate * hopSeconds));
     maxLagCapacity = (int) std::ceil (analysisRate / noteToHz (minNote - 0.5)) + 2;
 
-    ring.assign ((size_t) nextPowerOfTwo (2 * maxLagCapacity + 8), 0.0f);
+    ring.assign ((size_t) juce::nextPowerOfTwo (2 * maxLagCapacity + 8), 0.0f);
     ringMask = (int) ring.size() - 1;
     frame.assign ((size_t) (2 * maxLagCapacity), 0.0f);
     yinScratch.assign ((size_t) (2 * (maxLagCapacity + 1)), 0.0f);

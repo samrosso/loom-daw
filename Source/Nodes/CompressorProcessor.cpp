@@ -1,5 +1,6 @@
 #include "CompressorProcessor.h"
 
+#include "DspCoefficients.h"
 #include "FastDsp.h"
 
 #include <cmath>
@@ -12,14 +13,7 @@ namespace
     // ~300ms, matching LevelTapProcessor's RMS smoothing.
     constexpr float rmsSmoothingSeconds = 0.3f;
 
-    // One-pole coefficient reaching ~0.1% error after `seconds`.
-    float onePoleCoeff (double sampleRate, float seconds) noexcept
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return 1.0f;
-
-        return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
-    }
+    using dspcoeff::onePoleCoeff;
 
     // Hard-knee reduction in dB for `levelDb`.
     float staticCurveDb (float levelDb, float thresholdDbIn, float ratioIn) noexcept

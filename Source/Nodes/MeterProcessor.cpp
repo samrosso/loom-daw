@@ -1,5 +1,7 @@
 #include "MeterProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 
 namespace loom
@@ -37,14 +39,7 @@ namespace
     };
     constexpr float noteModMultiplier[3] = { 1.0f, 1.5f, 2.0f / 3.0f };   // Straight, Dotted, Triplet
 
-    // Wall-clock based, as in LevelTapProcessor.cpp.
-    float decayExponentFor (double sampleRate, float seconds)
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return -1.0e30f;
-
-        return static_cast<float> (std::log (0.001) / (static_cast<double> (seconds) * sampleRate));
-    }
+    using dspcoeff::decayExponentFor;
 }
 
 MeterProcessor::MeterProcessor()

@@ -1,5 +1,6 @@
 #include "ResamplerProcessor.h"
 #include "BlockPpq.h"
+#include "DspCoefficients.h"
 
 #include <cmath>
 #include <limits>
@@ -14,19 +15,8 @@ namespace
     constexpr float meterRmsSmoothingSeconds = 0.3f;
     constexpr double waveformTargetBucketsPerSecond = 12.0;
 
-    float decayCoeffFor (double sampleRate, int samplesPerBlock, float releaseSeconds)
-    {
-        if (sampleRate <= 0.0 || samplesPerBlock <= 0)
-            return 0.0f;
-
-        const auto blocksPerRelease = (releaseSeconds * sampleRate) / static_cast<double> (samplesPerBlock);
-        return static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, blocksPerRelease)));
-    }
-
-    float smoothingCoeffFor (double sampleRate, int samplesPerBlock, float seconds)
-    {
-        return 1.0f - decayCoeffFor (sampleRate, samplesPerBlock, seconds);
-    }
+    using dspcoeff::decayCoeffFor;
+    using dspcoeff::smoothingCoeffFor;
 }
 
 // --- ResamplerCaptureProcessor -------------------------------------------
