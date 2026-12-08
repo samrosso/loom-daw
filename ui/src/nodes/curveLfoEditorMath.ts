@@ -43,6 +43,11 @@ export function divisionsForGrid(label: string): number {
 
 export const POINT_X_EPSILON = 0.004; // dragged points never share a neighbour's x
 
+// Vertical grab range around the line.
+export const SEGMENT_HIT_TOLERANCE_PX = 16;
+// Drag versus click.
+export const MOVE_THRESHOLD_PX = 3;
+
 export function yToPixel(y: number): number {
   return MID - y * AMP;
 }

@@ -40,10 +40,12 @@ import {
   HEIGHT,
   MARGIN,
   MID,
+  MOVE_THRESHOLD_PX,
   paintCell,
   pixelToPhase,
   pixelToY,
   POINT_X_EPSILON,
+  SEGMENT_HIT_TOLERANCE_PX,
   segmentMidpoint,
   signed,
   snapPhase,
@@ -67,8 +69,6 @@ import { tokenColor } from "@/live/overlay/slotStyle";
 const POINT_RADIUS = 5;
 const HANDLE_RADIUS = 3.5; // tension handle, smaller than a point.
 const MIN_HANDLE_SEGMENT_PX = 18; // no handle on narrow segments.
-const SEGMENT_HIT_TOLERANCE_PX = 16; // vertical grab range around the line.
-const MOVE_THRESHOLD_PX = 3; // drag versus click.
 const SELECT_HIT_RADIUS_PX = 10; // marquee hit padding.
 
 const NUDGE_X = 0.01; // arrow nudge when snap or grid is off
