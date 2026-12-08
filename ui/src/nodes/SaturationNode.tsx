@@ -302,7 +302,7 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <TabStrip size="node" tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
 
           {/* Keyed so knob state never leaks between tabs. */}
-          <div key={tab} className="saturation-node__panel param-grid" role="tabpanel">
+          <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
             {panels[tab]}
           </div>
         </div>

@@ -252,7 +252,7 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             onChange={chooseTab}
           />
           {/* Keyed so knob state never leaks between tabs or Types. */}
-          <div key={`${tab}:${type}`} className="drum-synth-node__panel param-grid" role="tabpanel">
+          <div key={`${tab}:${type}`} className="tabbed-node__panel param-grid" role="tabpanel">
             {panels[tab]}
           </div>
         </div>

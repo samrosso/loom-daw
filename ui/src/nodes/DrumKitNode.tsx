@@ -20,8 +20,10 @@ import { type NodeProps } from "@xyflow/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
-import { NodeTitle, ParamCell, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ParamSwitch, ParamToggle } from "@/nodes/ParamChips";
+import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamSwitch } from "@/nodes/ParamChips";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { ChoiceChips } from "@/lib/ChoiceChips";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { SamplePickerContent } from "@/nodes/SamplePicker";
@@ -462,6 +464,11 @@ function PadWaveform({
   );
 }
 
+type PadTabId = "sound" | "env" | "play";
+
+// Per node, so switching pads keeps the tab.
+const openPadTabs = new Map<number, PadTabId>();
+
 function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; params: ParamDescriptor[] }) {
   const param = (local: number) => params.find((p) => p.id === drumPadParamId(pad.index, local));
   const gate = (param(PAD_LOCAL.mode)?.value ?? 0) >= 0.5;
@@ -470,6 +477,17 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
   const onPort = (param(PAD_LOCAL.output)?.value ?? 0) >= 0.5;
   const choke = param(PAD_LOCAL.choke);
   const mode = param(PAD_LOCAL.mode);
+  const [tab, setTab] = useState<PadTabId>(() => openPadTabs.get(nodeId) ?? "sound");
+  const chooseTab = (next: PadTabId) => {
+    openPadTabs.set(nodeId, next);
+    setTab(next);
+  };
+  const ids = (locals: readonly number[]) => locals.map((l) => drumPadParamId(pad.index, l));
+  const marks = useTabMarks(nodeId, params, [
+    ids(SOUND_KNOBS.map((k) => k.local)),
+    ids([PAD_LOCAL.mode, ...ENVELOPE_KNOBS.map((k) => k.local)]),
+    ids([PAD_LOCAL.reverse, PAD_LOCAL.choke, PAD_LOCAL.output]),
+  ]);
   const knob = (k: KnobSpec) => {
     const p = param(k.local);
     if (!p) return null;
@@ -520,59 +538,66 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
         />
       )}
 
-      <ParamGroup title="Sound" cols={4}>
-        {SOUND_KNOBS.map(knob)}
-      </ParamGroup>
-
-      <ParamGroup
-        title="Envelope"
-        cols={4}
-        extra={
-          mode && (
-            <ParamToggle
-              nodeId={nodeId}
-              param={mode}
-              label="Gate"
-              title={gate ? "Gate: note-off starts the Release" : "Off: plays to the end, note-off ignored"}
-            />
-          )
-        }
-      >
-        {ENVELOPE_KNOBS.filter((k) => k.local !== PAD_LOCAL.release || gate).map(knob)}
-      </ParamGroup>
-
-      <ParamGroup title="Playback" cols={4}>
-        {reverse && (
-          <ParamSwitch
-            nodeId={nodeId}
-            param={reverse}
-            name="Reverse"
-            title="Play the sample backwards"
-            onToggle={() => void useGraphStore.getState().setDrumPadReverse(nodeId, pad.index, !reversed)}
-          />
+      <TabStrip
+        size="node"
+        tabs={[
+          { id: "sound", label: "Sound", title: "Gain, pan, tune and velocity", mark: marks[0] },
+          { id: "env", label: "Env", title: "Pad envelope", mark: marks[1] },
+          { id: "play", label: "Playback", title: "Reverse, choke and output", mark: marks[2] },
+        ]}
+        value={tab}
+        onChange={chooseTab}
+      />
+      <div key={`${tab}:${pad.index}`} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+        {tab === "sound" && SOUND_KNOBS.map(knob)}
+        {tab === "env" && (
+          <>
+            {mode && (
+              <ParamSwitch
+                nodeId={nodeId}
+                param={mode}
+                name="Gate"
+                title={gate ? "Gate: note-off starts the Release" : "Off: plays to the end, note-off ignored"}
+              />
+            )}
+            {ENVELOPE_KNOBS.map((k) => (k.local === PAD_LOCAL.release && !gate ? null : knob(k)))}
+          </>
         )}
-        {choke && (
-          <ParamCell name="Choke" title="Choke group: a hit silences the other pads in its group">
-            <Select
-              options={CHOKE_OPTIONS}
-              value={Math.round(choke.value)}
-              onChange={(v) => void commitParam(nodeId, choke.id, v)}
-            />
-          </ParamCell>
+        {tab === "play" && (
+          <>
+            {reverse && (
+              <ParamSwitch
+                nodeId={nodeId}
+                param={reverse}
+                name="Reverse"
+                title="Play the sample backwards"
+                onToggle={() => void useGraphStore.getState().setDrumPadReverse(nodeId, pad.index, !reversed)}
+              />
+            )}
+            {choke && (
+              <ParamCell name="Choke" title="Choke group: a hit silences the other pads in its group">
+                <Select
+                  options={CHOKE_OPTIONS}
+                  value={Math.round(choke.value)}
+                  onChange={(v) => void commitParam(nodeId, choke.id, v)}
+                />
+              </ParamCell>
+            )}
+            <ParamCell name="Output" span={2}>
+              <ChoiceChips
+                options={[
+                  { value: 0, label: "Mix", title: "In the main mix" },
+                  { value: 1, label: "Own Port", title: "On its own output port" },
+                ]}
+                value={onPort ? 1 : 0}
+                onChange={(v) => void useGraphStore.getState().setDrumPadOutput(nodeId, pad.index, v === 1)}
+                look="segment-fill"
+                label="Output"
+              />
+            </ParamCell>
+          </>
         )}
-        <ParamCell name="Output" span={2}>
-          <ChoiceChips
-            options={[
-              { value: 0, label: "Mix", title: "In the main mix" },
-              { value: 1, label: "Own Port", title: "On its own output port" },
-            ]}
-            value={onPort ? 1 : 0}
-            onChange={(v) => void useGraphStore.getState().setDrumPadOutput(nodeId, pad.index, v === 1)}
-            look="segment-fill"
-            label="Output"
-          />
-        </ParamCell>
-      </ParamGroup>
+      </div>
     </div>
   );
 }

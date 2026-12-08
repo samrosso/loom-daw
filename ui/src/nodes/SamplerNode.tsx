@@ -1,6 +1,6 @@
 /**
  * Sampler node: polyphonic MIDI sample playback.
- * One-Shot swaps whole sections instead of greying knobs.
+ * One-Shot hides the Loop tab and turns Env into Fades.
  * Start, End and loop points drag on the waveform.
  * Peaks are fetched on samplePath change; playhead pushed.
  *
@@ -12,7 +12,9 @@ import { memo, useRef, useState, type PointerEvent } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
-import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizHLine, vizMarker, vizShade, vizShape, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
@@ -20,7 +22,7 @@ import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformPlace
 import { useIsOverview } from "@/OverviewContext";
 import { clamp } from "@/lib/math";
 import { portsByDirection } from "@/lib/ports";
-import { ParamChips, ParamSwitch, ParamToggle } from "@/nodes/ParamChips";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import type { ParamDescriptor, SampleWaveformWindow } from "@/types";
 import { formatMs, formatPercent, formatSeconds } from "@/lib/format";
@@ -426,6 +428,16 @@ const TRIGGER_CHOICES = [
   { label: "Gate", title: "Note-off starts the Fade Out." },
 ] as const;
 
+const MODE_CHOICES = [
+  { label: "Classic", title: "Envelope with sustain and optional loop" },
+  { label: "One-Shot", title: "Play through with Fade In and Fade Out only" },
+] as const;
+
+type TabId = "sample" | "env" | "loop" | "play" | "out";
+
+// Session-only, like Drum Synth's tabs.
+const openTabs = new Map<number, TabId>();
+
 function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
@@ -467,6 +479,20 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isLooping = !isOneShot && (loopParam?.value ?? 0) >= 0.5;
   const isLoopFading = isLooping && (loopFadeParam?.value ?? 0) >= 0.5;
 
+  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "sample");
+  const chooseTab = (next: TabId) => {
+    openTabs.set(nodeId, next);
+    setTab(next);
+  };
+  const shownTab: TabId = isOneShot && tab === "loop" ? "sample" : tab;
+  const marks = useTabMarks(nodeId, data.params, [
+    [START_PARAM_ID, END_PARAM_ID, TUNE_PARAM_ID, REVERSE_PARAM_ID],
+    isOneShot ? [ATTACK_PARAM_ID, RELEASE_PARAM_ID, GATE_PARAM_ID] : [ATTACK_PARAM_ID, DECAY_PARAM_ID, SUSTAIN_PARAM_ID, RELEASE_PARAM_ID],
+    [LOOP_PARAM_ID, LOOP_START_PARAM_ID, LOOP_END_PARAM_ID, LOOP_FADE_PARAM_ID, LOOP_FADE_TIME_PARAM_ID],
+    [ROOT_PARAM_ID, VELOCITY_PARAM_ID, BEND_RANGE_PARAM_ID],
+    [GAIN_PARAM_ID, PAN_PARAM_ID],
+  ]);
+
   const paramKnobProps = (p: ParamDescriptor) => ({
     nodeId,
     paramId: p.id,
@@ -496,8 +522,11 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="sampler-node__body node-box__params">
-        <div className="sampler-node__col">
+      <div className="tabbed-node__body tabbed-node__body--wide node-box__params">
+        <div className="tabbed-node__side">
+          {oneShotParam && (
+            <ParamChips nodeId={nodeId} param={oneShotParam} options={MODE_CHOICES} look="segment-fill" />
+          )}
           {/* Loading rebuilds the node, so hidden here. */}
           {!isOverview && (
             <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
@@ -520,82 +549,70 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           ) : (
             <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
           )}
-
-          {!isOneShot && (
-            <ParamGroup
-              title="Loop"
-              extra={
-                <>
-                  {loopParam && (
-                    <ParamToggle nodeId={nodeId} param={loopParam} label="Loop" title="Wrap back to Loop Start at Loop End" />
-                  )}
-                  {isLooping && loopFadeParam && (
-                    <ParamToggle
-                      nodeId={nodeId}
-                      param={loopFadeParam}
-                      label="X-Fade"
-                      title="Crossfade the loop seam to hide the click"
-                    />
-                  )}
-                </>
-              }
-            >
-              {isLooping && loopStartParam && <ParamKnob {...paramKnobProps(loopStartParam)} />}
-              {isLooping && loopEndParam && <ParamKnob {...paramKnobProps(loopEndParam)} />}
-              {isLoopFading && loopFadeTimeParam && (
-                <ParamKnob {...paramKnobProps(loopFadeTimeParam)} />
-              )}
-            </ParamGroup>
-          )}
-
-          <ParamGroup title="Output">
-            {gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
-            {panParam && <ParamKnob {...paramKnobProps(panParam)} />}
-          </ParamGroup>
         </div>
 
-        <div className="sampler-node__col">
-          <ParamGroup
-            title="Sample"
-            extra={
-              oneShotParam && (
-                <ParamToggle
-                  nodeId={nodeId}
-                  param={oneShotParam}
-                  label="One-Shot"
-                  title="Play through with Fade In and Fade Out only"
-                />
-              )
-            }
-          >
-            {startParam && <ParamKnob {...paramKnobProps(startParam)} />}
-            {endParam && <ParamKnob {...paramKnobProps(endParam)} />}
-            {tuneParam && <ParamKnob {...paramKnobProps(tuneParam)} />}
-            {reverseParam && <ParamSwitch nodeId={nodeId} param={reverseParam} title="Play the sample backwards" />}
-          </ParamGroup>
-
-          <ParamGroup title="Play">
-            {rootParam && <ParamKnob {...paramKnobProps(rootParam)} />}
-            {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
-            {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
-          </ParamGroup>
-
-          {isOneShot ? (
-            <ParamGroup
-              title="Fades"
-              extra={gateParam && <ParamChips nodeId={nodeId} param={gateParam} options={TRIGGER_CHOICES} look="segment" />}
-            >
-              {attackParam && <ParamKnob {...paramKnobProps(attackParam)} name="Fade In" format="ms" />}
-              {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} name="Fade Out" format="ms" />}
-            </ParamGroup>
-          ) : (
-            <ParamGroup title="Envelope">
-              {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
-              {decayParam && <ParamKnob {...paramKnobProps(decayParam)} />}
-              {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
-              {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
-            </ParamGroup>
-          )}
+        <div className="tabbed-node__main">
+          <TabStrip
+            size="node"
+            tabs={[
+              { id: "sample", label: "Sample", title: "Start, End, Tune and Reverse", mark: marks[0] },
+              { id: "env", label: isOneShot ? "Fades" : "Env", title: isOneShot ? "Fade In and Fade Out" : "Amp envelope", mark: marks[1] },
+              ...(isOneShot ? [] : [{ id: "loop" as const, label: "Loop", title: "Loop points and crossfade", mark: marks[2] }]),
+              { id: "play", label: "Play", title: "Root, velocity and bend", mark: marks[3] },
+              { id: "out", label: "Out", title: "Gain and pan", mark: marks[4] },
+            ]}
+            value={shownTab}
+            onChange={chooseTab}
+          />
+          <div key={`${shownTab}:${isOneShot}`} className="tabbed-node__panel param-grid" role="tabpanel">
+            {shownTab === "sample" && (
+              <>
+                {startParam && <ParamKnob {...paramKnobProps(startParam)} />}
+                {endParam && <ParamKnob {...paramKnobProps(endParam)} />}
+                {tuneParam && <ParamKnob {...paramKnobProps(tuneParam)} />}
+                {reverseParam && <ParamSwitch nodeId={nodeId} param={reverseParam} title="Play the sample backwards" />}
+              </>
+            )}
+            {shownTab === "env" &&
+              (isOneShot ? (
+                <>
+                  {attackParam && <ParamKnob {...paramKnobProps(attackParam)} name="Fade In" format="ms" />}
+                  {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} name="Fade Out" format="ms" />}
+                  {gateParam && <ParamChips nodeId={nodeId} param={gateParam} options={TRIGGER_CHOICES} cell={2} name="Note Off" />}
+                </>
+              ) : (
+                <>
+                  {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
+                  {decayParam && <ParamKnob {...paramKnobProps(decayParam)} />}
+                  {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
+                  {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
+                </>
+              ))}
+            {shownTab === "loop" && (
+              <>
+                {loopParam && <ParamSwitch nodeId={nodeId} param={loopParam} title="Wrap back to Loop Start at Loop End" />}
+                {loopStartParam && <ParamKnob {...paramKnobProps(loopStartParam)} disabled={!isLooping} />}
+                {loopEndParam && <ParamKnob {...paramKnobProps(loopEndParam)} disabled={!isLooping} />}
+                {loopFadeParam && (
+                  <ParamSwitch nodeId={nodeId} param={loopFadeParam} name="X-Fade" title="Crossfade the loop seam to hide the click" />
+                )}
+                {loopFadeTimeParam && <ParamKnob {...paramKnobProps(loopFadeTimeParam)} disabled={!isLoopFading} />}
+              </>
+            )}
+            {shownTab === "play" && (
+              <>
+                {rootParam && <ParamKnob {...paramKnobProps(rootParam)} />}
+                {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
+                {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
+              </>
+            )}
+            {shownTab === "out" && (
+              <>
+                {gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
+                {panParam && <ParamKnob {...paramKnobProps(panParam)} />}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -129,7 +129,8 @@
 .sampler-node,
 .parametric-eq-node,
 .saturation-node,
-.drum-synth-node {
+.drum-synth-node,
+.drum-kit-node {
   --param-cols: 4;
 }
 
@@ -3980,25 +3981,6 @@ button.sequencer-editor__label--target:hover {
   width: var(--loom-node-width-xl);
 }
 
-/* Flex, so the base grid's full-row span is moot. */
-.sampler-node__body {
-  display: flex;
-  gap: var(--loom-node-pad-x);
-}
-
-.sampler-node__col {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0%;
-  flex-direction: column;
-  gap: var(--loom-node-gap);
-}
-
-.sampler-node__col + .sampler-node__col {
-  border-left: 1px solid var(--loom-node-rule-soft);
-  padding-left: var(--loom-node-pad-x);
-}
-
 .sampler-node__picker-row {
   display: flex;
   align-items: stretch;
@@ -4127,8 +4109,6 @@ button.sequencer-editor__label--target:hover {
 .sampler-node__waveform-svg--dragging {
   cursor: ew-resize;
 }
-
-/* Groups swap by mode instead of greying out. */
 
 /* === AudioLoopNode.tsx === */
 
@@ -4658,57 +4638,10 @@ button.sequencer-editor__label--target:hover {
   display: block;
 }
 
-/* Flex, so the base grid's full-row span is moot. */
-.granular-node__body {
-  display: flex;
-  gap: var(--loom-node-pad-x);
-}
-
-.granular-node__col {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0%;
-  flex-direction: column;
-  gap: var(--loom-node-gap);
-}
-
-.granular-node__col + .granular-node__col {
-  border-left: 1px solid var(--loom-node-rule-soft);
-  padding-left: var(--loom-node-pad-x);
-}
-
 /* === OscillatorNode.tsx === */
 
 .oscillator-node {
   width: var(--loom-node-width-xl);
-}
-
-/* Flex, so the base grid's full-row span is moot. */
-.oscillator-node__body {
-  display: flex;
-  gap: var(--loom-node-pad-x);
-}
-
-.oscillator-node__col {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0%;
-  flex-direction: column;
-  gap: var(--loom-node-gap);
-}
-
-.oscillator-node__col + .oscillator-node__col {
-  border-left: 1px solid var(--loom-node-rule-soft);
-  padding-left: var(--loom-node-pad-x);
-}
-
-/* Shown only for the "Custom" waveform. */
-.oscillator-node__custom-waveform {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--loom-space-sm);
-  margin-top: var(--loom-space-md);
 }
 
 /* === NoteNode.tsx ===
@@ -4855,7 +4788,7 @@ button.sequencer-editor__label--target:hover {
 
 /* === Tabbed node shell ===
    A fixed side column, then a TabStrip over a panel.
-   Saturation and Drum Synth use it. */
+   Instruments and Saturation use it. */
 
 /* Flex, so the base grid's full-row span is moot. */
 .tabbed-node__body {
@@ -4871,6 +4804,13 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-node-gap);
 }
 
+/* Half width, so sample markers stay easy to drag. */
+.tabbed-node__body--wide > .tabbed-node__side {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
 .tabbed-node__main {
   display: flex;
   min-width: 0;
@@ -4879,16 +4819,26 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
+/* Two rows per tab. The floor fixes node height. */
+.tabbed-node__panel {
+  min-height: 7.5rem;
+  align-content: start;
+}
+
+.tabbed-node__panel--short {
+  min-height: 3.75rem;
+}
+
+/* Output knobs pinned to the side column's foot. */
+.tabbed-node__side-knobs {
+  --param-cols: 2;
+  margin-top: auto;
+}
+
 /* === DrumSynthNode.tsx === */
 
 .drum-synth-node {
   width: var(--loom-node-width-xl);
-}
-
-/* Two rows per tab. The floor fixes node height. */
-.drum-synth-node__panel {
-  min-height: 7.5rem;
-  align-content: start;
 }
 
 .drum-synth-node__algo {
@@ -4970,12 +4920,6 @@ button.sequencer-editor__label--target:hover {
 
 .saturation-node {
   width: var(--loom-node-width-xl);
-}
-
-/* One row per tab. The floor fixes node height. */
-.saturation-node__panel {
-  min-height: 3.75rem;
-  align-content: start;
 }
 
 .saturation-node__transfer {

@@ -5,11 +5,13 @@
  * Newest sits left, which is Position 0.
  * Grain dots paint from granular-state-update.
  */
-import { memo, useEffect, useRef, type PointerEvent, type RefObject } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
-import { NodeTitle, ParamGroup, ParamKnob, ParamSide, PortRow } from "@/nodes/DeviceNode";
-import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
+import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { SamplePicker } from "@/nodes/SamplePicker";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizMarker, vizWaveform, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
@@ -232,7 +234,11 @@ function SampleWaveform(props: { nodeId: number; samplePath: string; position: n
   return <GranularVisualizer {...props} live={false} waveform={waveform} />;
 }
 
-/** A stepped param as joined chips. */
+type TabId = "texture" | "env" | "out";
+
+// Session-only, like Drum Synth's tabs.
+const openTabs = new Map<number, TabId>();
+
 function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
   const nodeId = Number(id);
@@ -251,6 +257,17 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const position = positionParam?.value ?? 0;
   const sprayMs = sprayParam?.value ?? 0;
   const grainSizeMs = grainSizeParam?.value ?? 0;
+
+  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "texture");
+  const chooseTab = (next: TabId) => {
+    openTabs.set(nodeId, next);
+    setTab(next);
+  };
+  const marks = useTabMarks(nodeId, data.params, [
+    [PITCH_PARAM_ID, PITCH_SPREAD_PARAM_ID, PAN_SPREAD_PARAM_ID, REVERSE_PARAM_ID],
+    [ATTACK_PARAM_ID, DECAY_PARAM_ID, SUSTAIN_PARAM_ID, RELEASE_PARAM_ID],
+    [GAIN_PARAM_ID, DRONE_PARAM_ID],
+  ]);
 
   const knob = (paramId: number) => {
     const p = byId(paramId);
@@ -285,8 +302,8 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="granular-node__body node-box__params">
-        <div className="granular-node__col">
+      <div className="tabbed-node__body tabbed-node__body--wide node-box__params">
+        <div className="tabbed-node__side">
           {sourceParam && (
             <ParamChips nodeId={nodeId} param={sourceParam} options={SOURCE_CHOICES} look="segment-fill" />
           )}
@@ -317,55 +334,52 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
           )}
 
-          {windowParam && (
-            <ParamGroup
-              title="Window"
-              extra={<ParamChips nodeId={nodeId} param={windowParam} options={WINDOW_OPTIONS} look="segment" />}
-            />
-          )}
-
-          <ParamGroup
-            title="Output"
-            extra={
-              droneParam && (
-                <ParamToggle
-                  nodeId={nodeId}
-                  param={droneParam}
-                  label="Drone"
-                  title="Play grains at the root pitch with no MIDI"
-                />
-              )
-            }
-          >
-            {knob(GAIN_PARAM_ID)}
-          </ParamGroup>
+          {windowParam && <ParamChips nodeId={nodeId} param={windowParam} options={WINDOW_OPTIONS} look="segment" />}
         </div>
 
-        <div className="granular-node__col">
-          <ParamGroup title="Grains">
+        <div className="tabbed-node__main">
+          <div className="param-grid">
             {knob(POSITION_PARAM_ID)}
             {knob(SPRAY_PARAM_ID)}
             {knob(GRAIN_SIZE_PARAM_ID)}
             {knob(DENSITY_PARAM_ID)}
-          </ParamGroup>
+          </div>
 
-          <ParamSide>
-            <ParamGroup title="Pitch">
-              {knob(PITCH_PARAM_ID)}
-              {knob(PITCH_SPREAD_PARAM_ID)}
-            </ParamGroup>
-            <ParamGroup title="Texture">
-              {knob(PAN_SPREAD_PARAM_ID)}
-              {knob(REVERSE_PARAM_ID)}
-            </ParamGroup>
-          </ParamSide>
-
-          <ParamGroup title="Envelope">
-            {knob(ATTACK_PARAM_ID)}
-            {knob(DECAY_PARAM_ID)}
-            {knob(SUSTAIN_PARAM_ID)}
-            {knob(RELEASE_PARAM_ID)}
-          </ParamGroup>
+          <TabStrip
+            size="node"
+            tabs={[
+              { id: "texture", label: "Texture", title: "Pitch, spread and reverse", mark: marks[0] },
+              { id: "env", label: "Env", title: "Amp envelope", mark: marks[1] },
+              { id: "out", label: "Out", title: "Gain and drone", mark: marks[2] },
+            ]}
+            value={tab}
+            onChange={chooseTab}
+          />
+          <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+            {tab === "texture" && (
+              <>
+                {knob(PITCH_PARAM_ID)}
+                {knob(PITCH_SPREAD_PARAM_ID)}
+                {knob(PAN_SPREAD_PARAM_ID)}
+                {knob(REVERSE_PARAM_ID)}              </>
+            )}
+            {tab === "env" && (
+              <>
+                {knob(ATTACK_PARAM_ID)}
+                {knob(DECAY_PARAM_ID)}
+                {knob(SUSTAIN_PARAM_ID)}
+                {knob(RELEASE_PARAM_ID)}
+              </>
+            )}
+            {tab === "out" && (
+              <>
+                {knob(GAIN_PARAM_ID)}
+                {droneParam && (
+                  <ParamSwitch nodeId={nodeId} param={droneParam} title="Play grains at the root pitch with no MIDI" />
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
