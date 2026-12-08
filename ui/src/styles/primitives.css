@@ -885,7 +885,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--loom-space-lg);
+  width: var(--loom-space-md);
   padding: 0;
   background-color: transparent;
   color: oklch(var(--loom-text-subtle));

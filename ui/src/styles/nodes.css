@@ -363,6 +363,7 @@
 .node-box__params > .device-node__param:not(.device-node__param--row) {
   display: grid;
   grid-row: span 3;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: subgrid;
   justify-items: center;
   row-gap: var(--loom-space-2xs);
