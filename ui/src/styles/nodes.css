@@ -120,7 +120,6 @@
 
 /* Large nodes get four columns. */
 .oscillator-node,
-.noise-node,
 .envelope-node,
 .delay-node,
 .reverb-node,
@@ -2326,8 +2325,9 @@ input.device-node__depth-readout {
 
 /* === NoiseNode.tsx === */
 
+/* Tabs three knobs wide, beside the 11rem side column. */
 .noise-node {
-  width: var(--loom-node-width-xl);
+  width: 27.25rem;
 }
 
 .noise-node__header {
