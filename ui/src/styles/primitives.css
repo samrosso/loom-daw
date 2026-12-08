@@ -948,6 +948,17 @@
   fill: oklch(var(--loom-surface));
 }
 
+.knob__plate {
+  fill: oklch(var(--loom-surface-raised) / .5);
+  opacity: 0;
+  transition: opacity var(--loom-transition-duration-slow) var(--loom-transition-timing);
+}
+
+.knob--idle:hover > .knob__plate,
+.knob--dragging > .knob__plate {
+  opacity: 1;
+}
+
 .knob__mod-dot {
   stroke: oklch(var(--loom-surface));
 }

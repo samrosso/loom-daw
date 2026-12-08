@@ -45,6 +45,8 @@ const SWEEP_DEGREES = 270;
 const RING_START_ANGLE = -180;
 const RING_SWEEP_DEGREES = 360;
 const RING_STROKE = 1.5;
+// Hover plate overhang. Stays within the mod dot's bleed.
+const PLATE_BLEED = 2;
 // Pointer travel before a clickable knob starts dragging.
 const CLICK_SLOP_PX = 3;
 const DRAG_RANGE_PX = 150; // vertical pixels to sweep the full min..max range
@@ -468,6 +470,7 @@ export function Knob({
           className={`nodrag knob${ring ? " knob--ring" : ""} ${disabled ? "knob--disabled" : dragging ? "knob--dragging" : "knob--idle"}`}
           style={{ touchAction: "none", overflow: "visible", ...(color === undefined ? null : { "--knob-color": color }) } as React.CSSProperties}
         >
+          <circle cx={cx} cy={cy} r={size / 2 + PLATE_BLEED} className="knob__plate" />
           {ring ? (
             <circle cx={cx} cy={cy} r={r} className="knob__track" strokeWidth={strokeWidth} fill="none" />
           ) : (
