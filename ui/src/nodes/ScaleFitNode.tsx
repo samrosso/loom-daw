@@ -100,12 +100,12 @@ function ScaleFitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="scale-fit-node__params node-box__params">
         {rootParam && <KnobFor nodeId={nodeId} param={rootParam} canExposeToGroup={canExposeToGroup} />}
 
-        <ParamCell name="Scale" span={2}>
+        <ParamCell name="Scale">
           <Select options={SCALE_OPTIONS} value={scaleIndex} onChange={(v) => void onScaleChange(v)} />
         </ParamCell>
 
         {snapParam && (
-          <ParamCell name="Snap" span={2}>
+          <ParamCell name="Snap">
             <Select
               options={SNAP_OPTIONS}
               value={Math.round(snapParam.value)}

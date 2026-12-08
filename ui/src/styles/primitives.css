@@ -837,6 +837,70 @@
   transform: rotate(180deg);
 }
 
+/* Node param cells: arrows flank the label, like the Length field. */
+.select--stepper {
+  display: flex;
+  align-items: stretch;
+  height: var(--loom-control-h-sm);
+  border: 1px solid oklch(var(--loom-border-subtle));
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+.select--stepper:hover {
+  border-color: oklch(var(--loom-border));
+}
+
+.select--stepper.select--open {
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+.select--stepper.select--disabled {
+  opacity: var(--loom-disabled-opacity);
+}
+
+.select--stepper .select__trigger {
+  height: auto;
+  min-width: 0;
+  flex: 1 1 0%;
+  justify-content: center;
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  font-family: var(--loom-font-mono);
+  color: oklch(var(--loom-text-soft));
+}
+
+.select--stepper .select__trigger--disabled {
+  opacity: 1;
+}
+
+.select--stepper .select__trigger--enabled:hover {
+  color: oklch(var(--loom-text-strong));
+}
+
+.select__step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--loom-space-lg);
+  padding: 0;
+  background-color: transparent;
+  color: oklch(var(--loom-text-subtle));
+  cursor: pointer;
+}
+
+.select__step:enabled:hover {
+  color: oklch(var(--loom-text-strong));
+}
+
+.select__step:disabled {
+  color: oklch(var(--loom-text-faint));
+  cursor: default;
+}
+
 /* For dense rows. */
 .select--compact .select__trigger {
   height: var(--loom-control-h-sm);

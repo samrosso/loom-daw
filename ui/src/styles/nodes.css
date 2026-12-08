@@ -2437,6 +2437,11 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-md);
 }
 
+/* All four controls are selects: two equal cells a row. */
+.scale-fit-node__params {
+  --param-cols: 2;
+}
+
 .scale-fit-node__keys {
   display: flex;
   gap: var(--loom-space-2xs);

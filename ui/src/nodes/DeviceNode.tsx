@@ -23,7 +23,7 @@ import { commitParam } from "@/lib/params/commitParam";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { Switch } from "@/lib/Switch";
 import { ToggleChip } from "@/lib/ChoiceChips";
-import { Select, type SelectOption } from "@/lib/Select";
+import { Select, SelectStepperContext, type SelectOption } from "@/lib/Select";
 import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 import { PORT_COLORS } from "@/lib/portColors";
@@ -67,12 +67,6 @@ function steppedOptions(known: readonly string[] | undefined, rangeStart: number
     const short = label.endsWith(" dB/oct") ? label.slice(0, -4) : undefined;
     return { value, label, short };
   });
-}
-
-// Selects with short labels take one column.
-const SHORT_LABEL_CHARS = 5;
-export function selectSpan(options: readonly SelectOption[]): 1 | 2 {
-  return options.every((o) => (o.short ?? o.label).length <= SHORT_LABEL_CHARS) ? 1 : 2;
 }
 
 // Node control grid: name, control, value lines.
@@ -143,7 +137,9 @@ export function ParamCell({
       <span className="device-node__param-name" title={name}>
         {cellLabel(name)}
       </span>
-      <div className="device-node__param-ctl">{children}</div>
+      <div className="device-node__param-ctl">
+        <SelectStepperContext value={true}>{children}</SelectStepperContext>
+      </div>
       {value !== undefined && <span className={`device-node__param-value ${valueClassName ?? ""}`}>{value}</span>}
       {corner}
     </div>
@@ -878,7 +874,7 @@ export function ParamKnob({
     return (
       <Menu.Root>
         <Menu.Trigger asChild>
-          <ParamCell name={name} span={span ?? selectSpan(choices)} corner={groupCorner}>
+          <ParamCell name={name} span={span} corner={groupCorner}>
             <Select options={choices} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
           </ParamCell>
         </Menu.Trigger>
