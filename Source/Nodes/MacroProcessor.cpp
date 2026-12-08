@@ -6,7 +6,7 @@ namespace loom
 {
 
 MacroProcessor::MacroProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
     for (auto& v : values)
         v.store (0.0f, std::memory_order_relaxed);

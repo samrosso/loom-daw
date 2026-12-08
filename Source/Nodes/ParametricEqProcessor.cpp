@@ -36,9 +36,9 @@ void ParametricEqProcessor::Band::clearState() noexcept
 }
 
 ParametricEqProcessor::ParametricEqProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     for (int b = 0; b < numBands; ++b)
     {

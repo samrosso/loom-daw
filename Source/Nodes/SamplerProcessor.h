@@ -3,6 +3,7 @@
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -27,7 +28,7 @@ namespace loom
     DESIGN NOTE: samples cross via TripleBuffer.
     Slots reallocate on the message thread only.
 */
-class SamplerProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class SamplerProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numVoices = 8;
@@ -95,19 +96,7 @@ public:
     }
 
     const juce::String getName() const override { return "Sampler"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct SampleSlot

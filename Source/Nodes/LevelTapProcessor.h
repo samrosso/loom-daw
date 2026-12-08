@@ -4,6 +4,7 @@
 
 #include "Analysis/TruePeakDetector.h"
 #include "MidiReleaseProcessor.h"
+#include "NodeProcessorBase.h"
 
 #include <atomic>
 #include <memory>
@@ -22,7 +23,7 @@ namespace loom
 
     All readouts are atomics: audio writes, message reads.
 */
-class LevelTapProcessor final : public juce::AudioProcessor
+class LevelTapProcessor final : public NodeProcessorBase
 {
 public:
     enum class Mode { Audio, Midi };
@@ -72,21 +73,9 @@ public:
     [[nodiscard]] bool isMidi() const noexcept { return mode == Mode::Midi; }
 
     const juce::String getName() const override { return "LevelTap"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return mode == Mode::Midi; }
     bool producesMidi() const override { return mode == Mode::Midi; }
     bool isMidiEffect() const override { return mode == Mode::Midi; }
-
-    // No editor, programs or state.
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     // BusesProperties is protected, hence a static member.

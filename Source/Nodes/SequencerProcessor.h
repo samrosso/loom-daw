@@ -2,6 +2,7 @@
 
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 
@@ -23,7 +24,7 @@ namespace loom
     Leaving One-Shot resets the anchor,
     else Loop stays phase-shifted.
 */
-class SequencerProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class SequencerProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int fixedPitch = 60;   // C3 at Key = C, Octave = 0
@@ -125,20 +126,9 @@ public:
     double getLiveAnchorPpq() const noexcept { return liveAnchorPpq.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Sequencer"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct PatternSnapshot

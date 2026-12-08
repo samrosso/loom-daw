@@ -6,7 +6,7 @@ namespace loom
 {
 
 ButtonMacroButtonProcessor::ButtonMacroButtonProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

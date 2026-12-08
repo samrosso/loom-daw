@@ -3,6 +3,7 @@
 #include "ArrangementLane.h"
 #include "ModulatableParam.h"
 #include "SwitchChangeReporter.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 #include "SwitchSequence.h"
@@ -36,7 +37,7 @@ struct SourceValueBlock;
 // ModSwitch: same scheduling, Control I/O.
 // Inputs are hidden router-fed params.
 // Rails glide linearly. Output renders while stopped.
-class AudioSwitchProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class AudioSwitchProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum class Signal { Audio, Control };
@@ -134,21 +135,9 @@ public:
     }
 
     const juce::String getName() const override { return signal == Signal::Control ? "ModSwitch" : "AudioSwitch"; }
-    double getTailLengthSeconds() const override { return 0.0; }
 
     // Real MIDI pin: Trigger In.
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     static BusesProperties busesFor (Signal signalKind);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -39,7 +40,7 @@ struct MidiSplitterOutputs
     std::atomic<std::uint64_t> blockSerial { 0 };
 };
 
-class MidiSplitterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MidiSplitterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum class Mode { Key = 0, Velocity = 1, Channel = 2, RoundRobin = 3 };
@@ -87,21 +88,10 @@ public:
     }
 
     const juce::String getName() const override { return "MIDI Splitter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     // True only so ordering edges can exist.
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     using Mask = std::uint8_t;   // one bit per output, maxOutputs == 8
@@ -129,7 +119,7 @@ private:
 };
 
 // One per MIDI Out port, emitting its buffer.
-class MidiSplitterOutputProcessor final : public juce::AudioProcessor
+class MidiSplitterOutputProcessor final : public NodeProcessorBase
 {
 public:
     MidiSplitterOutputProcessor (std::shared_ptr<MidiSplitterOutputs> sharedOutputs, int outputIndex);
@@ -140,20 +130,9 @@ public:
     using juce::AudioProcessor::processBlock;
 
     const juce::String getName() const override { return "MIDI Splitter (output)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<MidiSplitterOutputs> outputs;

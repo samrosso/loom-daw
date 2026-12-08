@@ -32,9 +32,9 @@ namespace
 }
 
 LooperProcessor::LooperProcessor()
-    : AudioProcessor (BusesProperties()
-                          .withInput ("Audio In", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Audio Out", juce::AudioChannelSet::stereo(), true))
+    : NodeProcessorBase (BusesProperties()
+                             .withInput ("Audio In", juce::AudioChannelSet::stereo(), true)
+                             .withOutput ("Audio Out", juce::AudioChannelSet::stereo(), true))
 {
     discardedLayer.assign ((size_t) layerTableSize, 0);
 }

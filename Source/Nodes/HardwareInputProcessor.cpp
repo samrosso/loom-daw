@@ -30,7 +30,7 @@ HardwareInputProcessor::ChannelPair HardwareInputProcessor::channelsForChoice (i
 }
 
 HardwareInputProcessor::HardwareInputProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 

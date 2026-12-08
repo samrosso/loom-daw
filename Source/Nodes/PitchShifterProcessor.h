@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -20,7 +21,7 @@ namespace loom
     DESIGN NOTE: HQ is a phase vocoder, latency fftSize.
     DESIGN NOTE: Mode switches report latency and fade in.
     DESIGN NOTE: feedback reshifts; stable below maxFeedback. */
-class PitchShifterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class PitchShifterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum class Mode { Live = 0, HighQuality = 1 };
@@ -68,20 +69,6 @@ public:
     bool syncLatencyToMode();
 
     const juce::String getName() const override { return "Pitch Shifter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     struct VocoderChannel
     {

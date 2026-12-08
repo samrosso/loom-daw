@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -17,7 +18,7 @@ namespace loom
     A final clamp catches float drift.
     DESIGN NOTE: Lookahead is stepped, never modulated.
     Changes rebuild the graph and may glitch. */
-class LimiterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class LimiterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t inputGainParamId = 1;
@@ -51,20 +52,6 @@ public:
     float getCurrentGainReductionDb() const noexcept { return currentGainReductionDb.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Limiter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     void resetPipeline (float startGain) noexcept;
 

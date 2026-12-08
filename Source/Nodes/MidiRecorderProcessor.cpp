@@ -6,7 +6,7 @@ namespace loom
 {
 
 MidiRecorderProcessor::MidiRecorderProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
+    : NodeProcessorBase (BusesProperties())   // pure MIDI effect
 {
     // Sized once, never again.
     capturedEvents.resize (maxCapturedEvents);

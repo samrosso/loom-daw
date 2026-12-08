@@ -7,7 +7,7 @@ namespace loom
 {
 
 MidiVelocityProcessor::MidiVelocityProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
+    : NodeProcessorBase (BusesProperties())   // pure MIDI effect
 {
 }
 

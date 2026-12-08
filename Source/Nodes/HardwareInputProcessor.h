@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/HardwareInputBus.h"
 
@@ -21,7 +22,7 @@ namespace loom
 
     Meter reads post-gain.
 */
-class HardwareInputProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class HardwareInputProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t audioOutPortId = 1;
@@ -57,20 +58,6 @@ public:
     [[nodiscard]] bool hasSignalSource() const noexcept { return sourcePresent.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Hardware Input"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     std::atomic<int> channelChoice { 0 };
     ModulatableParam gain { 1.0f };

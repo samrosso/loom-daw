@@ -19,7 +19,7 @@ static float curveExponent (float curve) noexcept
 static constexpr double kSustainPlateauFraction = 0.15;
 
 EnvelopeProcessor::EnvelopeProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

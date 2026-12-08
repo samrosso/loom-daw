@@ -10,7 +10,7 @@ namespace loom
 {
 
 PianoRollProcessor::PianoRollProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
     soundingNoteIndex.fill (-1);
     captured.resize ((size_t) maxCapturedEvents);

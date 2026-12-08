@@ -32,7 +32,7 @@ namespace
 // --- ResamplerCaptureProcessor -------------------------------------------
 
 ResamplerCaptureProcessor::ResamplerCaptureProcessor (std::shared_ptr<ResamplerState> sharedState)
-    : AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())),
       state (std::move (sharedState))
 {
 }
@@ -465,7 +465,7 @@ bool ResamplerCaptureProcessor::readRange (juce::int64 fromAbs, int numSamples, 
 // --- ResamplerPlaybackProcessor ------------------------------------------
 
 ResamplerPlaybackProcessor::ResamplerPlaybackProcessor (std::shared_ptr<ResamplerState> sharedState)
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
       state (std::move (sharedState))
 {
 }

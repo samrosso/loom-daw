@@ -134,7 +134,7 @@ PitchTrackerProcessor::Estimate PitchTrackerProcessor::estimatePitch (const floa
 // --- processor ----------------------------------------------------------------
 
 PitchTrackerProcessor::PitchTrackerProcessor()
-    : juce::AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo()))
 {
     for (auto& p : framePitchRing)
         p.store (-1.0f, std::memory_order_relaxed);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
+#include "NodeProcessorBase.h"
 
 #include <memory>
 
@@ -31,7 +31,7 @@ struct FeedbackDelayState
     }
 };
 
-class FeedbackDelayTapProcessor final : public juce::AudioProcessor
+class FeedbackDelayTapProcessor final : public NodeProcessorBase
 {
 public:
     explicit FeedbackDelayTapProcessor (std::shared_ptr<FeedbackDelayState> sharedState);
@@ -42,21 +42,9 @@ public:
     using juce::AudioProcessor::processBlock;
 
     // MIDI out only so connect() can order nodes.
-    bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return true; }
 
     const juce::String getName() const override { return "FeedbackDelay (tap)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<FeedbackDelayState> state;
@@ -64,7 +52,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FeedbackDelayTapProcessor)
 };
 
-class FeedbackDelayCaptureProcessor final : public juce::AudioProcessor
+class FeedbackDelayCaptureProcessor final : public NodeProcessorBase
 {
 public:
     explicit FeedbackDelayCaptureProcessor (std::shared_ptr<FeedbackDelayState> sharedState);
@@ -76,20 +64,8 @@ public:
 
     // MIDI in only for ordering, never read.
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
 
     const juce::String getName() const override { return "FeedbackDelay (capture)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<FeedbackDelayState> state;

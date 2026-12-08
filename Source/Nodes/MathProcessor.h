@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -24,7 +25,7 @@ struct SourceValueBlock;
     Input N is param and port id N.
     Compare outputs 1 while In 1 exceeds all.
 */
-class MathProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MathProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int minInputs = 2;
@@ -79,20 +80,6 @@ public:
     static float combine (Op op, const float* inputs, int count, int steps, float& held, float& previousTrigger) noexcept;
 
     const juce::String getName() const override { return "Math"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     ModulatableParam* paramFor (uint32_t paramId) noexcept;
 

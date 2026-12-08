@@ -23,7 +23,7 @@ namespace
 }
 
 AudioLoopProcessor::AudioLoopProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Master", juce::AudioChannelSet::stereo(), true))
+    : NodeProcessorBase (BusesProperties().withOutput ("Master", juce::AudioChannelSet::stereo(), true))
 {
     addBus (false);   // one starting track, bus index 1
 

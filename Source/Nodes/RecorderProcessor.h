@@ -2,6 +2,7 @@
 
 #include "BarQuantizedStart.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "RtTakeWriter.h"
 
@@ -28,7 +29,7 @@ namespace loom
     DESIGN NOTE: buckets publish by count.
     DESIGN NOTE: take history is session-only.
 */
-class RecorderProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class RecorderProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t armParamId = 1;
@@ -110,21 +111,6 @@ public:
     [[nodiscard]] juce::File getTakeFile (int takeIndex) const;
 
     const juce::String getName() const override { return "Recorder"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    // No editor, programs or state.
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     // Message thread. Closes, deleting empty takes.
     void disposeCurrentWriter();

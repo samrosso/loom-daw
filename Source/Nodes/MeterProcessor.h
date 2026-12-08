@@ -5,6 +5,7 @@
 #include "Analysis/SpectrumAnalyzer.h"
 #include "Analysis/StereoAnalyzer.h"
 #include "Analysis/TruePeakDetector.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include "../Graph/GraphTypes.h"
@@ -25,7 +26,7 @@ namespace loom
     Spectrum, goniometer and scope run when shown.
     ScopeSync overrides ScopeWindow from tempo.
 */
-class MeterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MeterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     // Must match kMeterViewParamId and METER_VIEWS.
@@ -94,20 +95,6 @@ public:
     { stereoAnalyzer.copyGoniometerPoints (xDest, yDest); }
 
     const juce::String getName() const override { return "Meter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     std::atomic<float> peakLeft { 0.0f };
     std::atomic<float> peakRight { 0.0f };

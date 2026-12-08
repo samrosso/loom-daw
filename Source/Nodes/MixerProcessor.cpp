@@ -14,9 +14,9 @@ ParamDescriptor MixerProcessor::makeOutputLevelParam()
 }
 
 MixerProcessor::MixerProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::discreteChannels (maxInputs * 2))
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::discreteChannels (maxInputs * 2))
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     for (auto& level : levels)
         level.setCurrentAndTargetValue (1.0f);

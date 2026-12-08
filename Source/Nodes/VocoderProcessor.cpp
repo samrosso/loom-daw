@@ -35,10 +35,10 @@ void VocoderProcessor::SvfCoeffs::set (double sampleRate, float hz, float q) noe
 }
 
 VocoderProcessor::VocoderProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("Carrier", juce::AudioChannelSet::stereo())
-                           .withInput ("Modulator", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("Carrier", juce::AudioChannelSet::stereo())
+                              .withInput ("Modulator", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 

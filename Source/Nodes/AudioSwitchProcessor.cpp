@@ -28,7 +28,7 @@ juce::AudioProcessor::BusesProperties AudioSwitchProcessor::busesFor (Signal sig
 }
 
 AudioSwitchProcessor::AudioSwitchProcessor (Signal signalKind)
-    : AudioProcessor (busesFor (signalKind)),
+    : NodeProcessorBase (busesFor (signalKind)),
       signal (signalKind)
 {
     random.setSeedRandomly();

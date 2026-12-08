@@ -3,6 +3,7 @@
 #include "ModFxDelayLine.h"
 #include "ModFxLfo.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -20,7 +21,7 @@ namespace loom
     DESIGN NOTE: read precedes write, stable under |Feedback| < 1.
 
     Rate is an atomic; others are ModulatableParams. */
-class FlangerProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class FlangerProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t syncParamId = 1;
@@ -54,20 +55,6 @@ public:
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Flanger"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     ModulatableParam* findSmoothed (uint32_t paramId) noexcept;
 

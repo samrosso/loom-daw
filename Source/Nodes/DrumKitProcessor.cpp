@@ -19,7 +19,7 @@ namespace
 }
 
 DrumKitProcessor::DrumKitProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (numOutputChannels)))
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (numOutputChannels)))
 {
 }
 

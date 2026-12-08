@@ -12,7 +12,7 @@ MidiSplitterOutputs::MidiSplitterOutputs()
 }
 
 MidiSplitterProcessor::MidiSplitterProcessor()
-    : juce::AudioProcessor (BusesProperties()),   // pure MIDI effect
+    : NodeProcessorBase (BusesProperties()),   // pure MIDI effect
       outputs (std::make_shared<MidiSplitterOutputs>())
 {
     for (int i = 0; i < maxOutputs; ++i)
@@ -226,7 +226,7 @@ void MidiSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 }
 
 MidiSplitterOutputProcessor::MidiSplitterOutputProcessor (std::shared_ptr<MidiSplitterOutputs> sharedOutputs, int outputIndex)
-    : juce::AudioProcessor (BusesProperties()),
+    : NodeProcessorBase (BusesProperties()),
       outputs (std::move (sharedOutputs)),
       index (juce::jlimit (0, MidiSplitterOutputs::maxOutputs - 1, outputIndex))
 {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiSwitchProcessor.h"   // MidiSwitchInputSlot/MidiSwitchInputExchange, reused for Key/Chord
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -35,7 +36,7 @@ struct ScaleFitSideInputs
 };
 
 // Captures one Key or Chord input's notes.
-class ScaleFitSideInputProcessor final : public juce::AudioProcessor
+class ScaleFitSideInputProcessor final : public NodeProcessorBase
 {
 public:
     ScaleFitSideInputProcessor (std::shared_ptr<ScaleFitSideInputs> sharedState, ScaleFitSideInputs::Input input);
@@ -46,21 +47,10 @@ public:
     using juce::AudioProcessor::processBlock;
 
     const juce::String getName() const override { return "Scale Fit (side input)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     // Only so GraphModel can wire the ordering connection; always empty.
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<ScaleFitSideInputs> state;
@@ -78,7 +68,7 @@ private:
     change mid-note. Note Off reuses Note On's output
     pitch, stored in activeOutputPitch.
 */
-class ScaleFitProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class ScaleFitProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t rootParamId = 1;
@@ -203,20 +193,9 @@ public:
     void setParamValue (uint32_t paramId, float value) override;
 
     const juce::String getName() const override { return "Scale Fit"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::atomic<int> root { 0 };     // 0 = C.

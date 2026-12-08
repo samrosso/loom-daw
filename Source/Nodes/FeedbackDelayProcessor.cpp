@@ -4,7 +4,7 @@ namespace loom
 {
 
 FeedbackDelayTapProcessor::FeedbackDelayTapProcessor (std::shared_ptr<FeedbackDelayState> sharedState)
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
       state (std::move (sharedState))
 {
 }
@@ -42,7 +42,7 @@ void FeedbackDelayTapProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 }
 
 FeedbackDelayCaptureProcessor::FeedbackDelayCaptureProcessor (std::shared_ptr<FeedbackDelayState> sharedState)
-    : AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())),
       state (std::move (sharedState))
 {
 }

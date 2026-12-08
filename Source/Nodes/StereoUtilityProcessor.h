@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "Analysis/StereoAnalyzer.h"
 
@@ -13,7 +14,7 @@ namespace loom
 
 /** Width, phase invert and trim, NodeKind::StereoUtility.
     Width 0 is mono, 1 untouched, 2 extra wide. */
-class StereoUtilityProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class StereoUtilityProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t widthParamId = 1;
@@ -39,20 +40,6 @@ public:
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Stereo Utility"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
     // Message thread: the output's stereo picture, see StereoAnalyzer.
     [[nodiscard]] float getCorrelation() const noexcept { return analyzer.getCorrelation(); }
     [[nodiscard]] float getWidth() const noexcept { return analyzer.getWidth(); }

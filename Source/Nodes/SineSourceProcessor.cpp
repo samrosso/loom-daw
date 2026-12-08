@@ -4,7 +4,7 @@ namespace loom
 {
 
 SineSourceProcessor::SineSourceProcessor (float frequencyHz, float amplitudeIn)
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo()))
     , frequency (frequencyHz)
     , amplitude (amplitudeIn)
 {

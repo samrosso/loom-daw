@@ -326,7 +326,7 @@ NoiseModulatorProcessor::Eval NoiseModulatorProcessor::Evaluator::evaluate (int6
 // --- Processor ---------------------------------------------------------------
 
 NoiseModulatorProcessor::NoiseModulatorProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

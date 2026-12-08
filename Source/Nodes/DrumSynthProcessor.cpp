@@ -10,7 +10,7 @@ namespace loom
 using namespace drumsynth;
 
 DrumSynthChokeProcessor::DrumSynthChokeProcessor (std::shared_ptr<DrumSynthChokeInput> sharedInput)
-    : juce::AudioProcessor (BusesProperties()),
+    : NodeProcessorBase (BusesProperties()),
       input (std::move (sharedInput))
 {
 }
@@ -37,7 +37,7 @@ void DrumSynthChokeProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 }
 
 DrumSynthProcessor::DrumSynthProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
       chokeInput (std::make_shared<DrumSynthChokeInput>())
 {
     for (int type = 0; type < numTypes; ++type)

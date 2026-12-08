@@ -161,7 +161,7 @@ std::vector<ParamDescriptor> CurveLfoProcessor::makeAddedParams()
 }
 
 CurveLfoProcessor::CurveLfoProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
     // Default: a triangle, so there's something to edit.
     static constexpr std::array<CurveLfoPoint, 2> defaultPoints

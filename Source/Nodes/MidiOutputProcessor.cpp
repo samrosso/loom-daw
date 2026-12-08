@@ -146,7 +146,7 @@ ParamDescriptor MidiOutputProcessor::makeOffsetParam()
 }
 
 MidiOutputProcessor::MidiOutputProcessor()
-    : juce::AudioProcessor (BusesProperties()),   // no audio buses, see the class comment
+    : NodeProcessorBase (BusesProperties()),   // no audio buses, see the class comment
       sysexRing (std::make_unique<juce::uint8[]> ((size_t) sysexCapacity))
 {
     scratch.ensureSize (scratchBytes);

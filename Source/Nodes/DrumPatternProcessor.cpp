@@ -9,7 +9,7 @@ namespace loom
 {
 
 DrumPatternProcessor::DrumPatternProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI generator
+    : NodeProcessorBase (BusesProperties())   // pure MIDI generator
 {
     soundingNoteIndex.fill (-1);
     lockedNoteEnd.fill (std::numeric_limits<double>::quiet_NaN());

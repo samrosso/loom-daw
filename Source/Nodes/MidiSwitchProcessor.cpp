@@ -9,7 +9,7 @@ namespace loom
 
 MidiSwitchInputProcessor::MidiSwitchInputProcessor (std::shared_ptr<MidiSwitchState> sharedState, int inputSlotIndex,
                                                      bool isTriggerCapture)
-    : AudioProcessor (BusesProperties()),   // pure MIDI capture
+    : NodeProcessorBase (BusesProperties()),   // pure MIDI capture
       state (std::move (sharedState)),
       slotIndex (inputSlotIndex),
       triggerCapture (isTriggerCapture)
@@ -39,7 +39,7 @@ void MidiSwitchInputProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 }
 
 MidiSwitchOutputProcessor::MidiSwitchOutputProcessor (std::shared_ptr<MidiSwitchState> sharedState, int maxInputCount)
-    : AudioProcessor (BusesProperties()),   // no audio buses
+    : NodeProcessorBase (BusesProperties()),   // no audio buses
       state (std::move (sharedState)),
       maxInputs (maxInputCount)
 {

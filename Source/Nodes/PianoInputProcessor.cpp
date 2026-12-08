@@ -6,7 +6,7 @@ namespace loom
 {
 
 PianoInputProcessor::PianoInputProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

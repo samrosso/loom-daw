@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 
@@ -22,7 +23,7 @@ namespace loom
     DESIGN NOTE: isLedLit() consumes a flag.
     Only pollAllNodeState may call it.
 */
-class MidiClockProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MidiClockProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t resetPortId = 1;
@@ -65,20 +66,9 @@ public:
     [[nodiscard]] bool isLedLit() noexcept;
 
     const juce::String getName() const override { return "MIDI Clock"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     // Per-block param snapshot.

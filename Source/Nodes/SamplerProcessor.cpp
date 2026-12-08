@@ -51,7 +51,7 @@ std::vector<ParamDescriptor> SamplerProcessor::makeAddedParams()
 }
 
 SamplerProcessor::SamplerProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 

@@ -33,7 +33,7 @@ namespace
 }
 
 LevelTapProcessor::LevelTapProcessor (Mode modeIn, int numChannels, bool truePeakEnabledIn)
-    : AudioProcessor (busesFor (modeIn, numChannels)), mode (modeIn), truePeakEnabled (truePeakEnabledIn)
+    : NodeProcessorBase (busesFor (modeIn, numChannels)), mode (modeIn), truePeakEnabled (truePeakEnabledIn)
 {
     if (mode == Mode::Audio)
         truePeakDetector.emplace (numChannels);

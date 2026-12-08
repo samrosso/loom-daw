@@ -4,6 +4,7 @@
 #include "DrumSynthVoice.h"
 #include "MidiSwitchProcessor.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -28,7 +29,7 @@ struct DrumSynthChokeInput
     ScaleFitSideInputs. The eventless connection makes
     this node render before the synth.
 */
-class DrumSynthChokeProcessor final : public juce::AudioProcessor
+class DrumSynthChokeProcessor final : public NodeProcessorBase
 {
 public:
     explicit DrumSynthChokeProcessor (std::shared_ptr<DrumSynthChokeInput> sharedInput);
@@ -39,21 +40,10 @@ public:
     using juce::AudioProcessor::processBlock;
 
     const juce::String getName() const override { return "Drum Synth (choke)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     // Only so GraphModel can wire the ordering connection.
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<DrumSynthChokeInput> input;
@@ -73,7 +63,7 @@ private:
     Steals, chokes and Type changes fade in place.
     So no voice state is ever copied.
 */
-class DrumSynthProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class DrumSynthProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int poolSize = drumsynth::maxVoices * 2;
@@ -100,19 +90,7 @@ public:
     [[nodiscard]] std::shared_ptr<DrumSynthChokeInput> getChokeInput() const { return chokeInput; }
 
     const juce::String getName() const override { return "Drum Synth"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     static constexpr int numSoundSlots = drumsynth::numTypes * (int) drumsynth::idsPerType;

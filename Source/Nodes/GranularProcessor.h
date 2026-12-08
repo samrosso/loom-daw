@@ -3,6 +3,7 @@
 #include "../Graph/TripleBuffer.h"
 #include "ModulatableParam.h"
 #include "NodeDisplayTypes.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -23,7 +24,7 @@ namespace loom
 
     Display atomics may tear for one frame.
 */
-class GranularProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class GranularProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numVoices = 8;
@@ -122,19 +123,7 @@ public:
     void getLivePeaks (std::array<float, (size_t) livePeakBuckets>& out) const noexcept;
 
     const juce::String getName() const override { return "Granular"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct SampleSlot

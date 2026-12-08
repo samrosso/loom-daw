@@ -8,7 +8,7 @@ namespace loom
 {
 
 LfoProcessor::LfoProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

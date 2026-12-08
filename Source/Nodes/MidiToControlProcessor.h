@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -26,7 +27,7 @@ struct SourceValueBlock;
     guess overshoots MIDI steps.
     Output cells are owned as in LfoProcessor.h.
 */
-class MidiToControlProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MidiToControlProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum Output { pitch = 0, velocity, cc, aftertouch, bend, numOutputs };
@@ -68,19 +69,7 @@ public:
     static float smoothingCoefficient (float ms, double sampleRate) noexcept;
 
     const juce::String getName() const override { return "MIDI to Control"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     void handleMessage (const juce::MidiMessage& msg) noexcept;

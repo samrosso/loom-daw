@@ -4,6 +4,7 @@
 #include "Analysis/SpectrumAnalyzer.h"
 #include "ModulatableParam.h"
 #include "NodeDisplayTypes.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -27,7 +28,7 @@ namespace loom
     DESIGN NOTE: post-EQ analyzer, preallocated.
     DESIGN NOTE: Auto Gain is throttled, off by default.
     It never compensates Output Gain. */
-class ParametricEqProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class ParametricEqProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numBands = 8;
@@ -116,20 +117,6 @@ public:
     float getAutoGainDb() const noexcept { return autoGainTargetDb.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Parametric EQ"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
     // For tests. Normalised sections; returns their count.
     struct Section { double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
     static constexpr int maxSections = 4;

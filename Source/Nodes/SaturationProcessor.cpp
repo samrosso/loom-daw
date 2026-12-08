@@ -234,10 +234,10 @@ float SaturationProcessor::dcBlockerPole (double sampleRate) noexcept
 }
 
 SaturationProcessor::SaturationProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withInput ("Key", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withInput ("Key", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     for (const auto& spec : paramSpecs)
         setParamValue (spec.id, spec.defaultValue);

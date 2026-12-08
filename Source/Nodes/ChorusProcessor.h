@@ -3,6 +3,7 @@
 #include "ModFxDelayLine.h"
 #include "ModFxLfo.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -25,7 +26,7 @@ namespace loom
     New params default to legacy values. Renders are close.
 
     Rate is an atomic; others are ModulatableParams. */
-class ChorusProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class ChorusProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     // Ids 1..4 are legacy: never renumber.
@@ -68,20 +69,6 @@ public:
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Chorus"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     ModulatableParam* findSmoothed (uint32_t paramId) noexcept;
 

@@ -5,6 +5,7 @@
 #include "KeyInputNode.h"
 #include "ModulatableParam.h"
 #include "NodeDisplayTypes.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -28,7 +29,7 @@ namespace loom
     DESIGN NOTE, feedback: internal one-sample loop, always bounded.
     DESIGN NOTE, custom curve: message thread publishes via
     TripleBuffer, and never reads its slots. */
-class SaturationProcessor final : public juce::AudioProcessor, public ParameterizedNode, public KeyInputNode
+class SaturationProcessor final : public NodeProcessorBase, public ParameterizedNode, public KeyInputNode
 {
 public:
     // Persisted value; order matches DeviceNode.tsx labels.
@@ -190,20 +191,6 @@ public:
     [[nodiscard]] std::vector<float> sampleModeA (int count) const;
 
     const juce::String getName() const override { return "Saturation"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     static constexpr int numChannels = 2;
     static constexpr int engineCount = maxOversamplingIndex * 2;   // 2x..16x, IIR and FIR

@@ -22,9 +22,9 @@ namespace
 }
 
 PitchShifterProcessor::PitchShifterProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     // Periodic, so squares sum to a constant.
     for (int i = 0; i < fftSize; ++i)

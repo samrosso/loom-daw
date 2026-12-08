@@ -325,9 +325,9 @@ std::vector<CurveLfoPoint> OscillatorProcessor::defaultWaveformCurve()
 }
 
 OscillatorProcessor::OscillatorProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("FM In", juce::AudioChannelSet::mono())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("FM In", juce::AudioChannelSet::mono())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo())),
       mipFft (std::make_unique<juce::dsp::FFT> (11)),   // 2^11 = kWavetableSize
       mipSpectrum ((size_t) kWavetableSize * 2),
       mipWork ((size_t) kWavetableSize * 2)

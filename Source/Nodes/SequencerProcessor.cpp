@@ -110,7 +110,7 @@ bool SequencerProcessor::conditionPlays (int condition, int64_t pass, int64_t fi
 }
 
 SequencerProcessor::SequencerProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

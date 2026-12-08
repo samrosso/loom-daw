@@ -24,9 +24,9 @@ namespace
 }
 
 GranularProcessor::GranularProcessor()
-    : AudioProcessor (BusesProperties()
-                          .withInput ("In", juce::AudioChannelSet::stereo())
-                          .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                             .withInput ("In", juce::AudioChannelSet::stereo())
+                             .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     const auto pi = juce::MathConstants<float>::pi;
     for (int k = 0; k <= windowTableSize; ++k)

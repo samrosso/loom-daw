@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 
@@ -24,7 +25,7 @@ namespace loom
     DESIGN NOTE: fixed buffers. The loop is
     never saved, per the user.
 */
-class LooperProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class LooperProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum class State : int
@@ -104,19 +105,7 @@ public:
     [[nodiscard]] float getTargetBeats() const noexcept { return publishedTargetBeats.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Looper"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     // The transport as one block sees it.

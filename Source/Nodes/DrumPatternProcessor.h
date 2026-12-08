@@ -2,6 +2,7 @@
 
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 #include "SequencerProcessor.h"
@@ -24,7 +25,7 @@ namespace loom
     A shared core wasn't clean. See their DESIGN NOTEs.
     Swung ends lock at note-on, so offs never strand.
 */
-class DrumPatternProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class DrumPatternProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numLanes = 16;
@@ -60,20 +61,9 @@ public:
     double getLiveAnchorPpq() const noexcept { return liveAnchorPpq.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Drum Pattern"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct PatternSnapshot

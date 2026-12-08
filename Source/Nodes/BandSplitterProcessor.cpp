@@ -6,11 +6,11 @@ namespace loom
 {
 
 BandSplitterProcessor::BandSplitterProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Low", juce::AudioChannelSet::stereo())
-                           .withOutput ("Mid", juce::AudioChannelSet::stereo())
-                           .withOutput ("High", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Low", juce::AudioChannelSet::stereo())
+                              .withOutput ("Mid", juce::AudioChannelSet::stereo())
+                              .withOutput ("High", juce::AudioChannelSet::stereo()))
 {
 }
 
