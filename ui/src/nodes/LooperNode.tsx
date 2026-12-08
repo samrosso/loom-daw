@@ -10,7 +10,6 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import * as bridge from "@/bridge";
 import { liveStore, type LooperLiveState } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
@@ -21,7 +20,7 @@ import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
 import { ParamChips } from "@/nodes/ParamChips";
 import { formatBarsBeat16, formatSeconds } from "@/lib/format";
-import { LengthField } from "@/lib/length/LengthField";
+import { LengthChoice } from "@/lib/length/LengthChoice";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { RecordArmButton, type RecordArmState } from "@/lib/RecordArmButton";
@@ -46,10 +45,6 @@ const MODE_OPTIONS = [
       "Sync: takes start on a bar line, last Length, and play locked to the song (next take). Length stays live while the loop plays",
   },
 ] as const;
-// LooperProcessor::maxLengthBeats. Length is in beats, 0 is Auto.
-const MAX_LENGTH_BEATS = 64;
-// Default when leaving Auto: one bar.
-const DEFAULT_FIXED_BEATS = 4;
 
 // LooperProcessor::State.
 const STATE_EMPTY = 0;
@@ -200,54 +195,32 @@ function PositionBar({
 }
 
 // Auto is 0. Live on Sync loops.
-// In Auto, the field shows take or last length.
-function LengthChoice({
+function LooperLength({
   nodeId,
   param,
 }: {
   nodeId: number;
   param: ParamDescriptor;
 }) {
-  const auto = param.value <= 0;
-  const lastFixed = useRef(auto ? DEFAULT_FIXED_BEATS : param.value);
-  if (!auto) lastFixed.current = param.value;
   // In Auto, loop length equals the whole take.
   const takeBeats = useLiveSelector("looperStates", nodeId, (s) =>
     s && s.synced && s.state !== STATE_RECORDING && s.lengthSeconds > 0
       ? Math.round(s.lengthBeats / SIXTEENTH_BEATS) * SIXTEENTH_BEATS
       : 0,
   );
-  const autoBeats = takeBeats > 0 ? takeBeats : lastFixed.current;
-
-  const live = (beats: number) =>
-    useGraphStore.getState().setParamValueLive(nodeId, param.id, beats);
-  const commit = (beats: number) => void commitParam(nodeId, param.id, beats);
 
   return (
     <ParamCell name={param.name} span="full">
-      <div className="looper-node__length-row param-chips">
-        <button
-          type="button"
-          title={
-            auto
-              ? "Auto: the take ends on the bar after the second press, and the loop plays all of it. Click for a fixed length"
-              : "End the take on the bar after the second press, and play all of it"
-          }
-          aria-pressed={auto}
-          onClick={() => commit(auto ? autoBeats : 0)}
-          className={chipButtonClass(auto ? "selected" : "neutral")}
-        >
-          Auto
-        </button>
-        <LengthField
-          className={auto ? "looper-node__length-field--auto" : undefined}
-          beats={auto ? autoBeats : param.value}
-          onChange={live}
-          onCommit={commit}
-          min={SIXTEENTH_BEATS}
-          max={MAX_LENGTH_BEATS}
-        />
-      </div>
+      <LengthChoice
+        nodeId={nodeId}
+        param={param}
+        openLabel="Auto"
+        openTitle="Auto: the take ends on the bar after the second press, and the loop plays all of it. Click for a fixed length"
+        fixedTitle="End the take on the bar after the second press, and play all of it"
+        rowClassName="looper-node__length-row"
+        openFieldClassName="looper-node__length-field--auto"
+        openBeats={takeBeats}
+      />
     </ParamCell>
   );
 }
@@ -440,7 +413,7 @@ function LooperNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} cell="full" look="segment-fill" />
         )}
         {lengthParam && (sync || (synced && hasLoop)) && (
-          <LengthChoice nodeId={nodeId} param={lengthParam} />
+          <LooperLength nodeId={nodeId} param={lengthParam} />
         )}
 
         {knob(nodeId, byId(LEVEL_PARAM_ID), canExpose)}

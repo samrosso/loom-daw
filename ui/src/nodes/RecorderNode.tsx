@@ -5,10 +5,9 @@
  * Time, meter and waveform draw into the DOM.
  * Param ids are hand-synced with RecorderProcessor.h.
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -17,8 +16,7 @@ import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { ChannelDbMeter, LevelZone, nodeStateChannelSource } from "@/nodes/meterShared";
 import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
-import { chipButtonClass } from "@/lib/buttonStyles";
-import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
+import { ArmRecordButton, TakeHistoryPanel } from "@/nodes/recorderShared";
 import { formatBytes, formatElapsed } from "@/lib/format";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
@@ -37,44 +35,6 @@ const BIT_DEPTH_OPTIONS = ["16-bit", "24-bit", "32-bit float"].map((label) => ({
 }));
 
 // 13rem minus borders and padding leaves 190px.
-
-// Ctrl+click arms for the next bar line.
-function ArmRecordButton({
-  nodeId,
-  armed,
-  recording,
-  waitingForBar,
-}: {
-  nodeId: number;
-  armed: boolean;
-  recording: boolean;
-  waitingForBar: boolean;
-}) {
-  const armRecordAtNextBar = useGraphStore((s) => s.armRecordAtNextBar);
-
-  const state = recordArmState(armed, recording, waitingForBar);
-  return (
-    <RecordArmButton
-      state={state}
-      title={
-        state === "waiting"
-          ? "Waiting for the next bar - click to disarm"
-          : armed
-            ? "Disarm"
-            : "Arm for recording (Ctrl+click: start at the next bar)"
-      }
-      onClick={(e) => {
-        if (!armed && (e.ctrlKey || e.metaKey)) {
-          void armRecordAtNextBar(nodeId, ARM_PARAM_ID);
-          return;
-        }
-        void commitParam(nodeId, ARM_PARAM_ID, armed ? 0 : 1);
-      }}
-    >
-      {state === "recording" ? "Recording" : state === "waiting" ? "Next bar" : state === "armed" ? "Armed" : "Arm"}
-    </RecordArmButton>
-  );
-}
 
 // Live waveform, frozen after stop until the next take.
 // vizWaveform folds any bucket count into device columns.
@@ -128,61 +88,24 @@ function RecorderElapsed({ nodeId }: { nodeId: number }) {
     />
   );
 }
-// Take history and export.
-// Refetches when a take finishes, no polling.
-// Shown newest-first, exported by oldest-first index.
-function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
+function RecorderTakes({ nodeId, recording }: { nodeId: number; recording: boolean }) {
   const getRecorderTakeHistory = useGraphStore((s) => s.getRecorderTakeHistory);
   const exportRecorderTake = useGraphStore((s) => s.exportRecorderTake);
-  const [takes, setTakes] = useState<RecorderTake[]>([]);
-  const [exportingIndex, setExportingIndex] = useState<number | null>(null);
-  const wasRecordingRef = useRef(recording);
-
-  useEffect(() => {
-    void getRecorderTakeHistory(nodeId).then(setTakes);
-  }, [nodeId, getRecorderTakeHistory]);
-
-  useEffect(() => {
-    if (wasRecordingRef.current && !recording) {
-      void getRecorderTakeHistory(nodeId).then(setTakes);
-    }
-    wasRecordingRef.current = recording;
-  }, [recording, nodeId, getRecorderTakeHistory]);
-
-  if (takes.length === 0) return null;
-
   return (
-    <div className="take-history">
-      {takes
-        .map((take, index) => ({ take, index }))
-        .reverse()
-        .map(({ take, index }) => (
-          <div key={index} className="take-history__row">
-            <span className="take-history__name" title={take.fileName}>
-              {take.fileName}
-            </span>
-            <div className="take-history__actions">
-              <span className="take-history__duration">{formatElapsed(take.durationSeconds)}</span>
-              <button
-                type="button"
-                title={`Export ${take.fileName} (${formatBytes(take.sizeBytes)})`}
-                disabled={exportingIndex === index}
-                onClick={async () => {
-                  setExportingIndex(index);
-                  try {
-                    await exportRecorderTake(nodeId, index);
-                  } finally {
-                    setExportingIndex(null);
-                  }
-                }}
-                className={chipButtonClass("action")}
-              >
-                Export
-              </button>
-            </div>
-          </div>
-        ))}
-    </div>
+    <TakeHistoryPanel<RecorderTake>
+      nodeId={nodeId}
+      recording={recording}
+      fetchTakes={getRecorderTakeHistory}
+      name={(take) => ({ text: take.fileName, title: take.fileName })}
+      detail={(take) => <span className="take-history__duration">{formatElapsed(take.durationSeconds)}</span>}
+      actions={(take, index) => [
+        {
+          label: "Export",
+          title: `Export ${take.fileName} (${formatBytes(take.sizeBytes)})`,
+          run: () => exportRecorderTake(nodeId, index),
+        },
+      ]}
+    />
   );
 }
 
@@ -222,7 +145,14 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="rec-arm-row">
-        <ArmRecordButton nodeId={nodeId} armed={armed} recording={recording} waitingForBar={waitingForBar} />
+        <ArmRecordButton
+          nodeId={nodeId}
+          armParamId={ARM_PARAM_ID}
+          armed={armed}
+          recording={recording}
+          waitingForBar={waitingForBar}
+          atNextBar
+        />
         {recording && <RecorderElapsed nodeId={nodeId} />}
       </div>
 
@@ -257,7 +187,7 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <WaveformPanel nodeId={nodeId} recording={recording} />
 
-      <TakeHistoryPanel nodeId={nodeId} recording={recording} />
+      <RecorderTakes nodeId={nodeId} recording={recording} />
 
       <div className="recorder-node__footer node-box__params">
         {monitorParam && (

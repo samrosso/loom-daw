@@ -8,37 +8,20 @@
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { LiveText } from "@/live/overlay/LiveText";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
 import { LOWEST_PITCH, HIGHEST_PITCH } from "@/nodes/pianoRollShared";
-import { chipButtonClass } from "@/lib/buttonStyles";
-import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
+import { ArmRecordButton, TakeHistoryPanel } from "@/nodes/recorderShared";
 import { formatElapsed } from "@/lib/format";
 import { portsByDirection } from "@/lib/ports";
 import type { MidiNoteDescriptor, MidiRecorderTake } from "@/types";
 
 const ARM_PARAM_ID = 1;
-
-// ARM_PARAM_ID matching RecorderNode's is coincidence.
-function ArmRecordButton({ nodeId, armed, recording }: { nodeId: number; armed: boolean; recording: boolean }) {
-  const state = recordArmState(armed, recording);
-
-  return (
-    <RecordArmButton
-      state={state}
-      title={armed ? "Disarm" : "Arm for recording"}
-      onClick={() => void commitParam(nodeId, ARM_PARAM_ID, armed ? 0 : 1)}
-    >
-      {state === "recording" ? "Recording" : state === "armed" ? "Armed" : "Arm"}
-    </RecordArmButton>
-  );
-}
 
 // Mounted only while recording, painted on the overlay.
 function RecorderCounter({ nodeId }: { nodeId: number }) {
@@ -85,76 +68,32 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
   );
 }
 
-// Refetches when a take finishes.
-// Shown newest-first, exported by oldest-first index.
-function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
+function MidiRecorderTakes({ nodeId, recording }: { nodeId: number; recording: boolean }) {
   const getMidiRecorderTakeHistory = useGraphStore((s) => s.getMidiRecorderTakeHistory);
   const createPianoRollFromMidiRecorderTake = useGraphStore((s) => s.createPianoRollFromMidiRecorderTake);
   const exportMidiRecorderTake = useGraphStore((s) => s.exportMidiRecorderTake);
-  const [takes, setTakes] = useState<MidiRecorderTake[]>([]);
-  const [busyIndex, setBusyIndex] = useState<number | null>(null);
-  const wasRecordingRef = useRef(recording);
-
-  useEffect(() => {
-    void getMidiRecorderTakeHistory(nodeId).then(setTakes);
-  }, [nodeId, getMidiRecorderTakeHistory]);
-
-  useEffect(() => {
-    if (wasRecordingRef.current && !recording) {
-      void getMidiRecorderTakeHistory(nodeId).then(setTakes);
-    }
-    wasRecordingRef.current = recording;
-  }, [recording, nodeId, getMidiRecorderTakeHistory]);
-
-  if (takes.length === 0) return null;
-
   return (
-    <div className="take-history">
-      {takes
-        .map((take, index) => ({ take, index }))
-        .reverse()
-        .map(({ take, index }) => (
-          <div key={index} className="take-history__row">
-            <span className="take-history__name" title={`${take.noteCount} notes, ${take.lengthBeats.toFixed(2)} beats`}>
-              Take {index + 1} — {take.noteCount} notes
-            </span>
-            <div className="take-history__actions">
-              <button
-                type="button"
-                title={`Export Take ${index + 1} to a new Piano Roll node`}
-                disabled={busyIndex === index}
-                onClick={async () => {
-                  setBusyIndex(index);
-                  try {
-                    await createPianoRollFromMidiRecorderTake(nodeId, index);
-                  } finally {
-                    setBusyIndex(null);
-                  }
-                }}
-                className={chipButtonClass("action")}
-              >
-                To Piano Roll
-              </button>
-              <button
-                type="button"
-                title={`Export Take ${index + 1} as a Standard MIDI File`}
-                disabled={busyIndex === index}
-                onClick={async () => {
-                  setBusyIndex(index);
-                  try {
-                    await exportMidiRecorderTake(nodeId, index);
-                  } finally {
-                    setBusyIndex(null);
-                  }
-                }}
-                className={chipButtonClass("action")}
-              >
-                Export
-              </button>
-            </div>
-          </div>
-        ))}
-    </div>
+    <TakeHistoryPanel<MidiRecorderTake>
+      nodeId={nodeId}
+      recording={recording}
+      fetchTakes={getMidiRecorderTakeHistory}
+      name={(take, index) => ({
+        text: `Take ${index + 1} — ${take.noteCount} notes`,
+        title: `${take.noteCount} notes, ${take.lengthBeats.toFixed(2)} beats`,
+      })}
+      actions={(_take, index) => [
+        {
+          label: "To Piano Roll",
+          title: `Export Take ${index + 1} to a new Piano Roll node`,
+          run: () => createPianoRollFromMidiRecorderTake(nodeId, index),
+        },
+        {
+          label: "Export",
+          title: `Export Take ${index + 1} as a Standard MIDI File`,
+          run: () => exportMidiRecorderTake(nodeId, index),
+        },
+      ]}
+    />
   );
 }
 
@@ -191,7 +130,7 @@ function MidiRecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="rec-arm-row">
-        <ArmRecordButton nodeId={nodeId} armed={armed} recording={recording} />
+        <ArmRecordButton nodeId={nodeId} armParamId={ARM_PARAM_ID} armed={armed} recording={recording} />
         {recording && <RecorderCounter nodeId={nodeId} />}
       </div>
 
@@ -206,7 +145,7 @@ function MidiRecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <PatternPreview notes={notes} patternLengthBeats={patternLengthBeats} />
 
-      <TakeHistoryPanel nodeId={nodeId} recording={recording} />
+      <MidiRecorderTakes nodeId={nodeId} recording={recording} />
     </div>
   );
 }

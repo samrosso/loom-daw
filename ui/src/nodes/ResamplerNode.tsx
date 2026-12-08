@@ -32,8 +32,7 @@ import { useIsOverview } from "@/OverviewContext";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, ResamplerSection } from "@/types";
 import { formatSeconds } from "@/lib/format";
-import { LengthField } from "@/lib/length/LengthField";
-import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
+import { LengthChoice } from "@/lib/length/LengthChoice";
 
 const ARM_PARAM_ID = 1;
 const INPUT_GAIN_PARAM_ID = 2;
@@ -45,9 +44,6 @@ const LENGTH_PARAM_ID = 8;
 // Exists so MIDI Learn can step through takes.
 const SECTION_PARAM_ID = 7;
 
-// ResamplerCaptureProcessor::maxLengthBeats. 0 is Free.
-const MAX_LENGTH_BEATS = 64;
-const DEFAULT_FIXED_BEATS = 4;
 const BEATS_PER_BAR = 4;
 
 // 16rem minus borders and padding leaves 238px.
@@ -111,41 +107,20 @@ function ArmButton({
   );
 }
 
-// Free is 0. In Free the field shows the last fixed length.
-function LengthChoice({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
-  const free = param.value <= 0;
-  const lastFixed = useRef(free ? DEFAULT_FIXED_BEATS : param.value);
-  if (!free) lastFixed.current = param.value;
-
-  const live = (beats: number) => useGraphStore.getState().setParamValueLive(nodeId, param.id, beats);
-  const commit = (beats: number) => void commitParam(nodeId, param.id, beats);
-
+// Free is 0.
+function ResamplerLength({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
   return (
     <div className="node-box__params">
       <ParamCell name={param.name} span="full">
-        <div className="resampler-node__length-row param-chips">
-          <button
-            type="button"
-            title={
-              free
-                ? "Free: one open-ended segment until you disarm or the transport stops. Click for a fixed length"
-                : "No cutting: one open-ended segment until you disarm or the transport stops"
-            }
-            aria-pressed={free}
-            onClick={() => commit(free ? lastFixed.current : 0)}
-            className={chipButtonClass(free ? "selected" : "neutral")}
-          >
-            Free
-          </button>
-          <LengthField
-            className={free ? "resampler-node__length-field--free" : undefined}
-            beats={free ? lastFixed.current : param.value}
-            onChange={live}
-            onCommit={commit}
-            min={SIXTEENTH_BEATS}
-            max={MAX_LENGTH_BEATS}
-          />
-        </div>
+        <LengthChoice
+          nodeId={nodeId}
+          param={param}
+          openLabel="Free"
+          openTitle="Free: one open-ended segment until you disarm or the transport stops. Click for a fixed length"
+          fixedTitle="No cutting: one open-ended segment until you disarm or the transport stops"
+          rowClassName="resampler-node__length-row"
+          openFieldClassName="resampler-node__length-field--free"
+        />
       </ParamCell>
     </div>
   );
@@ -739,7 +714,7 @@ function ResamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         )}
       </div>
 
-      {lengthParam && <LengthChoice nodeId={nodeId} param={lengthParam} />}
+      {lengthParam && <ResamplerLength nodeId={nodeId} param={lengthParam} />}
 
       <LevelZone
         knob={
