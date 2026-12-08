@@ -130,8 +130,7 @@
 .parametric-eq-node,
 .saturation-node,
 .drum-synth-node,
-.drum-kit-node,
-.vocoder-node {
+.drum-kit-node {
   --param-cols: 4;
 }
 
@@ -1566,8 +1565,10 @@ input.device-node__depth-readout {
 
 /* === VocoderNode.tsx === */
 
+/* Tabs two knobs wide, beside the 11rem side column. */
 .vocoder-node {
-  width: var(--loom-node-width-xl);
+  --param-cols: 2;
+  width: 22.25rem;
 }
 
 .vocoder-node__axis {
