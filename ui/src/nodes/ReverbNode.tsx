@@ -1,24 +1,18 @@
 /**
- * Reverb node: Mode chips, synced Pre-Delay, tail visualizer.
+ * Reverb node on the tabbed shell, see nodes.css.
+ * Mode chips, synced Pre-Delay, tail visualizer.
  * The tail is an illustration of backend formulas.
  * Time uses a square-root axis for early detail.
  * Tables mirror FdnReverb.cpp and EarlyReflections.h, hand-synced.
  */
-import { memo, useRef } from "react";
+import { memo, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
-import {
-  CollapsibleParamGroup,
-  GroupExposeButton,
-  NodeTitle,
-  ParamCell,
-  ParamGroup,
-  ParamKnob,
-  PortRow,
-  pairGroups,
-} from "@/nodes/DeviceNode";
-import { ParamChips, ParamToggle } from "@/nodes/ParamChips";
+import { GroupExposeButton, NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, linePaths, vizCornerLabel, vizHLine, vizShape } from "@/lib/viz/vizDraw";
@@ -76,6 +70,20 @@ const MAX_SYNCED_PRE_DELAY_MS = 500;
 const MAX_DAMPING_RATIO = 0.9;
 
 const DUCK_RANGE_DB = 24;
+
+type TabId = "space" | "tone" | "bass" | "duck" | "motion";
+
+const TABS: readonly { id: TabId; label: string; title: string; params: readonly number[] }[] = [
+  { id: "space", label: "Space", title: "Pre-delay, early reflections and width", params: [SYNC_ID, PRE_DELAY_ID, DIVISION_ID, NOTE_MOD_ID, EARLY_ID, WIDTH_ID] },
+  { id: "tone", label: "Tone", title: "Cuts, damping and diffusion", params: [LOW_CUT_ID, HIGH_CUT_ID, DAMPING_ID, DIFFUSION_ID] },
+  { id: "bass", label: "Bass", title: "Low band decay", params: [BASS_DECAY_ID, CROSSOVER_ID] },
+  { id: "duck", label: "Duck", title: "Duck the tail under the input", params: [DUCK_ID, DUCK_RELEASE_ID] },
+  { id: "motion", label: "Motion", title: "Modulation and shimmer", params: [MODULATION_ID, SHIMMER_ID, INTERVAL_ID] },
+];
+const TAB_PARAMS = TABS.map((t) => t.params);
+
+// Session-only, like the other tabbed nodes.
+const openTabs = new Map<number, TabId>();
 
 export function resolveSyncedPreDelayMs(division: number, noteMod: number, bpm: number): number {
   const beats = (BEATS_PER_DIVISION[Math.round(division)] ?? 0.25) * (NOTE_MOD_MULTIPLIER[Math.round(noteMod)] ?? 1);
@@ -190,6 +198,12 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const outputs = portsByDirection(data.ports, "out");
   const tempo = useGraphStore((s) => s.tempo);
   const canExposeToGroup = data.parentGroupId !== 0;
+  const [tab, setTab] = useState<TabId>(() => openTabs.get(nodeId) ?? "space");
+  const chooseTab = (next: TabId) => {
+    openTabs.set(nodeId, next);
+    setTab(next);
+  };
+  const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const value = (paramId: number, fallback: number) => byId(paramId)?.value ?? fallback;
@@ -271,59 +285,73 @@ function ReverbNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="reverb-node__top node-box__params">
-        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} look="segment-fill" />}
-        <TailVisualizer
-          shape={{
-            mode: Math.round(value(MODE_ID, 2)),
-            size: value(ROOM_SIZE_ID, 0.5),
-            decay: value(DECAY_ID, 2.5),
-            damping: value(DAMPING_ID, 0.5),
-            bass: value(BASS_DECAY_ID, 1),
-            preDelayMs,
-            early: value(EARLY_ID, 0),
-            freeze: frozen,
-          }}
-        />
-      </div>
+      <div className="tabbed-node__body tabbed-node__body--wide node-box__params">
+        <div className="tabbed-node__side">
+          {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODE_OPTIONS} look="segment-fill" />}
+          <TailVisualizer
+            shape={{
+              mode: Math.round(value(MODE_ID, 2)),
+              size: value(ROOM_SIZE_ID, 0.5),
+              decay: value(DECAY_ID, 2.5),
+              damping: value(DAMPING_ID, 0.5),
+              bass: value(BASS_DECAY_ID, 1),
+              preDelayMs,
+              early: value(EARLY_ID, 0),
+              freeze: frozen,
+            }}
+          />
+        </div>
 
-      <div className="reverb-node__params node-box__params">
-        {pairGroups([
-          <ParamGroup
-            key="space"
-            title="Space"
-            extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}
-          >
+        <div className="tabbed-node__main">
+          <div className="param-grid">
             {knob(ROOM_SIZE_ID)}
             {knob(DECAY_ID)}
-            {preDelayCell}
-            {knob(EARLY_ID)}
-          </ParamGroup>,
-          <ParamGroup key="tone" title="Tone">
-            {knob(LOW_CUT_ID)}
-            {knob(HIGH_CUT_ID)}
-            {knob(DAMPING_ID)}
-            {knob(DIFFUSION_ID)}
-          </ParamGroup>,
-          <ParamGroup key="bass" title="Bass">
-            {knob(BASS_DECAY_ID)}
-            {knob(CROSSOVER_ID, { disabled: value(BASS_DECAY_ID, 1) === 1 })}
-          </ParamGroup>,
-          <ParamGroup key="duck" title="Duck" extra={<DuckMeter nodeId={nodeId} />}>
-            {knob(DUCK_ID)}
-            {knob(DUCK_RELEASE_ID, { disabled: !duckOn })}
-          </ParamGroup>,
-          <CollapsibleParamGroup key="motion" nodeId={nodeId} title="Motion">
-            {knob(MODULATION_ID)}
-            {knob(SHIMMER_ID)}
-            {knob(INTERVAL_ID, { disabled: value(SHIMMER_ID, 0) <= 0 })}
-          </CollapsibleParamGroup>,
-          <ParamGroup key="output" title="Output">
-            {knob(WIDTH_ID)}
             {knob(MIX_ID)}
             {knob(FREEZE_ID)}
-          </ParamGroup>,
-        ])}
+          </div>
+          <TabStrip size="node" tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
+          {/* Keyed so knob state never leaks between tabs. */}
+          <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+            {tab === "space" && (
+              <>
+                {syncParam && <ParamSwitch nodeId={nodeId} param={syncParam} title="Lock Pre-Delay to the tempo" />}
+                {preDelayCell}
+                {knob(EARLY_ID)}
+                {knob(WIDTH_ID)}
+              </>
+            )}
+            {tab === "tone" && (
+              <>
+                {knob(LOW_CUT_ID)}
+                {knob(HIGH_CUT_ID)}
+                {knob(DAMPING_ID)}
+                {knob(DIFFUSION_ID)}
+              </>
+            )}
+            {tab === "bass" && (
+              <>
+                {knob(BASS_DECAY_ID)}
+                {knob(CROSSOVER_ID, { disabled: value(BASS_DECAY_ID, 1) === 1 })}
+              </>
+            )}
+            {tab === "duck" && (
+              <>
+                {knob(DUCK_ID)}
+                {knob(DUCK_RELEASE_ID, { disabled: !duckOn })}
+                <ParamCell name="Ducked">
+                  <DuckMeter nodeId={nodeId} />
+                </ParamCell>
+              </>
+            )}
+            {tab === "motion" && (
+              <>
+                {knob(MODULATION_ID)}
+                {knob(SHIMMER_ID)}
+                {knob(INTERVAL_ID, { disabled: value(SHIMMER_ID, 0) <= 0 })}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );
