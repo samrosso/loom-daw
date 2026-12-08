@@ -2,7 +2,7 @@
  * Plain dropdown for a few discrete choices.
  * Use SearchableSelect for long catalogues.
  */
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { AnchoredPopup } from "./AnchoredPopup";
 
 export interface SelectOption<T extends string | number = number> {
@@ -26,6 +26,29 @@ interface SelectProps<T extends string | number> {
   placeholder?: string;
   /** Prev and next arrows around the label. Defaults from SelectStepperContext. */
   stepper?: boolean;
+}
+
+// Cut text ends in one "." to keep more letters.
+// Chromium ignores string values of text-overflow.
+function FitLabel({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.textContent = text;
+      for (let n = text.length - 1; n > 0 && el.scrollWidth > el.clientWidth; n--) {
+        el.textContent = `${text.slice(0, n).trimEnd()}.`;
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    void document.fonts.ready.then(fit);
+    return () => observer.disconnect();
+  }, [text]);
+  // React renders no children; fit() owns the text.
+  return <span ref={ref} className="select__label" />;
 }
 
 function StepArrow({ dir }: { dir: -1 | 1 }) {
@@ -77,7 +100,7 @@ export function Select<T extends string | number = number>({
         disabled ? "select__trigger--disabled" : "select__trigger--enabled"
       } ${open ? "select__trigger--open" : "select__trigger--closed"}`}
     >
-      <span className="select__label">{label}</span>
+      {stepped ? <FitLabel text={label} /> : <span className="select__label">{label}</span>}
       {!stepped && (
         <svg width="8" height="8" viewBox="0 0 8 8" className={`select__chevron ${open ? "select__chevron--open" : ""}`}>
           <path d="M1 2.5 L4 5.5 L7 2.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
