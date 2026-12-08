@@ -4,10 +4,10 @@
  */
 import { clamp } from "@/lib/math";
 import { devicePx, freqAtFraction, freqFraction, vizFreqLabels, vizLabel, VIZ_FREQ_MAX, VIZ_FREQ_MIN, type VizBox } from "@/lib/viz/vizDraw";
+import { VIZ_MARGIN as MARGIN } from "@/lib/viz/vizStyle";
 
 // +-24 dB, the backend Gain clamp.
 export const DB_RANGE = 24;
-const MARGIN = 3;
 
 export function dbPlot(width: number, height: number) {
   const dbToY = (db: number): number => {

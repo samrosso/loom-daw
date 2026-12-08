@@ -8,7 +8,7 @@ import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
-import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, VIZ_MARGIN as VIS_MARGIN, VIZ_VIEW_WIDTH as VIS_WIDTH } from "@/lib/viz/vizStyle";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
 import { ParamToggle } from "@/nodes/ParamChips";
 import {
@@ -39,9 +39,7 @@ import type { ParamDescriptor } from "@/types";
 // GraphTypes.h kControlSourceQualityParamId, Low or High delivery.
 const QUALITY_PARAM_ID = 500;
 
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3; // matches LfoNode.tsx
 
 function CurveLfoVisualizer({
   nodeId,

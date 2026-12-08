@@ -12,7 +12,7 @@ import { ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
-import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, VIZ_MARGIN as VIS_MARGIN, VIZ_VIEW_WIDTH as VIS_WIDTH } from "@/lib/viz/vizStyle";
 import { formatSignedFixed } from "@/lib/format";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
@@ -50,9 +50,7 @@ function resolveStageMs(synced: boolean, ms: number, division: number, noteMod: 
   return BEATS_PER_DIVISION[div] * NOTE_MOD_MULTIPLIER[mod] * beatMs;
 }
 
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3;
 
 // Visual width of the Sustain plateau.
 // Duplicates kSustainPlateauFraction in EnvelopeProcessor.cpp.

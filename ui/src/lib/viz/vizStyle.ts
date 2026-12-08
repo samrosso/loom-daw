@@ -14,6 +14,11 @@ export const VIZ_HEIGHT = {
   meter: 96,
 } as const;
 
+/** ViewBox width of a 13rem node's visualizer, in px. */
+export const VIZ_VIEW_WIDTH = 176;
+/** ViewBox inset keeping full-amplitude curves off the stroke. */
+export const VIZ_MARGIN = 3;
+
 /**
  * Waveform buckets per node, above any node's pixel width.
  * The native side clamps to [16, 4096].

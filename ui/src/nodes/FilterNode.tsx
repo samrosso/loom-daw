@@ -19,7 +19,7 @@ import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { freqX, linePaths, vizFreqGrid, vizHLine, vizMarker, vizShape, vizZeroLine } from "@/lib/viz/vizDraw";
 import { dbPlot } from "@/lib/viz/vizDbPlot";
-import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, VIZ_VIEW_WIDTH as VIS_WIDTH, vizColor } from "@/lib/viz/vizStyle";
 import { autoGainCompensationDb } from "@/lib/autoGain";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
@@ -42,7 +42,6 @@ const MODE_HIGH_SHELF = 4;
 const SLOPE_6 = 0;
 const SLOPE_12 = 1;
 
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.standard;
 const CURVE_POINTS = 64;
 

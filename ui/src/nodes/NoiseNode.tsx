@@ -19,7 +19,7 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { linePaths, screenPx, vizCornerLabel, vizMarker, vizShape, vizVLine, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
-import { vizColor } from "@/lib/viz/vizStyle";
+import { VIZ_MARGIN as VIS_MARGIN, vizColor } from "@/lib/viz/vizStyle";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
 
@@ -64,7 +64,6 @@ const SCOPE_CYCLES = SCOPE_CYCLES_BEFORE + SCOPE_CYCLES_AFTER;
 const MAX_SEED = 9999;
 const MAX_FREEZE_PASS = 16777215;
 
-const VIS_MARGIN = 3; // matches LfoNode.tsx
 // Gate Out tick lane, screen px.
 const GATE_TICK = 2;
 const GATE_GAP = 2;

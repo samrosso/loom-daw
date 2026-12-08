@@ -10,7 +10,7 @@ import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
 import { ParamToggle } from "@/nodes/ParamChips";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
-import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, VIZ_MARGIN as VIS_MARGIN, VIZ_VIEW_WIDTH as VIS_WIDTH } from "@/lib/viz/vizStyle";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
 
@@ -25,9 +25,7 @@ const OFFSET_PARAM_ID = 7;
 // GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
 
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3;   // keeps full-amplitude waves off the stroke
 
 // Mirrors LfoProcessor.cpp's waveform switch, phase in [0,1).
 function valueAtPhase(waveform: number, phase: number): number {
