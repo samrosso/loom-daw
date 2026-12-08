@@ -28,6 +28,7 @@ import { AudioLoopLane } from "@/arrangement/AudioLoopLane";
 import { PianoRollLane } from "@/arrangement/PianoRollLane";
 import { pianoRollNotesEndBeats } from "@/nodes/pianoRollShared";
 import { modInputPorts } from "@/nodes/audioSwitchShared";
+import { CLIP_LABEL_MIN_PX, LABEL_WIDTH, RULER_ROW_PX, ZOOM_STEP } from "@/arrangement/timelineLayout";
 import { RenameInput } from "@/lib/RenameInput";
 import { RulerTicks, TimeGrid } from "@/arrangement/ArrangementRuler";
 import { MeterRow, TempoLaneRow } from "@/arrangement/TempoLane";
@@ -105,15 +106,11 @@ import {
 // Module level, so it outlives closing the panel.
 let clipClipboard: GroupClipboard | null = null;
 
-const LABEL_WIDTH = 150;
 const BASE_PX_PER_BEAT = 12;
-const ZOOM_STEP = 1.25;
 const TAIL_BEATS = 32;   // keeps the song end grabbable
 const LOOP_ROW_PX = 12;
 const CLIP_INSETS_PX = 8;   // .arrangement-clip insets plus borders
 const CLIP_MIN_PX = 2;
-const CLIP_LABEL_MIN_PX = 24;   // narrower clips hide their label
-const RULER_ROW_PX = 30;   // bars on top, m:ss below
 const MIDI_TRIGGER_IN_PORT = 9;   // MidiSwitchOutputProcessor::triggerInPortId
 const MODE_NAMES = ["Manual", "Rotation", "Random", "Trigger"];
 const NO_AUDIO_IDS = new Set<string>();

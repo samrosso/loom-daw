@@ -67,13 +67,11 @@ import {
   snapGrid,
   tempoPointsInEffect,
 } from "@/arrangement/arrangementMath";
+import { CLIP_LABEL_MIN_PX, LABEL_WIDTH, RULER_ROW_PX, ZOOM_STEP } from "@/arrangement/timelineLayout";
 
 const BASE_PX_PER_BEAT = 28;
-const LABEL_WIDTH = 150;   // .arrangement-timeline__label.
-const RULER_ROW_PX = 30;   // .arrangement-timeline__row--ruler.
 const TAIL_BEATS = 16;     // keeps the End flag grabbable.
 const EDGE_GRAB_PX = 5;    // .arrangement-clip__edge.
-const CLIP_LABEL_MIN_PX = 24;   // narrower clips drop their label.
 const DEFAULT_NEW_CLIP_LENGTH_BEATS = 4.0; // matches AudioLoopClipDescriptor::lengthBeats in C++.
 const CLIP_WAVEFORM_VIEWBOX = 100; // arbitrary, preserveAspectRatio="none" stretches it.
 // Drag pixels for a full fade curve sweep, as Knob.tsx.
@@ -81,7 +79,6 @@ const FADE_CURVE_DRAG_RANGE_PX = 150;
 
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 32; // like the Arrangement's deepest zoom
-const ZOOM_STEP = 1.25;
 
 // "fade-*" drags set lengths, "fade-*-curve" bend curves.
 type DragMode = "move" | "resize-start" | "resize-end" | "fade-in" | "fade-out" | "fade-in-curve" | "fade-out-curve";
