@@ -45,9 +45,15 @@ import {
   type ProjectDragPayload,
 } from "@/Palette";
 
-// Shorter searches match too much.
-const MIN_SEARCH_LENGTH = 2;
-const SEARCH_DEBOUNCE_MS = 200;
+import {
+  MIN_SEARCH_LENGTH,
+  SEARCH_DEBOUNCE_MS,
+  appendEntryRows,
+  appendFolderChildren,
+  type FileRow,
+  type FileRowSource,
+  type NoteRow,
+} from "@/lib/fileTreeRows";
 
 const PREVIEW_BUCKETS = 256;
 // Path units only: the SVG stretches.
@@ -126,12 +132,6 @@ function itemLabel(item: ProjectContentItem): string {
   return LABELS[item.kind as PaletteNodeKind] ?? (item.kind === "group" ? "Group" : item.kind);
 }
 
-// Parent folder per search result, so same names differ.
-export function parentFolderName(path: string): string {
-  const segments = path.split(/[\\/]/).filter(Boolean);
-  return segments[segments.length - 2] ?? "";
-}
-
 function groupKey(projectPath: string, id: number): string {
   return `${projectPath}#${id}`;
 }
@@ -163,14 +163,12 @@ interface Selection {
 
 type Row =
   | { type: "root"; key: string; entry: FileBrowserEntry; open: boolean; count: number | null }
-  | { type: "file"; key: string; depth: number; entry: FileBrowserEntry; open: boolean; subtitle?: string }
+  | FileRow
   | { type: "item"; key: string; depth: number; projectPath: string; item: ProjectContentItem; open: boolean; hasMembers: boolean }
-  | { type: "note"; key: string; depth: number; text: string };
+  | NoteRow;
 
-interface RowSource {
-  folders: Readonly<Record<string, FileBrowserEntry[] | undefined>>;
+interface RowSource extends FileRowSource<Row> {
   projects: Readonly<Record<string, ProjectContents | undefined>>;
-  expanded: ReadonlySet<string>;
   expandedGroups: ReadonlySet<string>;
 }
 
@@ -197,43 +195,12 @@ function appendProjectRows(rows: Row[], source: RowSource, projectPath: string, 
   walk(0, baseDepth);
 }
 
-type Subtitles = "none" | "all" | "clashing";
-
-function appendEntryRows(rows: Row[], source: RowSource, entries: FileBrowserEntry[], depth: number, parentKey: string, subtitles: Subtitles = "none") {
-  const nameCounts = new Map<string, number>();
-  for (const e of entries) nameCounts.set(e.name, (nameCounts.get(e.name) ?? 0) + 1);
-  for (const entry of entries) {
-    const withSubtitle = subtitles === "all" || (subtitles === "clashing" && nameCounts.get(entry.name)! > 1);
-    const key = `${parentKey}>${entry.path}`;
-    const expandable = entry.isDirectory || entry.kind === "project";
-    const open = expandable && source.expanded.has(entry.path);
-    rows.push({
-      type: "file",
-      key,
-      depth,
-      entry,
-      open,
-      subtitle: withSubtitle ? parentFolderName(entry.path) : undefined,
-    });
-    if (!open) continue;
-
-    if (entry.kind === "project") {
-      const contents = source.projects[entry.path];
-      if (contents === undefined || contents === "loading") rows.push({ type: "note", key: `${key}:note`, depth: depth + 1, text: "Loading…" });
-      else if (contents === "unreadable") rows.push({ type: "note", key: `${key}:note`, depth: depth + 1, text: "Can't read this project" });
-      else if (contents.length === 0) rows.push({ type: "note", key: `${key}:note`, depth: depth + 1, text: "Empty project" });
-      else appendProjectRows(rows, source, entry.path, contents, depth + 1, key);
-    } else {
-      appendFolderChildren(rows, source, entry.path, depth + 1, key);
-    }
-  }
-}
-
-function appendFolderChildren(rows: Row[], source: RowSource, path: string, depth: number, parentKey: string, subtitles: Subtitles = "none") {
-  const children = source.folders[path];
-  if (children === undefined) rows.push({ type: "note", key: `${parentKey}:note`, depth, text: "Loading…" });
-  else if (children.length === 0) rows.push({ type: "note", key: `${parentKey}:note`, depth, text: "Empty folder" });
-  else appendEntryRows(rows, source, children, depth, parentKey, subtitles);
+function appendProjectContents(rows: Row[], source: RowSource, entry: FileBrowserEntry, depth: number, key: string) {
+  const contents = source.projects[entry.path];
+  if (contents === undefined || contents === "loading") rows.push({ type: "note", key: `${key}:note`, depth, text: "Loading…" });
+  else if (contents === "unreadable") rows.push({ type: "note", key: `${key}:note`, depth, text: "Can't read this project" });
+  else if (contents.length === 0) rows.push({ type: "note", key: `${key}:note`, depth, text: "Empty project" });
+  else appendProjectRows(rows, source, entry.path, contents, depth, key);
 }
 
 export function StarButton({ entry, onToggle }: { entry: Pick<FileBrowserEntry, "isFavorite">; onToggle: () => void }) {
@@ -483,7 +450,14 @@ export function FilesTab({ active, query }: { active: boolean; query: string }) 
   }
 
   const rows = useMemo(() => {
-    const source: RowSource = { folders, projects, expanded, expandedGroups };
+    const source: RowSource = {
+      folders,
+      projects,
+      expanded,
+      expandedGroups,
+      emptyText: "Empty folder",
+      appendProject: (rows, entry, depth, key) => appendProjectContents(rows, source, entry, depth, key),
+    };
     const next: Row[] = [];
 
     if (search) {
