@@ -130,7 +130,8 @@
 .parametric-eq-node,
 .saturation-node,
 .drum-synth-node,
-.drum-kit-node {
+.drum-kit-node,
+.vocoder-node {
   --param-cols: 4;
 }
 
@@ -1565,14 +1566,7 @@ input.device-node__depth-readout {
 /* === VocoderNode.tsx === */
 
 .vocoder-node {
-  width: var(--loom-node-width-md);
-}
-
-.vocoder-node__display {
-  padding: var(--loom-space-md);
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
+  width: var(--loom-node-width-xl);
 }
 
 .vocoder-node__axis {
@@ -4788,7 +4782,7 @@ button.sequencer-editor__label--target:hover {
 
 /* === Tabbed node shell ===
    A fixed side column, then a TabStrip over a panel.
-   Instruments, Saturation, Reverb and Noise use it. */
+   Instruments and large effects and modulators use it. */
 
 /* Flex, so the base grid's full-row span is moot. */
 .tabbed-node__body {
