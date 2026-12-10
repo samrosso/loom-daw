@@ -346,8 +346,8 @@ async function runSelfTest(
   const gateDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === gateId);
   const gatePorts = gateDesc?.ports.map((p) => `${p.name}:${p.direction}`).join(",");
   report({
-    label: "addNode(gate) spawns Audio In + Sidechain + Audio Out + 8 params",
-    pass: gateId > 0 && gatePorts === "Audio In:in,Sidechain:in,Audio Out:out" && gateDesc?.params.length === 8,
+    label: "addNode(gate) spawns Audio In + Sidechain In + Audio Out + 8 params",
+    pass: gateId > 0 && gatePorts === "Audio In:in,Sidechain In:in,Audio Out:out" && gateDesc?.params.length === 8,
     detail: `id=${gateId}, ports=${gatePorts}, params=${gateDesc?.params.length}`,
   });
 
