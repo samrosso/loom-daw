@@ -129,6 +129,13 @@ struct NodeKindTraits
     return nodeKindTraits (kind).breaksFeedbackCycle;
 }
 
+// Such params can't be automated: resync is message-thread.
+[[nodiscard]] inline bool nodeKindParamAffectsLatency (NodeKind kind, uint32_t paramId) noexcept
+{
+    const auto* hook = nodeKindTraits (kind).paramAffectsLatency;
+    return hook != nullptr && hook (paramId);
+}
+
 // Derived from kind, not persisted.
 [[nodiscard]] inline juce::Range<float> controlSourceRange (NodeKind kind) noexcept
 {

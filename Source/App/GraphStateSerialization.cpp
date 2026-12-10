@@ -123,6 +123,8 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed, const std:
         paramObj->setProperty ("exposed", p.exposed);
         paramObj->setProperty ("stepped", p.stepped);
         paramObj->setProperty ("logarithmic", p.logarithmic);
+        if (nodeKindParamAffectsLatency (d.kind, p.id))
+            paramObj->setProperty ("affectsLatency", true);
         if (! p.optionLabels.isEmpty())
         {
             juce::Array<juce::var> options;

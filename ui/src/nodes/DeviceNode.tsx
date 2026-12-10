@@ -17,6 +17,7 @@ import {
   midiMappingsForParam,
   modulationSpan,
   paramOptions,
+  paramAffectsLatency,
   type LoomNode,
 } from "@/store";
 import { commitParam } from "@/lib/params/commitParam";
@@ -781,6 +782,8 @@ export function ParamKnob({
   const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, true));
   const options = useGraphStore((s) => (stepped ? paramOptions(s.nodes, nodeId, paramId) : undefined));
   const toggleArrangement = () => void graph().setParamInArrangement(nodeId, paramId, !isAutomated);
+  // Latency params are all stepped. Old lanes stay removable.
+  const latencyBound = useGraphStore((s) => stepped && paramAffectsLatency(s.nodes, nodeId, paramId));
 
   const modulatedKey =
     mappedControlPort === undefined && midiMappingsForThisParam.length === 0 && !isAutomated ? undefined : `${nodeId}:${paramId}`;
@@ -838,9 +841,10 @@ export function ParamKnob({
   };
   const liveStep = useLiveValue("modulatedValues", stepped && isAutomated ? `${nodeId}:${paramId}` : undefined);
   const shownStep = liveStep ?? localValue;
-  const arrangementItem = (
-    <Menu.Item onSelect={toggleArrangement}>{isAutomated ? "Remove from Arrangement" : "Add to Arrangement"}</Menu.Item>
-  );
+  const arrangementItem =
+    latencyBound && !isAutomated ? null : (
+      <Menu.Item onSelect={toggleArrangement}>{isAutomated ? "Remove from Arrangement" : "Add to Arrangement"}</Menu.Item>
+    );
 
   // One named step reads as a select.
   if (stepped && rangeEnd - rangeStart === 1 && !options) {
@@ -872,13 +876,15 @@ export function ParamKnob({
 
   if (stepped) {
     const choices = steppedOptions(options, rangeStart, rangeEnd);
+    const cell = (
+      <ParamCell name={name} span={span} corner={groupCorner}>
+        <Select options={choices} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
+      </ParamCell>
+    );
+    if (arrangementItem === null) return cell;
     return (
       <Menu.Root>
-        <Menu.Trigger asChild>
-          <ParamCell name={name} span={span} corner={groupCorner}>
-            <Select options={choices} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
-          </ParamCell>
-        </Menu.Trigger>
+        <Menu.Trigger asChild>{cell}</Menu.Trigger>
         <Menu.Content>{arrangementItem}</Menu.Content>
       </Menu.Root>
     );

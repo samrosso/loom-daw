@@ -10,6 +10,7 @@
 #include "../Nodes/DrumSynthVoice.h"
 #include "../Nodes/EnvelopeProcessor.h"
 #include "../Nodes/FilterProcessor.h"
+#include "../Nodes/LimiterProcessor.h"
 #include "../Nodes/MacroProcessor.h"
 #include "../Nodes/MidiRecorderProcessor.h"
 #include "../Nodes/MidiSwitchProcessor.h"
@@ -631,6 +632,8 @@ private:
         ProjectController controller;
         const auto limiter = controller.addNode (NodeKind::Limiter, {});
         const auto follower = controller.addNode (NodeKind::EnvelopeFollower, {});
+        expect (! controller.setParamInArrangement (limiter, LimiterProcessor::lookaheadParamId, true), "latency param");
+        expect (controller.setParamInArrangement (limiter, LimiterProcessor::ceilingParamId, true));
         const auto& model = controller.getGraphModel();
         expect (controller.connectEdge (limiter, firstPort (*model.getNodeDescriptor (limiter), PortKind::Audio, PortDirection::Out),
                                         follower, firstPort (*model.getNodeDescriptor (follower), PortKind::Audio, PortDirection::In))
