@@ -1,4 +1,5 @@
 #include "FlangerProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <cmath>
 
@@ -69,6 +70,12 @@ void FlangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
 
         line.advance();
+    }
+
+    if (! bufferIsFinite (buffer))
+    {
+        line.clear();
+        buffer.clear();
     }
 }
 

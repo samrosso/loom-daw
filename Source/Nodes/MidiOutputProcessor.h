@@ -141,6 +141,7 @@ private:
     [[nodiscard]] double blockStartMs (int numSamples) noexcept;
     [[nodiscard]] double compensationMs() const noexcept;
     void resetRenderState() noexcept;
+    void releaseStrandedPedals() noexcept;
 
     std::atomic<int> channel { 0 };
     std::atomic<bool> clockEnabled { false };
@@ -173,6 +174,7 @@ private:
     std::array<std::array<juce::uint8, 128>, 16> outChannelFor {};
     // Channels sent Sustain On.
     std::array<bool, 16> sustainOut {};
+    int lastForcedChannel = 0;
 
     // --- message and sender threads ---
     std::unique_ptr<juce::MidiOutput> midiOutput;

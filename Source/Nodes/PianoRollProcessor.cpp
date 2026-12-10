@@ -190,15 +190,31 @@ std::vector<PianoRollProcessor::InputNote> PianoRollProcessor::takeInputNotes()
     return out;
 }
 
-void PianoRollProcessor::handleInput (const juce::MidiBuffer& input, bool capture, double blockStartPpq, double beatsPerSample)
+void PianoRollProcessor::handleInput (const juce::MidiBuffer& input, bool capture, bool jumped, double blockStartPpq,
+                                      double beatsPerSample, int numSamples)
 {
     if (captureResetRequested.load (std::memory_order_acquire))
     {
         capturedCount.store (0, std::memory_order_release);
         captureResetRequested.store (false, std::memory_order_release);
+        captureHeld.fill (false);
     }
 
     int count = capturedCount.load (std::memory_order_relaxed);
+
+    if (capture && jumped)
+    {
+        for (int pitch = 0; pitch < 128 && count < maxCapturedEvents; ++pitch)
+        {
+            if (! captureHeld[(size_t) pitch])
+                continue;
+            captured[(size_t) count++] = { captureEndPpq, pitch, 0.0f, false };
+            captureHeld[(size_t) pitch] = false;
+        }
+    }
+    if (capture)
+        captureEndPpq = blockStartPpq + numSamples * beatsPerSample;
+
     for (const auto meta : input)
     {
         const auto msg = meta.getMessage();
@@ -223,7 +239,10 @@ void PianoRollProcessor::handleInput (const juce::MidiBuffer& input, bool captur
         }
 
         if (capture && count < maxCapturedEvents)
+        {
             captured[(size_t) count++] = { blockStartPpq + meta.samplePosition * beatsPerSample, pitch, msg.getFloatVelocity(), on };
+            captureHeld[(size_t) pitch] = on;
+        }
     }
     capturedCount.store (count, std::memory_order_release);
 }
@@ -282,18 +301,21 @@ void PianoRollProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const auto bpmOpt = position.hasValue() ? position->getBpm() : juce::Optional<double> {};
     const bool timed = ppqOpt.hasValue() && bpmOpt.hasValue() && *bpmOpt > 0.0 && currentSampleRate > 0.0;
 
+    const bool jumped = timed && jumpDetector.update (position, buffer.getNumSamples());
+
     // MIDI In passes through, captured while armed.
     midiOut.addEvents (inputScratch, 0, -1, 0);
     handleInput (inputScratch,
                  timed && armed.load (std::memory_order_relaxed) && position->getIsPlaying(),
+                 jumped,
                  timed ? *ppqOpt : 0.0,
-                 timed ? (*bpmOpt / 60.0) / currentSampleRate : 0.0);
+                 timed ? (*bpmOpt / 60.0) / currentSampleRate : 0.0,
+                 buffer.getNumSamples());
 
     if (! timed)
         return;   // no host position: silent
 
     const bool isPlayingNow = position->getIsPlaying();
-    const bool jumped = jumpDetector.update (position, buffer.getNumSamples());
 
     const bool patternChanged = patterns.acquireLatest();
     const auto& pattern = patterns.readBuffer();

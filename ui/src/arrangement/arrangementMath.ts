@@ -361,7 +361,8 @@ export function formatClock(seconds: number, tenths = false): string {
 
 /** bar.count from 1 in meter units, then m:ss.d. */
 export function formatPosition(ppq: number, a: MeterSource, map: TempoMap): string {
-  const beats = Math.max(0, ppq);
+  // A seek parks up to one sample early.
+  const beats = Math.max(0, ppq + 5e-4);
   const bar = barAt(a, beats);
   const count = Math.floor((beats - bar.start) / bar.unit + EPS) + 1;
   return `${bar.bar + 1}.${Math.min(count, bar.numerator)}  ${formatClock(map.secondsAt(beats), true)}`;

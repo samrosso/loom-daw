@@ -70,20 +70,12 @@ void MidiSwitchOutputProcessor::releaseResources() {}
 
 void MidiSwitchOutputProcessor::setParamValue (uint32_t paramId, float value)
 {
-    // Mode and Grid live in the schedule snapshot.
-    // A bare param write must republish it.
-    auto snapshot = state->lastSchedule;
-
+    // Atomics only: automation calls this on audio.
     if (paramId == modeParamId)
-        snapshot.mode = static_cast<MidiSwitchMode> (juce::jlimit (0, 3, static_cast<int> (std::lround (value))));
+        state->paramMode.store (static_cast<MidiSwitchMode> (juce::jlimit (0, 3, static_cast<int> (std::lround (value)))),
+                                std::memory_order_relaxed);
     else if (paramId == gridDivisionParamId)
-        snapshot.gridLengthBeats = juce::jmax (0.0625, static_cast<double> (value));
-    else
-    {
-        return;
-    }
-
-    state->publishSchedule (snapshot);
+        state->paramGridBeats.store (juce::jmax (0.0625, static_cast<double> (value)), std::memory_order_relaxed);
 }
 
 void MidiSwitchOutputProcessor::setSwitchState (MidiSwitchMode mode, int gridNumerator, int gridDenominator,
@@ -355,8 +347,13 @@ void MidiSwitchOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const bool jumped = jumpDetector.update (position, buffer.getNumSamples());
     changeReporter.beginBlock (currentActiveInput);   // automation record
 
-    const bool scheduleChanged = state->schedules.acquireLatest();
-    const auto& schedule = state->schedules.readBuffer();
+    const bool published = state->schedules.acquireLatest();
+    auto schedule = state->schedules.readBuffer();
+    schedule.mode = state->paramMode.load (std::memory_order_relaxed);
+    schedule.gridLengthBeats = state->paramGridBeats.load (std::memory_order_relaxed);
+    const bool scheduleChanged = published || schedule.mode != appliedMode || schedule.gridLengthBeats != appliedGridBeats;
+    appliedMode = schedule.mode;
+    appliedGridBeats = schedule.gridLengthBeats;
 
     // Re-validate the active input after a schedule change.
     if (scheduleChanged || scheduleResetPending)
@@ -524,7 +521,9 @@ void MidiSwitchOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const double modeStartPpq = blockStartPpq + static_cast<double> (autoStartOffset) / samplesPerBeat;
 
     // Whole-bar grids count real bars, see BlockPpq.h.
-    const auto crossing = findGridCrossing (playHead, modeStartPpq, blockEndPpq, gridLengthBeats);
+    // A wrap onto a grid line still crosses it.
+    const double crossFromPpq = jumped && autoStartOffset == 0 ? modeStartPpq - 1.0 / samplesPerBeat : modeStartPpq;
+    const auto crossing = findGridCrossing (playHead, crossFromPpq, blockEndPpq, gridLengthBeats);
     const bool crossed = modeLogicRuns && crossing.crossed;
     int crossingSampleOffset = 0;
 

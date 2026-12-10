@@ -224,14 +224,15 @@ void ResamplerCaptureProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         {
             const double nextBoundaryBeat = (startGrid + 1.0) * lengthBeats;
             const double beatsToBoundary = nextBoundaryBeat - blockStartPpq;
-            crossingSampleOffset = juce::jlimit (0, numSamples - 1,
-                                                  static_cast<int> (std::lround (beatsToBoundary * samplesPerBeat)));
+            // numSamples is valid: passes end on loop ends.
+            crossingSampleOffset = juce::jlimit (0, numSamples,
+                                                  static_cast<int> (std::lround (beatsToBoundary * samplesPerBeat + 1.0e-6)));
         }
     }
 
     // DESIGN NOTE: sessions start and end on block edges.
     // Partial first and last segments are kept.
-    const bool armedNow = armed.load (std::memory_order_relaxed);
+    const bool armedNow = armed.load (std::memory_order_relaxed) && ! isNonRealtime();
     const bool wantCapture = armedNow && transportPlaying;
 
     int waveformFrom = 0;   // start of the CURRENT segment's range
@@ -298,8 +299,8 @@ void ResamplerCaptureProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         // Cut and split waveform at the same sample.
         const juce::int64 boundaryAbs = blockStartAbs + crossingSampleOffset;
 
-        // Avoids empty segments, as at ppq 0.
-        if (boundaryAbs > segmentStartAbs)
+        // Avoids empty segments. A seek lands one sample early.
+        if (boundaryAbs > segmentStartAbs + 1)
         {
             accumulateWaveform (waveformFrom, crossingSampleOffset);
 

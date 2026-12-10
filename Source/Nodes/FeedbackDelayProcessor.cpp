@@ -1,4 +1,5 @@
 #include "FeedbackDelayProcessor.h"
+#include "NonFiniteGuard.h"
 
 namespace loom
 {
@@ -76,6 +77,10 @@ void FeedbackDelayCaptureProcessor::processBlock (juce::AudioBuffer<float>& buff
         if (count > firstRun)
             ring.copyFrom (ch, 0, buffer, ch, sourceStart + firstRun, count - firstRun);
     }
+
+    // Else the loop circulates NaN forever.
+    if (! bufferIsFinite (buffer))
+        ring.clear();
 
     state->writePos = (state->writePos + numSamples) % ringLength;
 }

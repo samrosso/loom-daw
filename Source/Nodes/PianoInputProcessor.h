@@ -57,6 +57,9 @@ public:
     // or record `identifier` for replug. False on failure.
     bool setDevice (const juce::String& identifier);
 
+    // Hot-plug: closes a vanished device, else opens it.
+    void refreshDevice (const juce::String& identifier, const juce::Array<juce::MidiDeviceInfo>& available);
+
     // Also forgets the desired identifier.
     void closeDevice();
 

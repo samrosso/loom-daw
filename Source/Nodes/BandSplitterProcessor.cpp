@@ -1,4 +1,5 @@
 #include "BandSplitterProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <cmath>
 
@@ -147,6 +148,15 @@ void BandSplitterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         lowOut.copyFrom (ch, 0, lowScratch, ch, 0, numSamples);
         midOut.copyFrom (ch, 0, midScratch, ch, 0, numSamples);
         highOut.copyFrom (ch, 0, highScratch, ch, 0, numSamples);
+    }
+
+    if (! bufferIsFinite (buffer))
+    {
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (auto* cascade : { &lowMidLowPass[ch], &lowMidHighPass[ch], &midHighLowPass[ch],
+                                   &midHighHighPass[ch], &lowCompLowPass[ch], &lowCompHighPass[ch] })
+                cascade->resetFrom (0);
+        buffer.clear();
     }
 }
 

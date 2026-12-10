@@ -762,7 +762,9 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
         float sumSquares = 0.0f;
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            const float d = in[ch][i] * ig;
+            // NaN fails the test too, sparing filter state.
+            const float raw = in[ch][i] * ig;
+            const float d = std::abs (raw) < 1.0e9f ? raw : 0.0f;
             dry[ch][i] = d;
             mainLevel = juce::jmax (mainLevel, std::abs (d));
             sumSquares += d * d;
@@ -776,6 +778,8 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
             detector = 0.0f;
             for (int ch = 0; ch < keyChannels; ++ch)
                 detector = juce::jmax (detector, std::abs (key[ch][i]));
+            if (! std::isfinite (detector))
+                detector = 0.0f;
         }
 
         dynEnv += (detector - dynEnv) * dynCoeff;

@@ -183,7 +183,12 @@ private:
     };
 
     TripleBuffer<ScheduleSnapshot> schedules;   // message writes, audio reads.
-    ScheduleSnapshot lastSchedule;              // message thread only.
+
+    // Override the snapshot. Automation writes them on audio.
+    std::atomic<AudioSwitchMode> paramMode { AudioSwitchMode::Manual };
+    std::atomic<double> paramGridBeats { 4.0 };
+    AudioSwitchMode appliedMode = AudioSwitchMode::Manual;   // audio thread only
+    double appliedGridBeats = 4.0;                           // audio thread only
 
     void publishSchedule (const ScheduleSnapshot& next) noexcept;
 

@@ -105,7 +105,7 @@ private:
     std::vector<float> mixScratchR;
     std::vector<float> gainScratch;
 
-    // Knob gain. Message writes, audio reads.
+    // Knob gain, or the last ramp's end.
     std::array<std::atomic<float>, maxInputs> levelGain;
 
     // Same split as levels: atomic in, audio applies.

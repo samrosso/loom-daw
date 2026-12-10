@@ -164,6 +164,7 @@ private:
     // --- audio-thread state ---
     double currentSampleRate = 0.0;
     int capacity = 0;
+    bool offlineBypass = false;   // set in prepareToPlay
 
     juce::AudioBuffer<float> loop;
     juce::AudioBuffer<float> previous;   // undo shadow

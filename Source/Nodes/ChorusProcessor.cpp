@@ -1,4 +1,5 @@
 #include "ChorusProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <cmath>
 
@@ -89,6 +90,12 @@ void ChorusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
 
         line.advance();
+    }
+
+    if (! bufferIsFinite (buffer))
+    {
+        line.clear();
+        buffer.clear();
     }
 }
 

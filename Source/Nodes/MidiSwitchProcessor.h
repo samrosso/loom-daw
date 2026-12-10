@@ -208,7 +208,10 @@ struct MidiSwitchState
 
     // Message writes, audio reads.
     TripleBuffer<MidiSwitchScheduleSnapshot> schedules;
-    MidiSwitchScheduleSnapshot lastSchedule;   // message-thread only
+
+    // Override the snapshot. Automation writes them on audio.
+    std::atomic<MidiSwitchMode> paramMode { MidiSwitchMode::Manual };
+    std::atomic<double> paramGridBeats { 4.0 };
 
     // Message queues, audio consumes. 0 = nothing queued.
     std::atomic<uint32_t> manualQueue { 0 };
@@ -219,7 +222,8 @@ struct MidiSwitchState
     // Message-thread publish.
     void publishSchedule (const MidiSwitchScheduleSnapshot& next) noexcept
     {
-        lastSchedule = next;
+        paramMode.store (next.mode, std::memory_order_relaxed);
+        paramGridBeats.store (next.gridLengthBeats, std::memory_order_relaxed);
         schedules.writeBuffer() = next;
         schedules.publish();
     }
@@ -329,6 +333,8 @@ private:
 
     // Audio only. Forces re-validating the active input.
     bool scheduleResetPending = true;
+    MidiSwitchMode appliedMode = MidiSwitchMode::Manual;
+    double appliedGridBeats = 4.0;
 
     // Audio only. State held downstream, released on switch.
     MidiStateTracker sounding;

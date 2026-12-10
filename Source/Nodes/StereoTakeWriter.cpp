@@ -1,5 +1,7 @@
 #include "StereoTakeWriter.h"
 
+#include <utility>
+
 namespace loom
 {
 
@@ -63,11 +65,28 @@ bool StereoTakeWriter::prepare (const juce::File& file, double sampleRate, int b
 
     preparedWriter = std::make_unique<RtTakeWriter> (writer.release(), thread, 32768);
     currentTakeFile = file;
+    takeSampleRate = sampleRate;
     everWroteSamples.store (false, std::memory_order_relaxed);
     takeInFlight = true;
     stopRequested.store (false, std::memory_order_release);
     readyWriter.store (preparedWriter.get(), std::memory_order_release);
     return true;
+}
+
+void StereoTakeWriter::retireIfRateDiffers (double sampleRate) noexcept
+{
+    if (sampleRate == takeSampleRate)
+        return;
+
+    auto* stale = readyWriter.exchange (nullptr, std::memory_order_acq_rel);
+    if (stale == nullptr)
+        stale = std::exchange (activeWriter, nullptr);
+
+    if (stale != nullptr)
+    {
+        retiredWriter.store (stale, std::memory_order_release);
+        recording.store (false, std::memory_order_relaxed);
+    }
 }
 
 void StereoTakeWriter::finalize()

@@ -603,12 +603,13 @@ private:
     }
 
     // Song sample, clock plus originShift, at `beats`.
+    // Floors, so beat windows from here include `beats`.
     [[nodiscard]] int64_t songSampleAtBeat (double beats) const noexcept
     {
         const double sr = sampleRate.load (std::memory_order_relaxed);
         if (bpm.load (std::memory_order_relaxed) <= 0.0 || sr <= 0.0)
             return 0;
-        return (int64_t) std::llround (getActiveTempoMap().secondsAtBeat (beats) * sr);
+        return (int64_t) std::floor (getActiveTempoMap().secondsAtBeat (beats) * sr + 1.0e-6);
     }
 
     // First tempo point's clock sample after `pos`, or -1.
@@ -626,7 +627,9 @@ private:
             const double next = map.nextTempoPointAfter (beat);
             if (! std::isfinite (next))
                 return -1;
-            const auto s = beatsToSamples (next);
+            // Nearest, so the new tempo is reported promptly.
+            const auto s = (int64_t) std::llround (map.secondsAtBeat (next) * sampleRate.load (std::memory_order_relaxed))
+                           - originShift.load (std::memory_order_relaxed);
             if (s > pos)
                 return s;
             beat = next;

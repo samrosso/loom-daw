@@ -164,6 +164,7 @@ private:
     // Message thread only.
     std::vector<TakeRecord> takeHistory;
     int currentTakeBits = 16;   // latched: the param may change.
+    double currentTakeRate = 0.0;   // the open file's rate.
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RecorderProcessor)
 };

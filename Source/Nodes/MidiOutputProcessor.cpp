@@ -229,6 +229,7 @@ void MidiOutputProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     }
 
     scratch.clear();
+    releaseStrandedPedals();
 
     // Input first. Over 8 bytes would allocate.
     for (const auto metadata : midi)
@@ -330,6 +331,25 @@ void MidiOutputProcessor::addChannelVoice (const juce::MidiMessage& message, int
     }
 
     scratch.addEvent (bytes, size, sample);
+}
+
+// Pedal Up would follow the new channel.
+void MidiOutputProcessor::releaseStrandedPedals() noexcept
+{
+    const int forced = channel.load (std::memory_order_relaxed);
+    if (forced == lastForcedChannel)
+        return;
+    lastForcedChannel = forced;
+
+    for (int ch = 0; ch < 16; ++ch)
+    {
+        if (! sustainOut[(size_t) ch] || ch == forced - 1)
+            continue;
+
+        const juce::uint8 sustainOff[3] { (juce::uint8) (0xB0 | ch), 64, 0 };
+        scratch.addEvent (sustainOff, 3, 0);
+        sustainOut[(size_t) ch] = false;
+    }
 }
 
 void MidiOutputProcessor::addPanic (int sample) noexcept

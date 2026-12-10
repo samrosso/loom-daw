@@ -52,8 +52,10 @@ void LooperProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     inputScratch.setSize (2, blockSize, false, false, true);
 
     // A graph rebuild must not wipe the loop.
+    // Nor an offline render at another rate.
     const int newCapacity = (int) std::ceil (maxLoopSeconds * newRate);
-    if (newRate != currentSampleRate || newCapacity != capacity)
+    offlineBypass = isNonRealtime() && capacity != 0 && newRate != currentSampleRate;
+    if (! offlineBypass && (newRate != currentSampleRate || newCapacity != capacity))
     {
         currentSampleRate = newRate;
         capacity = newCapacity;
@@ -123,6 +125,18 @@ void LooperProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     {
         jassert (capacity == 0);   // a block larger than prepareToPlay promised
         buffer.clear();
+        return;
+    }
+
+    // Only Thru sounds: the loop's rate differs.
+    if (offlineBypass)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float thru = thruGain.getNextValue();
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.getWritePointer (ch)[i] *= thru;
+        }
         return;
     }
 
@@ -199,7 +213,9 @@ void LooperProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     int barCount = 0;
     if (clock.playing && clock.beatsPerSample > 0.0)
     {
-        const auto crossing = findGridCrossing (playHead, clock.startBeat, endBeat, 4.0);
+        // A wrap onto a bar line still crosses it.
+        const double fromBeat = jumped ? clock.startBeat - clock.beatsPerSample : clock.startBeat;
+        const auto crossing = findGridCrossing (playHead, fromBeat, endBeat, 4.0);
         for (int k = 0; k < crossing.count && barCount < maxBarsPerBlock; ++k)
         {
             // Excludes the block end: that's next block's.
@@ -391,7 +407,18 @@ void LooperProcessor::renderSegment (int start, int end, const BlockClock& clock
                 const float dub = dubGate.getNextValue();
                 if (dub > 0.0f && index != lastOverdubIndex)
                 {
-                    overdubSample (index, inL[i] * dub, inR[i] * dub, 1.0f - dub * (1.0f - fb));
+                    // Faster tempo skips indices. Larger steps are jumps.
+                    int count = 1;
+                    if (synced && lastOverdubIndex >= 0)
+                    {
+                        const int step = (index - lastOverdubIndex + loopLength) % loopLength;
+                        const double perSample = clock.beatsPerSample / loopBeats * (double) loopLength;
+                        if (step <= (int) std::ceil (perSample) + 1)
+                            count = step;
+                    }
+                    for (int k = count - 1; k >= 0; --k)
+                        overdubSample ((index - k + loopLength) % loopLength, inL[i] * dub, inR[i] * dub,
+                                       1.0f - dub * (1.0f - fb));
                     lastOverdubIndex = index;
                 }
 

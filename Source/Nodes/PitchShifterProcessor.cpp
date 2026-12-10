@@ -1,4 +1,5 @@
 #include "PitchShifterProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -260,6 +261,14 @@ void PitchShifterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
 
         dryWrite = (dryWrite + 1) & dryRingMask;
+    }
+
+    if (! bufferIsFinite (buffer))
+    {
+        resetEngines();
+        for (auto& ring : dryRing)
+            ring.fill (0.0f);
+        buffer.clear();
     }
 }
 

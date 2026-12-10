@@ -146,6 +146,27 @@ bool PianoInputProcessor::setDevice (const juce::String& identifier)
     return true;
 }
 
+void PianoInputProcessor::refreshDevice (const juce::String& identifier,
+                                         const juce::Array<juce::MidiDeviceInfo>& available)
+{
+    bool present = false;
+    for (const auto& info : available)
+        present = present || info.identifier == identifier;
+
+    if (identifier.isEmpty() || present)
+    {
+        setDevice (identifier);
+        return;
+    }
+
+    if (midiInput != nullptr)
+    {
+        juce::Logger::writeToLog ("PianoInputProcessor: device " + identifier + " went away");
+        stopCurrentInput();
+    }
+    desiredDeviceIdentifier = identifier;
+}
+
 void PianoInputProcessor::closeDevice()
 {
     stopCurrentInput();

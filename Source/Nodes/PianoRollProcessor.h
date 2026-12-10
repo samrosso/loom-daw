@@ -153,7 +153,12 @@ private:
     // Audio only. Input copied before clearing.
     juce::MidiBuffer inputScratch;
 
-    void handleInput (const juce::MidiBuffer& input, bool capture, double blockStartPpq, double beatsPerSample);
+    // Audio only. Open notes end where a jump left.
+    std::array<bool, 128> captureHeld {};
+    double captureEndPpq = 0.0;
+
+    void handleInput (const juce::MidiBuffer& input, bool capture, bool jumped, double blockStartPpq,
+                      double beatsPerSample, int numSamples);
 
     /*
         DESIGN NOTE, lanes and chance:
