@@ -1305,7 +1305,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
           if (next !== s.notes) commit(dropOverlaps(next, sel));
         }
       } else if (key === "q" && !ctrl && !e.altKey) {
-        if (sel.size > 0) commit(dropOverlaps(quantizeNotes(s.notes, sel, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing), sel));
+        if (sel.size > 0) commit(dropOverlaps(quantizeNotes(s.notes, sel, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing, s.timelineBeats), sel));
       } else {
         handled = false;
       }
@@ -1398,7 +1398,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   );
 
   const quantizeScope = useCallback(
-    () => applyToScope((n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing)),
+    () => applyToScope((n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing, s.timelineBeats)),
     [applyToScope]
   );
 
@@ -1893,7 +1893,7 @@ function TransformMenu({
           <PercentField label="Strength" value={view.quantizeStrength} onChange={(v) => onSettings({ quantizeStrength: v })} hint="How far Quantize pulls starts toward the grid" />
           <PercentField label="Swing" value={view.quantizeSwing} onChange={(v) => onSettings({ quantizeSwing: v })} hint="How late Quantize puts the off-beats" />
         </DockPopRow>
-        {item("Quantize", "Starts toward the grid by Strength, off-beats late by Swing", (n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing), "Q")}
+        {item("Quantize", "Starts toward the grid by Strength, off-beats late by Swing", (n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing, s.timelineBeats), "Q")}
         {item("Humanize", "Small random shifts of start and velocity", (n, ids, s) => humanizeNotes(n, ids, s.stepBeats, s.timelineBeats))}
         {item("Legato", "Each note lasts until the next one starts", (n, ids) => legatoNotes(n, ids))}
       </DockPopSection>

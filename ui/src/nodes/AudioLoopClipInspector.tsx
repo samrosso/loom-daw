@@ -85,6 +85,8 @@ export function AudioLoopClipInspector({ clips, onEdit, onPreview, variant }: Au
   const gainEdit = useNumericValueEdit(MIN_GAIN_DB, MAX_GAIN_DB, gain.change, gain.commit);
   const pitch = useDragValue(pitchCommon ?? clips[0]?.pitchSemitones ?? 0, clipEdits.pitch, onEdit, onPreview);
   const pitchEdit = useNumericValueEdit(MIN_PITCH_SEMITONES, MAX_PITCH_SEMITONES, pitch.change, pitch.commit);
+  const fadeIn = useDragValue(fadeInCommon ?? clips[0]?.fadeInBeats ?? 0, clipEdits.fadeIn, onEdit, onPreview);
+  const fadeOut = useDragValue(fadeOutCommon ?? clips[0]?.fadeOutBeats ?? 0, clipEdits.fadeOut, onEdit, onPreview);
   const inCurve = useDragValue(fadeInCurveCommon ?? clips[0]?.fadeInCurve ?? 0, clipEdits.fadeInCurve, onEdit, onPreview);
   const outCurve = useDragValue(fadeOutCurveCommon ?? clips[0]?.fadeOutCurve ?? 0, clipEdits.fadeOutCurve, onEdit, onPreview);
   const inCurveEdit = useNumericValueEdit(MIN_FADE_CURVE, MAX_FADE_CURVE, inCurve.change, inCurve.commit);
@@ -147,8 +149,9 @@ export function AudioLoopClipInspector({ clips, onEdit, onPreview, variant }: Au
       <div className="audio-loop-inspector__group" title="Fade in: length, then curve">
         <span className="audio-loop-inspector__label">In</span>
         <LengthField
-          beats={fadeInCommon ?? clips[0].fadeInBeats}
-          onChange={(b) => onEdit(clipEdits.fadeIn(b))}
+          beats={fadeIn.value}
+          onChange={fadeIn.change}
+          onCommit={fadeIn.commit}
           min={0}
           max={longest}
         />
@@ -170,8 +173,9 @@ export function AudioLoopClipInspector({ clips, onEdit, onPreview, variant }: Au
       <div className="audio-loop-inspector__group" title="Fade out: length, then curve">
         <span className="audio-loop-inspector__label">Out</span>
         <LengthField
-          beats={fadeOutCommon ?? clips[0].fadeOutBeats}
-          onChange={(b) => onEdit(clipEdits.fadeOut(b))}
+          beats={fadeOut.value}
+          onChange={fadeOut.change}
+          onCommit={fadeOut.commit}
           min={0}
           max={longest}
         />

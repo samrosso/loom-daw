@@ -51,6 +51,26 @@ export interface LengthFieldProps {
   className?: string;
 }
 
+// For writes that cost an undo step or data.
+export function DraftLengthField({
+  beats,
+  onCommit,
+  ...rest
+}: Omit<LengthFieldProps, "onChange" | "onCommit"> & { onCommit: (beats: number) => void }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  return (
+    <LengthField
+      {...rest}
+      beats={draft ?? beats}
+      onChange={setDraft}
+      onCommit={(next) => {
+        setDraft(null);
+        if (beatsToTicks(next) !== beatsToTicks(beats)) onCommit(next);
+      }}
+    />
+  );
+}
+
 export function LengthField({
   beats,
   onChange,
@@ -159,7 +179,7 @@ export function LengthField({
 
   const commitEdit = useCallback(() => {
     const parts = editText.split(".").map((p) => Number(p.trim()));
-    if (parts.length > 0 && parts.every((p) => Number.isFinite(p))) {
+    if (editText.trim() !== "" && parts.every((p) => Number.isFinite(p))) {
       const [b = 0, bt = 0, s = 0] = parts;
       commitTicks(b * SIXTEENTHS_PER_BAR + bt * SIXTEENTHS_PER_BEAT + s, true);
     }

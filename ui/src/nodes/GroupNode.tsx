@@ -13,16 +13,29 @@ import { useIsOverview } from "@/OverviewContext";
 import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor } from "@/types";
 
+// Beats params whose names read as Hz or ms.
+const BEATS_SOURCES = new Set([
+  "lfo:4",
+  "curveLfo:3",
+  "curveLfo:8",
+  "curveLfo:9",
+  "noiseModulator:3",
+  "chorus:6",
+  "phaser:3",
+  "flanger:3",
+  "midiClock:3",
+]);
+
 // Mirror knobs sit on "group", so kind lookups miss.
-// Follows mirrors to the real node's kind.
+// Follows mirrors to the real "kind:paramId".
 // Returns a primitive, safe as a zustand selector.
-function mirrorSourceKind(nodes: LoomNode[], param: ParamDescriptor): string | undefined {
+function mirrorSource(nodes: LoomNode[], param: ParamDescriptor): string | undefined {
   let nodeId = param.groupExposedFromNode;
   let paramId = param.groupExposedFromParam;
   for (let depth = 0; depth < 32 && nodeId !== undefined; depth++) {
     const node = nodes.find((n) => Number(n.id) === nodeId);
     if (!node) return undefined;
-    if (node.data.kind !== "group") return node.data.kind;
+    if (node.data.kind !== "group") return `${node.data.kind}:${paramId}`;
     const next = node.data.params.find((q) => q.id === paramId);
     nodeId = next?.groupExposedFromNode;
     paramId = next?.groupExposedFromParam;
@@ -39,7 +52,8 @@ function GroupMirrorKnob({
   param: ParamDescriptor;
   canExposeToGroup: boolean;
 }) {
-  const sourceKind = useGraphStore((s) => mirrorSourceKind(s.nodes, p));
+  const source = useGraphStore((s) => mirrorSource(s.nodes, p));
+  const sourceKind = source?.split(":")[0];
   return (
     <ParamKnob
       nodeId={nodeId}
@@ -53,6 +67,7 @@ function GroupMirrorKnob({
       logarithmic={p.logarithmic}
       mappedControlPort={p.mappedControlPort}
       kind={sourceKind}
+      format={source !== undefined && BEATS_SOURCES.has(source) ? "beats" : undefined}
       exposedToGroup={p.exposedToGroup}
       canExposeToGroup={canExposeToGroup}
     />

@@ -120,6 +120,7 @@ export function CurvePointCanvas({
   }
 
   function beginPointDrag(e: React.PointerEvent, index: number) {
+    if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
 
@@ -220,6 +221,7 @@ export function CurvePointCanvas({
   }
 
   function handleBackgroundPointerDown(e: React.PointerEvent<SVGSVGElement>) {
+    if (e.button !== 0) return;
     e.preventDefault();
     const { x: px, y: py } = localCoords(e.clientX, e.clientY);
     const x = pixelToX(px);

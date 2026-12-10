@@ -13,7 +13,7 @@ import { useLiveValue } from "@/live/useLive";
 import { edgesTargeting } from "@/store/selectors";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { chipButtonClass } from "@/lib/buttonStyles";
-import { LengthField } from "@/lib/length/LengthField";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
 import { Select, type SelectOption } from "@/lib/Select";
 import { clamp } from "@/lib/math";
@@ -156,9 +156,9 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <div className="sequencer-node__footer node-box__params" style={{ width: WINDOW_W }}>
         <ParamCell name="Length" title="Steps past a shorter length are dropped">
-          <LengthField
+          <DraftLengthField
             beats={patternLengthBeats}
-            onChange={changeLength}
+            onCommit={changeLength}
             min={MIN_STEPS * stepLengthBeats}
             max={MAX_STEPS * stepLengthBeats}
           />

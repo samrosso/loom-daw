@@ -777,7 +777,8 @@ export function ParamKnob({
 
   // Key into modulatedValues, undefined when not driven.
   // MIDI mappings and automation drive it without ports.
-  const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, kind === "group"));
+  // Mirrors carry their source kind, so always follow.
+  const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, true));
   const options = useGraphStore((s) => (stepped ? paramOptions(s.nodes, nodeId, paramId) : undefined));
   const toggleArrangement = () => void graph().setParamInArrangement(nodeId, paramId, !isAutomated);
 

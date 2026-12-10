@@ -582,7 +582,7 @@ export function useNumericValueEdit(
 
   const commitEdit = useCallback(() => {
     const parsed = Number(editText);
-    if (Number.isFinite(parsed)) {
+    if (editText.trim() !== "" && Number.isFinite(parsed)) {
       const next = clamp(scale ? scale.fromDisplay(parsed) : parsed, min, max);
       onChange(next);
       onCommit?.(next);

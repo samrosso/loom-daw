@@ -732,10 +732,16 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   function nudgeSelected(direction: number, fine: boolean) {
     // Fine nudge steps by the minimum clip length.
     const amount = (fine ? MIN_CLIP_LENGTH_BEATS : gridBeats) * direction;
+    const items = clipsForIds(tracks, selectedIds);
+    if (items.length === 0) return;
+    // One shared delta, or clips stack at the ends.
+    const minStart = Math.min(...items.map(({ clip }) => clip.startBeat));
+    const maxEnd = Math.max(...items.map(({ clip }) => clip.startBeat + clip.lengthBeats));
+    const delta = clamp(amount, -minStart, Math.max(0, boundBeats - maxEnd));
+    if (delta === 0) return;
     const nextIds = new Set<string>();
-    const landing = clipsForIds(tracks, selectedIds).map(({ trackIndex, clip: c }) => {
-      const maxStart = Math.max(0, boundBeats - c.lengthBeats);
-      const moved = { ...c, startBeat: clamp(c.startBeat + amount, 0, maxStart) };
+    const landing = items.map(({ trackIndex, clip: c }) => {
+      const moved = { ...c, startBeat: c.startBeat + delta };
       nextIds.add(clipKeyId(clipKey(trackIndex, moved)));
       return { trackIndex, clip: moved };
     });
@@ -750,10 +756,13 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     const minStart = Math.min(...items.map(({ clip }) => clip.startBeat));
     const maxEnd = Math.max(...items.map(({ clip }) => clip.startBeat + clip.lengthBeats));
     const offset = maxEnd - minStart;
+    if (maxEnd + offset > boundBeats + 1e-9) {
+      reportStatus("Duplicate refused: no room before the end.");
+      return;
+    }
     const nextIds = new Set<string>();
     const landing = items.map(({ trackIndex, clip: c }) => {
-      const maxStart = Math.max(0, boundBeats - c.lengthBeats);
-      const dupe = { ...c, startBeat: clamp(c.startBeat + offset, 0, maxStart) };
+      const dupe = { ...c, startBeat: c.startBeat + offset };
       nextIds.add(clipKeyId(clipKey(trackIndex, dupe)));
       return { trackIndex, clip: dupe };
     });

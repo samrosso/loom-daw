@@ -117,6 +117,13 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     el.setAttribute("x2", x);
   });
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  // Outside changes like undo make indices stale.
+  const ownPointsRef = useRef(points);
+  useEffect(() => {
+    if (points === ownPointsRef.current) return;
+    ownPointsRef.current = points;
+    setSelectedIndices(new Set());
+  }, [points]);
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; width: number; height: number } | null>(
     null
   );
@@ -152,7 +159,8 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function commitPoints(next: CurveLfoPoint[], linked = linkEndpoints) {
-    void setCurveLfoPoints(nodeId, withLinkedEndpoints(next, linked));
+    ownPointsRef.current = withLinkedEndpoints(next, linked);
+    void setCurveLfoPoints(nodeId, ownPointsRef.current);
   }
 
   function replaceCurve(next: CurveLfoPoint[]) {

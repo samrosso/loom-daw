@@ -52,7 +52,11 @@ export function AnchoredPopup({ anchorRef, onClose, className = "", children }: 
     const inside = (t: EventTarget | null) =>
       t instanceof Node && (ref.current?.contains(t) || anchorRef.current?.contains(t));
     const onPointerDown = (e: PointerEvent) => {
-      if (!inside(e.target)) latestClose.current();
+      if (inside(e.target)) return;
+      // Unmounting fires no React blur, losing typed text.
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && ref.current?.contains(focused)) focused.blur();
+      latestClose.current();
     };
     const onWheel = (e: WheelEvent) => {
       if (!(e.target instanceof Node && ref.current?.contains(e.target))) latestClose.current();

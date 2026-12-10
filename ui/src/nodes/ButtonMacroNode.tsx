@@ -104,6 +104,7 @@ function ButtonRow({
                   }`}
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    if (e.button !== 0) return;
                     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
                     press(true);
                   }}

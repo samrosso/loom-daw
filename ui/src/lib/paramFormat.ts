@@ -43,7 +43,8 @@ export type ParamFormat =
   // Top of range means Off.
   | "msOffAtMax"
   // Multiple of another value.
-  | "multiplier";
+  | "multiplier"
+  | "beats";
 
 const ADSR_MS = { Attack: "ms", Decay: "ms", Release: "ms", Sustain: "percent" } as const;
 
@@ -319,6 +320,8 @@ export function formatParamValue(format: ParamFormat, value: number, rangeStart:
       return rangeEnd !== undefined && value >= rangeEnd - 0.5 ? "Off" : formatMs(value);
     case "multiplier":
       return `×${(Math.round(value * 100) / 100).toFixed(2)}`;
+    case "beats":
+      return `${Math.round(value * 100) / 100} ${value === 1 ? "beat" : "beats"}`;
     case "number":
       return formatNumber(value);
   }

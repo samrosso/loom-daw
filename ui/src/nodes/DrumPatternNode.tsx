@@ -15,7 +15,7 @@ import { PianoRollPlayhead, pitchName } from "@/nodes/pianoRollShared";
 import { stepLengthBeatsForRateIndex } from "@/nodes/sequencerShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { Select, type SelectOption } from "@/lib/Select";
-import { LengthField } from "@/lib/length/LengthField";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
 import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
 import { portsByDirection } from "@/lib/ports";
@@ -256,9 +256,9 @@ function DrumPatternNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           />
         </ParamCell>
         <ParamCell name="Length">
-          <LengthField
+          <DraftLengthField
             beats={patternLengthBeats}
-            onChange={changeLength}
+            onCommit={changeLength}
             min={MIN_STEPS * stepBeats}
             max={MAX_STEPS * stepBeats}
           />

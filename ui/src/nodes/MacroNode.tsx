@@ -70,13 +70,14 @@ function KnobRow({
             onDone={finishRename}
           />
         ) : (
-          // Double-clicking the knob wrapper starts rename.
+          // Only the name renames, as dials reset.
           <div
             onDoubleClick={(e) => {
+              if (!(e.target as Element).closest(".device-node__param-name")) return;
               e.stopPropagation();
               setIsEditing(true);
             }}
-            title="Double-click to rename this knob"
+            title="Double-click the name to rename this knob"
           >
             <ParamKnob
               nodeId={nodeId}

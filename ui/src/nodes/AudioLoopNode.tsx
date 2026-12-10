@@ -25,7 +25,7 @@ import {
   useWholeFileWaveforms,
   type WaveformState,
 } from "@/nodes/audioLoopShared";
-import { LengthField } from "@/lib/length/LengthField";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 import { portsByDirection } from "@/lib/ports";
 import type { AudioLoopTrackDescriptor } from "@/types";
@@ -237,7 +237,7 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       ) : (
       <div className="audio-loop-node__modes node-box__params">
         <ParamCell name="Length">
-          <LengthField beats={loopLengthBeats} onChange={changeLoopLength} min={SIXTEENTH_BEATS} />
+          <DraftLengthField beats={loopLengthBeats} onCommit={changeLoopLength} min={SIXTEENTH_BEATS} />
         </ParamCell>
         <ParamCell name="Loop Mode">
           <Select

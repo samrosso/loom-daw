@@ -16,7 +16,7 @@ import { useIsOverview } from "@/OverviewContext";
 import { tokenColor, tokenPx } from "@/live/overlay/slotStyle";
 import { subscribeVizRescale } from "@/lib/viz/vizRescale";
 import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
-import { LengthField } from "@/lib/length/LengthField";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { ArrangementBadge } from "@/arrangement/ArrangementBadge";
 import {
   STEPS_PER_BEAT,
@@ -318,7 +318,7 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {!inArrangement && (
           <div className="piano-roll-node__footer node-box__params">
             <ParamCell name="Length">
-              <LengthField beats={patternLengthBeats} onChange={changePatternLength} min={STEP_LENGTH_BEATS} />
+              <DraftLengthField beats={patternLengthBeats} onCommit={changePatternLength} min={STEP_LENGTH_BEATS} />
             </ParamCell>
           </div>
         )}
