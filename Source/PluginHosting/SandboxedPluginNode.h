@@ -157,6 +157,9 @@ private:
     double stallStartMs = 0.0;
     static constexpr double hungWorkerMs = 3000.0;
 
+    // State calls lock the worker's pump, so slots stall.
+    std::atomic<bool> stateRequestInFlight { false };
+
     // Starts silent, matching the unattached state.
     juce::SmoothedValue<float> outputGain { 0.0f };
     static constexpr double declickSeconds = 0.01;

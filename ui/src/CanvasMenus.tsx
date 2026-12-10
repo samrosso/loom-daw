@@ -118,7 +118,7 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
       <Item shortcut="Ctrl+D" onSelect={() => void duplicateNodes(selectedIds, { x: 24, y: 24 })}>
         Duplicate
       </Item>
-      <Item shortcut="Ctrl+C" onSelect={copySelection}>
+      <Item shortcut="Ctrl+C" onSelect={() => copySelection(selectedIds)}>
         Copy
       </Item>
       <Item shortcut="Ctrl+X" disabled={!canDissolve} onSelect={() => void dissolveNode(nodeId)}>
@@ -251,7 +251,7 @@ export function SelectionMenuContent({ nodeIds }: { nodeIds: number[] }) {
       <Item shortcut="Ctrl+D" onSelect={() => void duplicateNodes(nodeIds, { x: 24, y: 24 })}>
         Duplicate
       </Item>
-      <Item shortcut="Ctrl+C" onSelect={copySelection}>
+      <Item shortcut="Ctrl+C" onSelect={() => copySelection(nodeIds)}>
         Copy
       </Item>
       <Item shortcut="Ctrl+G" onSelect={() => void groupSelection(nodeIds)}>

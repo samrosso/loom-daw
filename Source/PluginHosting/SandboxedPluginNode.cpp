@@ -335,7 +335,7 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
 
     const auto response = coordinator->request (
         sandbox::encodeAttachSharedMemory (regionFile.getFullPathName(), static_cast<int> (paramList.size()),
-                                           newMaxBlockSize, regionChannels),
+                                           newMaxBlockSize, regionChannels, newSampleRate),
         sandbox::MessageType::attachAck, attachTimeoutMs);
 
     if (response.isEmpty() || sandbox::peekMessageType (response) != sandbox::MessageType::attachAck)
@@ -489,8 +489,10 @@ void SandboxedPluginNode::runFrameRoundTrip()
         else
         {
             // Never returned means hung. Realtime only.
-            if (! isNonRealtime()
-                && juce::Time::getMillisecondCounterHiRes() - stallStartMs > hungWorkerMs)
+            if (stateRequestInFlight.load (std::memory_order_acquire))
+                stallStartMs = juce::Time::getMillisecondCounterHiRes();
+            else if (! isNonRealtime()
+                     && juce::Time::getMillisecondCounterHiRes() - stallStartMs > hungWorkerMs)
                 coordinator->crashedFlag.store (true, std::memory_order_release);
 
             // Not sent: carry its state events to the next frame.
@@ -607,8 +609,10 @@ void SandboxedPluginNode::getStateInformation (juce::MemoryBlock& destData)
         return;
     }
 
+    stateRequestInFlight.store (true, std::memory_order_release);
     const auto response = coordinator->request (sandbox::encodeSimpleMessage (sandbox::MessageType::getState),
                                                 sandbox::MessageType::stateResult, stateTimeoutMs);
+    stateRequestInFlight.store (false, std::memory_order_release);
 
     if (response.isEmpty())
     {
@@ -632,8 +636,10 @@ void SandboxedPluginNode::setStateInformation (const void* data, int sizeInBytes
     if (hasCrashed())
         return;
 
+    stateRequestInFlight.store (true, std::memory_order_release);
     const auto response = coordinator->request (sandbox::encodeSetState (state),
                                                 sandbox::MessageType::setStateAck, stateTimeoutMs);
+    stateRequestInFlight.store (false, std::memory_order_release);
 
     if (response.isEmpty())
     {

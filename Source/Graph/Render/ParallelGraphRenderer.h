@@ -62,6 +62,10 @@ public:
 
     // Plan latency, matching JUCE's figure. 0 before any plan.
     [[nodiscard]] int getLatencySamples() const noexcept { return latencySamples.load (std::memory_order_relaxed); }
+
+    // Delay of the audio outputs alone, for export.
+    [[nodiscard]] int getOutputLatencySamples() const noexcept { return outputLatencySamples.load (std::memory_order_relaxed); }
+
     [[nodiscard]] bool isPrepared() const noexcept { return prepared; }
 
     // JUCE's figure before the last build, for tests.
@@ -196,6 +200,7 @@ private:
     bool planIsNew = false;
 
     std::atomic<int> latencySamples { 0 };
+    std::atomic<int> outputLatencySamples { 0 };
     int juceLatencySamples = 0;
     std::atomic<Engine> engine { Engine::loom };
 

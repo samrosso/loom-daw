@@ -147,6 +147,9 @@ export const removeNode = native<[nodeId: number], GraphDelta | null>(
   "removeNode"
 );
 
+/** removeNode for a whole selection, as one undo step. */
+export const removeNodes = native<[nodeIds: number[]], GraphDelta | null>("removeNodes");
+
 /**
  * Dissolve: bridges the wires, then removes the node.
  * One undo step. Returns a delta plus `newEdgeId`.
@@ -284,9 +287,11 @@ export const duplicateNode = native<
  * Duplicates all ids as one undo step.
  * Keeps edges between them. Groups deep-copy.
  * `newNodeIds` follows request order, omitting failures.
+ * `parentId` moves copies there, 0 is root.
+ * Omitted keeps each original's parent.
  */
 export const duplicateNodes = native<
-  [nodeIds: number[], offsetX: number, offsetY: number],
+  [nodeIds: number[], offsetX: number, offsetY: number, parentId?: number],
   DuplicateNodesResult | null
 >("duplicateNodes");
 

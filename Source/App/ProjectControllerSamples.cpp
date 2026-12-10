@@ -189,11 +189,27 @@ std::optional<ProjectController::AudioLoopCachedSample> ProjectController::resol
     if (! reversed)
     {
         if (const auto it = audioLoopSampleCache.find (path); it != audioLoopSampleCache.end())
-            return it->second;
+        {
+            // A missing file keeps its decoded audio.
+            if (! file.existsAsFile()
+                || (it->second.modified == file.getLastModificationTime() && it->second.fileSize == file.getSize()))
+                return it->second;
+
+            replacedAudioLoopBuffers.push_back (it->second.buffer);
+            audioLoopSampleCache.erase (it);
+
+            if (const auto old = audioLoopReversedSampleCache.find (path); old != audioLoopReversedSampleCache.end())
+            {
+                replacedAudioLoopBuffers.push_back (old->second.buffer);
+                audioLoopReversedSampleCache.erase (old);
+            }
+        }
 
         if (! file.existsAsFile())
             return std::nullopt;
 
+        const auto modified = file.getLastModificationTime();
+        const auto fileSize = file.getSize();
         std::unique_ptr<juce::AudioFormatReader> reader (sampleFormatManager.createReaderFor (file));
         if (reader == nullptr)
             return std::nullopt;
@@ -205,18 +221,19 @@ std::optional<ProjectController::AudioLoopCachedSample> ProjectController::resol
         auto buffer = std::make_shared<juce::AudioBuffer<float>> (numChannels, numSamples);
         reader->read (buffer.get(), 0, numSamples, 0, true, true);
 
-        AudioLoopCachedSample cached { buffer, reader->sampleRate };
+        AudioLoopCachedSample cached { buffer, reader->sampleRate, modified, fileSize };
         audioLoopSampleCache[path] = cached;
         return cached;
     }
 
-    if (const auto it = audioLoopReversedSampleCache.find (path); it != audioLoopReversedSampleCache.end())
-        return it->second;
-
     // Built from the forward decode: one file read.
+    // Forward first: a changed file drops the reversed copy.
     const auto forward = resolveAudioLoopSample (file, false);
     if (! forward)
         return std::nullopt;
+
+    if (const auto it = audioLoopReversedSampleCache.find (path); it != audioLoopReversedSampleCache.end())
+        return it->second;
 
     auto reversedBuffer = std::make_shared<juce::AudioBuffer<float>> (*forward->buffer);
     reversedBuffer->reverse (0, reversedBuffer->getNumSamples());

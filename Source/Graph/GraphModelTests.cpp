@@ -285,6 +285,37 @@ namespace
 
         std::vector<float> lastSamples;
     };
+
+    class SingleParamPlugin final : public juce::AudioPluginInstance
+    {
+    public:
+        SingleParamPlugin() : juce::AudioPluginInstance (BusesProperties())
+        {
+            addHostedParameter (std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { "level", 1 }, "Level", juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+        }
+
+        const juce::String getName() const override { return "SingleParamPlugin"; }
+        void fillInPluginDescription (juce::PluginDescription&) const override {}
+        bool acceptsMidi() const override { return false; }
+        bool producesMidi() const override { return false; }
+        double getTailLengthSeconds() const override { return 0.0; }
+
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+        using AudioProcessor::processBlock;
+
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+    };
 }
 
 class GraphModelTests final : public juce::UnitTest
@@ -294,6 +325,44 @@ public:
 
     void runTest() override
     {
+        beginTest ("a MIDI route does not shorten another source's ramp");
+        {
+            struct RampSpy final : ParameterizedNode
+            {
+                void setParamValue (uint32_t, float) override {}
+                void setParamValueRamp (uint32_t, const float*, int numSamples) override { rampLength = numSamples; }
+                int rampLength = 0;
+            };
+
+            RampSpy spy;
+            ModulationRouter modRouter;
+            auto* source = modRouter.getOrCreateSourceValueCell (1, 1);
+            source->numSamples = 64;
+            for (int i = 0; i < 64; ++i)
+                source->samples[(size_t) i] = (float) i / 64.0f;
+
+            ModulationRoute cable;
+            cable.target = { &spy, 1, nullptr, true };
+            cable.sourceValue = source;
+            cable.baseValue = modRouter.getOrCreateBaseValueCell (2, 1);
+            cable.targetRange = { 0.0f, 1.0f };
+            cable.amount = 1.0f;
+
+            auto midi = cable;
+            midi.midiSourceValueBlockForRefresh = modRouter.getOrCreateMidiSourceValueBlock (1);
+            midi.sourceValue = midi.midiSourceValueBlockForRefresh;
+            midi.midiHeldValue = modRouter.getOrCreateMidiHeldValueCell (1);
+
+            ModulationSnapshot snapshot;
+            snapshot.routes[0] = cable;
+            snapshot.routes[1] = midi;
+            snapshot.count = 2;
+            modRouter.publish (std::move (snapshot));
+            modRouter.deliverBlock();
+
+            expectEquals (spy.rampLength, 64);
+        }
+
         beginTest ("removeNode drops the node and any edges touching it");
         runRemoveNodeTest();
 
@@ -347,6 +416,9 @@ public:
 
         beginTest ("A MIDI mapping on a Group mirror knob modulates the member param");
         runMidiMappingOnGroupMirrorTest();
+
+        beginTest ("modulation reaches a plugin processor that arrives late or gets replaced");
+        runModulationFollowsPluginProcessorTest();
 
         beginTest ("Each Group MIDI port carries only its own notes, in and out");
         runGroupMidiPortsStaySeparateTest();
@@ -1212,6 +1284,49 @@ private:
         graph.releaseResources();
     }
 
+
+    void runModulationFollowsPluginProcessorTest()
+    {
+        GraphModel model;
+        auto& graph = model.getAudioProcessorGraph();
+        graph.setPlayConfigDetails (0, 2, 44100.0, 64);
+        graph.prepareToPlay (44100.0, 64);
+
+        NodeDescriptor desc;
+        desc.id = 1;
+        desc.kind = NodeKind::PluginInstance;
+        desc.params.push_back ({ 0, "Level", 0.0f, { 0.0f, 1.0f }, true });
+        model.addNode (desc);
+
+        GraphModel::MidiModulationRoute route;
+        route.mappingId = 1;
+        route.targetNodeId = 1;
+        route.targetParamId = 0;
+        route.amount = 1.0f;
+        model.setMidiModulationRoutes ({ route });
+        model.getModulationRouter().getOrCreateMidiHeldValueCell (1)->store (1.0f);
+
+        const auto renderedValue = [&] (const juce::AudioProcessor& plugin)
+        {
+            juce::AudioBuffer<float> buffer (2, 64);
+            juce::MidiBuffer midi;
+            graph.processBlock (buffer, midi);
+            model.getModulationRouter().deliverBlock();
+            return plugin.getParameters().getUnchecked (0)->getValue();
+        };
+
+        auto late = std::make_unique<SingleParamPlugin>();
+        const auto* lateRaw = late.get();
+        model.addPluginNode (desc, std::move (late));
+        expectWithinAbsoluteError (renderedValue (*lateRaw), 0.5f, 0.02f, "a late processor must be driven");
+
+        auto fresh = std::make_unique<SingleParamPlugin>();
+        const auto* freshRaw = fresh.get();
+        model.replaceLiveProcessor (1, std::move (fresh));
+        expectWithinAbsoluteError (renderedValue (*freshRaw), 0.5f, 0.02f, "a replacement must be driven");
+
+        graph.releaseResources();
+    }
 
     void runIllegalCycleRejectedOnBatchRestoreTest()
     {

@@ -1,5 +1,7 @@
 #include "PluginScanner.h"
 
+#include <thread>
+
 namespace loom
 {
 
@@ -22,16 +24,28 @@ namespace
             return false;
         }
 
-        if (! child.waitForProcessToFinish (timeoutMs))
-        {
+        // Drain while waiting: a full pipe blocks the child.
+        std::thread reader;
+        if (wantOutput)
+            reader = std::thread ([&child, &capturedOutput] { capturedOutput = child.readAllProcessOutput(); });
+
+        const bool finished = child.waitForProcessToFinish (timeoutMs);
+        if (! finished)
             child.kill();
+
+        if (reader.joinable())
+            reader.join();
+
+        if (! finished)
+        {
             errorMessage = "scanner process did not finish within " + juce::String (timeoutMs) + "ms - killed";
             juce::Logger::writeToLog ("PluginScanner: " + errorMessage + " (" + pluginPath + ")");
             return false;
         }
 
+        // The reader may miss bytes written just before exit.
         if (wantOutput)
-            capturedOutput = child.readAllProcessOutput();
+            capturedOutput += child.readAllProcessOutput();
 
         const auto exitCode = child.getExitCode();
         if (exitCode != 0)

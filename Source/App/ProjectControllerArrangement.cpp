@@ -589,6 +589,85 @@ void ProjectController::pruneArrangementAfterGraphEdit()
     republishArrangement();
 }
 
+void ProjectController::closeAutomationTakesOn (NodeId id)
+{
+    if (std::any_of (openAutomationTakes.begin(), openAutomationTakes.end(),
+                     [id] (const auto& take) { return take.first.first == id; }))
+        closeRecordingTakes (recordPositionBeats());
+}
+
+void ProjectController::followRenumberedParams (NodeId id, const ParamRenumbering& moved,
+                                                const std::vector<std::pair<NodeId, uint32_t>>& droppedMirrors)
+{
+    const auto removed = [&] (NodeId nodeId, uint32_t paramId)
+    {
+        const auto it = nodeId == id ? moved.find (paramId) : moved.end();
+        return it != moved.end() && ! it->second.has_value();
+    };
+    const auto renumbered = [&] (NodeId nodeId, uint32_t paramId)
+    {
+        const auto it = nodeId == id ? moved.find (paramId) : moved.end();
+        return it != moved.end() ? it->second.value_or (paramId) : paramId;
+    };
+
+    std::set<std::pair<NodeId, uint32_t>> detached;
+    for (const auto& [nodeId, paramId] : detachedAutomationLanes)
+        if (! removed (nodeId, paramId))
+            detached.insert ({ nodeId, renumbered (nodeId, paramId) });
+    detachedAutomationLanes = std::move (detached);
+
+    auto next = arrangement;
+    next.lanes.erase (std::remove_if (next.lanes.begin(), next.lanes.end(),
+                                      [&] (const ArrangementLane& l) { return l.isAutomation() && removed (l.nodeId, l.paramId); }),
+                      next.lanes.end());
+    for (auto& lane : next.lanes)
+        if (lane.isAutomation())
+            lane.paramId = renumbered (lane.nodeId, lane.paramId);
+    normalizeArrangement (next, collectArrangementTargets());
+
+    if (! sameArrangement (next, arrangement))
+    {
+        arrangement = std::move (next);
+        projectState.setArrangementNoTransaction (toPersistedArrangement (arrangement));
+        republishArrangement();
+    }
+
+    auto mappings = loadPersistedMidiMappings();
+    const auto countBefore = mappings.size();
+    mappings.erase (std::remove_if (mappings.begin(), mappings.end(), [&] (const MidiMapping& m)
+                    {
+                        const std::pair<NodeId, uint32_t> target { m.targetNodeId, m.targetParamId };
+                        return m.targetKind == MidiMappingTargetKind::param
+                               && (removed (m.targetNodeId, m.targetParamId)
+                                   || std::find (droppedMirrors.begin(), droppedMirrors.end(), target) != droppedMirrors.end());
+                    }),
+                    mappings.end());
+
+    bool changed = mappings.size() != countBefore;
+    for (auto& m : mappings)
+        if (m.targetKind == MidiMappingTargetKind::param)
+            if (const auto to = renumbered (m.targetNodeId, m.targetParamId); to != m.targetParamId)
+            {
+                m.targetParamId = to;
+                changed = true;
+            }
+
+    if (changed)
+        persistMidiMappings (mappings, false);
+
+    // Always: Group mirrors may resolve to new ids.
+    syncMidiModulationRoutes (mappings);
+
+    // Stale routes may have written reused ids.
+    if (const auto* desc = graphModel.getNodeDescriptor (id))
+        for (const auto& param : desc->params)
+            if (moved.count (param.id) != 0)
+                graphModel.setParam (id, param.id, param.defaultValue);
+
+    if (changed && midiMappingsRewritten)
+        midiMappingsRewritten();
+}
+
 void ProjectController::republishArrangement()
 {
     // Live: transport runs free, like songless projects.

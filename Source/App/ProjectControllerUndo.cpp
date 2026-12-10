@@ -9,6 +9,7 @@
 #include "../Nodes/MidiRecorderProcessor.h"
 #include "../Nodes/PianoRollProcessor.h"
 #include "../Nodes/MixerProcessor.h"
+#include "../Persistence/ProjectStateIds.h"
 #include "../PluginHosting/SandboxedPluginNode.h"
 
 #include <algorithm>
@@ -38,6 +39,36 @@ namespace
             }
         }
         return states;
+    }
+
+    // The tree's blob dates from the last save.
+    // Call before any processor is destroyed.
+    void keepLivePluginPatches (const GraphModel& graphModel, ProjectState& projectState, TouchedNodeTracker& touched)
+    {
+        for (const auto id : touched.touchedNodeIds)
+        {
+            const auto* desc = graphModel.getNodeDescriptor (id);
+            if (desc == nullptr || desc->kind != NodeKind::PluginInstance)
+                continue;
+
+            auto* live = graphModel.getLiveProcessor (id);
+            if (live == nullptr)
+                continue;
+
+            juce::MemoryBlock state;
+            live->getStateInformation (state);
+            if (state.isEmpty())
+                continue;
+
+            if (const auto target = projectState.getNodeDescriptorFromTree (id);
+                target.has_value() && target->pluginIdentifier == desc->pluginIdentifier)
+                projectState.setPluginState (id, state);
+
+            for (auto& removed : touched.removedNodeTrees)
+                if (static_cast<NodeId> (static_cast<int64_t> (removed.getProperty (VT::id))) == id
+                    && removed.getProperty (VT::pluginId).toString() == desc->pluginIdentifier)
+                    removed.setProperty (VT::pluginState, state, nullptr);
+        }
     }
 
     // Keep a live plugin only if all match:
@@ -173,6 +204,8 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
             return;
         }
     }
+
+    keepLivePluginPatches (graphModel, projectState, touchedTracker);
 
     // Second path: top-level node and edge adds/removes.
     // Kinds with live side state take the full path.
@@ -794,6 +827,16 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
 
     // Side state, only for nodes that got a new processor.
     reloadLivePluginNodes (sampleRate, blockSize, {}, touched.touchedNodeIds);
+
+    // The kept patch predates any params this step reverted.
+    for (const auto& [nodeId, paramId] : touched.changedParams)
+        if (rebuilt.count (nodeId) != 0)
+            if (const auto* desc = graphModel.getNodeDescriptor (nodeId);
+                desc != nullptr && desc->kind == NodeKind::PluginInstance)
+                for (const auto& param : desc->params)
+                    if (param.id == paramId)
+                        graphModel.setParam (nodeId, paramId, param.defaultValue);
+
     reloadLiveSamplerNodes (&fresh);
     reloadLiveDrumKitNodes (&fresh);
     reloadLiveAudioLoopNodes (&fresh);

@@ -34,7 +34,8 @@ MainComponent::MainComponent()
         juce::Logger::writeToLog ("MainComponent: seeded " + juce::String (seeded) + " factory presets");
 
     // Settings' default tempo. Loaded projects override it.
-    controller.setTempo (appSettings.getDefaultTempo());
+    // newProject, since setTempo would mark it unsaved.
+    controller.newProject (appSettings.getDefaultTempo());
 
     webBrowser = std::make_unique<juce::WebBrowserComponent> (buildOptions());
     events.setBrowser (webBrowser.get());

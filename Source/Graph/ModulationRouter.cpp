@@ -62,9 +62,14 @@ namespace
     float predictedSourceSample (const ModulationRoute& r, int sampleIndex)
     {
         const auto& sv = *r.sourceValue;
+
+        // MIDI blocks hold one sample at any index.
+        if (r.midiHeldValue != nullptr)
+            return sv.samples[0];
+
         const float cur = sv.samples[(size_t) sampleIndex];
 
-        if (r.midiHeldValue != nullptr || ! sv.extrapolate || sv.previousNumSamples <= 0 || sv.numSamples <= 0)
+        if (! sv.extrapolate || sv.previousNumSamples <= 0 || sv.numSamples <= 0)
             return cur;
 
         // Only extrapolate sources moving within the block.
@@ -359,14 +364,16 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         const bool automationActive = a.automation != nullptr && a.automation->attached && clock.playing
                                       && clock.numSamples > 0;
 
+        // One-sample MIDI blocks must not shorten other sources.
+        if (a.hasNonMidiRoutes)
+            a.numSamples = a.nonMidiNumSamples;
+
         // Attached lanes mute the target's MIDI routes.
         const bool muteMidi = a.automation != nullptr && a.automation->attached && clock.playing;
         if (! muteMidi)
             a.lastSum += a.midiLastSum;
         else if (! a.hasNonMidiRoutes)
             a.hasRoutes = false;
-        else
-            a.numSamples = a.nonMidiNumSamples;
 
         if (! a.hasRoutes)
             a.numSamples = automationActive ? juce::jmin (clock.numSamples, SourceValueBlock::maxSamples) : 0;

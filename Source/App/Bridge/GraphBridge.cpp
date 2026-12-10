@@ -11,6 +11,7 @@ void GraphBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
     r.add ("addNode", this, &GraphBridge::handleAddNode);
     r.add ("removeNode", this, &GraphBridge::handleRemoveNode);
+    r.add ("removeNodes", this, &GraphBridge::handleRemoveNodes);
     r.add ("dissolveNode", this, &GraphBridge::handleDissolveNode);
     r.add ("renameNode", this, &GraphBridge::handleRenameNode);
     r.add ("setNodeColor", this, &GraphBridge::handleSetNodeColor);
@@ -92,6 +93,20 @@ juce::var GraphBridge::handleRemoveNode (const juce::Array<juce::var>& args)
 
     const auto before = snapshotGraphTopology();
     controller.removeNode (static_cast<NodeId> (static_cast<int64_t> (args[0])));
+    return graphDeltaToVar (before);
+}
+
+juce::var GraphBridge::handleRemoveNodes (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 1) || ! args[0].isArray())
+        return juce::var();
+
+    std::vector<NodeId> ids;
+    for (const auto& idVar : *args[0].getArray())
+        ids.push_back (static_cast<NodeId> (static_cast<int64_t> (idVar)));
+
+    const auto before = snapshotGraphTopology();
+    controller.removeNodes (ids);
     return graphDeltaToVar (before);
 }
 
@@ -299,9 +314,14 @@ juce::var GraphBridge::handleDuplicateNodes (const juce::Array<juce::var>& args)
     const juce::Point<float> offset { static_cast<float> (static_cast<double> (args[1])),
                                       static_cast<float> (static_cast<double> (args[2])) };
 
+    // Omitted keeps each parent; 0 is the root.
+    std::optional<NodeId> targetParent;
+    if (args.size() > 3 && ! args[3].isVoid() && ! args[3].isUndefined())
+        targetParent = static_cast<NodeId> (static_cast<int64_t> (args[3]));
+
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
     const auto before = snapshotGraphTopology();
-    const auto newIds = controller.duplicateNodes (ids, offset, sampleRate, blockSize);
+    const auto newIds = controller.duplicateNodes (ids, offset, sampleRate, blockSize, targetParent);
 
     auto delta = graphDeltaToVar (before);
     if (auto* obj = delta.getDynamicObject())
@@ -327,12 +347,15 @@ juce::var GraphBridge::handleCreateGroup (const juce::Array<juce::var>& args)
         for (const auto& idVar : *idsArray)
             memberIds.push_back (static_cast<NodeId> (static_cast<int64_t> (idVar)));
 
+    // Outer groups may lose mirror knobs.
+    const auto ancestors = memberIds.empty() ? std::vector<NodeId> {}
+                                             : graphwire::ancestorGroupIds (controller, memberIds.front());
     const auto before = snapshotGraphTopology();
     const auto groupId = controller.createGroup (memberIds, args[1].toString());
     if (groupId == invalidNodeId)
         return juce::var();
 
-    auto delta = graphDeltaToVar (before);
+    auto delta = graphDeltaToVar (before, ancestors);
     if (auto* obj = delta.getDynamicObject())
         obj->setProperty ("groupId", static_cast<int64_t> (groupId));
     return delta;

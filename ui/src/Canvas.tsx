@@ -690,6 +690,8 @@ export function Canvas() {
   // Wires of deleted nodes stay listed.
   const handleBeforeDelete = useCallback(
     async ({ nodes: toDelete, edges: toDeleteEdges }: { nodes: LoomNode[]; edges: LoomEdge[] }) => {
+      // React Flow's delete keys also fire inside dialogs.
+      if (document.querySelector(".panel-dialog__overlay")) return false;
       const nodes = toDelete.filter((n) => !isFrozen(n.data));
       const goingIds = new Set(nodes.map((n) => n.id));
       const all = useGraphStore.getState().nodes;
@@ -1343,6 +1345,7 @@ export function Canvas() {
       }
 
       if (!(e.ctrlKey || e.metaKey) || isTextEntry(document.activeElement)) return;
+      if (document.querySelector(".panel-dialog__overlay")) return;
       const key = e.key.toLowerCase();
 
       if (key === "z" && !e.shiftKey) {

@@ -474,6 +474,7 @@ void ParallelGraphRenderer::release()
     prepared = false;
     dirty = false;
     latencySamples.store (0, std::memory_order_relaxed);
+    outputLatencySamples.store (0, std::memory_order_relaxed);
     publish (nullptr);
 }
 
@@ -550,8 +551,9 @@ void ParallelGraphRenderer::rebuildNow()
     juceLatencySamples = graph.getLatencySamples();
     auto plan = RenderPlanBuilder::build (graph, options);
     latencySamples.store (plan->latencySamples, std::memory_order_relaxed);
+    outputLatencySamples.store (plan->outputLatencySamples, std::memory_order_relaxed);
 
-    // Sync the graph's figure: song export reads getLatencySamples().
+    // Sync the graph's figure with the plan.
     graph.setLatencySamples (plan->latencySamples);
 
     publish (std::move (plan));

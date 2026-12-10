@@ -6,6 +6,7 @@
 #include "../Nodes/EnvelopeProcessor.h"
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/MathProcessor.h"
+#include "../Nodes/MixerProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
 
 #include <algorithm>
@@ -284,6 +285,10 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         // DrumKit reserves ids 100..115 for pad ports.
         if (desc.kind == NodeKind::DrumKit)
             maxPortId = juce::jmax (maxPortId, DrumKitProcessor::padPortId (DrumKitProcessor::numPads - 1));
+
+        // Mixer reserves low odd ids for inputs.
+        if (desc.kind == NodeKind::Mixer)
+            maxPortId = juce::jmax (maxPortId, (PortId) (2 * MixerProcessor::maxInputs - 1));
 
         const PortDescriptor newPort { maxPortId + 1, param->name + " Mod", PortKind::Control, PortDirection::In, 0 };
         desc.ports.push_back (newPort);

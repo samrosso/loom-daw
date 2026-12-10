@@ -223,6 +223,7 @@ NodeId GraphModel::addPluginNode (NodeDescriptor descriptor, std::unique_ptr<juc
                 wireLiveConnection (edge);
 
         applyFrozenSuspension (id);
+        republishModulationRoutes();   // routes bind to the processor.
     }
 
     return id;
@@ -254,6 +255,8 @@ void GraphModel::replaceLiveProcessor (NodeId id, std::unique_ptr<juce::AudioPlu
         // Fresh instances run; frozen members must stay suspended.
         applyFrozenSuspension (id);
     }
+
+    republishModulationRoutes();   // old routes hold the old processor.
 }
 
 void GraphModel::removeNode (NodeId id)

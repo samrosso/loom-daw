@@ -17,6 +17,11 @@ export function announceProjectLoaded(): void {
   window.dispatchEvent(new Event(PROJECT_LOADED_EVENT));
 }
 
+// Projects reuse node ids, so drop id-keyed view state.
+export function projectViewReset() {
+  return { groupViewStack: [] as number[], clipboard: [] as number[], pasteCount: 0 };
+}
+
 export interface FilesSlice {
   // File folders from Settings.
   fileFolders: string[];
@@ -148,6 +153,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
 
   newProject: async () => {
     await bridge.newProject();
+    set(projectViewReset());
     await get().refresh();
     announceProjectLoaded();
     void get().fetchMidiMappings();
@@ -159,6 +165,7 @@ export const createFilesSlice = (set: StoreSet, get: StoreGet): FilesSlice => ({
       set({ lastError: `Could not open the example ${name}. The current project is unchanged.` });
       return;
     }
+    set(projectViewReset());
     await get().refresh();
     announceProjectLoaded();
     void bridge.frontendReady();

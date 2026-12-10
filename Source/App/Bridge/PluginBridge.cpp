@@ -115,7 +115,10 @@ juce::var PluginBridge::handleShowPluginGui (const juce::Array<juce::var>& args)
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    return juce::var (controller.showPluginGui (static_cast<NodeId> (static_cast<int64_t> (args[0]))));
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
+    controller.reloadMetadataOnlyPlugin (nodeId, sampleRate, blockSize);
+    return juce::var (controller.showPluginGui (nodeId));
 }
 
 juce::var PluginBridge::handleHidePluginGui (const juce::Array<juce::var>& args)

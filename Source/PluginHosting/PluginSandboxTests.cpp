@@ -91,6 +91,11 @@ public:
         beginTest ("frame buffering: getLatencySamples() includes frameSize, and audio comes back delayed by exactly one frame");
         runFrameBufferingLatencyTest();
 
+        beginTest ("the attach message carries the sample rate to the worker");
+        expectEquals (sandbox::decodeAttachSharedMemory (sandbox::encodeAttachSharedMemory ("region", 1, 256, 2, 48000.0))
+                          .sampleRate,
+                      48000.0);
+
         beginTest ("a second prepareToPlay (device change) re-attaches and keeps processing");
         runReprepareTest();
 

@@ -815,6 +815,11 @@ bool ProjectController::addMixerInput (NodeId id)
     if (refuseFrozenEdit (id, "addMixerInput"))
         return false;
 
+    std::unordered_map<EdgeId, PortId> oldToPorts;
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
+        if (edge.toNode == id)
+            oldToPorts[edgeId] = edge.toPort;
+
     const auto grown = graphModel.addMixerInput (id);
     if (! grown.has_value())
         return false;
@@ -825,6 +830,15 @@ bool ProjectController::addMixerInput (NodeId id)
 
     // Whole-list replace: needs its own undo step.
     projectState.setNodePortsAndParams (id, desc->ports, desc->params);
+
+    for (const auto& [edgeId, oldToPort] : oldToPorts)
+        if (const auto* edge = graphModel.getEdge (edgeId); edge != nullptr && edge->toPort != oldToPort)
+        {
+            projectState.disconnectNoTransaction (edgeId);
+            projectState.connectNoTransaction (edgeId, edge->fromNode, edge->fromPort, id, edge->toPort,
+                                               edge->amount, edge->unipolar);
+        }
+
     return true;
 }
 
@@ -869,15 +883,30 @@ bool ProjectController::removeMixerInput (NodeId id, PortId portId)
                 || p.id == MixerProcessor::recordArmParamBase + removedLevelId))
             exposedRemovedParams.push_back (p.id);
 
+    ParamRenumbering renumbering;
+    for (const auto base : { 0u, MixerProcessor::muteParamBase, MixerProcessor::recordArmParamBase })
+    {
+        renumbering[base + removedLevelId] = std::nullopt;
+        for (auto i = removedLevelId + 1; i <= (uint32_t) inputCount; ++i)
+            renumbering[base + i] = base + i - 1;
+    }
+
     // Indices shift, so close open takes first.
     finalizeMixerTakes (id);
+    closeAutomationTakesOn (id);
 
     // One undo step: all mutators below are NoTransaction.
     projectState.beginUndoStep();
 
     // Removed params take their Group mirrors along.
+    std::vector<std::pair<NodeId, uint32_t>> droppedMirrors;
     for (const auto paramId : exposedRemovedParams)
-        persistGroupUnexposes (unexposeGroupParamChain (id, paramId), false);
+    {
+        const auto removals = unexposeGroupParamChain (id, paramId);
+        persistGroupUnexposes (removals, false);
+        for (const auto& r : removals)
+            droppedMirrors.emplace_back (r.groupId, r.mirror.id);
+    }
 
     if (! graphModel.removeMixerInput (id, portId))
         return false;
@@ -915,6 +944,7 @@ bool ProjectController::removeMixerInput (NodeId id, PortId portId)
         }
     }
 
+    followRenumberedParams (id, renumbering, droppedMirrors);
     return true;
 }
 
@@ -1174,12 +1204,25 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
     if (knobIndex < 1 || knobIndex > knobCount || knobCount <= 1)
         return false;
 
+    ParamRenumbering renumbering;
+    renumbering[MacroProcessor::paramIdForKnob (knobIndex)] = std::nullopt;
+    for (int k = knobIndex + 1; k <= knobCount; ++k)
+        renumbering[MacroProcessor::paramIdForKnob (k)] = MacroProcessor::paramIdForKnob (k - 1);
+
+    closeAutomationTakesOn (nodeId);
+
     // One undo step: all mutators below are NoTransaction.
     projectState.beginUndoStep();
 
     // Removed knobs take their Group mirrors along.
+    std::vector<std::pair<NodeId, uint32_t>> droppedMirrors;
     if (removedKnobExposed)
-        persistGroupUnexposes (unexposeGroupParamChain (nodeId, MacroProcessor::paramIdForKnob (knobIndex)), false);
+    {
+        const auto removals = unexposeGroupParamChain (nodeId, MacroProcessor::paramIdForKnob (knobIndex));
+        persistGroupUnexposes (removals, false);
+        for (const auto& r : removals)
+            droppedMirrors.emplace_back (r.groupId, r.mirror.id);
+    }
 
     if (! graphModel.removeMacroKnob (nodeId, knobIndex))
         return false;
@@ -1216,6 +1259,7 @@ bool ProjectController::removeMacroKnob (NodeId nodeId, int knobIndex)
         }
     }
 
+    followRenumberedParams (nodeId, renumbering, droppedMirrors);
     return true;
 }
 

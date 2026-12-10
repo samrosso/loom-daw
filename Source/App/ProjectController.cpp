@@ -233,6 +233,14 @@ void ProjectController::removeNode (NodeId id)
     removeNodeImpl (id, true);
 }
 
+void ProjectController::removeNodes (const std::vector<NodeId>& ids)
+{
+    beginUndoGroup();
+    for (const auto id : ids)
+        removeNode (id);
+    endUndoGroup();
+}
+
 EdgeId ProjectController::dissolveNode (NodeId id, NodeId from, PortId fromPort, NodeId to, PortId toPort)
 {
     if (graphModel.getNodeDescriptor (id) == nullptr || freezeLocksNodeOrContents (id))
@@ -604,6 +612,8 @@ juce::String ProjectController::dumpProjectXml() const
 
 bool ProjectController::saveProjectToFile (const juce::File& file)
 {
+    collectPluginStateChanges();
+
     for (const auto& [id, desc] : graphModel.getAllNodes())
     {
         if (desc.kind != NodeKind::PluginInstance)
@@ -637,6 +647,7 @@ void ProjectController::autosaveToFile (const juce::File& file)
 {
     // Reset; only a failure of THIS write sets it.
     autosaveWriteFailed = false;
+    collectPluginStateChanges();
 
     // Incremental capture, unlike saveProjectToFile().
     // See autosaveToFile() in ProjectController.h.
@@ -720,10 +731,14 @@ bool ProjectController::loadUntitledProjectFromXml (const juce::String& xml, dou
     nextNodeId = 1;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         nextNodeId = juce::jmax (nextNodeId, id + 1);
+    // Deleted nodes keep MIDI mappings; never reuse their ids.
+    for (const auto& mapping : projectState.getMidiMappings())
+        nextNodeId = juce::jmax (nextNodeId, mapping.targetNodeId + 1);
 
     // loadProjectFromFile sets the file after this returns.
     currentProjectFile = juce::File{};
     dirty = false;
+    pluginStateWatcher.drain ([] (const juce::AudioProcessor*) {});
     // Freshly loaded plugin state is fully fresh.
     saveTouchedTracker.touchedNodeIds.clear();
     autosaveWriteFailed = false;
@@ -763,6 +778,7 @@ void ProjectController::newProject (double defaultTempo)
     // Not user work: reset current-project state.
     currentProjectFile = juce::File{};
     dirty = false;
+    pluginStateWatcher.drain ([] (const juce::AudioProcessor*) {});
     saveTouchedTracker.touchedNodeIds.clear();
     autosaveWriteFailed = false;
 }

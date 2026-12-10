@@ -67,6 +67,26 @@ std::optional<GraphModel::MixerInputGrowth> GraphModel::addMixerInput (NodeId id
                                      "Rec " + juce::String (newIndex), 0.0f, { 0.0f, 1.0f }, false };
     newRecordParam.stepped = true;
 
+    // Older projects may hold a mod port there.
+    for (auto& port : desc.ports)
+    {
+        if (port.id != newPort.id || port.direction != PortDirection::In)
+            continue;
+
+        auto movedId = (PortId) (2 * MixerProcessor::maxInputs - 1);
+        for (const auto& p : desc.ports)
+            movedId = juce::jmax (movedId, p.id);
+        ++movedId;
+
+        for (auto& p : desc.params)
+            if (p.mappedControlPort == newPort.id)
+                p.mappedControlPort = movedId;
+        for (auto& [edgeId, edge] : edges)
+            if (edge.toNode == id && edge.toPort == newPort.id)
+                edge.toPort = movedId;
+        port.id = movedId;
+    }
+
     desc.ports.push_back (newPort);
     desc.params.push_back (newParam);
     desc.params.push_back (newMuteParam);

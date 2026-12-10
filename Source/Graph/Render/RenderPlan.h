@@ -234,6 +234,7 @@ struct RenderPlan
     double sampleRate = 0.0;
     int blockSize = 0;
     int latencySamples = 0;
+    int outputLatencySamples = 0;   // audio outputs only, without other sinks
 
     std::vector<PlanNode> nodes;            // JUCE's serial order
     std::vector<PlanPin> pins;

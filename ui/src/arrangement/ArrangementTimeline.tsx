@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore, useNodesIgnoringPosition, type LoomNode } from "@/store";
+import { PROJECT_LOADED_EVENT } from "@/store/filesSlice";
 import { LABELS } from "@/Palette";
 import { liveStore } from "@/live/liveStore";
 import { useLiveFrame } from "@/live/useLive";
@@ -105,6 +106,10 @@ import {
 
 // Module level, so it outlives closing the panel.
 let clipClipboard: GroupClipboard | null = null;
+// Its node ids mean nothing in another project.
+window.addEventListener(PROJECT_LOADED_EVENT, () => {
+  clipClipboard = null;
+});
 
 const BASE_PX_PER_BEAT = 12;
 const TAIL_BEATS = 32;   // keeps the song end grabbable

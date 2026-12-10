@@ -87,7 +87,9 @@ void SamplePreviewPlayer::renderVoice (juce::AudioBuffer<float>& output, const S
     const int numSamples = output.getNumSamples();
     const int outChannels = output.getNumChannels();
 
-    if (sampleLength == 0)
+    // A new buffer can arrive before its token.
+    // The old position may lie past its end.
+    if (sampleLength == 0 || position >= (double) sampleLength)
     {
         active = false;
         return;

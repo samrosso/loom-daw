@@ -401,7 +401,10 @@ std::unique_ptr<RenderPlan> RenderPlanBuilder::build (const juce::AudioProcessor
         }
 
         if (pn.io == IoKind::audioOut)
+        {
             plan->audioOutNodes.push_back (step);
+            plan->outputLatencySamples = juce::jmax (plan->outputLatencySamples, maxInputLatency);
+        }
         else if (pn.io == IoKind::midiOut)
             plan->midiOutNodes.push_back (step);
     }

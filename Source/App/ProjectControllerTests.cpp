@@ -84,11 +84,35 @@ public:
         beginTest ("removeMacroKnob drops only the removed knob's wires and re-points later knobs' wires");
         runMacroRemoveKnobTest();
 
+        beginTest ("Mixer mod ports never share an id with an input");
+        runMixerModPortIdTest();
+
+        beginTest ("automation lanes and MIDI mappings follow renumbered params, undoably");
+        runRenumberedParamTargetsTest();
+
+        beginTest ("output latency ignores latency that ends in other sinks");
+        runOutputLatencyTest();
+
         beginTest ("Resampler upstream latency follows tunnels in the live graph");
         runResamplerUpstreamLatencyTest();
 
         beginTest ("duplicateNodes re-creates edges between duplicated nodes, as a single undo step");
         runDuplicateNodesPreservesInternalEdgesTest();
+
+        beginTest ("a duplicated Group's knobs drive the copy, and one undo removes it");
+        runDuplicateGroupTest();
+
+        beginTest ("a duplicated AudioLoop has its track buses and track wires");
+        runDuplicateAudioLoopTest();
+
+        beginTest ("duplicateNodes can paste into a target Group or the root");
+        runDuplicateIntoParentTest();
+
+        beginTest ("grouping an exposed member drops the outer knob, undoably");
+        runGroupExposedMemberTest();
+
+        beginTest ("a loaded project never reuses a MIDI mapped node id");
+        runMappedNodeIdNotReusedTest();
 
         beginTest ("createGroup collapses selected nodes into a Group + auto-created Group Input/Output, as one undo step");
         runCreateGroupTest();
@@ -101,6 +125,9 @@ public:
 
         beginTest ("removeNode on a Group deletes its whole contents, nested groups included, as one undo step");
         runRemoveNodeOnGroupTest();
+
+        beginTest ("removeNodes deletes a selection as one undo step");
+        runRemoveNodesTest();
 
         beginTest ("newProject discards the current graph and rebuilds the same default Output+Mixer starting point as a fresh ProjectController, with tempo/dirty/currentProjectFile/undo-history all reset");
         runNewProjectTest();
@@ -490,6 +517,132 @@ private:
         expect (graph.containsEdge (wires[1]) && graph.getEdge (wires[2])->fromPort == 3, "undo restores all three");
     }
 
+    void runMixerModPortIdTest()
+    {
+        const auto uniqueInputs = [] (const NodeDescriptor& d)
+        {
+            std::set<PortId> ids;
+            size_t count = 0;
+            for (const auto& p : d.ports)
+                if (p.direction == PortDirection::In)
+                {
+                    ids.insert (p.id);
+                    ++count;
+                }
+            return ids.size() == count;
+        };
+
+        ProjectController controller;
+        const auto& graph = controller.getGraphModel();
+        const auto mixer = controller.addNode (NodeKind::Mixer, {});
+        expect (controller.setControlTarget (mixer, 1, true).has_value());
+        expect (controller.setControlTarget (mixer, 2, true).has_value());
+        expect (controller.addMixerInput (mixer));
+        expect (uniqueInputs (*graph.getNodeDescriptor (mixer)));
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        expect (controller.connectEdge (gain, 2, mixer, 5) != invalidEdgeId, "the new input takes audio");
+
+        // Older projects hold mod ports at low ids.
+        const auto older = controller.addNode (NodeKind::Mixer, {});
+        const auto macro = controller.addNode (NodeKind::Macro, {});
+        auto desc = *graph.getNodeDescriptor (older);
+        desc.ports.push_back ({ 5, "Level 1 Mod", PortKind::Control, PortDirection::In, 0 });
+        for (auto& p : desc.params)
+            if (p.id == 1)
+                p.mappedControlPort = 5;
+
+        GraphModel model;
+        model.addNode (desc);
+        model.addNode (*graph.getNodeDescriptor (macro));
+        const auto wire = model.connect (macro, 1, older, 5);
+        expect (wire != invalidEdgeId);
+        expect (model.addMixerInput (older).has_value());
+        expect (uniqueInputs (*model.getNodeDescriptor (older)));
+        expect (model.getEdge (wire) != nullptr && model.getEdge (wire)->toPort != 5, "the mod wire moves with its port");
+    }
+
+    void runRenumberedParamTargetsTest()
+    {
+        // Param id to first clip id, per lane.
+        const auto lanesOf = [] (const ProjectController& c, NodeId node)
+        {
+            std::map<uint32_t, uint32_t> clips;
+            for (const auto& lane : c.getArrangement().lanes)
+                if (lane.isAutomation() && lane.nodeId == node && ! lane.clips.empty())
+                    clips[lane.paramId] = lane.clips.front().id;
+            return clips;
+        };
+        const auto mappingsOf = [] (const ProjectController& c)
+        {
+            std::map<uint32_t, uint32_t> params;
+            for (const auto& m : c.loadPersistedMidiMappings())
+                params[m.id] = m.targetParamId;
+            return params;
+        };
+
+        ProjectController controller;
+        const auto mixer = controller.addNode (NodeKind::Mixer, {});
+        expect (controller.addMixerInput (mixer));
+
+        std::vector<MidiMapping> mappings;
+        for (uint32_t level = 1; level <= 3; ++level)
+        {
+            expect (controller.setParamInArrangement (mixer, level, true));
+            MidiMapping m;
+            m.id = level;
+            m.targetNodeId = mixer;
+            m.targetParamId = level;
+            mappings.push_back (m);
+        }
+        controller.persistMidiMappings (mappings);
+        auto before = lanesOf (controller, mixer);
+
+        expect (controller.removeMixerInput (mixer, 1));
+
+        const std::map<uint32_t, uint32_t> lanes { { 1u, before[2] }, { 2u, before[3] } };
+        const std::map<uint32_t, uint32_t> params { { 2u, 1u }, { 3u, 2u } };
+        expect (lanesOf (controller, mixer) == lanes, "lanes follow their channel");
+        expect (mappingsOf (controller) == params, "mappings follow their channel");
+
+        ProjectController loaded;
+        expect (loaded.loadUntitledProjectFromXml (controller.dumpProjectXml(), 44100.0, 512));
+        expect (lanesOf (loaded, mixer) == lanes && mappingsOf (loaded) == params, "the tree holds both");
+
+        controller.undo (44100.0, 512);
+        expect (lanesOf (controller, mixer) == before, "one undo restores the lanes");
+        expectEquals (mappingsOf (controller).size(), (size_t) 3, "and the mappings");
+
+        const auto macro = controller.addNode (NodeKind::Macro, {});
+        expect (controller.addMacroKnob (macro));
+        expect (controller.setParamInArrangement (macro, 2, true));
+        MidiMapping knob;
+        knob.id = 4;
+        knob.targetNodeId = macro;
+        knob.targetParamId = 2;
+        controller.persistMidiMappings ({ knob });
+
+        expect (controller.removeMacroKnob (macro, 1));
+        expect (lanesOf (controller, macro).count (1) == 1 && lanesOf (controller, macro).size() == 1);
+        expect (mappingsOf (controller) == std::map<uint32_t, uint32_t> { { 4u, 1u } });
+    }
+
+    void runOutputLatencyTest()
+    {
+        ProjectController controller;
+        const auto limiter = controller.addNode (NodeKind::Limiter, {});
+        const auto follower = controller.addNode (NodeKind::EnvelopeFollower, {});
+        const auto& model = controller.getGraphModel();
+        expect (controller.connectEdge (limiter, firstPort (*model.getNodeDescriptor (limiter), PortKind::Audio, PortDirection::Out),
+                                        follower, firstPort (*model.getNodeDescriptor (follower), PortKind::Audio, PortDirection::In))
+                != invalidEdgeId);
+
+        auto& graph = controller.getAudioProcessorGraph();
+        graph.prepareToPlay (44100.0, 512);
+        expect (graph.getRenderer().getLatencySamples() > 0);
+        expectEquals (graph.getRenderer().getOutputLatencySamples(), 0);
+        graph.releaseResources();
+    }
+
     void runResamplerUpstreamLatencyTest()
     {
         ProjectController controller;
@@ -702,6 +855,129 @@ private:
                "a single undo() should remove both duplicates (and their reconnected edge) together");
         expect (controller.getGraphModel().containsNode (a) && controller.getGraphModel().containsNode (b)
                && controller.getGraphModel().containsNode (outsider), "undo should not touch any original node");
+    }
+
+    void runDuplicateGroupTest()
+    {
+        const auto sample = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getNonexistentChildFile ("LoomDuplicateTest", ".wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream = sample.createOutputStream();
+            juce::WavAudioFormat wav;
+            juce::AudioBuffer<float> audio (1, 64);
+            audio.clear();
+            auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (44100.0)
+                                                           .withNumChannels (1).withBitsPerSample (16));
+            expect (writer != nullptr && writer->writeFromAudioSampleBuffer (audio, 0, 64));
+        }
+
+        ProjectController controller;
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        const auto sampler = controller.addNode (NodeKind::Sampler, {});
+        expect (controller.loadSample (sampler, sample));
+        const auto group = controller.createGroup ({ gain, sampler }, "Group");
+        const auto mirror = controller.setGroupParamExposed (gain, 1, true);
+        expect (group != invalidNodeId && mirror.has_value());
+        if (! mirror.has_value())
+            return;
+
+        const auto& graph = controller.getGraphModel();
+        const auto nodesBefore = graph.getAllNodes().size();
+        const auto copy = controller.duplicateNode (group, {}, 44100.0, 512);
+
+        NodeId gainCopy = invalidNodeId;
+        for (const auto& [id, desc] : graph.getAllNodes())
+            if (desc.parentGroupId == copy && desc.kind == NodeKind::Gain)
+                gainCopy = id;
+        expect (gainCopy != invalidNodeId);
+        if (gainCopy == invalidNodeId)
+            return;
+
+        const auto gainOf = [&graph] (NodeId id) { return graph.getNodeDescriptor (id)->params.front().defaultValue; };
+        const auto originalValue = gainOf (gain);
+        controller.setParam (copy, mirror->id, -6.0f);
+        expectEquals (gainOf (gainCopy), -6.0f, "the copy's knob drives the copied member");
+        expectEquals (gainOf (gain), originalValue, "the original member is untouched");
+
+        controller.undo (44100.0, 512);
+        controller.undo (44100.0, 512);
+        expectEquals (graph.getAllNodes().size(), nodesBefore, "one undo removes the whole copy");
+
+        sample.deleteFile();
+    }
+
+    void runDuplicateAudioLoopTest()
+    {
+        ProjectController controller;
+        const auto loop = controller.addNode (NodeKind::AudioLoop, {});
+        expect (controller.addAudioLoopTrack (loop));
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        expect (controller.connectEdge (loop, 101, gain, 1) != invalidEdgeId);
+
+        const auto newIds = controller.duplicateNodes ({ loop, gain }, {}, 44100.0, 512);
+        expectEquals (newIds.size(), (size_t) 2);
+        if (newIds.size() != 2)
+            return;
+
+        auto* live = dynamic_cast<AudioLoopProcessor*> (controller.getGraphModel().getLiveProcessor (newIds[0]));
+        expect (live != nullptr && live->getBusCount (false) == 3, "master plus two track buses");
+
+        bool wired = false;
+        for (const auto& [id, edge] : controller.getGraphModel().getAllEdges())
+            wired = wired || (edge.fromNode == newIds[0] && edge.fromPort == 101 && edge.toNode == newIds[1]);
+        expect (wired, "the second track's wire is copied");
+    }
+
+    void runDuplicateIntoParentTest()
+    {
+        ProjectController controller;
+        const auto group = controller.createEmptyGroup ({}, invalidNodeId);
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        const auto& graph = controller.getGraphModel();
+
+        const auto inside = controller.duplicateNodes ({ gain }, {}, 44100.0, 512, group);
+        expect (inside.size() == 1 && graph.getNodeDescriptor (inside[0])->parentGroupId == group);
+        if (inside.size() != 1)
+            return;
+
+        const auto atRoot = controller.duplicateNodes ({ inside[0] }, {}, 44100.0, 512, invalidNodeId);
+        expect (atRoot.size() == 1 && graph.getNodeDescriptor (atRoot[0])->parentGroupId == invalidNodeId);
+
+        expect (controller.duplicateNodes ({ group }, {}, 44100.0, 512, group).empty(), "no paste into itself");
+        expect (controller.duplicateNodes ({ gain }, {}, 44100.0, 512, gain).empty(), "parent must be a Group");
+    }
+
+    void runGroupExposedMemberTest()
+    {
+        ProjectController controller;
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        const auto outer = controller.createGroup ({ gain }, "Outer");
+        expect (controller.setGroupParamExposed (gain, 1, true).has_value());
+
+        const auto inner = controller.createGroup ({ gain }, "Inner");
+        const auto& graph = controller.getGraphModel();
+        expect (inner != invalidNodeId && graph.getNodeDescriptor (outer)->params.empty());
+        expect (! graph.getNodeDescriptor (gain)->params.front().exposedToGroup);
+
+        controller.undo (44100.0, 512);
+        expect (! graph.containsNode (inner));
+        expectEquals (graph.getNodeDescriptor (outer)->params.size(), (size_t) 1);
+        expect (graph.getNodeDescriptor (gain)->params.front().exposedToGroup);
+    }
+
+    void runMappedNodeIdNotReusedTest()
+    {
+        ProjectController controller;
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        MidiMapping mapping;
+        mapping.id = 1;
+        mapping.targetNodeId = gain;
+        mapping.targetParamId = 1;
+        controller.persistMidiMappings ({ mapping });
+        controller.removeNode (gain);
+
+        expect (controller.loadUntitledProjectFromXml (controller.dumpProjectXml(), 44100.0, 512));
+        expect (controller.addNode (NodeKind::Gain, {}) != gain);
     }
 
     void runCreateGroupTest()
@@ -941,6 +1217,25 @@ private:
                "undo should bring the nested group's own member back too");
         expectEquals (controller.getGraphModel().getNodeDescriptor (nested)->parentGroupId, innerGroup,
                      "a restored member should be back inside the group it came from");
+    }
+
+    void runRemoveNodesTest()
+    {
+        ProjectController controller;
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        const auto pan = controller.addNode (NodeKind::Pan, {});
+        controller.connectEdge (gain, 2, pan, 1);
+
+        const auto edgesBefore = controller.getGraphModel().getAllEdges().size();
+
+        controller.removeNodes ({ gain, pan });
+        expect (! controller.getGraphModel().containsNode (gain));
+        expect (! controller.getGraphModel().containsNode (pan));
+
+        controller.undo (44100.0, 512);
+        expect (controller.getGraphModel().containsNode (gain));
+        expect (controller.getGraphModel().containsNode (pan));
+        expectEquals (controller.getGraphModel().getAllEdges().size(), edgesBefore);
     }
 
     void runNewProjectTest()

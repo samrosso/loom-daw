@@ -170,7 +170,9 @@ SongExportResult SongExporter::renderAndEncode()
     result.file = settings.file;
 
     const double sampleRate = settings.sampleRate;
-    const int64_t latency = juce::jmax (0, graph.getLatencySamples());
+    const auto* loomGraph = dynamic_cast<const LoomProcessorGraph*> (&graph);
+    const int64_t latency = juce::jmax (0, loomGraph != nullptr ? loomGraph->getRenderer().getOutputLatencySamples()
+                                                                : graph.getLatencySamples());
     const int64_t rangeSamples = transport.beatsToSamples (settings.endBeats) - transport.beatsToSamples (settings.startBeats);
     const int64_t tailSamples = (int64_t) std::llround (settings.tailSeconds * sampleRate);
     const int64_t wanted = juce::jmax<int64_t> (1, rangeSamples + tailSamples);

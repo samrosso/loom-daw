@@ -4,6 +4,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <deque>
 #include <functional>
 
 namespace loom
@@ -23,7 +24,7 @@ public:
 
     using CompletionCallback = std::function<void (PreparedPluginLoad)>;
 
-    // Cancels and waits for any load in flight first.
+    // Never blocks. Queued loads run in order.
     void beginLoad (juce::String path, bool sandboxed, double sampleRate, int blockSize,
                      CompletionCallback onComplete);
 
@@ -33,12 +34,17 @@ public:
 private:
     void run() override;
 
-    // Never shared concurrently: beginLoad() stops the thread first.
-    juce::String path;
-    bool sandboxed = false;
-    double sampleRate = 0.0;
-    int blockSize = 0;
-    CompletionCallback onComplete;
+    struct Request
+    {
+        juce::String path;
+        bool sandboxed = false;
+        double sampleRate = 0.0;
+        int blockSize = 0;
+        CompletionCallback onComplete;
+    };
+
+    juce::CriticalSection queueLock;
+    std::deque<Request> queue;   // guarded by queueLock
 
     PluginScanner scanner;
 

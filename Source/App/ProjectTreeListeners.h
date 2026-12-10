@@ -1,11 +1,14 @@
 #pragma once
 
-// ValueTree listeners private to ProjectController.
+// Listeners private to ProjectController.
 
 #include "../Graph/GraphTypes.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_data_structures/juce_data_structures.h>
 
+#include <array>
+#include <atomic>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -21,6 +24,54 @@ struct DirtyTracker final : public juce::ValueTree::Listener
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override { dirty = true; }
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override { dirty = true; }
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override { dirty = true; }
+};
+
+// Plugins report non-parameter state changes, e.g. a loaded sample.
+// Any thread, audio included: atomics only.
+// Pointers are only compared, never dereferenced.
+class PluginStateWatcher final : public juce::AudioProcessorListener
+{
+public:
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+
+    void audioProcessorChanged (juce::AudioProcessor* processor, const ChangeDetails& details) override
+    {
+        if (! details.nonParameterStateChanged)
+            return;
+
+        for (auto& slot : slots)
+        {
+            juce::AudioProcessor* expected = nullptr;
+            if (slot.compare_exchange_strong (expected, processor) || expected == processor)
+                return;
+        }
+
+        overflowed = true;
+    }
+
+    [[nodiscard]] bool hasPending() const noexcept
+    {
+        for (const auto& slot : slots)
+            if (slot.load() != nullptr)
+                return true;
+        return overflowed.load();
+    }
+
+    // Passes nullptr when any plugin may have changed.
+    template <typename Fn>
+    void drain (Fn&& fn)
+    {
+        if (overflowed.exchange (false))
+            fn (static_cast<const juce::AudioProcessor*> (nullptr));
+
+        for (auto& slot : slots)
+            if (const auto* processor = slot.exchange (nullptr))
+                fn (processor);
+    }
+
+private:
+    std::array<std::atomic<juce::AudioProcessor*>, 32> slots {};
+    std::atomic<bool> overflowed { false };
 };
 
 // Records which top-level Nodes tree mutations touched.
@@ -57,6 +108,8 @@ struct TouchedNodeTracker final : public juce::ValueTree::Listener
     bool onlyTopLevelNodesAndEdges = true;
     std::vector<NodeId> addedNodeIds, removedNodeIds;
     std::vector<EdgeId> addedEdgeIds, removedEdgeIds;
+    // Redo reattaches these same tree objects.
+    std::vector<juce::ValueTree> removedNodeTrees;
 
     // True while changes stay inside the Arrangement child.
     // Such steps need no graph rebuild.
@@ -141,6 +194,8 @@ struct TouchedNodeTracker final : public juce::ValueTree::Listener
         if (recordStepDetails)
         {
             onlyParamValuesAndPositions = false;
+            if (child.getType() == juce::Identifier ("Node"))
+                removedNodeTrees.push_back (child);
             recordTopLevelChild (parent, child, removedNodeIds, removedEdgeIds);
         }
     }

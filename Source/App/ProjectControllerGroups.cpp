@@ -142,6 +142,21 @@ NodeId ProjectController::createGroup (std::vector<NodeId> requestedIds, juce::S
     // Past the RIGHTMOST member, not topLeft.
     output.canvasPosition = { maxMemberX + 320.0f, topLeft.y };
 
+    // A mirror only reaches direct members, so drop them.
+    // Must precede reparenting, while the old parent resolves.
+    std::vector<GroupUnexpose> exposedMirrorsToRemove;
+    for (const auto memberId : memberIds)
+    {
+        std::vector<uint32_t> exposedParamIds;
+        for (const auto& p : graphModel.getNodeDescriptor (memberId)->params)
+            if (p.exposedToGroup)
+                exposedParamIds.push_back (p.id);
+
+        for (const auto paramId : exposedParamIds)
+            for (auto& removal : unexposeGroupParamChain (memberId, paramId))
+                exposedMirrorsToRemove.push_back (std::move (removal));
+    }
+
     graphModel.addNode (group);
     graphModel.addNode (input);
     graphModel.addNode (output);
@@ -156,6 +171,8 @@ NodeId ProjectController::createGroup (std::vector<NodeId> requestedIds, juce::S
 
     for (const auto memberId : memberIds)
         projectState.setNodeParentGroup (memberId, group.id);
+
+    persistGroupUnexposes (exposedMirrorsToRemove, false);
 
     // Rewrite crossing edges, else live but invisible.
     // Collected first: connect() mutates getAllEdges().

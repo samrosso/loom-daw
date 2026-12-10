@@ -19,6 +19,7 @@ private:
     // Argument shapes are documented in ui/src/bridge.ts.
     juce::var handleAddNode (const juce::Array<juce::var>& args);
     juce::var handleRemoveNode (const juce::Array<juce::var>& args);
+    juce::var handleRemoveNodes (const juce::Array<juce::var>& args);
     juce::var handleDissolveNode (const juce::Array<juce::var>& args);
     juce::var handleRenameNode (const juce::Array<juce::var>& args);
 

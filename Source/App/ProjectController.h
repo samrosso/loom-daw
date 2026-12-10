@@ -55,6 +55,8 @@ public:
     // For a Group, removes all contents, one undo step.
     // ungroupNode() keeps the members instead.
     void removeNode (NodeId id);
+    // One undo step for all. Frozen ones stay.
+    void removeNodes (const std::vector<NodeId>& ids);
 
     // Dissolve: bridge from->to and remove `id`, one step.
     // invalidEdgeId, unchanged, if invalid, frozen or refused.
@@ -189,10 +191,13 @@ public:
 
     // Replaces tree mappings, one undo step.
     // Commits only, never live knob previews.
-    void persistMidiMappings (const std::vector<MidiMapping>& mappings);
+    void persistMidiMappings (const std::vector<MidiMapping>& mappings, bool openUndoStep = true);
 
     // Inverse of persistMidiMappings, after load/undo/redo.
     [[nodiscard]] std::vector<MidiMapping> loadPersistedMidiMappings() const;
+
+    // Fires when a graph edit rewrote tree mappings.
+    void setMidiMappingsRewrittenCallback (std::function<void()> cb) { midiMappingsRewritten = std::move (cb); }
 
     // --- Plugins, §5 ---
     using PluginLoadResult = loom::PluginLoadResult;
@@ -537,6 +542,10 @@ public:
     bool showPluginGui (NodeId id);
     void hidePluginGui (NodeId id);
 
+    // Retries loading a plugin node left metadata-only, e.g. by a
+    // scan timeout at project load. Blocks for the isolated scan.
+    bool reloadMetadataOnlyPlugin (NodeId id, double sampleRate, int blockSize);
+
     // Fires on every editor visibility change, §5.2.
     void setPluginGuiStateCallback (std::function<void (NodeId, bool)> cb);
 
@@ -806,8 +815,11 @@ public:
     // Batch duplicate, one undo step.
     // Edges with both ends inside are recreated.
     // Unknown ids are skipped, so results can be shorter.
+    // `targetParent` moves copies there; invalidNodeId is root.
+    // Empty if it is no Group, or copied.
     [[nodiscard]] std::vector<NodeId> duplicateNodes (const std::vector<NodeId>& ids, juce::Point<float> offset,
-                                                       double sampleRate, int blockSize);
+                                                       double sampleRate, int blockSize,
+                                                       std::optional<NodeId> targetParent = std::nullopt);
 
     // --- Node presets ---
     using PresetSaveResult = loom::PresetSaveResult;
@@ -991,7 +1003,10 @@ public:
     // True if the tree changed since the last save/load.
     // Previews never dirty it.
     // Also true after a failed autosave write, to retry.
-    [[nodiscard]] bool isDirty() const noexcept { return dirty || autosaveWriteFailed.load(); }
+    [[nodiscard]] bool isDirty() const noexcept
+    {
+        return dirty || autosaveWriteFailed.load() || pluginStateWatcher.hasPending();
+    }
 
     [[nodiscard]] const GraphModel& getGraphModel() const noexcept { return graphModel; }
 
@@ -1017,6 +1032,11 @@ public:
     [[nodiscard]] juce::File recordingsFolderForCurrentProject() const;
 
 private:
+    // Declared before graphModel, so plugins never outlive it.
+    PluginStateWatcher pluginStateWatcher;
+    // Moves reports into dirty and the autosave set.
+    void collectPluginStateChanges();
+
     GraphModel graphModel;
     ProjectState projectState;
 
@@ -1238,14 +1258,20 @@ private:
     // Cached decode. nullopt if missing or unreadable.
     [[nodiscard]] std::optional<DecodedSample> decodeSampleCached (const juce::File& file);
 
-    // AudioLoop decodes, keyed by path, never evicted.
+    // AudioLoop decodes, keyed by path.
     // Ref-counted, so raw pointers in ResolvedClip stay valid.
+    // Changed files re-decode.
     struct AudioLoopCachedSample
     {
         std::shared_ptr<const juce::AudioBuffer<float>> buffer;
         double sampleRate = 44100.0;
+        juce::Time modified;
+        juce::int64 fileSize = 0;
     };
     std::unordered_map<juce::String, AudioLoopCachedSample> audioLoopSampleCache;
+
+    // Replaced decodes. Published clips may still borrow them.
+    std::vector<std::shared_ptr<const juce::AudioBuffer<float>>> replacedAudioLoopBuffers;
 
     // Reversed copies, built lazily from forward decodes.
     // AudioLoopProcessor never learns about "reversed".
@@ -1280,7 +1306,7 @@ private:
     // Else undo/redo reverts plugins to default.
     // invalidNodeId for unknown `id`.
     NodeId duplicateNodeNoTransaction (NodeId id, juce::Point<float> offset, double sampleRate, int blockSize,
-                                       std::unordered_map<NodeId, NodeId>& idMap,
+                                       bool keepGroupExposure, std::unordered_map<NodeId, NodeId>& idMap,
                                        std::unordered_map<NodeId, NodeDescriptor>& finalDescriptors);
 
     // Creates nodes from captured trees, one undo step.
@@ -1342,6 +1368,8 @@ private:
     void reloadLivePluginNodes (double sampleRate, int blockSize,
                                const std::unordered_map<NodeId, juce::MemoryBlock>& capturedLiveStates = {},
                                const std::unordered_set<NodeId>& touchedNodeIds = {});
+    bool reloadPluginNode (const NodeDescriptor& desc, double sampleRate, int blockSize,
+                           const juce::MemoryBlock& stateToApply);
 
     // Rereads each Sampler's file into its fresh processor.
     // Missing files are logged and left silent.
@@ -1510,6 +1538,16 @@ private:
     [[nodiscard]] std::vector<GroupUnexpose> unexposeGroupParamChain (NodeId id, uint32_t paramId);
     // True opens a new transaction; false joins the open one.
     void persistGroupUnexposes (const std::vector<GroupUnexpose>& removals, bool openTransaction);
+
+    // Old param id to new; empty means removed.
+    using ParamRenumbering = std::map<uint32_t, std::optional<uint32_t>>;
+    // Takes keyed by old ids must commit first.
+    void closeAutomationTakesOn (NodeId id);
+    // Moves automation lanes and MIDI mappings along.
+    // Joins the open undo step.
+    void followRenumberedParams (NodeId id, const ParamRenumbering& moved,
+                                 const std::vector<std::pair<NodeId, uint32_t>>& droppedMirrors);
+    std::function<void()> midiMappingsRewritten;
 
     void persistGroupExposedSourceChain (NodeId id, uint32_t paramId);
     void persistGroupExposedMirrorChain (NodeId id, uint32_t paramId);

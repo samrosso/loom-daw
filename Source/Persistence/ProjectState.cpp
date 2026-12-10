@@ -1245,9 +1245,10 @@ double ProjectState::getTempo() const
     return static_cast<double> (tree.getProperty (VT::tempo, 120.0));
 }
 
-void ProjectState::setMidiMappings (const std::vector<PersistedMidiMapping>& mappings)
+void ProjectState::setMidiMappings (const std::vector<PersistedMidiMapping>& mappings, bool openUndoStep)
 {
-    beginStep();
+    if (openUndoStep)
+        beginStep();
 
     for (int i = tree.getNumChildren() - 1; i >= 0; --i)
         if (tree.getChild (i).getType() == VT::MidiMapping)

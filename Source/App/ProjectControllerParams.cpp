@@ -421,7 +421,7 @@ void ProjectController::syncMidiModulationRoutes (const std::vector<MidiMapping>
         it = liveIds.count (it->first) == 0 ? midiTakeoverState.erase (it) : std::next (it);
 }
 
-void ProjectController::persistMidiMappings (const std::vector<MidiMapping>& mappings)
+void ProjectController::persistMidiMappings (const std::vector<MidiMapping>& mappings, bool openUndoStep)
 {
     std::vector<ProjectState::PersistedMidiMapping> persisted;
     persisted.reserve (mappings.size());
@@ -446,7 +446,7 @@ void ProjectController::persistMidiMappings (const std::vector<MidiMapping>& map
         persisted.push_back (p);
     }
 
-    projectState.setMidiMappings (persisted);
+    projectState.setMidiMappings (persisted, openUndoStep);
 }
 
 std::vector<MidiMapping> ProjectController::loadPersistedMidiMappings() const

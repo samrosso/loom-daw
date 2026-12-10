@@ -4,7 +4,7 @@ import * as bridge from "@/bridge";
 import { liveStore, publish, type LiveRecordingTake } from "@/live/liveStore";
 import { confirmDialog } from "@/ConfirmDialog";
 import { nodePatchState } from "./flow";
-import { announceProjectLoaded } from "./filesSlice";
+import { announceProjectLoaded, projectViewReset } from "./filesSlice";
 import { TAKE_ARM_KINDS, TAKE_ARM_PARAM_ID } from "./paramsSlice";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
@@ -602,6 +602,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         set({ lastError: `Could not open ${fileName} — the current project is unchanged.` });
         return;
       }
+      set(projectViewReset());
       void get()
         .refresh()
         .then(announceProjectLoaded)
@@ -614,7 +615,9 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
     // Coalesced natively to one event per tick.
     const offExternalChange = bridge.onExternalChange(({ commands }) => {
       void get().refresh();
-      if (commands.some((c) => c.toLowerCase().includes("midi"))) void get().fetchMidiMappings();
+      // Undo and redo can change mappings too.
+      if (commands.some((c) => c === "undo" || c === "redo" || c.toLowerCase().includes("midi")))
+        void get().fetchMidiMappings();
       if (commands.includes("setMetronomeEnabled")) void get().fetchMetronome();
       if (commands.includes("setVisualSettings")) void get().fetchVisualSettings();
       if (commands.includes("setGeneralSettings")) void get().fetchGeneralSettings();

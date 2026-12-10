@@ -270,10 +270,16 @@ namespace
             gui.request_show = &guiRequestShow;
             gui.request_hide = &guiRequestHide;
             gui.closed = &guiClosed;
+
+            state.mark_dirty = &stateMarkDirty;
         }
 
         clap_host_t host {};
         clap_host_gui_t gui {};
+        clap_host_state_t state {};
+
+        // The instance being served, once it exists.
+        juce::AudioProcessor* owner = nullptr;
 
         // Set from any thread, serviced by the instance's timer.
         std::atomic<bool> callbackRequested { false };
@@ -290,6 +296,8 @@ namespace
         {
             if (id != nullptr && std::strcmp (id, CLAP_EXT_GUI) == 0)
                 return &from (h).gui;
+            if (id != nullptr && std::strcmp (id, CLAP_EXT_STATE) == 0)
+                return &from (h).state;
             // DESIGN NOTE: no CLAP_EXT_LATENCY on purpose.
             // Latency is only re-read at activation.
             // Advertising change notifications we ignore would mislead.
@@ -302,6 +310,13 @@ namespace
         static void CLAP_ABI requestCallback (const clap_host_t* h)
         {
             from (h).callbackRequested.store (true);
+        }
+
+        // [main-thread] by spec.
+        static void CLAP_ABI stateMarkDirty (const clap_host_t* h)
+        {
+            if (auto* processor = from (h).owner)
+                processor->updateHostDisplay (juce::AudioProcessorListener::ChangeDetails{}.withNonParameterStateChanged (true));
         }
 
         static void CLAP_ABI guiResizeHintsChanged (const clap_host_t*) {}
@@ -533,6 +548,7 @@ public:
     ~ClapPluginInstance() override
     {
         stopTimer();
+        hostSide->owner = nullptr;   // teardown must not report edits
         releaseResources();
 
         if (plugin != nullptr)
@@ -892,6 +908,8 @@ private:
         lastSentPlainValue.assign (paramList.size(), 0.0);
         for (size_t i = 0; i < paramList.size(); ++i)
             lastSentPlainValue[i] = paramList[i]->currentPlainValue();
+
+        hostSide->owner = this;
 
         // A timer polls request_callback, avoiding audio-thread messaging.
         // The sandbox child has no message loop.

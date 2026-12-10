@@ -298,6 +298,7 @@ void PluginSandboxWorker::handleAttachSharedMemory (const sandbox::AttachSharedM
         if (plugin != nullptr)
         {
             plugin->setPlayHead (&playHead);
+            sampleRate = req.sampleRate;
             plugin->prepareToPlay (sampleRate, req.maxBlockSize);
             // Latency is only meaningful after prepareToPlay().
             latencySamples = plugin->getLatencySamples();

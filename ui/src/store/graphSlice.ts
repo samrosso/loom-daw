@@ -290,15 +290,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
     )
       return;
 
+    const removedIds = new Set<string>();
     if (hotSwap) {
       const existing = get().edges.filter(
         (e) => e.target === connection.target && e.targetHandle === connection.targetHandle
       );
-      for (const e of existing) await bridge.disconnectEdge(Number(e.id));
-      if (existing.length > 0) {
-        const removedIds = new Set(existing.map((e) => e.id));
-        set((s) => ({ edges: s.edges.filter((e) => !removedIds.has(e.id)) }));
-      }
+      for (const e of existing) if (await bridge.disconnectEdge(Number(e.id))) removedIds.add(e.id);
+      if (removedIds.size > 0) set((s) => ({ edges: s.edges.filter((e) => !removedIds.has(e.id)) }));
     }
 
     const edgeId = await bridge.connectEdge(
@@ -309,6 +307,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
     );
 
     if (!bridge.edgeConnectSucceeded(edgeId)) {
+      // Each removal was one undo step.
+      for (let i = 0; i < removedIds.size; ++i) await get().applyUndoRedoReply(await bridge.undo());
       set({ lastError: "Connection rejected — incompatible ports." });
       return;
     }
@@ -427,10 +427,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
   },
 
   onNodesDelete: async (deleted) => {
-    // Sequential: group removal cascades, so deltas build up.
-    for (const node of deleted) {
-      const delta = await bridge.removeNode(Number(node.id));
-      if (!delta) continue;
+    const delta = await bridge.removeNodes(deleted.map((n) => Number(n.id)));
+    if (delta) {
       const { nodes, edges } = get();
       const patched = applyGraphDelta(delta, nodes, edges);
       set({

@@ -87,7 +87,7 @@ inline LoadPluginRequest decodeLoadPlugin (const juce::MemoryBlock& mb)
 }
 
 inline juce::MemoryBlock encodeAttachSharedMemory (const juce::String& filePath, int numParams, int maxBlockSize,
-                                                   int numChannels)
+                                                   int numChannels, double sampleRate)
 {
     juce::MemoryBlock mb;
     juce::MemoryOutputStream out (mb, false);
@@ -96,10 +96,11 @@ inline juce::MemoryBlock encodeAttachSharedMemory (const juce::String& filePath,
     out.writeInt (numParams);
     out.writeInt (maxBlockSize);
     out.writeInt (numChannels);
+    out.writeDouble (sampleRate);
     return mb;
 }
 
-struct AttachSharedMemoryRequest { juce::String filePath; int numParams; int maxBlockSize; int numChannels; };
+struct AttachSharedMemoryRequest { juce::String filePath; int numParams; int maxBlockSize; int numChannels; double sampleRate; };
 
 inline AttachSharedMemoryRequest decodeAttachSharedMemory (const juce::MemoryBlock& mb)
 {
@@ -110,6 +111,7 @@ inline AttachSharedMemoryRequest decodeAttachSharedMemory (const juce::MemoryBlo
     r.numParams = in.readInt();
     r.maxBlockSize = in.readInt();
     r.numChannels = in.readInt();
+    r.sampleRate = in.readDouble();
     return r;
 }
 

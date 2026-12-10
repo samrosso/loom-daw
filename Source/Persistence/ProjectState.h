@@ -238,7 +238,7 @@ public:
 
     // Replaces all mappings in one undo step.
     // Call on commit only, never per drag tick.
-    void setMidiMappings (const std::vector<PersistedMidiMapping>& mappings);
+    void setMidiMappings (const std::vector<PersistedMidiMapping>& mappings, bool openUndoStep = true);
 
     // Rehydrates MidiMappingManager after load, undo or redo.
     [[nodiscard]] std::vector<PersistedMidiMapping> getMidiMappings() const;
