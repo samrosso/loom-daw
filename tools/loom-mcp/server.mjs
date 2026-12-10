@@ -331,15 +331,23 @@ const tools = [
       try {
         await c.call("subscribe", { events });
         const hit = await new Promise((resolve, reject) => {
-          const timer = setTimeout(() => {
+          const stop = () => {
+            clearTimeout(timer);
             off();
+            offClose();
+          };
+          const timer = setTimeout(() => {
+            stop();
             reject(new Error(`No ${events.join(" or ")} event within ${timeoutMs} ms`));
           }, timeoutMs);
           const off = c.onEvent((event, data) => {
             if (!events.includes(event)) return;
-            clearTimeout(timer);
-            off();
+            stop();
             resolve({ event, data });
+          });
+          const offClose = c.onClose(() => {
+            stop();
+            reject(new Error("Loom closed the connection"));
           });
         });
         return text(hit);

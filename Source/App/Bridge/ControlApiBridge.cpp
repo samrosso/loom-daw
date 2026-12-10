@@ -135,6 +135,8 @@ struct ControlApiBridge::Transaction
     juce::Array<juce::var> calls;
     juce::Array<juce::var> results;
     int next = 0;
+    bool dispatching = false;
+    bool completedInline = false;
 };
 
 ControlApiBridge::ControlApiBridge (BridgeContext& context)
@@ -437,19 +439,28 @@ void ControlApiBridge::handleMessage (int connectionId, const juce::String& text
 
 void ControlApiBridge::runTransactionStep (std::shared_ptr<Transaction> tx)
 {
-    if (tx->next >= tx->calls.size())
+    // Inline completions loop. Recursing would overflow the stack.
+    while (tx->next < tx->calls.size())
     {
-        controller.endUndoGroup();
-        reply (tx->connectionId, tx->id, tx->results);
-        return;
+        const auto& call = tx->calls.getReference (tx->next++);
+        tx->dispatching = true;
+        tx->completedInline = false;
+        invoke (call.getProperty ("name", {}).toString(), call.getProperty ("args", {}), [this, tx] (juce::var result)
+        {
+            tx->results.add (tx->brief ? briefOf (result) : result);
+            if (tx->dispatching)
+                tx->completedInline = true;
+            else
+                runTransactionStep (tx);
+        });
+        tx->dispatching = false;
+
+        if (! tx->completedInline)
+            return;
     }
 
-    const auto& call = tx->calls.getReference (tx->next++);
-    invoke (call.getProperty ("name", {}).toString(), call.getProperty ("args", {}), [this, tx] (juce::var result)
-    {
-        tx->results.add (tx->brief ? briefOf (result) : result);
-        runTransactionStep (tx);
-    });
+    controller.endUndoGroup();
+    reply (tx->connectionId, tx->id, tx->results);
 }
 
 void ControlApiBridge::handleClosed (int connectionId)

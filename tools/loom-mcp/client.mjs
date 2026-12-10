@@ -80,6 +80,10 @@ export async function connect({ url = discover(), timeoutMs = 30000 } = {}) {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
+    onClose(fn) {
+      ws.addEventListener("close", fn, { once: true });
+      return () => ws.removeEventListener("close", fn);
+    },
     get open() {
       return ws.readyState === WebSocket.OPEN;
     },

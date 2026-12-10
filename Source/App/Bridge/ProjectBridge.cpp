@@ -220,9 +220,10 @@ juce::var ProjectBridge::handleSaveProjectToPath (const juce::Array<juce::var>& 
     if (! juce::File::isAbsolutePath (path))
         return juce::var (false);
 
+    // Append: withFileExtension would cut "v1.2" and overwrite "v1".
     auto file = juce::File (path);
     if (! file.hasFileExtension ("loomproj"))
-        file = file.withFileExtension ("loomproj");
+        file = juce::File (file.getFullPathName() + ".loomproj");
     if (! file.getParentDirectory().isDirectory())
         return juce::var (false);
 
@@ -424,9 +425,12 @@ void ProjectBridge::handleExportSongToPath (const juce::Array<juce::var>& args, 
         return;
     }
 
+    // Only swap audio extensions. Other dots belong to the name.
+    const auto extension = songExportExtension (settings);
     auto file = juce::File (path);
-    if (! file.hasFileExtension (songExportExtension (settings)))
-        file = file.withFileExtension (songExportExtension (settings));
+    if (! file.hasFileExtension (extension))
+        file = file.hasFileExtension ("wav;flac") ? file.withFileExtension (extension)
+                                                  : juce::File (file.getFullPathName() + "." + extension);
     if (! file.getParentDirectory().isDirectory())
     {
         complete (songExportFailure ("Folder not found: " + file.getParentDirectory().getFullPathName()));
