@@ -93,6 +93,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
     const offScanProgress = bridge.onPluginScanProgress(({ scanning }) => {
       set({ scanning });
       void get().fetchAvailablePlugins();
+      if (!scanning) void get().fetchPluginScanIssues();
     });
 
     const offTransportPosition = bridge.onTransportPosition(({ ppqPosition, timeInSeconds }) => {

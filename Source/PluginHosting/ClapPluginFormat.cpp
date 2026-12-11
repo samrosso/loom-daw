@@ -1,4 +1,5 @@
 #include "ClapPluginFormat.h"
+#include "PluginHost.h"
 #include "PluginIdentifier.h"
 
 #include <clap/clap.h>
@@ -1715,10 +1716,8 @@ void ClapPluginFormat::recursiveFileSearch (juce::StringArray& results, const ju
 juce::FileSearchPath ClapPluginFormat::getDefaultLocationsToSearch()
 {
     juce::FileSearchPath result;
-   #if JUCE_WINDOWS
-    result.addPath (juce::File::getSpecialLocation (juce::File::commonApplicationDataDirectory)
-                        .getChildFile ("CLAP").getFullPathName());
-   #endif
+    for (const auto& folder : PluginHost::standardPluginFolders ("CLAP"))
+        result.add (juce::File (folder));
     return result;
 }
 

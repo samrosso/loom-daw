@@ -16,6 +16,7 @@ import type {
   AudioLoopTrackDescriptor,
   AudioSwitchUpdateEvent,
   AvailablePluginDescriptor,
+  FailedPluginScan,
   CompressorGainReductionUpdateEvent,
   SaturationCurveUpdateEvent,
   SaturationStateUpdateEvent,
@@ -518,6 +519,15 @@ export const getPluginFolders = native<[], string[]>("getPluginFolders");
 
 /** Persists folders and starts a sweep. See PluginDirectoryScanner. */
 export const setPluginFolders = native<[folders: string[]], boolean>("setPluginFolders");
+
+/** Existing standard plugin folders not yet listed. */
+export const getSuggestedPluginFolders = native<[], string[]>("getSuggestedPluginFolders");
+
+/** Files the last sweep could not scan. */
+export const getFailedPlugins = native<[], FailedPluginScan[]>("getFailedPlugins");
+
+/** Starts a sweep that rescans failed files too. */
+export const retryFailedPluginScans = native<[], boolean>("retryFailedPluginScans");
 
 /** Native folder chooser for "Add Folder...". Null on cancel. */
 export const browsePluginFolder = native<[], string | null>("browsePluginFolder");

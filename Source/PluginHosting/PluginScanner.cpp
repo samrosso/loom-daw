@@ -15,13 +15,21 @@ namespace
     // Runs the child, killing it on timeout.
     // `wantOutput` captures its stdout.
     bool runScannerChild (const juce::StringArray& args, bool wantOutput, juce::String& capturedOutput,
-                          juce::String& errorMessage, const juce::String& pluginPath, int timeoutMs)
+                          juce::String& errorMessage, const juce::String& pluginPath, int timeoutMs,
+                          PluginScanner::ScanFailure* failure = nullptr)
     {
+        const auto fail = [failure] (PluginScanner::ScanFailure kind)
+        {
+            if (failure != nullptr)
+                *failure = kind;
+            return false;
+        };
+
         juce::ChildProcess child;
         if (! child.start (args, wantOutput ? juce::ChildProcess::wantStdOut : 0))
         {
             errorMessage = "could not launch the scanner process";
-            return false;
+            return fail (PluginScanner::ScanFailure::launchFailed);
         }
 
         // Drain while waiting: a full pipe blocks the child.
@@ -40,7 +48,7 @@ namespace
         {
             errorMessage = "scanner process did not finish within " + juce::String (timeoutMs) + "ms - killed";
             juce::Logger::writeToLog ("PluginScanner: " + errorMessage + " (" + pluginPath + ")");
-            return false;
+            return fail (PluginScanner::ScanFailure::timedOut);
         }
 
         // The reader may miss bytes written just before exit.
@@ -53,7 +61,7 @@ namespace
             // Crash or invalid file: either way, don't load it.
             errorMessage = "scanner process exited with code " + juce::String (exitCode);
             juce::Logger::writeToLog ("PluginScanner: plugin marked unusable - " + errorMessage + " (" + pluginPath + ")");
-            return false;
+            return fail (PluginScanner::ScanFailure::rejected);
         }
 
         return true;
@@ -134,12 +142,15 @@ bool PluginScanner::scanIsolated (const juce::String& pluginPath, const juce::St
 
 bool PluginScanner::scanIsolatedAndDescribe (const juce::String& pluginPath, const juce::String& formatName,
                                              std::vector<DescribedPlugin>& outPlugins,
-                                             juce::String& errorMessage, int timeoutMs)
+                                             juce::String& errorMessage, int timeoutMs, ScanFailure* failure)
 {
+    if (failure != nullptr)
+        *failure = ScanFailure::none;
+
     juce::StringArray args { currentExecutablePath(), "--scan-plugin", pluginPath, formatName };
     juce::String output;
 
-    if (! runScannerChild (args, true, output, errorMessage, pluginPath, timeoutMs))
+    if (! runScannerChild (args, true, output, errorMessage, pluginPath, timeoutMs, failure))
         return false;
 
     // Other output may precede the PASS line.
@@ -177,6 +188,8 @@ bool PluginScanner::scanIsolatedAndDescribe (const juce::String& pluginPath, con
     }
 
     errorMessage = "scanner process exited successfully but reported no plugin description";
+    if (failure != nullptr)
+        *failure = ScanFailure::rejected;
     return false;
 }
 

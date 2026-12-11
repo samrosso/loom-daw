@@ -37,6 +37,10 @@ public:
     // "VST3", "CLAP", or empty if unhosted.
     [[nodiscard]] static juce::String formatNameForPath (const juce::String& path);
 
+    // VST3 and CLAP spec install folders plus CLAP_PATH.
+    // Only folders that exist, deduplicated. Empty format means both.
+    [[nodiscard]] static juce::StringArray standardPluginFolders (const juce::String& formatName = {});
+
     // In factory order. fileOrIdentifier loads each one.
     [[nodiscard]] std::vector<juce::PluginDescription> findAllTypes (const juce::String& path,
                                                                      const juce::String& formatName);

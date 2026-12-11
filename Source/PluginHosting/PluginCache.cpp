@@ -16,6 +16,11 @@ namespace
     // Strings: ms since epoch overflows int32.
     constexpr const char* sizeAttribute = "size";
     constexpr const char* modTimeAttribute = "modTime";
+    constexpr const char* failedTag = "FAILED";
+    constexpr const char* pathAttribute = "path";
+    constexpr const char* reasonAttribute = "reason";
+    constexpr const char* timeoutsAttribute = "timeouts";
+    constexpr const char* rejectedAttribute = "rejected";
 }
 
 PluginCache::PluginCache() : file (defaultCacheFile()) {}
@@ -59,7 +64,36 @@ std::vector<AvailablePluginInfo> PluginCache::load() const
     return plugins;
 }
 
-void PluginCache::save (const std::vector<AvailablePluginInfo>& plugins) const
+std::vector<FailedPluginInfo> PluginCache::loadFailed() const
+{
+    std::vector<FailedPluginInfo> failed;
+
+    if (! file.existsAsFile())
+        return failed;
+
+    auto xml = juce::parseXML (file);
+    if (xml == nullptr)
+        return failed;
+
+    for (auto* child : xml->getChildWithTagNameIterator (failedTag))
+    {
+        FailedPluginInfo f;
+        f.path = child->getStringAttribute (pathAttribute);
+        f.format = child->getStringAttribute (formatAttribute);
+        f.reason = child->getStringAttribute (reasonAttribute);
+        f.fileSize = child->getStringAttribute (sizeAttribute).getLargeIntValue();
+        f.modificationTimeMs = child->getStringAttribute (modTimeAttribute).getLargeIntValue();
+        f.timeouts = juce::jmax (0, child->getIntAttribute (timeoutsAttribute));
+        f.rejected = child->getBoolAttribute (rejectedAttribute);
+        if (f.path.isNotEmpty())
+            failed.push_back (f);
+    }
+
+    return failed;
+}
+
+void PluginCache::save (const std::vector<AvailablePluginInfo>& plugins,
+                        const std::vector<FailedPluginInfo>& failed) const
 {
     juce::XmlElement root ("LoomPluginCache");
 
@@ -72,6 +106,18 @@ void PluginCache::save (const std::vector<AvailablePluginInfo>& plugins) const
         child->setAttribute (formatAttribute, plugin.format);
         child->setAttribute (sizeAttribute, juce::String (plugin.fileSize));
         child->setAttribute (modTimeAttribute, juce::String (plugin.modificationTimeMs));
+    }
+
+    for (const auto& f : failed)
+    {
+        auto* child = root.createNewChildElement (failedTag);
+        child->setAttribute (pathAttribute, f.path);
+        child->setAttribute (formatAttribute, f.format);
+        child->setAttribute (reasonAttribute, f.reason);
+        child->setAttribute (sizeAttribute, juce::String (f.fileSize));
+        child->setAttribute (modTimeAttribute, juce::String (f.modificationTimeMs));
+        child->setAttribute (timeoutsAttribute, f.timeouts);
+        child->setAttribute (rejectedAttribute, f.rejected);
     }
 
     file.getParentDirectory().createDirectory();

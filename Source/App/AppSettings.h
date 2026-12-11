@@ -24,6 +24,11 @@ public:
     // Writes to disk. PluginBridge triggers the rescan.
     void setPluginFolders (const juce::StringArray& folders);
 
+    // Set once the standard plugin folders were added.
+    // Later removals by the user then stick.
+    [[nodiscard]] bool arePluginFoldersSeeded() const noexcept { return pluginFoldersSeeded; }
+    void markPluginFoldersSeeded();
+
     // Folders for the Files tab and Sampler picker.
     [[nodiscard]] juce::StringArray getFileFolders() const { return fileFolders; }
     void setFileFolders (const juce::StringArray& folders);
@@ -187,6 +192,7 @@ public:
 private:
     const juce::File file;
     juce::StringArray pluginFolders;
+    bool pluginFoldersSeeded = false;
     juce::StringArray fileFolders;
     float meterIntensity = 1.0f;
     juce::StringArray favoritePluginIds;

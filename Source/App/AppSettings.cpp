@@ -43,6 +43,7 @@ namespace
     constexpr const char* stillWhenZoomedOutAttribute = "stillWhenZoomedOut";
     constexpr const char* accentHueAttribute = "accentHue";
     constexpr const char* metronomeEnabledAttribute = "metronomeEnabled";
+    constexpr const char* pluginFoldersSeededAttribute = "pluginFoldersSeeded";
     constexpr const char* powerSchemeToRestoreAttribute = "powerSchemeToRestore";
     constexpr const char* powerOverlayToRestoreAttribute = "powerOverlayToRestore";
     constexpr const char* midiInputDeviceIdentifierAttribute = "midiInputDeviceIdentifier";
@@ -140,6 +141,7 @@ void AppSettings::load()
     stillWhenZoomedOut = xml->getBoolAttribute (stillWhenZoomedOutAttribute, true);
     accentHue = wrapAccentHue (xml->getDoubleAttribute (accentHueAttribute, defaultAccentHue));
     metronomeEnabled = xml->getBoolAttribute (metronomeEnabledAttribute, false);
+    pluginFoldersSeeded = xml->getBoolAttribute (pluginFoldersSeededAttribute, false);
 }
 
 void AppSettings::save() const
@@ -215,6 +217,7 @@ void AppSettings::save() const
     root.setAttribute (stillWhenZoomedOutAttribute, stillWhenZoomedOut);
     root.setAttribute (accentHueAttribute, accentHue);
     root.setAttribute (metronomeEnabledAttribute, metronomeEnabled);
+    root.setAttribute (pluginFoldersSeededAttribute, pluginFoldersSeeded);
 
     file.getParentDirectory().createDirectory();
     root.writeTo (file);
@@ -223,6 +226,12 @@ void AppSettings::save() const
 void AppSettings::setPluginFolders (const juce::StringArray& folders)
 {
     pluginFolders = folders;
+    save();
+}
+
+void AppSettings::markPluginFoldersSeeded()
+{
+    pluginFoldersSeeded = true;
     save();
 }
 

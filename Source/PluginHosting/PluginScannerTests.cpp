@@ -1,3 +1,5 @@
+#include "PluginCache.h"
+#include "PluginDirectoryScanner.h"
 #include "PluginScanner.h"
 #include "PluginHost.h"
 #include "../App/ProjectController.h"
@@ -55,6 +57,11 @@ public:
         beginTest ("scanIsolated never memoizes a failed scan");
         runFailedScanNotMemoizedTest (crashClapPluginPath(), "CLAP");
 
+        beginTest ("Folder sweep lists a file reached twice once, and stores its failures");
+        runFolderSweepTest();
+
+        beginTest ("PluginCache round-trips failed scans");
+        runFailedCacheRoundTripTest();
     }
 
 private:
@@ -89,6 +96,89 @@ private:
                 "the crashing fixture must fail its first scan");
         expect (! scanner.scanIsolated (crashPath, format, secondError, scanTimeoutMs),
                 "the crashing fixture must fail again - a failed scan is never trusted from the memo");
+    }
+
+    void runFolderSweepTest()
+    {
+        const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getNonexistentChildFile ("LoomSweepTest", {});
+        const auto nested = root.getChildFile ("nested");
+        expect (nested.createDirectory().wasOk());
+        expect (juce::File (goodClapPluginPath()).copyFileTo (nested.getChildFile ("Good.clap")));
+        expect (juce::File (crashClapPluginPath()).copyFileTo (root.getChildFile ("Crash.clap")));
+
+        const auto junction = root.getSiblingFile (root.getFileName() + "Link");
+        juce::ChildProcess mklink;
+        const bool linked = mklink.start ("cmd /c mklink /J \"" + junction.getFullPathName() + "\" \""
+                                          + nested.getFullPathName() + "\"")
+                            && mklink.waitForProcessToFinish (5000) && junction.isDirectory();
+
+        juce::StringArray folders { root.getFullPathName(), nested.getFullPathName() };
+        if (linked)
+            folders.add (junction.getFullPathName());
+        else
+            logMessage ("could not create a junction; skipping that case");
+
+        PluginDirectoryScanner sweeper;
+        sweeper.scanNow (folders, {}, {});
+        expectEquals ((int) sweeper.getFound().size(), 1, "the good plugin is listed once");
+        expectEquals ((int) sweeper.getFailed().size(), 1, "the crashing plugin is recorded");
+        expectEquals (sweeper.getScansLaunched(), 2);
+
+        if (! sweeper.getFailed().empty())
+            expect (sweeper.getFailed().front().isSticky(), "a crash is not retried");
+
+        const auto found = sweeper.getFound();
+        const auto failed = sweeper.getFailed();
+
+        sweeper.scanNow (folders, found, failed);
+        expectEquals (sweeper.getScansLaunched(), 0, "unchanged files need no child");
+        expectEquals ((int) sweeper.getFailed().size(), 1, "the failure is carried over");
+
+        sweeper.scanNow (folders, found, failed, true);
+        expectEquals (sweeper.getScansLaunched(), 1, "retry rescans the failed file");
+
+        auto timedOut = failed;
+        if (! timedOut.empty())
+        {
+            timedOut.front().rejected = false;
+            timedOut.front().timeouts = 1;
+        }
+        sweeper.scanNow (folders, found, timedOut);
+        expectEquals (sweeper.getScansLaunched(), 1, "a first timeout gets one retry");
+
+        if (linked)
+            junction.deleteFile();
+        root.deleteRecursively();
+    }
+
+    void runFailedCacheRoundTripTest()
+    {
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getNonexistentChildFile ("LoomPluginCacheTest", ".xml");
+        PluginCache cache (file);
+
+        FailedPluginInfo f;
+        f.path = "C:\\Plugins\\Bad.clap";
+        f.format = "CLAP";
+        f.reason = "scanner process exited with code 3";
+        f.fileSize = 1234;
+        f.modificationTimeMs = 1700000000000;
+        f.timeouts = 1;
+        cache.save ({ { "C:\\Plugins\\Good.clap", "Good", "Loom", "CLAP", 10, 20 } }, { f });
+
+        const auto loaded = cache.loadFailed();
+        expectEquals ((int) loaded.size(), 1);
+        if (! loaded.empty())
+        {
+            expectEquals (loaded.front().path, f.path);
+            expectEquals (loaded.front().reason, f.reason);
+            expect (loaded.front().modificationTimeMs == f.modificationTimeMs);
+            expectEquals (loaded.front().timeouts, 1);
+            expect (! loaded.front().rejected && ! loaded.front().isSticky());
+        }
+        expectEquals ((int) cache.load().size(), 1, "plugins still load beside failures");
+        file.deleteFile();
     }
 
     void runLoadPluginRejectsCrashTest (const juce::String& crashPath, const juce::String& goodPath)

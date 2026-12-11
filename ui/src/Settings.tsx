@@ -668,11 +668,16 @@ function PluginsTab() {
   const setPluginFolders = useGraphStore((s) => s.setPluginFolders);
   const browsePluginFolder = useGraphStore((s) => s.browsePluginFolder);
   const fetchAvailablePlugins = useGraphStore((s) => s.fetchAvailablePlugins);
+  const suggestedFolders = useGraphStore((s) => s.suggestedPluginFolders);
+  const failedScans = useGraphStore((s) => s.failedPluginScans);
+  const fetchPluginScanIssues = useGraphStore((s) => s.fetchPluginScanIssues);
+  const retryFailedPluginScans = useGraphStore((s) => s.retryFailedPluginScans);
 
   useEffect(() => {
     void fetchPluginFolders();
     void fetchAvailablePlugins();
-  }, [fetchPluginFolders, fetchAvailablePlugins]);
+    void fetchPluginScanIssues();
+  }, [fetchPluginFolders, fetchAvailablePlugins, fetchPluginScanIssues]);
 
   async function addFolder() {
     const folder = await browsePluginFolder();
@@ -686,11 +691,43 @@ function PluginsTab() {
   return (
     <div>
       <FolderList folders={pluginFolders} onRemove={(f) => void removeFolder(f)} onAdd={() => void addFolder()} />
+      {suggestedFolders.length > 0 && (
+        <div className="plugins-tab__suggestions">
+          <div className="plugins-tab__label">Standard folders</div>
+          {suggestedFolders.map((folder) => (
+            <div key={folder} className="settings-folder-list__row">
+              <span className="truncate-fill settings-folder-list__name" title={folder}>
+                {folder}
+              </span>
+              <button
+                type="button"
+                className="panel-button"
+                onClick={() => void setPluginFolders([...pluginFolders, folder])}
+              >
+                Add
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="plugins-tab__status">
         {scanning
           ? `Scanning… ${availablePlugins.length} found so far`
           : `${availablePlugins.length} plugin${availablePlugins.length === 1 ? "" : "s"} available`}
       </div>
+      {!scanning && failedScans.length > 0 && (
+        <div className="plugins-tab__failed">
+          <span
+            className="truncate-fill"
+            title={failedScans.map((f) => `${f.path}\n  ${f.reason}`).join("\n")}
+          >
+            {failedScans.length} file{failedScans.length === 1 ? "" : "s"} failed to scan
+          </span>
+          <button type="button" className="panel-button" onClick={() => void retryFailedPluginScans()}>
+            Retry
+          </button>
+        </div>
+      )}
     </div>
   );
 }

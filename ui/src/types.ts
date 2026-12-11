@@ -562,6 +562,15 @@ export interface AvailablePluginDescriptor {
 export interface PluginScanProgressEvent {
   scanning: boolean;
   found: number;
+  failed: number;
+}
+
+// A file whose isolated scan failed. See FailedPluginInfo.
+export interface FailedPluginScan {
+  path: string;
+  format: "VST3" | "CLAP";
+  reason: string;
+  willRetry: boolean;
 }
 
 // Settings > General.

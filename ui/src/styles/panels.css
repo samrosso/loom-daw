@@ -976,6 +976,28 @@ body.palette-dock--resizing {
   color: oklch(var(--loom-text-subtle));
 }
 
+.plugins-tab__suggestions {
+  margin-top: var(--loom-space-lg);
+}
+
+.plugins-tab__suggestions > * + * {
+  margin-top: var(--loom-space-xs);
+}
+
+.plugins-tab__label {
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.plugins-tab__failed {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-md);
+  margin-top: var(--loom-space-sm);
+  font-size: var(--loom-font-size-base);
+  color: oklch(var(--loom-text-muted));
+}
+
 .plugins-tab__status {
   margin-top: var(--loom-space-lg);
   border-top-width: 1px;

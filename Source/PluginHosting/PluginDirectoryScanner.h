@@ -27,6 +27,22 @@ struct AvailablePluginInfo
     juce::int64 modificationTimeMs = 0;
 };
 
+// A file whose isolated scan failed, as of that scan.
+// Size and mtime as in AvailablePluginInfo.
+struct FailedPluginInfo
+{
+    juce::String path;
+    juce::String format;
+    juce::String reason;
+    juce::int64 fileSize = 0;
+    juce::int64 modificationTimeMs = 0;
+    int timeouts = 0;
+    bool rejected = false;
+
+    // A timeout may mean a slow machine. One retry.
+    [[nodiscard]] bool isSticky() const noexcept { return rejected || timeouts >= 2; }
+};
+
 /**
     Background sweep of user folders for VST3 and CLAP plugins.
 
@@ -36,7 +52,8 @@ struct AvailablePluginInfo
     PluginCache persists results. MainComponent merges them.
 
     Unchanged files in `knownGood` skip the rescan.
-    Only successes are recorded, so failures retry every sweep.
+    Unchanged sticky `knownFailed` files skip it too.
+    retryFailed overrides that.
 */
 class PluginDirectoryScanner : private juce::Thread
 {
@@ -46,19 +63,36 @@ public:
 
     // Called on the message thread, incrementally.
     // scanning == false marks finish or cancel.
-    using ProgressCallback = std::function<void (bool scanning, const std::vector<AvailablePluginInfo>& foundSoFar)>;
+    using ProgressCallback = std::function<void (bool scanning, const std::vector<AvailablePluginInfo>& foundSoFar,
+                                                 const std::vector<FailedPluginInfo>& failedSoFar)>;
     void setProgressCallback (ProgressCallback cb) { onProgress = std::move (cb); }
 
     // Cancels and waits for any running sweep first.
-    void startScan (juce::StringArray folders, std::vector<AvailablePluginInfo> knownGood = {});
+    void startScan (juce::StringArray folders, std::vector<AvailablePluginInfo> knownGood = {},
+                    std::vector<FailedPluginInfo> knownFailed = {}, bool retryFailed = false);
+
+    // Tests: one sweep on the calling thread, no callback.
+    void scanNow (juce::StringArray folders, std::vector<AvailablePluginInfo> knownGood,
+                  std::vector<FailedPluginInfo> knownFailed, bool retryFailed = false);
+
+    [[nodiscard]] const std::vector<AvailablePluginInfo>& getFound() const noexcept { return found; }
+    [[nodiscard]] const std::vector<FailedPluginInfo>& getFailed() const noexcept { return failed; }
+
+    // Children launched by the last sweep. Tests use it.
+    [[nodiscard]] int getScansLaunched() const noexcept { return scansLaunched; }
 
 private:
     void run() override;
+    void sweep();
     void notifyProgress (bool scanning);
 
     juce::StringArray foldersToScan;
     std::vector<AvailablePluginInfo> knownGood;
+    std::vector<FailedPluginInfo> knownFailed;
+    bool retryFailedFiles = false;
     std::vector<AvailablePluginInfo> found;
+    std::vector<FailedPluginInfo> failed;
+    int scansLaunched = 0;
     ProgressCallback onProgress;
     PluginScanner scanner;
 

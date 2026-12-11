@@ -1,5 +1,6 @@
 #include "PluginBridge.h"
 #include "BridgeArgs.h"
+#include "../../PluginHosting/PluginHost.h"
 #include "../../PluginHosting/PluginIdentifier.h"
 
 namespace loom
@@ -26,6 +27,12 @@ namespace
             else
                 target.push_back (found);
         }
+    }
+
+    bool containsFolder (const juce::StringArray& folders, const juce::String& folder)
+    {
+        return std::any_of (folders.begin(), folders.end(), [&] (const juce::String& f)
+                            { return juce::File (f) == juce::File (folder); });
     }
 }
 
@@ -55,6 +62,17 @@ void PluginBridge::start()
 {
     // Seed from cache, so the picker isn't empty at launch.
     availablePlugins = pluginCache.load();
+    failedPlugins = pluginCache.loadFailed();
+
+    if (! appSettings.arePluginFoldersSeeded())
+    {
+        auto folders = appSettings.getPluginFolders();
+        for (const auto& folder : PluginHost::standardPluginFolders())
+            if (! containsFolder (folders, folder))
+                folders.add (folder);
+        appSettings.setPluginFolders (folders);
+        appSettings.markPluginFoldersSeeded();
+    }
 
     // Before any project load, or every plugin is re-vetted.
     pluginVettingCache = std::make_shared<PluginVettingCache>();
@@ -64,7 +82,8 @@ void PluginBridge::start()
     // Background sweep of last session's folders.
     // Merge while scanning: results are partial.
     // On completion, resync fully and persist the cache.
-    pluginDirectoryScanner.setProgressCallback ([this] (bool scanning, const std::vector<AvailablePluginInfo>& foundSoFar)
+    pluginDirectoryScanner.setProgressCallback ([this] (bool scanning, const std::vector<AvailablePluginInfo>& foundSoFar,
+                                                        const std::vector<FailedPluginInfo>& failedSoFar)
     {
         if (scanning)
         {
@@ -73,7 +92,8 @@ void PluginBridge::start()
         else
         {
             availablePlugins.assign (foundSoFar.begin(), foundSoFar.end());
-            pluginCache.save (availablePlugins);
+            failedPlugins.assign (failedSoFar.begin(), failedSoFar.end());
+            pluginCache.save (availablePlugins, failedPlugins);
         }
         pushPluginScanProgressEvent (scanning, availablePlugins.size());
     });
@@ -102,6 +122,9 @@ void PluginBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("setPluginBusEnabled", this, &PluginBridge::handleSetPluginBusEnabled);
     r.add ("getPluginFolders", this, &PluginBridge::handleGetPluginFolders);
     r.add ("setPluginFolders", this, &PluginBridge::handleSetPluginFolders);
+    r.add ("getSuggestedPluginFolders", this, &PluginBridge::handleGetSuggestedPluginFolders);
+    r.add ("getFailedPlugins", this, &PluginBridge::handleGetFailedPlugins);
+    r.add ("retryFailedPluginScans", this, &PluginBridge::handleRetryFailedPluginScans);
     r.add ("browsePluginFolder", this, &PluginBridge::handleBrowsePluginFolder);
     r.add ("getAvailablePlugins", this, &PluginBridge::handleGetAvailablePlugins);
     r.add ("instantiatePlugin", this, &PluginBridge::handleInstantiatePlugin);
@@ -286,13 +309,45 @@ void PluginBridge::pushPluginScanProgressEvent (bool scanning, size_t foundCount
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("scanning", scanning);
     obj->setProperty ("found", static_cast<int> (foundCount));
+    obj->setProperty ("failed", static_cast<int> (failedPlugins.size()));
     pushEvent ("plugin-scan-progress", juce::var (obj));
 }
 
-void PluginBridge::startPluginScan()
+void PluginBridge::startPluginScan (bool retryFailed)
 {
     // availablePlugins is the skip-cache basis for the scan.
-    pluginDirectoryScanner.startScan (appSettings.getPluginFolders(), availablePlugins);
+    pluginDirectoryScanner.startScan (appSettings.getPluginFolders(), availablePlugins, failedPlugins, retryFailed);
+}
+
+juce::var PluginBridge::handleGetSuggestedPluginFolders() const
+{
+    const auto current = appSettings.getPluginFolders();
+    juce::Array<juce::var> folders;
+    for (const auto& folder : PluginHost::standardPluginFolders())
+        if (! containsFolder (current, folder))
+            folders.add (folder);
+    return juce::var (folders);
+}
+
+juce::var PluginBridge::handleGetFailedPlugins() const
+{
+    juce::Array<juce::var> list;
+    for (const auto& f : failedPlugins)
+    {
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("path", f.path);
+        obj->setProperty ("format", f.format);
+        obj->setProperty ("reason", f.reason);
+        obj->setProperty ("willRetry", ! f.isSticky());
+        list.add (juce::var (obj));
+    }
+    return juce::var (list);
+}
+
+juce::var PluginBridge::handleRetryFailedPluginScans()
+{
+    startPluginScan (true);
+    return juce::var (true);
 }
 
 juce::var PluginBridge::handleSimulatePluginCrash (const juce::Array<juce::var>& args)
