@@ -75,6 +75,9 @@ public:
     // No-op if crashed or never attached.
     void simulateCrash();
 
+    // Tests: the child plugin reports a non-parameter change.
+    void simulateStateChange();
+
     [[nodiscard]] const juce::String& getPluginPath() const noexcept { return pluginPath; }
     [[nodiscard]] const juce::String& getPluginFormatName() const noexcept { return formatName; }
 
@@ -115,6 +118,15 @@ private:
     juce::String pluginName, manufacturerName;
 
     std::unique_ptr<Coordinator> coordinator;   // owns the crashed flag
+
+    // Relays the child's stateChanged to the message thread.
+    // There it becomes an AudioProcessorListener change.
+    struct StateChangeNotifier final : juce::AsyncUpdater
+    {
+        std::function<void()> onUpdate;
+        void handleAsyncUpdate() override { if (onUpdate) onUpdate(); }
+    };
+    StateChangeNotifier stateChangeNotifier;
     sandbox::PluginShape shape;
     std::atomic<bool> attached { false };
 

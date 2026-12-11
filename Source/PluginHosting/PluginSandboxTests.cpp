@@ -101,9 +101,43 @@ public:
 
         beginTest ("state round-trips before the shared-memory attach, and a crashed node still saves its last state");
         runStateWithoutAttachTest();
+
+        beginTest ("a state change inside the sandboxed plugin marks the project unsaved");
+        runStateChangeMarksDirtyTest();
     }
 
 private:
+    void runStateChangeMarksDirtyTest()
+    {
+        ProjectController controller;
+        const auto result = controller.loadPluginSandboxed (testPluginPath(), testSampleRate, testBlockSize, {});
+        expect (result.id != invalidNodeId, "loadPluginSandboxed should succeed: " + result.error);
+        if (result.id == invalidNodeId)
+            return;
+
+        auto* node = dynamic_cast<SandboxedPluginNode*> (controller.getGraphModel().getLiveProcessor (result.id));
+        expect (node != nullptr);
+        if (node == nullptr)
+            return;
+
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getNonexistentChildFile ("LoomSandboxDirty", ".loomproj");
+        expect (controller.saveProjectToFile (file));
+        expect (! controller.isDirty(), "a fresh save is clean");
+
+        juce::MemoryBlock state;
+        node->getStateInformation (state);
+        node->setStateInformation (state.getData(), (int) state.getSize());
+        waitUntil ([] { return false; }, 400);
+        expect (! controller.isDirty(), "restoring state is not an edit");
+
+        node->simulateStateChange();
+        expect (waitUntil ([&] { return controller.isDirty(); }, 3000),
+                "the child's state change reaches the dirty flag");
+
+        file.deleteFile();
+    }
+
     void runLoadTest()
     {
         ProjectController controller;

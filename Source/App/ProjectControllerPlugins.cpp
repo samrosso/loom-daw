@@ -130,6 +130,8 @@ ProjectController::PluginLoadResult ProjectController::finishLoadPluginInto (
         result.id = id;
 
         graphModel.addPluginNode (result.descriptor, std::move (prepared.sandboxedNode));
+        if (auto* live = graphModel.getLiveProcessor (id))
+            live->addListener (&pluginStateWatcher);
         return result;
     }
 
@@ -300,6 +302,8 @@ bool ProjectController::restartPlugin (NodeId id, double sampleRate, int blockSi
     fresh->applyCachedParamValues (cachedValues);
 
     graphModel.replaceLiveProcessor (id, std::move (fresh));
+    if (auto* live = graphModel.getLiveProcessor (id))
+        live->addListener (&pluginStateWatcher);
     return true;
 }
 
@@ -429,6 +433,7 @@ bool ProjectController::reloadPluginNode (const NodeDescriptor& desc, double sam
         if (stateToApply.getSize() > 0)
             rawNode->setStateInformation (stateToApply.getData(), (int) stateToApply.getSize());
 
+        rawNode->addListener (&pluginStateWatcher);
         return true;
     }
 

@@ -41,6 +41,11 @@ private:
     class PumpThread;
     friend class PumpThread;
 
+    // Coalesces the plugin's non-parameter state changes.
+    // Its callback runs on any thread. It only sets a flag.
+    class StateWatcher;
+    std::unique_ptr<StateWatcher> stateWatcher;
+
     PluginHost pluginHost;
 
     // Guards `plugin` between the message thread and PumpThread.

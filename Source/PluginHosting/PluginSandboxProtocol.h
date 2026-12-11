@@ -38,6 +38,8 @@ enum class MessageType : uint32_t
     setState = 7,            // coordinator -> worker.
     setStateAck = 8,         // worker -> coordinator.
     simulateCrash = 9,       // coordinator -> worker No reply.
+    stateChanged = 10,
+    simulateStateChange = 11,
 };
 
 // Returns 0 for a malformed or empty block.

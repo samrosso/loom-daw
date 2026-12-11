@@ -141,12 +141,51 @@ private:
 };
 
 //==============================================================================
+class PluginSandboxWorker::StateWatcher final : public juce::AudioProcessorListener,
+                                                private juce::Timer
+{
+public:
+    explicit StateWatcher (PluginSandboxWorker& ownerIn) : owner (ownerIn) { startTimer (100); }
+    ~StateWatcher() override { stopTimer(); }
+
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& details) override
+    {
+        if (details.nonParameterStateChanged && ! restoring.load())
+            pending.store (true);
+    }
+
+    // Message thread. A restore is not a user edit.
+    void beginRestore() { restoring.store (true); }
+    void endRestore()
+    {
+        pending.store (false);
+        restoring.store (false);
+    }
+
+private:
+    void timerCallback() override
+    {
+        if (pending.exchange (false))
+            owner.sendMessageToCoordinator (sandbox::encodeSimpleMessage (sandbox::MessageType::stateChanged));
+    }
+
+    PluginSandboxWorker& owner;
+    std::atomic<bool> pending { false };
+    std::atomic<bool> restoring { false };
+};
+
+//==============================================================================
 PluginSandboxWorker::PluginSandboxWorker() = default;
 
 PluginSandboxWorker::~PluginSandboxWorker()
 {
     if (pumpThread != nullptr)
         pumpThread->stopThread (2000);
+
+    if (plugin != nullptr && stateWatcher != nullptr)
+        plugin->removeListener (stateWatcher.get());
 }
 
 bool PluginSandboxWorker::connect (const juce::String& commandLine)
@@ -206,6 +245,15 @@ void PluginSandboxWorker::handleMessageFromCoordinator (const juce::MemoryBlock&
             std::abort();
             break;
 
+        case MessageType::simulateStateChange:
+            juce::MessageManager::callAsync ([this]
+            {
+                const std::lock_guard<std::mutex> lock (pluginMutex);
+                if (plugin != nullptr)
+                    plugin->updateHostDisplay (juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged (true));
+            });
+            break;
+
         default:
             jassertfalse;   // Never sent by this protocol. Programmer error.
             break;
@@ -246,6 +294,9 @@ void PluginSandboxWorker::handleLoadPlugin (const sandbox::LoadPluginRequest& re
         shape.acceptsMidi = plugin->acceptsMidi();
         shape.producesMidi = plugin->producesMidi();
         shape.isInstrument = loaded.description.isInstrument;
+
+        stateWatcher = std::make_unique<StateWatcher> (*this);
+        plugin->addListener (stateWatcher.get());
     }
 
     sendMessageToCoordinator (sandbox::encodeLoadResult (true, {}, loaded.description.name,
@@ -334,7 +385,11 @@ void PluginSandboxWorker::handleSetState (const juce::MemoryBlock& state)
 
         if (plugin != nullptr)
         {
+            if (stateWatcher != nullptr)
+                stateWatcher->beginRestore();
             plugin->setStateInformation (state.getData(), (int) state.getSize());
+            if (stateWatcher != nullptr)
+                stateWatcher->endRestore();
             success = true;
 
             const auto& liveParams = plugin->getParameters();

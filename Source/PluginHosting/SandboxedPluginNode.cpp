@@ -20,6 +20,14 @@ public:
 
     void handleMessageFromWorker (const juce::MemoryBlock& mb) override
     {
+        if (sandbox::peekMessageType (mb) == sandbox::MessageType::stateChanged)
+        {
+            const std::lock_guard<std::mutex> lock (notifierMutex);
+            if (stateChangeNotifier != nullptr)
+                stateChangeNotifier->triggerAsyncUpdate();
+            return;
+        }
+
         {
             const std::lock_guard<std::mutex> lock (responseMutex);
             responses.push_back (mb);
@@ -79,7 +87,18 @@ public:
         }
     }
 
+    // Set by the node's constructor, cleared by its destructor.
+    // The IPC thread only uses it under the lock.
+    void setStateChangeNotifier (juce::AsyncUpdater* notifier)
+    {
+        const std::lock_guard<std::mutex> lock (notifierMutex);
+        stateChangeNotifier = notifier;
+    }
+
 private:
+    std::mutex notifierMutex;
+    juce::AsyncUpdater* stateChangeNotifier = nullptr;
+
     juce::WaitableEvent responseEvent;
     std::mutex responseMutex;
     std::deque<juce::MemoryBlock> responses;
@@ -165,6 +184,11 @@ SandboxedPluginNode::SandboxedPluginNode (juce::String pathIn, juce::String form
     , coordinator (std::move (coordinatorIn))
     , shape (shapeIn)
 {
+    stateChangeNotifier.onUpdate = [this]
+    {
+        updateHostDisplay (ChangeDetails{}.withNonParameterStateChanged (true));
+    };
+    coordinator->setStateChangeNotifier (&stateChangeNotifier);
 }
 
 bool SandboxedPluginNode::hasCrashed() const noexcept
@@ -174,6 +198,10 @@ bool SandboxedPluginNode::hasCrashed() const noexcept
 
 SandboxedPluginNode::~SandboxedPluginNode()
 {
+    if (coordinator != nullptr)
+        coordinator->setStateChangeNotifier (nullptr);
+    stateChangeNotifier.cancelPendingUpdate();
+
     releaseResources();
 
     // Kill the worker before deleting its mapped region file.
@@ -667,6 +695,12 @@ void SandboxedPluginNode::simulateCrash()
         return;
 
     coordinator->sendMessageToWorker (sandbox::encodeSimpleMessage (sandbox::MessageType::simulateCrash));
+}
+
+void SandboxedPluginNode::simulateStateChange()
+{
+    if (! hasCrashed())
+        coordinator->sendMessageToWorker (sandbox::encodeSimpleMessage (sandbox::MessageType::simulateStateChange));
 }
 
 std::vector<float> SandboxedPluginNode::getCachedParamValues() const
