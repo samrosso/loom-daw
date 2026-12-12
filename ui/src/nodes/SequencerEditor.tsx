@@ -315,8 +315,12 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
     setClip(copyRange(notes, range, stepLengthBeats));
   }
 
+  // Selection moves onto the pasted steps.
   function paste() {
-    if (clip) commit(pasteClip(notes, clip, range.from, numSteps, stepLengthBeats));
+    const result = clip ? pasteClip(notes, clip, range.from, numSteps, stepLengthBeats) : null;
+    if (!result) return;
+    commit(result.notes);
+    setSelection(result.pasted);
   }
 
   // Selection moves onto the copy.
@@ -712,7 +716,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
 
         <DockMenu value="Edit" hint="Copy, paste, duplicate, clear, with their shortcuts">
           <DockMenuItem label="Copy" shortcut="Ctrl+C" onSelect={copy} hint={`Copy ${scopeWords}, every row`} />
-          <DockMenuItem label="Paste" shortcut="Ctrl+V" disabled={!clip} onSelect={paste} hint="Paste at the range start, wrapping past the end" />
+          <DockMenuItem label="Paste" shortcut="Ctrl+V" disabled={!clip} onSelect={paste} hint="Paste at the range start, cut off at the last step" />
           <DockMenuItem label="Duplicate" shortcut="Ctrl+D" disabled={!canDuplicate} onSelect={duplicate} hint="Repeat the selected steps right after themselves, cut off at the last step" />
           <DockMenuItem label={selection ? "Clear" : "Clear all"} shortcut={selection ? "Del" : undefined} disabled={activeInRange === 0} onSelect={clear} hint={`Turn ${scopeWords} off`} />
         </DockMenu>

@@ -472,8 +472,9 @@ export function cycleCondition(note: MidiNoteDescriptor, dir: 1 | -1): number {
 }
 
 /**
- * Pastes at `at`, wrapping.
+ * Pastes at `at`, cut off at the last step.
  * Covered steps are replaced, so empty slots clear.
+ * Null when `at` is past the end.
  */
 export function pasteClip(
   notes: MidiNoteDescriptor[],
@@ -481,15 +482,14 @@ export function pasteClip(
   at: number,
   numSteps: number,
   stepLengthBeats: number
-): MidiNoteDescriptor[] {
-  if (numSteps <= 0 || clip.length <= 0) return notes;
-  const covered = new Set<number>();
-  for (let k = 0; k < Math.min(clip.length, numSteps); k++) covered.add((at + k) % numSteps);
-  const next = notes.filter((n) => !covered.has(stepIndexOf(n, stepLengthBeats)));
+): { notes: MidiNoteDescriptor[]; pasted: StepRange } | null {
+  if (at < 0 || at >= numSteps || clip.length <= 0) return null;
+  const pasted: StepRange = { from: at, to: Math.min(numSteps - 1, at + clip.length - 1) };
+  const next = notes.filter((n) => !inRange(stepIndexOf(n, stepLengthBeats), pasted));
   for (const s of clip.steps) {
-    if (s.offset >= numSteps) continue;
-    const step = (at + s.offset) % numSteps;
+    const step = at + s.offset;
+    if (step > pasted.to) continue;
     next.push({ ...s.note, startBeat: step * stepLengthBeats, lengthBeats: Math.max(0.01, s.decayFraction) * stepLengthBeats });
   }
-  return next;
+  return { notes: next, pasted };
 }
