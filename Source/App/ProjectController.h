@@ -1074,8 +1074,10 @@ private:
         NodeDescriptor target;
         std::vector<std::pair<uint32_t, float>> paramValues;
         std::vector<std::pair<uint32_t, bool>> paramExposed;
-        bool audioThreadOnly = false, pattern = false, curve = false, waveform = false, sample = false,
-             audioLoop = false, parentGroup = false, freeze = false;
+        std::vector<std::pair<uint32_t, float>> armWriteBack;
+        std::vector<int> reversedPads;
+        bool reshape = false, audioThreadOnly = false, pattern = false, curve = false, waveform = false,
+             sample = false, audioLoop = false, parentGroup = false, freeze = false;
     };
     [[nodiscard]] std::optional<NodeUndoPlan> planNodeUndo (NodeId id, bool structural);
     void applyNodeUndoPlan (const NodeUndoPlan& plan);

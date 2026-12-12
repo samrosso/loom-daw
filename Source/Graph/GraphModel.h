@@ -151,6 +151,11 @@ public:
     // False for bad ids or at minOutputs.
     [[nodiscard]] bool removeMidiSplitterOutput (NodeId id, PortId portId);
 
+    // Undo: takes target's ports, params and buttons in place.
+    // The processor stays. Edges on dropped ports go.
+    // Audio Loop slots resize; setTracks fills them after.
+    bool reshapeNode (NodeId id, const NodeDescriptor& target);
+
     // Hidden node id of one MIDI Out. Public for tests.
     static juce::AudioProcessorGraph::NodeID toMidiSplitterOutputGraphNodeId (NodeId id, PortId outputPortId) noexcept;
 

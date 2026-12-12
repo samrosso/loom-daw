@@ -1240,4 +1240,106 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
     return true;
 }
 
+bool GraphModel::reshapeNode (NodeId id, const NodeDescriptor& target)
+{
+    const auto it = descriptors.find (id);
+    if (it == descriptors.end() || it->second.kind != target.kind)
+        return false;
+
+    const auto renderBatch = batchLiveGraphChanges();
+    const auto kind = target.kind;
+    auto* processor = getLiveProcessor (id);
+
+    const auto countPorts = [] (const NodeDescriptor& d, auto&& match)
+    {
+        return (int) std::count_if (d.ports.begin(), d.ports.end(), match);
+    };
+    const auto isMixerInput = [] (const PortDescriptor& p)
+    { return p.kind == PortKind::Audio && p.direction == PortDirection::In; };
+
+    const int oldMixerInputs = countPorts (it->second, isMixerInput);
+    const int oldSplitterOutputs = countPorts (it->second, MidiSplitterProcessor::isOutputPort);
+    const auto oldButtons = it->second.buttonMacroButtons;
+
+    // Shrink what the audio thread reads before ports go.
+    if (auto* math = dynamic_cast<MathProcessor*> (processor))
+        math->setInputCount (juce::jmin (mathInputCount (it->second), mathInputCount (target)));
+    if (auto* splitter = dynamic_cast<MidiSplitterProcessor*> (processor))
+        splitter->setOutputCount (juce::jmin (oldSplitterOutputs, countPorts (target, MidiSplitterProcessor::isOutputPort)));
+
+    setNodePorts (id, target.ports, it->second.pluginInputBuses);
+    auto& desc = descriptors.at (id);
+    desc.params = target.params;
+    desc.buttonMacroButtons = target.buttonMacroButtons;
+
+    for (const auto& p : desc.params)
+        if (p.mappedControlPort.has_value())
+            router.getOrCreateBaseValueCell (id, p.id)->store (p.defaultValue, std::memory_order_release);
+
+    if (kind == NodeKind::Mixer)
+    {
+        if (auto* mixer = dynamic_cast<ParameterizedNode*> (processor))
+            for (int n = countPorts (desc, isMixerInput) + 1; n <= oldMixerInputs; ++n)
+                mixer->setParamValue (MixerProcessor::recordArmParamBase + (uint32_t) n, 0.0f);
+    }
+    else if (auto* macro = dynamic_cast<MacroProcessor*> (processor))
+    {
+        for (int knob = 1; knob <= MacroProcessor::maxKnobs; ++knob)
+            macro->setOutputCell (knob, nullptr);
+        for (const auto& p : desc.ports)
+            if (p.kind == PortKind::Control && p.direction == PortDirection::Out)
+                macro->setOutputCell ((int) p.id, router.getOrCreateSourceValueCell (id, p.id));
+    }
+    else if (auto* math = dynamic_cast<MathProcessor*> (processor))
+    {
+        math->setInputCount (mathInputCount (desc));
+    }
+    else if (auto* splitter = dynamic_cast<MidiSplitterProcessor*> (processor))
+    {
+        const int newOutputs = countPorts (desc, MidiSplitterProcessor::isOutputPort);
+        for (int n = newOutputs + 1; n <= oldSplitterOutputs; ++n)
+            graph.removeNode (toMidiSplitterOutputGraphNodeId (id, (PortId) n));
+        for (int n = oldSplitterOutputs + 1; n <= newOutputs; ++n)
+            addLiveMidiSplitterOutput (id, (PortId) n, *splitter);
+    }
+    else if (kind == NodeKind::ButtonMacro)
+    {
+        const auto has = [] (const std::vector<ButtonMacroButton>& buttons, uint32_t buttonId)
+        { return std::any_of (buttons.begin(), buttons.end(), [buttonId] (const auto& b) { return b.id == buttonId; }); };
+
+        for (const auto& b : oldButtons)
+            if (! has (desc.buttonMacroButtons, b.id))
+                graph.removeNode (toButtonMacroButtonGraphNodeId (id, b.id));
+
+        for (const auto& b : desc.buttonMacroButtons)
+        {
+            if (has (oldButtons, b.id))
+                continue;
+            auto button = std::make_unique<ButtonMacroButtonProcessor>();
+            button->setOutputCell (router.getOrCreateSourceValueCell (id, ButtonMacroButtonProcessor::controlOutPortId (b.id)));
+            graph.addNode (std::move (button), toButtonMacroButtonGraphNodeId (id, b.id));
+        }
+    }
+    else if (auto* audioLoop = dynamic_cast<AudioLoopProcessor*> (processor))
+    {
+        // Slot contents come from setTracks afterwards.
+        const int targetTracks = (int) target.audioLoopTracks.size();
+        if (audioLoop->getBusCount (false) - 1 != targetTracks)
+        {
+            audioLoop->suspendProcessing (true);
+            audioLoop->releaseResources();
+            while (audioLoop->getBusCount (false) - 1 > targetTracks && audioLoop->removeBus (false))
+                audioLoop->removeTrackSlot (audioLoop->getBusCount (false) - 1);
+            while (audioLoop->getBusCount (false) - 1 < targetTracks && audioLoop->addBus (false))
+                audioLoop->addTrackSlot();
+            audioLoop->prepareToPlay (audioLoop->getSampleRate(), audioLoop->getBlockSize());
+            graph.rebuild();
+            applyFrozenSuspension (id);
+        }
+    }
+
+    republishModulationRoutes();
+    return true;
+}
+
 } // namespace loom

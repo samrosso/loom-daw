@@ -19,6 +19,7 @@
 #include "../Nodes/MidiClockProcessor.h"
 #include "../Nodes/MixerProcessor.h"
 #include "../Nodes/OscillatorProcessor.h"
+#include "../Nodes/PianoRollProcessor.h"
 #include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
 #include "../Nodes/ScaleFitProcessor.h"
@@ -62,6 +63,9 @@ public:
 
         beginTest ("undoing a param change keeps the same live processor");
         runUndoParamKeepsLiveProcessorTest();
+
+        beginTest ("undo/redo keep processors through port, mod port, arm and pad Reverse changes");
+        runUndoKeepsReshapedProcessorsTest();
 
         beginTest ("undo/redo of a wire is a delta: unrelated live processors survive, edge id is preserved");
         runUndoEdgeFastPathTest();
@@ -269,6 +273,109 @@ private:
                "GraphModel must be resynced after redo() too");
         expectEquals (controller.getGraphModel().getEdge (edge)->fromNode, a,
                       "the redone edge must carry the exact same id and endpoints as before undo");
+    }
+
+    void runUndoKeepsReshapedProcessorsTest()
+    {
+        ProjectController controller;
+        const auto& model = controller.getGraphModel();
+        const auto saved = [&model] (NodeId id)
+        { return ProjectState::nodeDescriptorToValueTree (*model.getNodeDescriptor (id)).toXmlString(); };
+
+        // Each edit is `steps` undo steps on node `id`.
+        const auto check = [&] (const juce::String& what, NodeId id, int steps, auto&& edit)
+        {
+            // Button Macro lives only in hidden button nodes.
+            auto* live = model.getLiveProcessor (id);
+            expect (live != nullptr || model.getNodeDescriptor (id)->kind == NodeKind::ButtonMacro, what + ": live");
+            const auto before = saved (id);
+            const auto edgesBefore = model.getAllEdges().size();
+            expect (edit(), what + ": edit");
+            const auto after = saved (id);
+            const auto edgesAfter = model.getAllEdges().size();
+            expect (before != after, what + ": the edit changed the node");
+
+            for (int i = 0; i < steps; ++i)
+            {
+                controller.undo (44100.0, 512);
+                expect (! controller.getLastUndoOutcome().fullRebuild, what + ": undo is partial");
+            }
+            expect (model.getLiveProcessor (id) == live, what + ": undo keeps the processor");
+            expectEquals (saved (id), before, what + ": undo restores the node");
+            expectEquals (model.getAllEdges().size(), edgesBefore, what + ": undo restores edges");
+
+            for (int i = 0; i < steps; ++i)
+                controller.redo (44100.0, 512);
+            expect (model.getLiveProcessor (id) == live, what + ": redo keeps the processor");
+            expectEquals (saved (id), after, what + ": redo restores the node");
+            expectEquals (model.getAllEdges().size(), edgesAfter, what + ": redo restores edges");
+        };
+
+        const auto gain = controller.addNode (NodeKind::Gain, {});
+        const auto lfo = controller.addNode (NodeKind::Lfo, {});
+        const auto gainParam = model.getNodeDescriptor (gain)->params[0].id;
+        check ("mod cable", gain, 2, [&]
+        {
+            const auto port = controller.setControlTarget (gain, gainParam, true);
+            return port.has_value()
+                   && controller.connectEdge (lfo, firstPort (*model.getNodeDescriptor (lfo), PortKind::Control, PortDirection::Out),
+                                              gain, port->id)
+                          != invalidEdgeId;
+        });
+
+        const auto mixer = controller.addNode (NodeKind::Mixer, {});
+        check ("Mixer input", mixer, 1, [&] { return controller.addMixerInput (mixer); });
+        const auto lastInput = [&]
+        {
+            PortId last = 0;
+            for (const auto& p : model.getNodeDescriptor (mixer)->ports)
+                if (p.kind == PortKind::Audio && p.direction == PortDirection::In)
+                    last = p.id;
+            return last;
+        };
+        expect (controller.connectEdge (gain, firstPort (*model.getNodeDescriptor (gain), PortKind::Audio, PortDirection::Out),
+                                        mixer, lastInput())
+                != invalidEdgeId);
+        check ("Mixer input removal, cable renumbered", mixer, 1, [&] { return controller.removeMixerInput (mixer, 1); });
+        const auto macro = controller.addNode (NodeKind::Macro, {});
+        check ("Macro knob", macro, 1, [&] { return controller.addMacroKnob (macro); });
+        const auto math = controller.addNode (NodeKind::Math, {});
+        check ("Math input", math, 1, [&] { return controller.addMathInput (math); });
+        const auto splitter = controller.addNode (NodeKind::MidiSplitter, {});
+        check ("MIDI Splitter output", splitter, 1, [&] { return controller.addMidiSplitterOutput (splitter); });
+        const auto audioLoop = controller.addNode (NodeKind::AudioLoop, {});
+        check ("Audio Loop track", audioLoop, 1, [&] { return controller.addAudioLoopTrack (audioLoop); });
+
+        const auto buttons = controller.addNode (NodeKind::ButtonMacro, {});
+        check ("Button Macro button", buttons, 1, [&] { return controller.addButtonMacroButton (buttons); });
+        const auto buttonNodes = [&]
+        {
+            int count = 0;
+            for (const auto* node : controller.getAudioProcessorGraph().getNodes())
+                count += dynamic_cast<ButtonMacroButtonProcessor*> (node->getProcessor()) != nullptr ? 1 : 0;
+            return count;
+        };
+        const auto redoneButtons = buttonNodes();
+        controller.undo (44100.0, 512);
+        expectEquals (buttonNodes(), redoneButtons - 1, "undo drops the hidden button node");
+        controller.redo (44100.0, 512);
+        expectEquals (buttonNodes(), redoneButtons, "redo brings it back");
+
+        const auto kit = controller.addNode (NodeKind::DrumKit, {});
+        check ("Drum Kit Reverse", kit, 1, [&] { return controller.setDrumPadReverse (kit, 0, true); });
+
+        // Arming is no undo step; undo skips it.
+        const auto roll = controller.addNode (NodeKind::PianoRoll, {});
+        auto* rollLive = model.getLiveProcessor (roll);
+        controller.setParam (gain, gainParam, 0.25f);
+        controller.setParam (roll, PianoRollProcessor::armParamId, 1.0f);
+        controller.undo (44100.0, 512);
+        expect (model.getLiveProcessor (roll) == rollLive, "arm: the Piano Roll stays");
+        expect (std::abs (model.getNodeDescriptor (gain)->params[0].defaultValue - 0.25f) > 1.0e-4f, "arm: undo reached the Gain edit");
+        for (const auto& p : model.getNodeDescriptor (roll)->params)
+            if (p.id == PianoRollProcessor::armParamId)
+                expectEquals (p.defaultValue, 1.0f, "arm: still armed");
+        controller.setParam (roll, PianoRollProcessor::armParamId, 0.0f);
     }
 
     void runUndoParamKeepsLiveProcessorTest()

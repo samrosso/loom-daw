@@ -20,6 +20,7 @@
 #include "../Nodes/LooperProcessor.h"
 #include "../Nodes/MathProcessor.h"
 #include "../Nodes/MidiClockProcessor.h"
+#include "../Nodes/MidiRecorderProcessor.h"
 #include "../Nodes/MidiOutputProcessor.h"
 #include "../Nodes/PianoInputProcessor.h"
 #include "../Nodes/MidiSwitchProcessor.h"
@@ -592,7 +593,7 @@ void ProjectState::setParamImpl (NodeId nodeId, uint32_t paramId, float value)
     auto child = it->second;
     // View state is saved but never undo-tracked.
     const auto kind = static_cast<NodeKind> (static_cast<int> (child.getProperty (VT::kind)));
-    auto* undo = isViewStateParam (kind, paramId) ? nullptr : &undoManager;
+    auto* undo = isViewStateParam (kind, paramId) || isRecordArmParam (kind, paramId) ? nullptr : &undoManager;
     for (auto paramChild : child)
     {
         if (paramChild.getType() == VT::Param
@@ -609,7 +610,22 @@ bool ProjectState::isViewStateParamOf (NodeId nodeId, uint32_t paramId) const
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
         return false;
-    return isViewStateParam (static_cast<NodeKind> (static_cast<int> (it->second.getProperty (VT::kind))), paramId);
+    const auto kind = static_cast<NodeKind> (static_cast<int> (it->second.getProperty (VT::kind)));
+    return isViewStateParam (kind, paramId) || isRecordArmParam (kind, paramId);
+}
+
+bool ProjectState::isRecordArmParam (NodeKind kind, uint32_t paramId) noexcept
+{
+    switch (kind)
+    {
+        case NodeKind::Recorder:    return paramId == RecorderProcessor::armParamId;
+        case NodeKind::MidiRecorder: return paramId == MidiRecorderProcessor::armParamId;
+        case NodeKind::PianoRoll:   return paramId == PianoRollProcessor::armParamId;
+        case NodeKind::Mixer:
+            return paramId > MixerProcessor::recordArmParamBase
+                   && paramId <= MixerProcessor::recordArmParamBase + (uint32_t) MixerProcessor::maxInputs;
+        default:                    return false;
+    }
 }
 
 void ProjectState::disconnectImpl (EdgeId edgeId)

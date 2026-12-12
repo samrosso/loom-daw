@@ -372,6 +372,9 @@ public:
     // Returns how many ports it moved.
     static int repairMixerPortCollisions (juce::ValueTree& root);
 
+    // Arming opens take files, so undo never records it.
+    [[nodiscard]] static bool isRecordArmParam (NodeKind kind, uint32_t paramId) noexcept;
+
     // Brings Meter nodes to the current descriptor.
     // Remaps seven-view saves to five views.
     // Returns how many nodes it changed.
