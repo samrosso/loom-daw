@@ -51,6 +51,15 @@ namespace
         return out;
     }
 
+    // Skips octaves already taken. Doublings keep every voice.
+    void moveOctave (Notes& a, int i, int direction) noexcept
+    {
+        int& x = a.v[(size_t) i];
+        do
+            x += 12 * direction;
+        while (std::count (a.begin(), a.end(), x) > 1);
+    }
+
     void invert (Notes& a, int k) noexcept
     {
         a.sortUnique();
@@ -58,15 +67,14 @@ namespace
             return;
         for (int i = 0; i < k; ++i)
         {
-            a.v[0] += 12;
+            moveOctave (a, 0, 1);
             std::sort (a.v.begin(), a.v.begin() + a.size);
         }
         for (int i = 0; i > k; --i)
         {
-            a.v[(size_t) a.size - 1] -= 12;
+            moveOctave (a, a.size - 1, -1);
             std::sort (a.v.begin(), a.v.begin() + a.size);
         }
-        a.sortUnique();
     }
 
     // Drops count from the top note, as on a guitar.
@@ -74,16 +82,16 @@ namespace
     {
         a.sortUnique();
         const int n = a.size;
-        auto at = [&a] (int i) -> int& { return a.v[(size_t) i]; };
+        const auto drop = [&a] (int i) { moveOctave (a, i, -1); };
         switch (voicing)
         {
-            case Voicing::Drop2:  if (n >= 3) at (n - 2) -= 12; break;
-            case Voicing::Drop3:  if (n >= 4) at (n - 3) -= 12; break;
-            case Voicing::Drop24: if (n >= 4) { at (n - 2) -= 12; at (n - 4) -= 12; } break;
-            case Voicing::Open:   if (n >= 3) for (int i = 1; i < n - 1; i += 2) at (i) += 12; break;
+            case Voicing::Drop2:  if (n >= 3) drop (n - 2); break;
+            case Voicing::Drop3:  if (n >= 4) drop (n - 3); break;
+            case Voicing::Drop24: if (n >= 4) { drop (n - 2); drop (n - 4); } break;
+            case Voicing::Open:   if (n >= 3) for (int i = 1; i < n - 1; i += 2) moveOctave (a, i, 1); break;
             case Voicing::Close:  break;
         }
-        a.sortUnique();
+        std::sort (a.v.begin(), a.v.begin() + a.size);
     }
 
     int moveCost (const Notes& a, const Notes& b) noexcept
@@ -438,14 +446,15 @@ Slot learnSlot (const Notes& held, const Key& key) noexcept
     int best = 0;
     int bestDelta = 99;
     for (int i = 0; i < key.count; ++i)
-    {
-        const int d = rel - key.tones[(size_t) i];
-        if (std::abs (d) < std::abs (bestDelta) || (std::abs (d) == std::abs (bestDelta) && d < bestDelta))
+        for (const int octave : { 0, 12 })
         {
-            bestDelta = d;
-            best = i;
+            const int d = rel - key.tones[(size_t) i] - octave;
+            if (std::abs (d) < std::abs (bestDelta) || (std::abs (d) == std::abs (bestDelta) && d < bestDelta))
+            {
+                bestDelta = d;
+                best = i;
+            }
         }
-    }
     slot.degree = best + 1;
     slot.alter = std::clamp (bestDelta, -1, 1);
     return slot;

@@ -26,14 +26,6 @@ void deriveChordFlags (NodeDescriptor& d)
         p.quantized = std::find (std::begin (ids), std::end (ids), p.id) != std::end (ids);
 }
 
-int paramValue (const NodeDescriptor& d, uint32_t id)
-{
-    for (const auto& p : d.params)
-        if (p.id == id)
-            return juce::roundToInt (p.defaultValue);
-    return 0;
-}
-
 // Learn results become params on the message thread.
 // So a capture is an undo step.
 void pollChord (const NodePollContext& ctx)
@@ -54,8 +46,7 @@ void pollChord (const NodePollContext& ctx)
         return;
     }
 
-    const auto key = chord::makeKey (paramValue (ctx.descriptor, ChordProcessor::rootParamId),
-                                     paramValue (ctx.descriptor, ChordProcessor::scaleParamId));
+    const auto key = chord::makeKey (result.root, result.scale);
     const auto slot = chord::learnSlot (result.notes, key);
     const int n = juce::jlimit (0, chord::numSlots - 1, result.target);
     set (ChordProcessor::slotParamId (n, ChordProcessor::slotDegree), slot.degree);

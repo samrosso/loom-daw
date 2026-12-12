@@ -108,6 +108,8 @@ bool ChordProcessor::takeLearnResult (LearnResult& out) noexcept
 
     learnTaken = seq;
     out.target = learnResultTarget.load (std::memory_order_relaxed);
+    out.root = learnResultRoot.load (std::memory_order_relaxed);
+    out.scale = learnResultScale.load (std::memory_order_relaxed);
     out.notes.size = 0;
     const int count = juce::jlimit (0, chord::Notes::capacity, learnCount.load (std::memory_order_relaxed));
     for (int i = 0; i < count; ++i)
@@ -252,6 +254,7 @@ void ChordProcessor::resetAll() noexcept
     orderCount = 0;
     keyHeld.fill (0);
     noteCounter = -1;
+    strikeCounter = 0;
     capture.size = 0;
     captureHeld = 0;
     lastChord.size = 0;
@@ -668,6 +671,9 @@ void ChordProcessor::handleLearn (bool on, int pitch)
         learnPitches[(size_t) i].store (capture.v[(size_t) i], std::memory_order_relaxed);
     learnCount.store (capture.size, std::memory_order_relaxed);
     learnResultTarget.store (target, std::memory_order_relaxed);
+    const int keyRoot = heldKeyRoot();
+    learnResultRoot.store (keyRoot >= 0 ? keyRoot : applied.root, std::memory_order_relaxed);
+    learnResultScale.store (applied.scale, std::memory_order_relaxed);
     learnSeq.fetch_add (1, std::memory_order_release);
     capture.size = 0;
 
@@ -793,8 +799,12 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     auto target = readSettings();
     readClock (numSamples);
 
+    // Each playback restarts Seed's sequence.
     if (clock.playing && ! wasPlaying)
+    {
         noteCounter = -1;
+        strikeCounter = 0;
+    }
     scratch.clear();
     if (! clock.playing && wasPlaying)
         releaseAll (0);

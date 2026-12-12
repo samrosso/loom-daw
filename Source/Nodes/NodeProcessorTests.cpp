@@ -311,6 +311,24 @@ private:
             expect (std::vector<int> (drop2.pitches.begin(), drop2.pitches.end()) == std::vector<int> { 55, 60, 64, 71 },
                     "Maj7 Drop 2 on C3 is G2 C3 E3 B3");
 
+            s.shape = 2;
+            s.voicing = Voicing::Close;
+            for (const int inversion : { -2, -1, 1, 2 })
+            {
+                s.inversion = inversion;
+                expect (buildChord (60, s, key, -1, 60, {}).pitches.size == 3, "Power inversions keep the octave");
+            }
+            s.inversion = 0;
+            s.smooth = true;
+            const auto c5 = buildChord (48, s, key, -1, 60, {});
+            expect (buildChord (55, s, key, -1, 60, c5.pitches).pitches.size == 3, "Smooth keeps all Power voices");
+
+            Notes heldB;
+            for (const int p : { 59, 62, 66 })
+                heldB.add (p);
+            const auto learned = learnSlot (heldB, makeKey (0, 8));
+            expect (learned.degree == 1 && learned.alter == -1, "B over C Major Pentatonic learns as flat I");
+
             s.mode = Mode::Scale;
             s.voicing = Voicing::Close;
             s.smooth = true;

@@ -98,6 +98,8 @@ public:
     {
         int target = learnOff;
         chord::Notes notes;
+        int root = 0;   // with Key In applied
+        int scale = 0;
     };
     // Message thread. True once per finished capture.
     [[nodiscard]] bool takeLearnResult (LearnResult& out) noexcept;
@@ -181,6 +183,7 @@ private:
     std::array<std::atomic<int>, chord::Notes::capacity> learnPitches {};
     std::atomic<int> learnCount { 0 };
     std::atomic<int> learnResultTarget { learnOff };
+    std::atomic<int> learnResultRoot { 0 }, learnResultScale { 0 };
     std::atomic<uint32_t> learnSeq { 0 };
     uint32_t learnTaken = 0;
 
