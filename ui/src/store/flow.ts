@@ -73,6 +73,7 @@ export const FLOW_TYPE: Partial<Record<NodeKind, string>> = {
   stereomerger: "device",
   // Without this remap "fade" has no renderer.
   fade: "device",
+  chord: "device",
   // "group" is reserved. Both Group IO kinds share a renderer.
   group: "nodegroup",
   groupInput: "groupio",

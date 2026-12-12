@@ -952,6 +952,9 @@ export const auditionDrumPad = native<[nodeId: number, pad: number, velocity: nu
 export const setDrumSynthType = native<[nodeId: number, type: number], NodePatch | false>("setDrumSynthType");
 
 /** One hit at `note`, ignoring Listen. Velocity 0..1. No undo. */
+/** Arms Chord Learn: -1 main shape, 0..7 a slot. Same target disarms. Returns the armed target, -2 off. */
+export const armChordLearn = native<[nodeId: number, target: number], number>("armChordLearn");
+
 export const auditionDrumSynth = native<[nodeId: number, note: number, velocity: number], boolean>(
   "auditionDrumSynth"
 );

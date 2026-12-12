@@ -309,7 +309,7 @@ void GraphModel::removeNode (NodeId id)
                 graph.removeNode (toMidiSwitchInputGraphNodeId (id, port.id));
 
     // ScaleFit's hidden Key/Chord nodes, same leak.
-    if (desc != nullptr && desc->kind == NodeKind::ScaleFit)
+    if (desc != nullptr && (desc->kind == NodeKind::ScaleFit || desc->kind == NodeKind::Chord))
         for (const auto& port : desc->ports)
             if (port.direction == PortDirection::In && ScaleFitProcessor::sideInputForPort (port.id) >= 0)
                 graph.removeNode (toScaleFitSideInputGraphNodeId (id, port.id));

@@ -57,6 +57,7 @@ export const LABELS: Record<PaletteNodeKind, string> = {
   modSwitch: "Mod Clips",
   noiseModulator: "Noise",
   scaleFit: "Scale Fit",
+  chord: "Chord",
   arpeggiator: "Arpeggiator",
   pitchTracker: "Pitch Tracker",
   math: "Math",
@@ -122,6 +123,7 @@ const DESCRIPTIONS: Record<PaletteNodeKind, string> = {
   audioSwitch: "Several audio ins, one out — crossfades to whichever plays on a grid boundary or a Trigger In signal",
   modSwitch: "Several modulation ins, one out. Glides to whichever plays on a grid boundary, a Sequence step or a Trigger In signal",
   noiseModulator: "Free-running or tempo-synced sample & hold noise — wire its Mod Out into another node's mapped parameter",
+  chord: "MIDI in → out, turning every note into a voiced chord. Prog plays up to 8 chords from one note, by Step, notes, clock or key",
   scaleFit: "MIDI in → out, snapping every note's pitch to a musical scale. Key and Chord inputs change the scale live",
   arpeggiator: "MIDI in → out, playing held notes one at a time on the beat — Up/Down/Random/Chord, Rate, Octaves, Gate, Swing, Latch",
   pitchTracker: "Audio in → MIDI out: follows a monophonic voice or instrument and plays its notes. Range, Threshold, Confidence, Min Length",
@@ -153,7 +155,7 @@ export const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
   { name: "I/O", kinds: ["output", "hardwareInput", "recorder", "resampler", "looper"] },
   { name: "Mixing", kinds: ["gain", "pan", "fade", "mixer", "stereoutility", "audioSwitch", "stereosplitter", "stereomerger"] },
   { name: "Effects", kinds: ["filter", "parametricEq", "compressor", "limiter", "gate", "saturation", "vocoder", "chorus", "phaser", "flanger", "pitchShifter", "reverb", "delay", "bandsplitter"] },
-  { name: "MIDI", kinds: ["pianoroll", "sequencer", "drumPattern", "pianoInput", "midiOutput", "midiSwitch", "arpeggiator", "pitchTracker", "scaleFit", "midiTranspose", "midiVelocity", "midiSplitter", "midiClock", "midiRecorder"] },
+  { name: "MIDI", kinds: ["pianoroll", "sequencer", "drumPattern", "pianoInput", "midiOutput", "midiSwitch", "arpeggiator", "pitchTracker", "scaleFit", "chord", "midiTranspose", "midiVelocity", "midiSplitter", "midiClock", "midiRecorder"] },
   { name: "Instruments", kinds: ["sampler", "drumKit", "drumSynth", "granular", "oscillator", "plugin", "audioLoop"] },
   { name: "Modulation", kinds: ["lfo", "envelope", "envelopeFollower", "midiToControl", "curveLfo", "noiseModulator", "math", "modSwitch", "macro", "buttonMacro"] },
   { name: "Utility", kinds: ["meter", "tunnelIn", "tunnelOut", "note"] },
@@ -880,6 +882,18 @@ function ScaleFitIcon() {
   );
 }
 
+// Three stacked note heads on one stem line.
+function ChordIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
+      <line x1="10.5" y1="2" x2="10.5" y2="12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="8" cy="12.5" r="2" fill="currentColor" />
+      <circle cx="8" cy="8.5" r="2" fill="currentColor" />
+      <circle cx="8" cy="4.5" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
 // A wave resolving into notes.
 function PitchTrackerIcon() {
   return (
@@ -1064,6 +1078,7 @@ const ICON: Record<PaletteNodeKind, { Icon: React.ComponentType }> = {
   modSwitch: { Icon: ModSwitchIcon },
   noiseModulator: { Icon: NoiseModulatorIcon },
   scaleFit: { Icon: ScaleFitIcon },
+  chord: { Icon: ChordIcon },
   arpeggiator: { Icon: ArpeggiatorIcon },
   pitchTracker: { Icon: PitchTrackerIcon },
   midiTranspose: { Icon: MidiTransposeIcon },

@@ -90,6 +90,57 @@ Labels ccNames()
     return out;
 }
 
+// Order matches ChordShapes.h shapes.
+const Labels chordShapes { "Major", "Minor", "Power", "Sus2", "Sus4", "Dim", "Aug", "6", "m6", "7", "Maj7", "m7",
+                           "m7b5", "Dim7", "Add9", "9", "Maj9", "m9", "m11", "13", "7#9" };
+
+// Scale Fit's scales without Custom, see ChordShapes.h.
+Labels chordScales()
+{
+    Labels out;
+    for (int i = 0; i < scales.size(); ++i)
+        if (scales[i] != "Custom")
+            out.add (scales[i]);
+    return out;
+}
+
+std::map<juce::String, Labels> chordLabels()
+{
+    std::map<juce::String, Labels> out {
+        { "Mode", { "Shape", "Scale", "Learn" } },
+        { "Chord", chordShapes },
+        { "Root", noteNames },
+        { "Scale", chordScales() },
+        { "Size", { "Triad", "7th", "9th", "11th", "13th" } },
+        { "Stack", { "3rds", "Sus2", "Sus4", "4ths" } },
+        { "Voicing", { "Close", "Drop 2", "Drop 3", "Drop 2+4", "Open" } },
+        { "Bass", { "Off", "-1 oct", "-2 oct" } },
+        { "Omit", { "None", "Root", "5th" } },
+        { "Input", { "Poly", "Mono", "Legato" } },
+        { "Direction", { "Up", "Down", "Alternate", "Random" } },
+        { "Length", { "1 slot", "2 slots", "3 slots", "4 slots", "5 slots", "6 slots", "7 slots", "8 slots" } },
+        { "Advance", { "Step", "Note", "Clock", "Keys" } },
+        { "Anchor", { "Key", "Input" } },
+        { "On Change", { "Hold", "Follow", "Retrig" } },
+        { "Quantize", { "Off", "1/16", "1/8", "1/4", "Bar" } },
+    };
+
+    Labels slotChords { "Auto" };
+    slotChords.addArray (chordShapes);
+    slotChords.add ("Learned");
+    slotChords.add ("Rest");
+    for (int n = 1; n <= 8; ++n)
+    {
+        const auto slot = "Slot " + juce::String (n) + " ";
+        out[slot + "Degree"] = { "I", "II", "III", "IV", "V", "VI", "VII" };
+        out[slot + "Alter"] = { "Flat", "Natural", "Sharp" };
+        out[slot + "Chord"] = slotChords;
+        out[slot + "Inversion"] = signedNumbers (-3, 3);
+        out[slot + "Beats"] = numbered (1, 16);
+    }
+    return out;
+}
+
 using Table = std::map<juce::String, std::map<juce::String, Labels>>;
 
 Table buildTable()
@@ -104,6 +155,7 @@ Table buildTable()
         { "audioSwitch", { { "Mode", switchModes } } },
         { "modSwitch", { { "Mode", switchModes } } },
         { "midiSwitch", { { "Mode", switchModes } } },
+        { "chord", chordLabels() },
         { "compressor", { { "Detect", { "Peak", "RMS" } } } },
         { "delay", { { "L Division", divisions }, { "R Division", divisions },
                      { "L Mod", noteMods }, { "R Mod", noteMods } } },

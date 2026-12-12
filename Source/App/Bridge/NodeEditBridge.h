@@ -98,6 +98,8 @@ private:
     // Drum Synth. setDrumSynthType returns a NodePatch or false.
     juce::var handleSetDrumSynthType (const juce::Array<juce::var>& args);
     juce::var handleAuditionDrumSynth (const juce::Array<juce::var>& args);
+    // Chord Learn: -1 main, 0..7 slot. Returns the armed target, -2 off.
+    juce::var handleArmChordLearn (const juce::Array<juce::var>& args);
     // { durationMs, peaks }: min, max, rms per column.
     juce::var handleRenderDrumSynthPreview (const juce::Array<juce::var>& args);
     juce::var handleSetMidiSwitchState (const juce::Array<juce::var>& args);

@@ -1,0 +1,449 @@
+#include "ChordEngine.h"
+#include "ScaleFitProcessor.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+
+namespace loom::chord
+{
+
+namespace
+{
+    constexpr int floorDiv (int a, int b) noexcept
+    {
+        const int q = a / b;
+        return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+    }
+
+    constexpr int wrap (int a, int m) noexcept { return ((a % m) + m) % m; }
+
+    double wrapBeats (double a, double m) noexcept
+    {
+        const double r = std::fmod (a, m);
+        return r < 0.0 ? r + m : r;
+    }
+
+    void addMask (Notes& out, int mask) noexcept
+    {
+        for (int bit = 0; bit < learnBits; ++bit)
+            if ((mask >> bit) & 1)
+                out.add (bit);
+    }
+
+    void addShape (Notes& out, int shape) noexcept
+    {
+        const auto& sh = shapes[(size_t) std::clamp (shape, 0, numShapes - 1)];
+        for (int i = 0; i < sh.count; ++i)
+            out.add (sh.intervals[(size_t) i]);
+    }
+
+    Notes stackFrom (const Key& key, int degree, const Settings& s) noexcept
+    {
+        Notes out;
+        const auto& st = stacks[(size_t) std::clamp (s.stack, 0, numStacks - 1)];
+        const int count = std::clamp (s.size, 0, numSizes - 1) + 3;
+        const int base = degreeOffset (key, degree);
+        for (int k = 0; k < count; ++k)
+            out.add (degreeOffset (key, degree + st[(size_t) k]) - base);
+        out.sortUnique();
+        return out;
+    }
+
+    void invert (Notes& a, int k) noexcept
+    {
+        a.sortUnique();
+        if (a.size == 0)
+            return;
+        for (int i = 0; i < k; ++i)
+        {
+            a.v[0] += 12;
+            std::sort (a.v.begin(), a.v.begin() + a.size);
+        }
+        for (int i = 0; i > k; --i)
+        {
+            a.v[(size_t) a.size - 1] -= 12;
+            std::sort (a.v.begin(), a.v.begin() + a.size);
+        }
+        a.sortUnique();
+    }
+
+    // Drops count from the top note, as on a guitar.
+    void spread (Notes& a, Voicing voicing) noexcept
+    {
+        a.sortUnique();
+        const int n = a.size;
+        auto at = [&a] (int i) -> int& { return a.v[(size_t) i]; };
+        switch (voicing)
+        {
+            case Voicing::Drop2:  if (n >= 3) at (n - 2) -= 12; break;
+            case Voicing::Drop3:  if (n >= 4) at (n - 3) -= 12; break;
+            case Voicing::Drop24: if (n >= 4) { at (n - 2) -= 12; at (n - 4) -= 12; } break;
+            case Voicing::Open:   if (n >= 3) for (int i = 1; i < n - 1; i += 2) at (i) += 12; break;
+            case Voicing::Close:  break;
+        }
+        a.sortUnique();
+    }
+
+    int moveCost (const Notes& a, const Notes& b) noexcept
+    {
+        int sum = 0;
+        if (a.size == b.size)
+        {
+            for (int i = 0; i < a.size; ++i)
+                sum += std::abs (a.v[(size_t) i] - b.v[(size_t) i]);
+            return sum;
+        }
+        for (const int x : a)
+        {
+            int best = std::numeric_limits<int>::max();
+            for (const int y : b)
+                best = std::min (best, std::abs (x - y));
+            sum += best;
+        }
+        return sum;
+    }
+
+    // DESIGN NOTE: every inversion at every octave.
+    // Least motion wins; Center bounds the drift.
+    // Inversion only breaks ties and seeds the first chord.
+    Notes smoothVoice (const Notes& tones, int root, const Notes& previous,
+                       Voicing voicing, int center, int inversion) noexcept
+    {
+        Notes best;
+        double bestCost = std::numeric_limits<double>::max();
+        const int n = tones.size;
+        for (int j = -(n - 1); j <= n - 1; ++j)
+        {
+            Notes shaped = tones;
+            invert (shaped, j);
+            spread (shaped, voicing);
+            for (int o = -3; o <= 3; ++o)
+            {
+                Notes candidate;
+                double sum = 0.0;
+                for (const int x : shaped)
+                {
+                    candidate.add (root + x + 12 * o);
+                    sum += root + x + 12 * o;
+                }
+                if (candidate.size == 0 || candidate.v[0] < 0 || candidate.v[(size_t) candidate.size - 1] > 127)
+                    continue;
+
+                const double mean = sum / candidate.size;
+                const double cost = (previous.size > 0 ? moveCost (candidate, previous) : 0)
+                                  + 2.0 * std::max (0.0, std::abs (mean - center) - 6.0)
+                                  + 0.05 * std::abs (j - inversion) + 0.01 * std::abs (o);
+                if (cost < bestCost)
+                {
+                    bestCost = cost;
+                    best = candidate;
+                }
+            }
+        }
+
+        if (best.size > 0)
+            return best;
+
+        Notes fallback = tones;
+        invert (fallback, inversion);
+        spread (fallback, voicing);
+        for (int i = 0; i < fallback.size; ++i)
+            fallback.v[(size_t) i] += root;
+        return fallback;
+    }
+
+    struct Base
+    {
+        int root = 0;
+        Notes intervals;
+        bool rest = false;
+    };
+
+    Base chordBase (int pitch, const Settings& s, const Key& key, int slot) noexcept
+    {
+        Base b;
+        if (slot >= 0)
+        {
+            const auto& sl = s.slots[(size_t) slot];
+            int degree = 0;
+            if (s.advance == Advance::Keys || ! s.anchorInput)
+            {
+                degree = sl.degree - 1 + s.shift;
+                const int tonicRoot = key.root + degreeOffset (key, degree) + sl.alter;
+                int root = tonicRoot + 12 * (int) std::floor ((pitch - tonicRoot) / 12.0 + 0.5);
+                if (root - pitch > 5) root -= 12;
+                if (pitch - root > 6) root += 12;
+                b.root = root;
+            }
+            else
+            {
+                const auto snapped = snapToKey (pitch, key);
+                degree = snapped.degree + sl.degree - 1 + s.shift;
+                b.root = snapped.tonic + degreeOffset (key, degree) + sl.alter;
+            }
+
+            if (sl.chord == slotChordRest)
+            {
+                b.rest = true;
+                return b;
+            }
+            if (sl.chord == slotChordLearned)
+                addMask (b.intervals, sl.mask);
+            else if (sl.chord != slotChordAuto)
+                addShape (b.intervals, sl.chord - 1);
+            else if (s.mode == Mode::Shape)
+                addShape (b.intervals, s.shape);
+            else if (s.mode == Mode::Learn)
+                addMask (b.intervals, s.learnMask);
+            else if (sl.alter != 0)
+                addShape (b.intervals, alteredAutoShape[(size_t) std::clamp (s.size, 0, numSizes - 1)]);
+            else
+                b.intervals = stackFrom (key, degree, s);
+        }
+        else if (s.mode == Mode::Shape)
+        {
+            b.root = pitch;
+            addShape (b.intervals, s.shape);
+        }
+        else if (s.mode == Mode::Scale)
+        {
+            const auto snapped = snapToKey (pitch, key);
+            const int degree = snapped.degree + s.shift;
+            b.root = snapped.tonic + degreeOffset (key, degree);
+            b.intervals = stackFrom (key, degree, s);
+        }
+        else
+        {
+            b.root = pitch;
+            addMask (b.intervals, s.learnMask);
+        }
+
+        if (b.intervals.size == 0)
+            b.intervals.add (0);
+        b.intervals.sortUnique();
+        return b;
+    }
+}
+
+void Notes::sortUnique() noexcept
+{
+    std::sort (v.begin(), v.begin() + size);
+    size = (int) (std::unique (v.begin(), v.begin() + size) - v.begin());
+}
+
+bool Notes::contains (int pitch) const noexcept
+{
+    return std::find (begin(), end(), pitch) != end();
+}
+
+bool Notes::operator== (const Notes& other) const noexcept
+{
+    return size == other.size && std::equal (begin(), end(), other.begin());
+}
+
+Key makeKey (int root, int chordScale) noexcept
+{
+    Key key;
+    key.root = wrap (root, 12);
+    const auto scale = static_cast<ScaleFitProcessor::Scale> (toScaleFitScale (std::clamp (chordScale, 0, numChordScales - 1)));
+    const int mask = ScaleFitProcessor::scaleMask (scale);
+    for (int i = 0; i < 12; ++i)
+        if ((mask >> i) & 1)
+            key.tones[(size_t) key.count++] = i;
+    if (key.count == 0)
+        key.tones[(size_t) key.count++] = 0;
+    return key;
+}
+
+int degreeOffset (const Key& key, int j) noexcept
+{
+    return 12 * floorDiv (j, key.count) + key.tones[(size_t) wrap (j, key.count)];
+}
+
+Snapped snapToKey (int pitch, const Key& key) noexcept
+{
+    const int base = floorDiv (pitch - key.root, 12) * 12 + key.root;
+    int best = pitch;
+    int bestDistance = std::numeric_limits<int>::max();
+    for (int o = -1; o <= 1; ++o)
+        for (int i = 0; i < key.count; ++i)
+        {
+            const int c = base + o * 12 + key.tones[(size_t) i];
+            const int d = std::abs (c - pitch);
+            if (d < bestDistance || (d == bestDistance && c < best))
+            {
+                best = c;
+                bestDistance = d;
+            }
+        }
+
+    Snapped out;
+    out.pitch = best;
+    const int rel = wrap (best - key.root, 12);
+    for (int i = 0; i < key.count; ++i)
+        if (key.tones[(size_t) i] == rel)
+            out.degree = i;
+    out.tonic = best - rel;
+    return out;
+}
+
+int clockSlot (const Settings& s, double beats) noexcept
+{
+    const int length = std::clamp (s.length, 1, numSlots);
+    double total = 0.0;
+    for (int i = 0; i < length; ++i)
+        total += s.slots[(size_t) i].beats;
+
+    double x = wrapBeats (beats, total);
+    for (int k = 0; k < length; ++k)
+    {
+        const int j = wrap (s.step - 1 + k, length);
+        const double b = s.slots[(size_t) j].beats;
+        if (x < b)
+            return j;
+        x -= b;
+    }
+    return wrap (s.step - 1, length);
+}
+
+double nextClockBoundary (const Settings& s, double beats) noexcept
+{
+    const int length = std::clamp (s.length, 1, numSlots);
+    double total = 0.0;
+    for (int i = 0; i < length; ++i)
+        total += s.slots[(size_t) i].beats;
+
+    const double cycleStart = beats - wrapBeats (beats, total);
+    double edge = cycleStart;
+    for (int k = 0; k <= length; ++k)
+    {
+        edge += s.slots[(size_t) wrap (s.step - 1 + k, length)].beats;
+        if (edge > beats + 1.0e-9)
+            return edge;
+    }
+    return cycleStart + total;
+}
+
+int slotIndex (const Settings& s, const Key& key, int pitch, const SlotContext& context) noexcept
+{
+    if (! s.prog)
+        return -1;
+
+    const int length = std::clamp (s.length, 1, numSlots);
+    int advance = 0;
+    switch (s.advance)
+    {
+        case Advance::Note:  advance = context.noteIndex; break;
+        case Advance::Clock: return clockSlot (s, context.beats);
+        case Advance::Keys:  advance = snapToKey (pitch, key).degree; break;
+        case Advance::Step:  break;
+    }
+    return wrap (s.step - 1 + advance, length);
+}
+
+Chord buildChord (int pitch, const Settings& settings, const Key& key, int slot,
+                  int center, const Notes& previous) noexcept
+{
+    Chord out;
+    const auto base = chordBase (pitch, settings, key, slot);
+    out.root = base.root;
+    if (base.rest)
+    {
+        out.rest = true;
+        return out;
+    }
+
+    const int inversion = std::clamp (settings.inversion + (slot >= 0 ? settings.slots[(size_t) slot].inversion : 0),
+                                      -maxInversion, maxInversion);
+
+    Notes tones = base.intervals;
+    if (settings.omit == 1 && tones.size > 2 && tones.contains (0))
+    {
+        Notes kept;
+        for (const int x : tones)
+            if (x != 0)
+                kept.add (x);
+        tones = kept;
+    }
+    else if (settings.omit == 2 && tones.size > 2)
+    {
+        for (int i = 0; i < tones.size; ++i)
+            if (wrap (tones.v[(size_t) i], 12) == 7)
+            {
+                std::copy (tones.v.begin() + i + 1, tones.v.begin() + tones.size, tones.v.begin() + i);
+                --tones.size;
+                break;
+            }
+    }
+
+    Notes voiced;
+    if (settings.smooth)
+    {
+        voiced = smoothVoice (tones, base.root, previous, settings.voicing, center, inversion);
+    }
+    else
+    {
+        voiced = tones;
+        invert (voiced, inversion);
+        spread (voiced, settings.voicing);
+        for (int i = 0; i < voiced.size; ++i)
+            voiced.v[(size_t) i] += base.root;
+    }
+
+    Notes all = voiced;
+    if (settings.bass > 0 && voiced.size > 0)
+    {
+        int bass = voiced.v[0] - 1;
+        while (wrap (bass, 12) != wrap (base.root, 12))
+            --bass;
+        all.add (bass - 12 * (settings.bass - 1));
+    }
+
+    all.sortUnique();
+    for (const int p : all)
+        if (p >= 0 && p <= 127 && out.pitches.size < maxOutputNotes)
+            out.pitches.add (p);
+    return out;
+}
+
+int learnMask (const Notes& held) noexcept
+{
+    if (held.size == 0)
+        return defaultLearnMask;
+    const int lowest = *std::min_element (held.begin(), held.end());
+    int mask = 0;
+    for (const int p : held)
+        if (p - lowest < learnBits)
+            mask |= 1 << (p - lowest);
+    return mask;
+}
+
+Slot learnSlot (const Notes& held, const Key& key) noexcept
+{
+    Slot slot;
+    slot.chord = slotChordLearned;
+    slot.mask = learnMask (held);
+    if (held.size == 0)
+        return slot;
+
+    const int lowest = *std::min_element (held.begin(), held.end());
+    const int rel = wrap (lowest - key.root, 12);
+    int best = 0;
+    int bestDelta = 99;
+    for (int i = 0; i < key.count; ++i)
+    {
+        const int d = rel - key.tones[(size_t) i];
+        if (std::abs (d) < std::abs (bestDelta) || (std::abs (d) == std::abs (bestDelta) && d < bestDelta))
+        {
+            bestDelta = d;
+            best = i;
+        }
+    }
+    slot.degree = best + 1;
+    slot.alter = std::clamp (bestDelta, -1, 1);
+    return slot;
+}
+
+} // namespace loom::chord

@@ -21,6 +21,7 @@ namespace loom
 class LoomProcessorGraph;   // Render/LoomProcessorGraph.h, see `graph` DESIGN NOTE.
 class LevelTapProcessor;
 class ScaleFitProcessor;
+struct ScaleFitSideInputs;
 class DrumSynthProcessor;
 class MidiSplitterProcessor;
 class MidiReleaseProcessor;
@@ -655,7 +656,7 @@ private:
 
     // One hidden side-input node per Key/Chord port.
     // Each gets an ordering connection into the main node.
-    void addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, ScaleFitProcessor& scaleFit);
+    void addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, const std::shared_ptr<ScaleFitSideInputs>& sideInputs);
 
     // Drum Synth's Choke In, the same hidden-node shape.
     void addLiveDrumSynthChokeInput (NodeId id, DrumSynthProcessor& synth);

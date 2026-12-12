@@ -50,6 +50,7 @@ export const KIND_FAMILY: Record<NodeKind, KindFamily> = {
   modSwitch: "control",
   noiseModulator: "control",
   scaleFit: "midi",
+  chord: "midi",
   arpeggiator: "midi",
   midiTranspose: "midi",
   midiVelocity: "midi",

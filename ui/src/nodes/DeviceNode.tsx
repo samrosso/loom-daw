@@ -49,6 +49,7 @@ const KIND_LABELS: Record<string, string> = {
   // Entries for bespoke nodes only serve shared ParamKnob.
   noiseModulator: "Noise",
   scaleFit: "Scale Fit",
+  chord: "Chord",
   midiTranspose: "MIDI Transpose",
   midiVelocity: "MIDI Velocity",
   stereosplitter: "Stereo Splitter",
@@ -807,7 +808,8 @@ export function ParamKnob({
     (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
     (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
     (kind === "sampler" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Key Low" || name === "Key High")) ||
-    (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts" || name === "Choke Note"));
+    (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts" || name === "Choke Note")) ||
+    (kind === "chord" && ["Inversion", "Center", "Seed", "Step", "Shift"].includes(name));
 
   const handleChange = (v: number) => {
     const next = isIntegerKnob ? Math.round(v) : v;

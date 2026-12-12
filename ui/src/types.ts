@@ -53,6 +53,8 @@ export type NodeKind =
   | "modSwitch"
   | "noiseModulator"
   | "scaleFit"
+  // Notes to chords and 8-slot progressions, see Source/Nodes/ChordProcessor.h.
+  | "chord"
   | "arpeggiator"
   | "midiTranspose"
   // Reshapes Note On velocity, see Source/Nodes/MidiVelocityProcessor.h.
@@ -133,6 +135,7 @@ export const PALETTE_KINDS = [
   "modSwitch",
   "noiseModulator",
   "scaleFit",
+  "chord",
   "arpeggiator",
   "midiTranspose",
   "midiVelocity",

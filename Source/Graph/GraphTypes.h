@@ -374,11 +374,14 @@ enum class NodeKind
     ModSwitch,
 
     // One synthesized drum per node, see DrumSynthProcessor.h.
-    DrumSynth
+    DrumSynth,
+
+    // Notes to chords and progressions, see ChordProcessor.h.
+    Chord
 };
 
 // Keep at the last entry. Sizes the node-kind registry.
-inline constexpr int nodeKindCount = static_cast<int> (NodeKind::DrumSynth) + 1;
+inline constexpr int nodeKindCount = static_cast<int> (NodeKind::Chord) + 1;
 
 // Meter/Output display params: saved, never undo steps.
 [[nodiscard]] inline constexpr bool isViewStateParam (NodeKind kind, uint32_t paramId) noexcept

@@ -1,6 +1,7 @@
 #include "../Graph/ModulationRouter.h"
 #include "../Graph/TransportState.h"
 #include "BandSplitterProcessor.h"
+#include "ChordProcessor.h"
 #include "ChorusProcessor.h"
 #include "CompressorProcessor.h"
 #include "DelayProcessor.h"
@@ -185,6 +186,9 @@ public:
 
         beginTest ("Latency reserve: Limiter, Pitch Shifter Live and Saturation delay audio by the reported worst case");
         runLatencyReserveTest();
+
+        beginTest ("Chord: scale stacks, Drop 2, Smooth, Clock slots, and no stuck notes under changes");
+        runChordTest();
     }
 
 private:
@@ -217,6 +221,183 @@ private:
                 }
         }
         return peakAt;
+    }
+
+    struct ChordHarness
+    {
+        struct Head final : juce::AudioPlayHead
+        {
+            PositionInfo info;
+            juce::Optional<PositionInfo> getPosition() const override { return info; }
+        };
+
+        ChordProcessor node;
+        Head head;
+        std::array<int, 16 * 128> sounding {};
+        int errors = 0;
+        static constexpr int block = 256;
+
+        ChordHarness()
+        {
+            node.setPlayHead (&head);
+            node.prepareToPlay (48000.0, block);
+            head.info.setBpm (120.0);
+        }
+
+        void set (uint32_t id, float v) { node.setParamValue (id, v); }
+
+        void run (juce::MidiBuffer in = {})
+        {
+            juce::AudioBuffer<float> buffer (0, block);
+            node.processBlock (buffer, in);
+            for (const auto m : in)
+            {
+                const auto msg = m.getMessage();
+                auto& n = sounding[(size_t) ((msg.getChannel() - 1) * 128 + msg.getNoteNumber())];
+                if (msg.isNoteOn())
+                    errors += n++ > 0 ? 1 : 0;
+                else if (msg.isNoteOff())
+                    errors += n-- <= 0 ? 1 : 0;
+            }
+            if (head.info.getIsPlaying())
+                head.info.setPpqPosition (*head.info.getPpqPosition() + block * 2.0 / 48000.0);
+        }
+
+        void note (bool on, int pitch, int offset = 0)
+        {
+            juce::MidiBuffer in;
+            in.addEvent (on ? juce::MidiMessage::noteOn (1, pitch, (juce::uint8) 100)
+                            : juce::MidiMessage::noteOff (1, pitch), offset);
+            run (in);
+        }
+
+        std::vector<int> notes() const
+        {
+            std::vector<int> out;
+            for (int i = 0; i < (int) sounding.size(); ++i)
+                if (sounding[(size_t) i] > 0)
+                    out.push_back (i % 128);
+            return out;
+        }
+    };
+
+    static std::vector<int> pitchClassesFromRoot (const chord::Chord& c)
+    {
+        std::vector<int> out;
+        for (const int p : c.pitches)
+            out.push_back (((p - c.root) % 12 + 12) % 12);
+        std::sort (out.begin(), out.end());
+        return out;
+    }
+
+    void runChordTest()
+    {
+        using namespace chord;
+        {
+            Settings s;
+            s.smooth = false;
+            const auto key = makeKey (0, 0);
+            const std::vector<std::vector<int>> expected {
+                { 0, 4, 7, 11 }, { 0, 3, 7, 10 }, { 0, 3, 7, 10 }, { 0, 4, 7, 11 },
+                { 0, 4, 7, 10 }, { 0, 3, 7, 10 }, { 0, 3, 6, 10 } };
+            const int whiteKeys[] { 60, 62, 64, 65, 67, 69, 71 };
+            for (size_t i = 0; i < expected.size(); ++i)
+                expect (pitchClassesFromRoot (buildChord (whiteKeys[i], s, key, -1, 60, {})) == expected[i],
+                        "C Major 7ths: Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5");
+
+            s.mode = Mode::Shape;
+            s.voicing = Voicing::Drop2;
+            const auto drop2 = buildChord (60, s, key, -1, 60, {});
+            expect (std::vector<int> (drop2.pitches.begin(), drop2.pitches.end()) == std::vector<int> { 55, 60, 64, 71 },
+                    "Maj7 Drop 2 on C3 is G2 C3 E3 B3");
+
+            s.mode = Mode::Scale;
+            s.voicing = Voicing::Close;
+            s.smooth = true;
+            Notes previous;
+            for (const int p : { 60, 69, 65, 67, 60 })
+            {
+                const auto next = buildChord (p, s, key, -1, 60, previous);
+                if (previous.size == next.pitches.size)
+                    for (int i = 0; i < previous.size; ++i)
+                        expect (std::abs (previous.v[(size_t) i] - next.pitches.v[(size_t) i]) <= 5,
+                                "Smooth moves each voice 5 semitones or less");
+                previous = next.pitches;
+            }
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::advanceParamId, (float) Advance::Clock);
+            h.set (ChordProcessor::sizeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            h.note (true, 48);
+
+            const std::vector<std::vector<int>> bars { { 0, 4, 7 }, { 9, 0, 4 }, { 5, 9, 0 }, { 7, 11, 2 } };
+            const int blocksPerBar = (int) std::ceil (4 * 0.5 * 48000.0 / ChordHarness::block);
+            for (int bar = 0; bar < 4; ++bar)
+            {
+                for (int b = 0; b < blocksPerBar / 2; ++b)
+                    h.run();
+                std::vector<int> classes;
+                for (const int p : h.notes())
+                    classes.push_back (p % 12);
+                auto want = bars[(size_t) bar];
+                std::sort (classes.begin(), classes.end());
+                std::sort (want.begin(), want.end());
+                expect (classes == want, "Clock plays C Am F G on bar lines, bar " + juce::String (bar + 1));
+                for (int b = blocksPerBar / 2; b < blocksPerBar; ++b)
+                    h.run();
+            }
+            h.note (false, 48);
+            expect (h.notes().empty() && h.errors == 0, "Clock leaves no stuck note");
+
+            h.head.info.setPpqPosition (9.5);
+            h.note (true, 48);
+            std::vector<int> classes;
+            for (const int p : h.notes())
+                classes.push_back (p % 12);
+            std::sort (classes.begin(), classes.end());
+            expect (classes == std::vector<int> { 0, 5, 9 }, "A seek into bar 3 lands on F");
+            h.head.info.setIsPlaying (false);
+            h.run();
+            expect (h.notes().empty(), "Transport stop releases the chord");
+        }
+
+        {
+            ChordHarness h;
+            juce::Random random (7);
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::strumParamId, 200.0f);
+            h.set (ChordProcessor::humanizeParamId, 60.0f);
+            h.set (ChordProcessor::bassParamId, 1.0f);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            for (int i = 0; i < 1000; ++i)
+            {
+                h.set (ChordProcessor::stepParamId, 1.0f + random.nextFloat() * 7.0f);
+                h.set (ChordProcessor::onChangeParamId, (float) (i / 300));
+                h.set (ChordProcessor::inputParamId, (float) ((i / 100) % 3));
+                juce::MidiBuffer in;
+                const int pitch = 40 + random.nextInt (30);
+                in.addEvent (random.nextBool() ? juce::MidiMessage::noteOn (1 + random.nextInt (2), pitch, (juce::uint8) 90)
+                                               : juce::MidiMessage::noteOff (1 + random.nextInt (2), pitch),
+                             random.nextInt (ChordHarness::block));
+                h.run (in);
+            }
+            juce::MidiBuffer off;
+            for (int ch = 1; ch <= 2; ++ch)
+                for (int p = 40; p < 70; ++p)
+                    off.addEvent (juce::MidiMessage::noteOff (ch, p), 0);
+            h.run (off);
+            for (int b = 0; b < 100; ++b)
+                h.run();
+            expect (h.errors == 0, "Ref counts never double a Note On or Off");
+            expect (h.notes().empty(), "1000 random Step changes and retriggers leave no stuck note");
+        }
     }
 
     void runLatencyReserveTest()

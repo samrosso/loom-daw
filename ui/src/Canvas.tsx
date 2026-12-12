@@ -217,6 +217,7 @@ const PALETTE_KIND_PORTS: Record<PaletteNodeKind, { in: PortKind[]; out: PortKin
   // Control Mod Out plus MIDI Retrigger In, like lfo.
   noiseModulator: { in: ["midi"], out: ["control"] },
   scaleFit: { in: ["midi"], out: ["midi"] },
+  chord: { in: ["midi"], out: ["midi"] },
   arpeggiator: { in: ["midi"], out: ["midi"] },
   // Shifts note pitch by fixed semitones.
   // See MidiTransposeProcessor.h.

@@ -74,6 +74,7 @@ const NodeKindTraits& vocoderTraits();
 const NodeKindTraits& pitchShifterTraits();
 const NodeKindTraits& modSwitchTraits();
 const NodeKindTraits& drumSynthTraits();
+const NodeKindTraits& chordTraits();
 
 namespace
 {
@@ -96,7 +97,7 @@ namespace
             &midiClockTraits(), &envelopeFollowerTraits(), &phaserTraits(), &flangerTraits(), &hardwareInputTraits(),
             &drumKitTraits(), &drumPatternTraits(), &midiOutputTraits(), &midiSplitterTraits(),
             &midiToControlTraits(), &looperTraits(), &vocoderTraits(), &pitchShifterTraits(), &modSwitchTraits(),
-            &drumSynthTraits(),
+            &drumSynthTraits(), &chordTraits(),
         };
 
         TraitsTable table {};

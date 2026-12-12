@@ -478,6 +478,12 @@ public:
     // Plays one hit at `note`, ignoring Listen. No undo step.
     [[nodiscard]] bool auditionDrumSynth (NodeId id, int note, float velocity);
 
+    // --- Chord ----------------------------------------------------------------
+
+    // Arms Learn: -1 the main shape, 0..7 a slot.
+    // The same target again disarms. Returns the armed one.
+    [[nodiscard]] int armChordLearn (NodeId id, int target);
+
     // The current Type's hit at Root, after Level.
     // Message thread; empty for an unknown node.
     [[nodiscard]] std::vector<float> renderDrumSynthPreview (NodeId id, double sampleRate) const;

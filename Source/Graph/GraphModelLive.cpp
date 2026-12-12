@@ -14,6 +14,7 @@
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/ScaleFitProcessor.h"
+#include "../Nodes/ChordProcessor.h"
 #include "../Nodes/DrumSynthProcessor.h"
 #include "../Nodes/ArpeggiatorProcessor.h"
 #include "../Nodes/GateProcessor.h"
@@ -132,7 +133,11 @@ void GraphModel::addLiveNode (const NodeDescriptor& descriptor)
 
     if (descriptor.kind == NodeKind::ScaleFit)
         if (auto* scaleFit = dynamic_cast<ScaleFitProcessor*> (rawProcessor))
-            addLiveScaleFitSideInputs (descriptor, *scaleFit);
+            addLiveScaleFitSideInputs (descriptor, scaleFit->getSideInputs());
+
+    if (descriptor.kind == NodeKind::Chord)
+        if (auto* chordNode = dynamic_cast<ChordProcessor*> (rawProcessor))
+            addLiveScaleFitSideInputs (descriptor, chordNode->getSideInputs());
 
     if (descriptor.kind == NodeKind::DrumSynth)
         if (auto* synth = dynamic_cast<DrumSynthProcessor*> (rawProcessor))
@@ -164,7 +169,8 @@ void GraphModel::refreshKeyInputWired (NodeId nodeId, EdgeId ignoring)
     keyNode->setKeyInputWired (wired);
 }
 
-void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, ScaleFitProcessor& scaleFit)
+void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor,
+                                            const std::shared_ptr<ScaleFitSideInputs>& sideInputs)
 {
     // Key/Chord live on hidden nodes, see ScaleFitSideInputs.
     // The eventless connection makes them render first.
@@ -180,7 +186,7 @@ void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, Sc
             continue;
 
         const auto sideGraphId = toScaleFitSideInputGraphNodeId (descriptor.id, port.id);
-        auto processor = std::make_unique<ScaleFitSideInputProcessor> (scaleFit.getSideInputs(),
+        auto processor = std::make_unique<ScaleFitSideInputProcessor> (sideInputs,
                                                                          static_cast<ScaleFitSideInputs::Input> (input));
         if (graph.addNode (std::move (processor), sideGraphId) == nullptr)
             continue;
@@ -419,7 +425,7 @@ std::optional<GraphModel::ResolvedEndpoint> GraphModel::resolveLiveEndpoint (Nod
         return ResolvedEndpoint { toMidiSwitchInputGraphNodeId (nodeId, portId), &desc, portId, direction };
 
     // ScaleFit Key/Chord use hidden side-input nodes.
-    if (desc.kind == NodeKind::ScaleFit && direction == PortDirection::In
+    if ((desc.kind == NodeKind::ScaleFit || desc.kind == NodeKind::Chord) && direction == PortDirection::In
         && ScaleFitProcessor::sideInputForPort (portId) >= 0)
         return ResolvedEndpoint { toScaleFitSideInputGraphNodeId (nodeId, portId), &desc, portId, direction };
 
@@ -679,6 +685,11 @@ void GraphModel::unwireLiveConnection (const Edge& edge)
         toDesc != nullptr && toDesc->kind == NodeKind::ScaleFit)
         if (auto* scaleFit = dynamic_cast<ScaleFitProcessor*> (getLiveProcessor (edge.toNode)))
             scaleFit->notifySideInputDisconnected (edge.toPort);
+
+    if (const auto* toDesc = getNodeDescriptor (edge.toNode);
+        toDesc != nullptr && toDesc->kind == NodeKind::Chord)
+        if (auto* chordNode = dynamic_cast<ChordProcessor*> (getLiveProcessor (edge.toNode)))
+            chordNode->notifySideInputDisconnected (edge.toPort);
 
     // Last key cable gone means self-detection again.
     // The edge is still in `edges`, so skip it.

@@ -70,6 +70,7 @@ void NodeEditBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("auditionDrumPad", this, &NodeEditBridge::handleAuditionDrumPad);
     r.add ("setDrumSynthType", this, &NodeEditBridge::handleSetDrumSynthType);
     r.add ("auditionDrumSynth", this, &NodeEditBridge::handleAuditionDrumSynth);
+    r.add ("armChordLearn", this, &NodeEditBridge::handleArmChordLearn);
     r.add ("renderDrumSynthPreview", this, &NodeEditBridge::handleRenderDrumSynthPreview);
     r.add ("setMidiSwitchState", this, &NodeEditBridge::handleSetMidiSwitchState);
     r.add ("setCurveLfoPoints", this, &NodeEditBridge::handleSetCurveLfoPoints);
@@ -782,6 +783,15 @@ juce::var NodeEditBridge::handleAuditionDrumSynth (const juce::Array<juce::var>&
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     const auto velocity = static_cast<float> (static_cast<double> (args[2]));
     return juce::var (controller.auditionDrumSynth (nodeId, static_cast<int> (args[1]), velocity));
+}
+
+juce::var NodeEditBridge::handleArmChordLearn (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 2))
+        return juce::var (false);
+
+    const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
+    return juce::var (controller.armChordLearn (nodeId, static_cast<int> (args[1])));
 }
 
 juce::var NodeEditBridge::handleRenderDrumSynthPreview (const juce::Array<juce::var>& args)
