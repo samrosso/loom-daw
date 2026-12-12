@@ -26,7 +26,10 @@ inline constexpr uint32_t keyTrackParamId = 7;
 inline constexpr uint32_t tuneParamId = 8;
 inline constexpr uint32_t voicesParamId = 9;
 inline constexpr uint32_t bendRangeParamId = 10;
+inline constexpr uint32_t chokeNoteParamId = 11;
 
+// Choke Note at this value chokes on any note.
+inline constexpr int chokeAnyNote = -1;
 inline constexpr int maxVoices = 8;
 inline constexpr float minLevelDb = -60.0f;
 inline constexpr float maxLevelDb = 6.0f;

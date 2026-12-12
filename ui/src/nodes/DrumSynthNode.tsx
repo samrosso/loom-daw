@@ -26,7 +26,7 @@ const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const TYPE_OPTIONS = DRUM_TYPES.map((t, i) => ({ value: i, label: t.name }));
 
 type TabId = "sound" | "play" | "out";
-const PLAY_PARAMS = [PARAM.root, PARAM.keyTrack, PARAM.tune, PARAM.bendRange, PARAM.listen, PARAM.voices];
+const PLAY_PARAMS = [PARAM.root, PARAM.keyTrack, PARAM.tune, PARAM.bendRange, PARAM.listen, PARAM.voices, PARAM.chokeNote];
 const OUT_PARAMS = [PARAM.level, PARAM.pan, PARAM.velocity];
 
 interface Peaks {
@@ -202,6 +202,7 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {knob(PARAM.bendRange)}
         {listen && <ParamChips nodeId={nodeId} param={listen} options={["Any", "Root"]} cell={2} />}
         {knob(PARAM.voices)}
+        {knob(PARAM.chokeNote)}
       </>
     ),
     out: OUT_PARAMS.map(knob),

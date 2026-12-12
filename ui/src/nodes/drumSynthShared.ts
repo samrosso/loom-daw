@@ -14,6 +14,7 @@ export const PARAM = {
   tune: 8,
   voices: 9,
   bendRange: 10,
+  chokeNote: 11,
 } as const;
 
 export interface DrumTypeSpec {

@@ -9,6 +9,20 @@ namespace loom
 
 using namespace drumsynth;
 
+namespace
+{
+    // Soft knee from -1 dBFS, never past 0 dBFS.
+    float safetyClip (float x) noexcept
+    {
+        constexpr float knee = 0.891251f;
+        constexpr float span = 1.0f - knee;
+        const float a = std::abs (x);
+        if (a <= knee)
+            return x;
+        return std::copysign (knee + span * std::tanh ((a - knee) / span), x);
+    }
+}
+
 DrumSynthChokeProcessor::DrumSynthChokeProcessor (std::shared_ptr<DrumSynthChokeInput> sharedInput)
     : NodeProcessorBase (BusesProperties()),
       input (std::move (sharedInput))
@@ -34,6 +48,16 @@ void DrumSynthChokeProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
     // The ordering connection must carry no events.
     midi.clear();
+}
+
+std::vector<ParamDescriptor> DrumSynthProcessor::makeAddedParams()
+{
+    std::vector<ParamDescriptor> params {
+        { chokeNoteParamId, "Choke Note", (float) chokeAnyNote, { (float) chokeAnyNote, 127.0f }, true },
+    };
+    for (auto& p : params)
+        p.resetValue = p.defaultValue;
+    return params;
 }
 
 DrumSynthProcessor::DrumSynthProcessor()
@@ -108,6 +132,7 @@ void DrumSynthProcessor::setParamValue (uint32_t paramId, float value)
         case tuneParamId:      tune.setTargetValue (juce::jlimit (-24.0f, 24.0f, value)); return;
         case voicesParamId:    voiceLimit.store (juce::jlimit (1, maxVoices, juce::roundToInt (value))); return;
         case bendRangeParamId: bendRange.store ((float) juce::jlimit (0, 24, juce::roundToInt (value))); return;
+        case chokeNoteParamId: chokeNote.store (juce::jlimit (chokeAnyNote, 127, juce::roundToInt (value))); return;
         default: break;
     }
 
@@ -344,6 +369,7 @@ void DrumSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     // Side node rendered first, covering the same samples.
     const auto& choke = chokeInput->exchange.read();
+    const int chokeFilter = chokeNote.load (std::memory_order_relaxed);
     int chokeNext = 0;
 
     auto midiIt = midi.begin();
@@ -387,7 +413,9 @@ void DrumSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 // Choke first, so a same-offset hit survives.
                 while (chokeNext < choke.count && choke.events[(size_t) chokeNext].sampleOffset <= pos)
                 {
-                    fadeAll (chokeFadeSamples);
+                    const auto& e = choke.events[(size_t) chokeNext];
+                    if (chokeFilter == chokeAnyNote || e.bytes[1] == chokeFilter)
+                        fadeAll (chokeFadeSamples);
                     ++chokeNext;
                 }
 
@@ -431,8 +459,8 @@ void DrumSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             const float g = level.getNextValue();
             const float p = pan.getNextValue();
             const float x = mixScratch[(size_t) (i - chunk)];
-            if (outChannels > 0) buffer.setSample (0, i, x * g * (1.0f - juce::jmax (0.0f, p)));
-            if (outChannels > 1) buffer.setSample (1, i, x * g * (1.0f + juce::jmin (0.0f, p)));
+            if (outChannels > 0) buffer.setSample (0, i, safetyClip (x * g * (1.0f - juce::jmax (0.0f, p))));
+            if (outChannels > 1) buffer.setSample (1, i, safetyClip (x * g * (1.0f + juce::jmin (0.0f, p))));
         }
     }
 

@@ -27,6 +27,8 @@ void buildDrumSynth (NodeDescriptor& d)
     d.params.push_back ({ tuneParamId, "Tune", 0.0f, { -24.0f, 24.0f }, true });
     d.params.push_back ({ voicesParamId, "Voices", (float) kick.voices, { 1.0f, (float) maxVoices }, true });
     d.params.push_back ({ bendRangeParamId, "Bend Range", 2.0f, { 0.0f, 24.0f }, true });
+    for (auto& p : DrumSynthProcessor::makeAddedParams())
+        d.params.push_back (std::move (p));
 
     // Every Type is stored. Only the current one is exposed.
     for (int type = 0; type < numTypes; ++type)

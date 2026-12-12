@@ -362,6 +362,11 @@ public:
 
     static int addMissingSamplerParams (juce::ValueTree& root);
 
+    static int addMissingDrumSynthParams (juce::ValueTree& root);
+
+    // Appends each of params a node of kind lacks.
+    static int addMissingParams (juce::ValueTree& root, NodeKind kind, const std::vector<ParamDescriptor>& params);
+
     // Old Mixers may give a mod port an input's id.
     // Moves the mod port; edges follow by source port kind.
     // Returns how many ports it moved.

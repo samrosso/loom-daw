@@ -74,6 +74,9 @@ public:
 
     DrumSynthProcessor();
 
+    // Added params, for traits and backfill.
+    static std::vector<ParamDescriptor> makeAddedParams();
+
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override;
@@ -124,6 +127,7 @@ private:
     std::atomic<float> keyTrack { 1.0f };
     std::atomic<int> voiceLimit { 1 };
     std::atomic<float> bendRange { 2.0f };
+    std::atomic<int> chokeNote { drumsynth::chokeAnyNote };
     ModulatableParam level { 1.0f };
     ModulatableParam pan { 0.0f };
     ModulatableParam tune { 0.0f };

@@ -15,7 +15,7 @@
 #include "../Nodes/FilterProcessor.h"
 #include "../Nodes/GainProcessor.h"
 #include "../Nodes/LfoProcessor.h"
-#include "../Nodes/DrumSynthLayout.h"
+#include "../Nodes/DrumSynthProcessor.h"
 #include "../Nodes/GranularProcessor.h"
 #include "../Nodes/LooperProcessor.h"
 #include "../Nodes/MathProcessor.h"
@@ -1953,6 +1953,10 @@ bool ProjectState::fromXmlString (const juce::String& xml)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
                                   + " Sampler param(s) missing from an older project");
 
+    if (const auto added = addMissingDrumSynthParams (tree); added > 0)
+        juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
+                                  + " Drum Synth param(s) missing from an older project");
+
     if (const auto migrated = migrateMeterParams (tree); migrated > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: brought " + juce::String (migrated)
                                   + " Meter node(s) saved by an older version up to date");
@@ -2819,13 +2823,22 @@ int ProjectState::migrateMeterParams (juce::ValueTree& root)
 
 int ProjectState::addMissingSamplerParams (juce::ValueTree& root)
 {
+    return addMissingParams (root, NodeKind::Sampler, SamplerProcessor::makeAddedParams());
+}
+
+int ProjectState::addMissingDrumSynthParams (juce::ValueTree& root)
+{
+    return addMissingParams (root, NodeKind::DrumSynth, DrumSynthProcessor::makeAddedParams());
+}
+
+int ProjectState::addMissingParams (juce::ValueTree& root, NodeKind kind, const std::vector<ParamDescriptor>& params)
+{
     int added = 0;
-    const auto params = SamplerProcessor::makeAddedParams();
 
     for (auto node : root)
     {
         if (node.getType() != VT::Node
-            || static_cast<NodeKind> (static_cast<int> (node.getProperty (VT::kind))) != NodeKind::Sampler)
+            || static_cast<NodeKind> (static_cast<int> (node.getProperty (VT::kind))) != kind)
             continue;
 
         std::unordered_set<uint32_t> ids;

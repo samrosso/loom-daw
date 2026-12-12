@@ -810,7 +810,7 @@ export function ParamKnob({
     (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
     (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
     (kind === "sampler" && (name === "Root" || name === "Bend Range")) ||
-    (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts"));
+    (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts" || name === "Choke Note"));
 
   const handleChange = (v: number) => {
     const next = isIntegerKnob ? Math.round(v) : v;

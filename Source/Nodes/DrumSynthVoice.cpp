@@ -33,6 +33,37 @@ namespace
         return 0.0f;
     }
 
+    // Cut per knob tenth. Keeps the worst seed under -1 dBFS.
+    // Other knobs at default; the output clipper catches the rest.
+    struct Makeup
+    {
+        DrumType type;
+        int knob;
+        std::array<float, 11> db;
+    };
+    constexpr std::array<Makeup, 6> makeups { {
+        { DrumType::Snare, 7, { -0.87f, -0.11f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } },
+        { DrumType::Rim, 5, { -0.27f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } },
+        { DrumType::Tom, 6, { -0.34f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f } },
+        { DrumType::Clap, 5, { 0.0f, 0.0f, 0.0f, -0.45f, -0.75f, -0.94f, -1.07f, -1.15f, -1.2f, -1.23f, -1.24f } },
+        { DrumType::Hat, 4, { 0.0f, 0.0f, 0.0f, 0.0f, -0.41f, -1.66f, -3.23f, -4.56f, -5.71f, -6.73f, -7.64f } },
+        { DrumType::Cymbal, 5, { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -0.33f, -1.14f, -1.97f, -2.73f, -3.5f, -4.33f } },
+    } };
+
+    float makeupGain (DrumType type, const Knobs& knobs) noexcept
+    {
+        for (const auto& m : makeups)
+        {
+            if (m.type != type)
+                continue;
+            const float x = std::clamp (knobs[(size_t) m.knob], 0.0f, 1.0f) * 10.0f;
+            const int i = std::min ((int) x, 9);
+            const float db = m.db[(size_t) i] + (x - (float) i) * (m.db[(size_t) i + 1] - m.db[(size_t) i]);
+            return std::exp2 (db * 0.16609640f);
+        }
+        return 1.0f;
+    }
+
     float semitoneRatio (float semis) noexcept { return std::exp2 (semis * (1.0f / 12.0f)); }
 
     float advance (double& phase, float hz, float sr) noexcept
@@ -221,6 +252,7 @@ void DrumVoice::update (const Knobs& knobs, float pitchRatio) noexcept
     const auto& spec = typeSpecs[(size_t) drumType];
     const auto k = [&] (int i) { return std::clamp (knobs[(size_t) i], spec.knobs[(size_t) i].min, spec.knobs[(size_t) i].max); };
     const float ratio = std::max (0.0f, pitchRatio);
+    outputGain = spec.outputGain * makeupGain (drumType, knobs);
 
     switch (drumType)
     {

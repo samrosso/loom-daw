@@ -40,6 +40,8 @@ export type ParamFormat =
   | "ratio"
   // Shown as note name, typed as number.
   | "note"
+  // Bottom of range means Any.
+  | "noteAnyAtMin"
   // Top of range means Off.
   | "msOffAtMax"
   // Multiple of another value.
@@ -227,6 +229,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     Pan: "pan",
     Velocity: "percent",
     Root: "note",
+    "Choke Note": "noteAnyAtMin",
     "Key Track": "percent",
     Tune: "semitones",
     "Bend Range": "semitones",
@@ -316,6 +319,8 @@ export function formatParamValue(format: ParamFormat, value: number, rangeStart:
       return formatRatio(value);
     case "note":
       return formatPitch(value);
+    case "noteAnyAtMin":
+      return value <= rangeStart + 0.5 ? "Any" : formatPitch(value);
     case "msOffAtMax":
       return rangeEnd !== undefined && value >= rangeEnd - 0.5 ? "Off" : formatMs(value);
     case "multiplier":
