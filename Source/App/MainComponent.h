@@ -48,6 +48,9 @@ public:
     // Double-click-to-open, see ProjectBridge::openProjectFileFromShell.
     void openProjectFileFromShell (const juce::File& file, bool coldStart);
 
+    /// Keeps the page's size across window moves. Release applies.
+    void holdWebViewBounds (bool held);
+
     /// Message thread, once the page has its graph.
     std::function<void()> onFrontendReady;
 
@@ -114,6 +117,7 @@ private:
     ControlApiBridge controlApiBridge { context };
 
     std::unique_ptr<juce::WebBrowserComponent> webBrowser;
+    bool webViewBoundsHeld = false;
 
     // For "PERF stall". 0.0 until the first tick.
     double lastTimerTickStartMs = 0.0;

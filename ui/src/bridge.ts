@@ -1152,8 +1152,16 @@ export const toggleMaximizeWindow = native<[], boolean>("toggleMaximizeWindow");
 /** Initial icon state. The window starts maximised. */
 export const isWindowMaximized = native<[], boolean>("isWindowMaximized");
 
-/** The first graph fetch finished: closes the native splash. */
-export const frontendReady = native<[], boolean>("frontendReady");
+const reportFrontendReady = native<[], boolean>("frontendReady");
+
+/** The graph is fetched: closes the native splash. */
+export const frontendReady = () =>
+  new Promise<void>((resolve) => {
+    // The splash must outlast the graph's first paint.
+    // The timer covers throttled frames, which never fire.
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    setTimeout(resolve, 500);
+  }).then(() => reportFrontendReady());
 
 /** Quits like the OS close button. */
 export const closeWindow = native<[], boolean>("closeWindow");

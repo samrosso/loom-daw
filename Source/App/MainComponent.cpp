@@ -101,7 +101,9 @@ juce::WebBrowserComponent::Options MainComponent::buildOptions()
     auto options = juce::WebBrowserComponent::Options{}
         .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
         .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2{}
-            .withUserDataFolder (webViewDataFolder()))
+            .withUserDataFolder (webViewDataFolder())
+            // Unpainted areas default to white.
+            .withBackgroundColour (juce::Colour (0xff0a0a0a)))
         .withNativeIntegrationEnabled()
         .withKeepPageLoadedWhenBrowserIsHidden();
 
@@ -122,8 +124,16 @@ juce::WebBrowserComponent::Options MainComponent::buildOptions()
 
 void MainComponent::resized()
 {
-    if (webBrowser != nullptr)
+    if (webBrowser != nullptr && ! webViewBoundsHeld)
         webBrowser->setBounds (getLocalBounds());
+}
+
+void MainComponent::holdWebViewBounds (bool held)
+{
+    webViewBoundsHeld = held;
+
+    if (! held)
+        resized();
 }
 
 void MainComponent::openProjectFileFromShell (const juce::File& file, bool coldStart)
