@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace loom
 {
@@ -29,6 +30,51 @@ namespace
         const double r = std::fmod (beat, 4.0);
         return r < 1.0e-6 || 4.0 - r < 1.0e-6;
     }
+
+    float resolvedSample (const LooperTake& take, int channel, int index) noexcept
+    {
+        const auto layer = take.layerOf[(size_t) index];
+        const bool usePrevious = layer != 0
+                                 && (take.discardedLayer[layer] != 0 || (take.undone && layer == take.currentLayer));
+        return usePrevious ? take.previous.getSample (channel, index) : take.loop.getSample (channel, index);
+    }
+
+    // Blackman-windowed sinc. Reads wrap, since the source loops.
+    void resampleLooped (const juce::AudioBuffer<float>& source, int sourceLength, double ratio,
+                         juce::AudioBuffer<float>& dest, int destLength)
+    {
+        constexpr double halfTaps = 16.0;
+        const double cutoff = juce::jmin (1.0, ratio);
+        const double halfWidth = halfTaps / cutoff;
+        const int reach = (int) std::ceil (halfWidth);
+
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float* in = source.getReadPointer (ch);
+            float* out = dest.getWritePointer (ch);
+            for (int j = 0; j < destLength; ++j)
+            {
+                const double t = (double) j / ratio;
+                const double base = std::floor (t);
+                const double frac = t - base;
+                double sum = 0.0;
+                for (int k = 1 - reach; k <= reach; ++k)
+                {
+                    const double x = (double) k - frac;
+                    if (std::abs (x) >= halfWidth)
+                        continue;
+
+                    const double arg = juce::MathConstants<double>::pi * cutoff * x;
+                    const double sinc = std::abs (arg) < 1.0e-12 ? 1.0 : std::sin (arg) / arg;
+                    const double phase = juce::MathConstants<double>::pi * x / halfWidth;
+                    const double window = 0.42 + 0.5 * std::cos (phase) + 0.08 * std::cos (2.0 * phase);
+                    const int index = (((int) base + k) % sourceLength + sourceLength) % sourceLength;
+                    sum += (double) in[index] * cutoff * sinc * window;
+                }
+                out[j] = (float) sum;
+            }
+        }
+    }
 }
 
 LooperProcessor::LooperProcessor()
@@ -51,13 +97,19 @@ void LooperProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     dubGate.reset (newRate, gateSeconds);
     inputScratch.setSize (2, blockSize, false, false, true);
 
+    if (stashHeld && (! isNonRealtime() || newRate == stash.takeRate))
+        restoreLiveTake();
+
     // A graph rebuild must not wipe the loop.
     // Nor an offline render at another rate.
     const int newCapacity = (int) std::ceil (maxLoopSeconds * newRate);
-    offlineBypass = isNonRealtime() && capacity != 0 && newRate != currentSampleRate;
-    if (! offlineBypass && (newRate != currentSampleRate || newCapacity != capacity))
+    if (isNonRealtime() && capacity != 0 && newRate != takeRate)
     {
-        currentSampleRate = newRate;
+        stashLiveTake (newRate);
+    }
+    else if (newRate != takeRate || newCapacity != capacity)
+    {
+        takeRate = newRate;
         capacity = newCapacity;
         loop.setSize (2, capacity);
         loop.clear();
@@ -128,18 +180,6 @@ void LooperProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         return;
     }
 
-    // Only Thru sounds: the loop's rate differs.
-    if (offlineBypass)
-    {
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const float thru = thruGain.getNextValue();
-            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-                buffer.getWritePointer (ch)[i] *= thru;
-        }
-        return;
-    }
-
     auto in = getBusBuffer (buffer, true, 0);
     for (int ch = 0; ch < 2; ++ch)
     {
@@ -174,13 +214,13 @@ void LooperProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
         else if (samplesOpt.hasValue())
         {
-            clock.startBeat = (double) *samplesOpt / currentSampleRate * bpm / 60.0;
-            endBeat = (double) (*samplesOpt + numSamples) / currentSampleRate * bpm / 60.0;
+            clock.startBeat = (double) *samplesOpt / takeRate * bpm / 60.0;
+            endBeat = (double) (*samplesOpt + numSamples) / takeRate * bpm / 60.0;
         }
         else
         {
             clock.startBeat = ppqOpt.hasValue() ? *ppqOpt : 0.0;
-            endBeat = clock.startBeat + (double) numSamples / currentSampleRate * bpm / 60.0;
+            endBeat = clock.startBeat + (double) numSamples / takeRate * bpm / 60.0;
         }
 
         if (clock.playing)
@@ -323,8 +363,8 @@ void LooperProcessor::renderSegment (int start, int end, const BlockClock& clock
     const float* inR = inputScratch.getReadPointer (1);
 
     // Head fade length in beats.
-    const double fadeBeats = seamSeconds * currentSampleRate * clock.beatsPerSample;
-    const int windowFadeLength = juce::jmax (1, (int) std::lround (seamSeconds * currentSampleRate));
+    const double fadeBeats = seamSeconds * takeRate * clock.beatsPerSample;
+    const int windowFadeLength = juce::jmax (1, (int) std::lround (seamSeconds * takeRate));
 
     for (int i = start; i < end; ++i)
     {
@@ -504,9 +544,76 @@ void LooperProcessor::updateWindow() noexcept
 
 float LooperProcessor::readSample (int channel, int index) const noexcept
 {
-    const auto layer = layerOf[(size_t) index];
-    const bool usePrevious = layer != 0 && (discardedLayer[layer] != 0 || (undone && layer == currentLayer));
-    return usePrevious ? previous.getSample (channel, index) : loop.getSample (channel, index);
+    return resolvedSample (*this, channel, index);
+}
+
+void LooperProcessor::stashLiveTake (double newRate)
+{
+    if (! stashHeld)
+    {
+        std::swap (static_cast<LooperTake&> (*this), stash);
+        stashHeld = true;
+    }
+
+    const auto& live = stash;
+    const double ratio = newRate / live.takeRate;
+    const auto scaled = [ratio] (int n) { return (int) std::lround ((double) n * ratio); };
+
+    LooperTake copy;
+    copy.takeRate = newRate;
+    copy.capacity = (int) std::ceil (maxLoopSeconds * newRate);
+    copy.loop.setSize (2, copy.capacity);
+    copy.loop.clear();
+    copy.previous.setSize (2, copy.capacity);
+    copy.previous.clear();
+    copy.layerOf.assign ((size_t) copy.capacity, 0);
+    copy.discardedLayer.assign ((size_t) layerTableSize, 0);
+
+    copy.state = live.state;
+    copy.synced = live.synced;
+    copy.anchorBeat = live.anchorBeat;
+    copy.loopBeats = live.loopBeats;
+    copy.windowBeats = live.windowBeats;
+    copy.fadeFromWindow = live.fadeFromWindow;
+    copy.lastPhase = live.lastPhase;
+    copy.recordedBeats = live.recordedBeats;
+    copy.targetBeats = live.targetBeats;
+    copy.stopPending = live.stopPending;
+    copy.afterRecord = live.afterRecord;
+    copy.clearPending = live.clearPending;
+
+    copy.recordPos = juce::jmin (copy.capacity, scaled (live.recordPos));
+    copy.loopLength = live.loopLength > 0 ? juce::jlimit (1, copy.capacity, scaled (live.loopLength)) : 0;
+    if (copy.loopLength > 0)
+    {
+        copy.playPos = scaled (live.playPos) % copy.loopLength;
+        copy.lastReadIndex = scaled (live.lastReadIndex) % copy.loopLength;
+    }
+    copy.windowFadePos = live.windowFadePos >= 0 ? scaled (live.windowFadePos) : -1;
+    copy.seamLength = scaled (live.seamLength);
+    copy.seamPos = live.seamPos >= 0 && copy.seamLength > 0 ? juce::jmin (scaled (live.seamPos), copy.seamLength - 1) : -1;
+
+    // Layers flatten, so undo has nothing to restore.
+    const int liveLength = live.state == State::recording ? live.recordPos : live.loopLength;
+    const int length = live.state == State::recording ? copy.recordPos : copy.loopLength;
+    if (liveLength > 0 && length > 0)
+    {
+        juce::AudioBuffer<float> resolved (2, liveLength);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < liveLength; ++i)
+                resolved.setSample (ch, i, resolvedSample (live, ch, i));
+
+        resampleLooped (resolved, liveLength, ratio, copy.loop, length);
+    }
+
+    static_cast<LooperTake&> (*this) = std::move (copy);
+}
+
+void LooperProcessor::restoreLiveTake()
+{
+    std::swap (static_cast<LooperTake&> (*this), stash);
+    stash = LooperTake {};
+    stashHeld = false;
 }
 
 void LooperProcessor::overdubSample (int index, float inL, float inR, float fb) noexcept
@@ -667,7 +774,7 @@ void LooperProcessor::finishRecording() noexcept
     lastPhase = 0.0;
     windowBeats = synced ? requestedWindowBeats() : 0.0;
     windowFadePos = -1;
-    seamLength = juce::jmin ((int) std::lround (seamSeconds * currentSampleRate), loopLength / 2);
+    seamLength = juce::jmin ((int) std::lround (seamSeconds * takeRate), loopLength / 2);
     seamPos = seamLength > 0 ? 0 : -1;
     state = afterRecord;
 }
@@ -737,7 +844,7 @@ void LooperProcessor::requestClear() noexcept
 void LooperProcessor::publish() noexcept
 {
     const bool recording = state == State::recording;
-    const double rate = currentSampleRate > 0.0 ? currentSampleRate : 44100.0;
+    const double rate = takeRate > 0.0 ? takeRate : 44100.0;
 
     publishedState.store (static_cast<int> (state), std::memory_order_relaxed);
     // Fixed Sync takes report progress.

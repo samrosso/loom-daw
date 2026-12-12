@@ -12,6 +12,7 @@
 #include "LevelTapProcessor.h"
 #include "LfoProcessor.h"
 #include "MidiTransposeProcessor.h"
+#include "LooperProcessor.h"
 #include "MidiVelocityProcessor.h"
 #include "MixerProcessor.h"
 #include "MacroProcessor.h"
@@ -177,9 +178,73 @@ public:
         runDelayTest();
 
     }
+        beginTest ("Looper: an export at another rate plays the loop resampled, then the live take comes back");
+        runLooperExportRateTest();
 
 private:
     void runGainUnityTest()
+    void runLooperExportRateTest()
+    {
+        constexpr double liveRate = 48000.0;
+        constexpr double exportRate = 96000.0;
+        constexpr double freq = 1000.0;
+        constexpr int block = 512;
+        constexpr int loopBlocks = 94;
+        constexpr int playedBlocks = 4;
+        const auto sineAt = [] (double seconds)
+        { return 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * freq * seconds); };
+
+        LooperProcessor looper;
+        looper.prepareToPlay (liveRate, block);
+        looper.setParamValue (LooperProcessor::thruParamId, 0.0f);
+
+        juce::AudioBuffer<float> buffer (2, block);
+        juce::MidiBuffer midi;
+        int recorded = 0;
+        const auto render = [&] (bool withInput)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < block; ++i)
+                    buffer.setSample (ch, i, withInput ? sineAt ((recorded + i) / liveRate) : 0.0f);
+            looper.processBlock (buffer, midi);
+        };
+
+        looper.queueAction (LooperProcessor::Action::record);
+        for (int b = 0; b < loopBlocks; ++b, recorded += block)
+            render (true);
+        looper.queueAction (LooperProcessor::Action::record);
+        for (int b = 0; b < playedBlocks; ++b)
+            render (false);
+        expect (looper.getState() == LooperProcessor::State::playing, "the take plays");
+
+        looper.setNonRealtime (true);
+        looper.prepareToPlay (exportRate, block);
+        expectWithinAbsoluteError (looper.getLengthSeconds(), (float) (recorded / liveRate), 1.0e-4f,
+                                   "the export copy keeps the take's duration");
+
+        const int playedSamples = playedBlocks * block * 2;
+        float worst = 0.0f;
+        for (int b = 0; b < 80; ++b)
+        {
+            render (false);
+            for (int i = 0; i < block; ++i)
+            {
+                const auto expected = sineAt ((playedSamples + b * block + i) / exportRate);
+                worst = juce::jmax (worst, std::abs (buffer.getSample (0, i) - expected));
+            }
+        }
+        expectLessThan (worst, 1.0e-3f, "the export plays the loop at pitch, from the live position");
+
+        looper.setNonRealtime (false);
+        looper.prepareToPlay (liveRate, block);
+        render (false);
+        float restored = 0.0f;
+        for (int i = 0; i < block; ++i)
+            restored = juce::jmax (restored, std::abs (buffer.getSample (0, i)
+                                                       - sineAt ((playedBlocks * block + i) / liveRate)));
+        expectLessThan (restored, 1.0e-5f, "the live take resumes untouched where it stood");
+    }
+
     {
         juce::AudioProcessorGraph graph;
         auto* sine = graph.addNode (std::make_unique<SineSourceProcessor> (440.0f, 0.5f)).get();

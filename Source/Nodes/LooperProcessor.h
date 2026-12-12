@@ -15,6 +15,55 @@
 namespace loom
 {
 
+enum class LooperTakeState : int
+{
+    empty = 0,
+    waitingToRecord = 1,
+    recording = 2,
+    playing = 3,
+    overdubbing = 4,
+    stopped = 5
+};
+
+// One take and its playback state. Swapped whole with the stash.
+struct LooperTake
+{
+    double takeRate = 0.0;
+    int capacity = 0;
+
+    juce::AudioBuffer<float> loop;
+    juce::AudioBuffer<float> previous;   // undo shadow
+    std::vector<uint16_t> layerOf;
+    std::vector<uint8_t> discardedLayer;
+
+    LooperTakeState state = LooperTakeState::empty;
+    int loopLength = 0;
+    int recordPos = 0;
+    int playPos = 0;              // Free loops
+    int lastReadIndex = 0;
+    int lastOverdubIndex = -1;    // Sync overdub at a slower tempo revisits an index
+
+    bool synced = false;          // latched.
+    double anchorBeat = 0.0;      // take start.
+    double loopBeats = 0.0;       // take length.
+    double windowBeats = 0.0;     // playing part.
+    double fadeFromWindow = 0.0;  // fading-out window.
+    int windowFadePos = -1;       // -1 when idle.
+    double lastPhase = 0.0;       // head, 0..1.
+    double recordedBeats = 0.0;
+    double targetBeats = 0.0;     // 0 == Auto
+    bool stopPending = false;
+    LooperTakeState afterRecord = LooperTakeState::playing;
+
+    uint16_t currentLayer = 0;    // 0 is the first take, never undoable
+    bool undone = false;
+    bool clearPending = false;
+
+    // Post-take seam crossfade, -1 idle.
+    int seamPos = -1;
+    int seamLength = 0;
+};
+
 /**
     Stereo live looper with overdub.
 
@@ -24,19 +73,13 @@ namespace loom
     DESIGN NOTE: undo uses per-sample layer tags.
     DESIGN NOTE: fixed buffers. The loop is
     never saved, per the user.
+    DESIGN NOTE: exports at other rates resample.
+    The live take waits in a stash.
 */
-class LooperProcessor final : public NodeProcessorBase, public ParameterizedNode
+class LooperProcessor final : public NodeProcessorBase, public ParameterizedNode, private LooperTake
 {
 public:
-    enum class State : int
-    {
-        empty = 0,
-        waitingToRecord = 1,
-        recording = 2,
-        playing = 3,
-        overdubbing = 4,
-        stopped = 5
-    };
+    using State = LooperTakeState;
 
     enum class Action : uint8_t
     {
@@ -161,47 +204,21 @@ private:
     juce::AbstractFifo actionFifo { actionQueueSize };
     std::array<Action, actionQueueSize> actionSlots {};
 
-    // --- audio-thread state ---
-    double currentSampleRate = 0.0;
-    int capacity = 0;
-    bool offlineBypass = false;   // set in prepareToPlay
+    // Message thread, in prepareToPlay.
+    void stashLiveTake (double newRate);
+    void restoreLiveTake();
 
-    juce::AudioBuffer<float> loop;
-    juce::AudioBuffer<float> previous;   // undo shadow
-    std::vector<uint16_t> layerOf;
-    std::vector<uint8_t> discardedLayer;
+    // --- audio-thread state ---
     juce::AudioBuffer<float> inputScratch;
 
-    State state = State::empty;
-    int loopLength = 0;
-    int recordPos = 0;
-    int playPos = 0;              // Free loops
-    int lastReadIndex = 0;
-    int lastOverdubIndex = -1;    // Sync overdub at a slower tempo revisits an index
-
-    bool synced = false;          // latched.
-    double anchorBeat = 0.0;      // take start.
-    double loopBeats = 0.0;       // take length.
-    double windowBeats = 0.0;     // playing part.
-    double fadeFromWindow = 0.0;  // fading-out window.
-    int windowFadePos = -1;       // -1 when idle.
-    double lastPhase = 0.0;       // head, 0..1.
-    double recordedBeats = 0.0;
-    double targetBeats = 0.0;     // 0 == Auto
-    bool stopPending = false;
-    State afterRecord = State::playing;
-
-    uint16_t currentLayer = 0;    // 0 is the first take, never undoable
-    bool undone = false;
-    bool clearPending = false;
+    // The live take during an export at another rate.
+    LooperTake stash;
+    bool stashHeld = false;
 
     // Play, stop and clear fades.
     juce::SmoothedValue<float> playGate { 0.0f };
     // Overdub punch ramps.
     juce::SmoothedValue<float> dubGate { 0.0f };
-    // Post-take seam crossfade, -1 idle.
-    int seamPos = -1;
-    int seamLength = 0;
 
     bool wasPlaying = false;
     PlayheadJumpDetector jumpDetector;
