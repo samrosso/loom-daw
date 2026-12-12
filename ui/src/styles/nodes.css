@@ -4927,6 +4927,75 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
+/* === ChordNode.tsx === */
+
+.chord-node {
+  --param-cols: 4;
+  width: var(--loom-node-width-xl);
+}
+
+.chord-node__name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--loom-space-sm);
+  white-space: nowrap;
+}
+
+.chord-node__name b {
+  font-size: var(--loom-font-size-md);
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-text-strong));
+}
+
+.chord-node__name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Painted on the live overlay. */
+.chord-node__view {
+  height: 72px;
+  flex-shrink: 0;
+}
+
+.chord-node__slots {
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.chord-node__keys .drum-synth-node__key {
+  cursor: default;
+}
+
+.chord-node__key--on.drum-synth-node__key--white {
+  background-color: oklch(var(--loom-color-amber-400));
+}
+
+.chord-node__key--on.drum-synth-node__key--black {
+  background-color: oklch(var(--loom-color-amber-500));
+}
+
+.chord-node__key--ghost.drum-synth-node__key--white {
+  background-color: oklch(var(--loom-color-amber-400) / 0.5);
+}
+
+.chord-node__key--ghost.drum-synth-node__key--black {
+  background-color: oklch(var(--loom-color-amber-500) / 0.5);
+}
+
+.chord-node__mask {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+}
+
+.chord-node__mask .scale-fit-node__keys {
+  margin-top: var(--loom-space-2xs);
+}
+
 /* === SaturationNode.tsx ===
    The overlay paints meters, peak dot and gain digits. */
 

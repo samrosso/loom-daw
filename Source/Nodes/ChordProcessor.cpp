@@ -339,6 +339,57 @@ void ChordProcessor::computeVelocities (const Voice& voice, std::array<int, chor
         }
         delay[(size_t) i] = (int) std::lround (std::max (0.0f, ms) * sampleRate / 1000.0);
     }
+    lastVelocity = velocity;
+    lastDelay = delay;
+}
+
+void ChordProcessor::publishChord (int input, const chord::Chord& built, int slot) noexcept
+{
+    const int n = built.rest ? 0 : std::min (built.pitches.size, chord::maxOutputNotes);
+    for (int i = 0; i < n; ++i)
+    {
+        displayPitches[(size_t) i].store (built.pitches.v[(size_t) i], std::memory_order_relaxed);
+        displayVelocities[(size_t) i].store (lastVelocity[(size_t) i], std::memory_order_relaxed);
+        displayDelayMs[(size_t) i].store ((int) std::lround (lastDelay[(size_t) i] * 1000.0 / sampleRate),
+                                          std::memory_order_relaxed);
+    }
+    displayCount.store (n, std::memory_order_relaxed);
+    displayInput.store (input, std::memory_order_relaxed);
+    displayRoot.store (built.root, std::memory_order_relaxed);
+    displaySlot.store (slot, std::memory_order_relaxed);
+    displayRest.store (built.rest ? 1 : 0, std::memory_order_relaxed);
+}
+
+void ChordProcessor::publishBlockEnd() noexcept
+{
+    displayHeld.store (orderCount > 0 ? 1 : 0, std::memory_order_relaxed);
+    displayKeyRoot.store (heldKeyRoot(), std::memory_order_relaxed);
+    const bool clocked = applied.prog && applied.advance == chord::Advance::Clock && clock.playing;
+    const auto position = clocked ? chord::clockPosition (applied, beatAt (blockLength)) : chord::ClockPosition {};
+    displayClockSlot.store (clocked ? position.slot : -1, std::memory_order_relaxed);
+    displayClockFraction.store ((float) position.fraction, std::memory_order_relaxed);
+}
+
+ChordProcessor::DisplayState ChordProcessor::getDisplayState() const noexcept
+{
+    DisplayState s;
+    s.input = displayInput.load (std::memory_order_relaxed);
+    s.root = displayRoot.load (std::memory_order_relaxed);
+    s.slot = displaySlot.load (std::memory_order_relaxed);
+    s.rest = displayRest.load (std::memory_order_relaxed) != 0;
+    s.held = displayHeld.load (std::memory_order_relaxed) != 0;
+    s.keyRoot = displayKeyRoot.load (std::memory_order_relaxed);
+    s.learn = learnArmed.load (std::memory_order_relaxed);
+    s.clockSlot = displayClockSlot.load (std::memory_order_relaxed);
+    s.clockFraction = displayClockFraction.load (std::memory_order_relaxed);
+    s.count = juce::jlimit (0, kChordMaxDisplayNotes, displayCount.load (std::memory_order_relaxed));
+    for (int i = 0; i < s.count; ++i)
+    {
+        s.pitches[(size_t) i] = displayPitches[(size_t) i].load (std::memory_order_relaxed);
+        s.velocities[(size_t) i] = displayVelocities[(size_t) i].load (std::memory_order_relaxed);
+        s.delayMs[(size_t) i] = displayDelayMs[(size_t) i].load (std::memory_order_relaxed);
+    }
+    return s;
 }
 
 void ChordProcessor::strike (int owner, const chord::Notes& pitches, int sample, bool strummed)
@@ -561,8 +612,13 @@ void ChordProcessor::applyChange (int sample, const chord::Settings& desired)
                 strike (owner, next.pitches, sample, true);
             }
             lastChord = next.pitches;
+            publishChord (owner & 127, next, slot);
         }
     }
+
+    // Lights the new slot with nothing held.
+    if (const int input = displayInput.load (std::memory_order_relaxed); input >= 0 && orderCount == 0)
+        displaySlot.store (slotFor (desired, key, input, std::max (0, noteCounter), beat), std::memory_order_relaxed);
 
     applied = desired;
     appliedClockSlot = desired.prog && desired.advance == chord::Advance::Clock ? chord::clockSlot (desired, beat) : -1;
@@ -714,6 +770,7 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
     }
 
     addOrdered (owner);
+    publishChord (pitch, built, slot);
 }
 
 void ChordProcessor::handleNoteOff (int channel, int pitch, int sample)
@@ -793,6 +850,7 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     advanceTo (numSamples, target);
     applyKeyUpTo (std::numeric_limits<int>::max());
     sideInputs->exchanges[keyInput].consume();
+    publishBlockEnd();
     blockStart += numSamples;
 
     // Copy, not swapWith(), to keep reserved capacity.

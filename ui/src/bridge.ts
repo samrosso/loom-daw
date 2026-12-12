@@ -31,6 +31,7 @@ import type {
   EqSpectrumUpdateEvent,
   VocoderBandUpdateEvent,
   ArpeggiatorStateUpdateEvent,
+  ChordStateUpdateEvent,
   MidiClockLedEvent,
   MidiToControlUpdateEvent,
   MidiNoteActivityUpdateEvent,
@@ -1662,6 +1663,11 @@ export function onVocoderBandUpdate(handler: (e: VocoderBandUpdateEvent) => void
 /** ~30Hz Arpeggiator held notes and step. See LiveStateBridge::pushArpeggiatorStateEvent. */
 export function onArpeggiatorStateUpdate(handler: (e: ArpeggiatorStateUpdateEvent) => void): () => void {
   return onEvent("arpeggiator-state-update", handler);
+}
+
+/** ~30Hz Chord output and slot. See LiveStateBridge::pushChordStateEvent. */
+export function onChordStateUpdate(handler: (e: ChordStateUpdateEvent) => void): () => void {
+  return onEvent("chord-state-update", handler);
 }
 
 /** ~30Hz MIDI Clock pulse LEDs. See LiveStateBridge::pushMidiClockLedEvent. */

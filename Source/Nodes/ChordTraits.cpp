@@ -1,5 +1,6 @@
 #include "NodeKindTraits.h"
 #include "ChordProcessor.h"
+#include "NodeStateSnapshot.h"
 #include "../Graph/GraphModel.h"
 
 namespace loom
@@ -38,8 +39,12 @@ int paramValue (const NodeDescriptor& d, uint32_t id)
 void pollChord (const NodePollContext& ctx)
 {
     auto* processor = dynamic_cast<ChordProcessor*> (ctx.graph.getLiveProcessor (ctx.id));
+    if (processor == nullptr)
+        return;
+    ctx.snapshot.chordChanges.push_back ({ ctx.id, processor->getDisplayState() });
+
     ChordProcessor::LearnResult result;
-    if (processor == nullptr || ! processor->takeLearnResult (result))
+    if (! processor->takeLearnResult (result))
         return;
 
     const auto set = [&ctx] (uint32_t id, int value) { ctx.applyPluginParamChange (ctx.id, id, (float) value); };

@@ -140,6 +140,9 @@ private:
     // Arpeggiator held notes and step. Full rate.
     void pushArpeggiatorStateEvent (const std::vector<ProjectController::ArpeggiatorChange>& changes);
 
+    // Chord out, slot and clock position. Full rate.
+    void pushChordStateEvent (const std::vector<ProjectController::ChordChange>& changes);
+
     // Granular grains, plus ring peaks in Live mode.
     void pushGranularStateEvent (const std::vector<ProjectController::GranularChange>& changes);
 

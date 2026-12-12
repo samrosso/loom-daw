@@ -223,6 +223,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   midiClock: { Rate: "ms", Gate: "percent", Pitch: "note" },
   midiOutput: { Offset: "ms" },
   arpeggiator: { Gate: "percent", Swing: "percent" },
+  chord: { Center: "note", Strum: "ms", Tilt: "percentValue", Humanize: "percentValue" },
   pitchTracker: { Threshold: "db", Confidence: "percent", "Min Length": "ms" },
   sequencer: { Swing: "percent", "Velocity Mod": "percent", "Decay Mod": "percent", "Pitch Mod": "semitones", "Chance Mod": "percent" },
   drumPattern: { Swing: "percent" },

@@ -1250,6 +1250,26 @@ export interface ArpeggiatorStateUpdateEvent {
   values: { nodeId: number; pitches: number[]; step: number; octave: number }[];
 }
 
+// `notes` is flat [pitch, velocity, delayMs, ...], ascending.
+// Slots and pitches are -1 when unset.
+export interface ChordStateUpdateEvent {
+  values: ({ nodeId: number } & ChordLiveState)[];
+}
+
+export interface ChordLiveState {
+  input: number;
+  root: number;
+  slot: number;
+  rest: boolean;
+  held: boolean;
+  keyRoot: number;
+  // -2 off, -1 the main shape, else a slot.
+  learn: number;
+  clockSlot: number;
+  clockFraction: number;
+  notes: number[];
+}
+
 // `grains` is flat [position, level, ...], both 0..1.
 // `livePeaks` only when live, newest first.
 export interface GranularStateUpdateEvent {

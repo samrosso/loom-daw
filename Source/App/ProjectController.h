@@ -594,6 +594,7 @@ public:
     using VocoderBandChange = loom::VocoderBandChange;
 
     using ArpeggiatorChange = loom::ArpeggiatorChange;
+    using ChordChange = loom::ChordChange;
 
     using GranularChange = loom::GranularChange;
 

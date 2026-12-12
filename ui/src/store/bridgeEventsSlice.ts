@@ -347,6 +347,10 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       );
     });
 
+    const offChordStateUpdate = bridge.onChordStateUpdate(({ values }) => {
+      publish("chordStates", Object.fromEntries(values.map(({ nodeId, ...state }) => [nodeId, state])));
+    });
+
     const offMidiClockLed = bridge.onMidiClockLed(({ values }) => {
       publish("midiClockLeds", Object.fromEntries(values.map((v) => [v.nodeId, v.lit ? 1 : 0])));
     });
@@ -662,6 +666,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       offEqSpectrumUpdate();
       offVocoderBandUpdate();
       offArpeggiatorStateUpdate();
+      offChordStateUpdate();
       offMidiClockLed();
       offMidiToControlUpdate();
       offMidiNoteActivityUpdate();

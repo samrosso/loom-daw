@@ -54,6 +54,7 @@ import { ScaleFitNode } from "@/nodes/ScaleFitNode";
 import { MidiTransposeNode } from "@/nodes/MidiTransposeNode";
 import { MidiVelocityNode } from "@/nodes/MidiVelocityNode";
 import { ArpeggiatorNode } from "@/nodes/ArpeggiatorNode";
+import { ChordNode } from "@/nodes/ChordNode";
 import { MidiClockNode } from "@/nodes/MidiClockNode";
 import { MidiToControlNode } from "@/nodes/MidiToControlNode";
 import { LooperNode } from "@/nodes/LooperNode";
@@ -392,6 +393,7 @@ export const nodeTypes = ignoringPosition({
   midiTranspose: MidiTransposeNode,
   midiVelocity: MidiVelocityNode,
   arpeggiator: ArpeggiatorNode,
+  chord: ChordNode,
   midiClock: MidiClockNode,
   midiToControl: MidiToControlNode,
   looper: LooperNode,

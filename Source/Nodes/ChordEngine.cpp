@@ -289,7 +289,7 @@ Snapped snapToKey (int pitch, const Key& key) noexcept
     return out;
 }
 
-int clockSlot (const Settings& s, double beats) noexcept
+ClockPosition clockPosition (const Settings& s, double beats) noexcept
 {
     const int length = std::clamp (s.length, 1, numSlots);
     double total = 0.0;
@@ -302,10 +302,15 @@ int clockSlot (const Settings& s, double beats) noexcept
         const int j = wrap (s.step - 1 + k, length);
         const double b = s.slots[(size_t) j].beats;
         if (x < b)
-            return j;
+            return { j, b > 0.0 ? x / b : 0.0 };
         x -= b;
     }
-    return wrap (s.step - 1, length);
+    return { wrap (s.step - 1, length), 0.0 };
+}
+
+int clockSlot (const Settings& s, double beats) noexcept
+{
+    return clockPosition (s, beats).slot;
 }
 
 double nextClockBoundary (const Settings& s, double beats) noexcept

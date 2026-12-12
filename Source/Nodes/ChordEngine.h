@@ -100,6 +100,13 @@ struct SlotContext
 [[nodiscard]] int slotIndex (const Settings& s, const Key& key, int pitch, const SlotContext& context) noexcept;
 [[nodiscard]] int clockSlot (const Settings& s, double beats) noexcept;
 
+struct ClockPosition
+{
+    int slot = 0;
+    double fraction = 0.0;   // 0..1 through the slot
+};
+[[nodiscard]] ClockPosition clockPosition (const Settings& s, double beats) noexcept;
+
 // The first slot boundary after `beats`.
 [[nodiscard]] double nextClockBoundary (const Settings& s, double beats) noexcept;
 

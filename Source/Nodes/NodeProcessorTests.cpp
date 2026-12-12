@@ -362,6 +362,9 @@ private:
                 classes.push_back (p % 12);
             std::sort (classes.begin(), classes.end());
             expect (classes == std::vector<int> { 0, 5, 9 }, "A seek into bar 3 lands on F");
+            const auto display = h.node.getDisplayState();
+            expect (display.slot == 2 && display.clockSlot == 2 && display.held && display.count == (int) h.notes().size(),
+                    "The display shows slot 3 sounding on the clock");
             h.head.info.setIsPlaying (false);
             h.run();
             expect (h.notes().empty(), "Transport stop releases the chord");

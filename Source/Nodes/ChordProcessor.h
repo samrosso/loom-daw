@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChordEngine.h"
+#include "NodeDisplayTypes.h"
 #include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "ScaleFitProcessor.h"
@@ -100,6 +101,10 @@ public:
     };
     // Message thread. True once per finished capture.
     [[nodiscard]] bool takeLearnResult (LearnResult& out) noexcept;
+
+    // Message thread. Fields may tear; display only.
+    using DisplayState = ChordDisplayState;
+    [[nodiscard]] DisplayState getDisplayState() const noexcept;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -205,6 +210,18 @@ private:
     uint32_t strikeCounter = 0;
 
     juce::MidiBuffer scratch;
+
+    // Last strike's velocities and delays in samples.
+    std::array<int, chord::maxOutputNotes> lastVelocity {}, lastDelay {};
+
+    // --- UI display, audio writes, message reads ---
+    std::atomic<int> displayInput { -1 }, displayRoot { -1 }, displaySlot { -1 }, displayRest { 0 };
+    std::atomic<int> displayHeld { 0 }, displayKeyRoot { -1 }, displayClockSlot { -1 }, displayCount { 0 };
+    std::atomic<float> displayClockFraction { 0.0f };
+    std::array<std::atomic<int>, chord::maxOutputNotes> displayPitches {}, displayVelocities {}, displayDelayMs {};
+
+    void publishChord (int input, const chord::Chord& built, int slot) noexcept;
+    void publishBlockEnd() noexcept;
 
     [[nodiscard]] chord::Settings readSettings() noexcept;
     [[nodiscard]] Feel readFeel() const noexcept;

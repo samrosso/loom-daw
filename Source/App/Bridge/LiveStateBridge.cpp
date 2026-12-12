@@ -122,6 +122,9 @@ void LiveStateBridge::tick (BridgeTick& tick)
     pushArpeggiatorStateEvent (nodeState.arpeggiatorChanges);
     tick.mark ("arpeggiatorState");
 
+    pushChordStateEvent (nodeState.chordChanges);
+    tick.mark ("chordState");
+
     pushGranularStateEvent (nodeState.granularChanges);
     tick.mark ("granularState");
 
@@ -800,6 +803,43 @@ void LiveStateBridge::pushArpeggiatorStateEvent (const std::vector<ProjectContro
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("values", values);
     pushEvent ("arpeggiator-state-update", juce::var (obj));
+}
+
+void LiveStateBridge::pushChordStateEvent (const std::vector<ProjectController::ChordChange>& changes)
+{
+    juce::Array<juce::var> values;
+    for (const auto& change : changes)
+    {
+        if (! isNodeLive (change.nodeId))
+            continue;
+
+        const auto& s = change.state;
+        juce::Array<juce::var> notes;
+        for (int i = 0; i < s.count; ++i)
+        {
+            notes.add (s.pitches[(size_t) i]);
+            notes.add (s.velocities[(size_t) i]);
+            notes.add (s.delayMs[(size_t) i]);
+        }
+
+        auto* valueObj = new juce::DynamicObject();
+        valueObj->setProperty ("nodeId", static_cast<int64_t> (change.nodeId));
+        valueObj->setProperty ("input", s.input);
+        valueObj->setProperty ("root", s.root);
+        valueObj->setProperty ("slot", s.slot);
+        valueObj->setProperty ("rest", s.rest);
+        valueObj->setProperty ("held", s.held);
+        valueObj->setProperty ("keyRoot", s.keyRoot);
+        valueObj->setProperty ("learn", s.learn);
+        valueObj->setProperty ("clockSlot", s.clockSlot);
+        valueObj->setProperty ("clockFraction", static_cast<double> (s.clockFraction));
+        valueObj->setProperty ("notes", notes);
+        values.add (juce::var (valueObj));
+    }
+
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty ("values", values);
+    pushEvent ("chord-state-update", juce::var (obj));
 }
 
 void LiveStateBridge::pushGranularStateEvent (const std::vector<ProjectController::GranularChange>& changes)
