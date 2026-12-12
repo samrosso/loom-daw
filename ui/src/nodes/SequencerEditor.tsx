@@ -85,7 +85,7 @@ import {
   type StepRange,
   type ValueRow,
 } from "@/nodes/sequencerEdit";
-import { useSequencerView } from "@/nodes/sequencerView";
+import { useSequencerSavedView, useSequencerView } from "@/nodes/sequencerView";
 import { useSequencerLiveMods } from "@/nodes/sequencerLiveMod";
 import { SequencerKeyMenu, SequencerPatternMenu, intCommit } from "@/nodes/SequencerMenus";
 import { SequencerStepCell } from "@/nodes/SequencerStepCell";
@@ -98,6 +98,7 @@ import type { MidiNoteDescriptor } from "@/types";
 // Cell width bounds; Fit picks within them.
 const MIN_CELL_W = 14;
 const MAX_CELL_W = 96;
+const ZOOM_SAVE_DELAY_MS = 400;
 const DEFAULT_CELL_W = 26;
 // Right of the grid, for the row knobs.
 const TAIL_W = 92;
@@ -188,7 +189,7 @@ const rowColor = (row: SequencerRow) => `oklch(var(--loom-seq-${row}))`;
 
 export function SequencerEditorPanel({ nodeId }: { nodeId: number }) {
   const node = useGraphStore((s) => s.nodes.find((n) => Number(n.id) === nodeId));
-  return node ? <SequencerEditorBody nodeId={nodeId} node={node} /> : null;
+  return node ? <SequencerEditorBody key={nodeId} nodeId={nodeId} node={node} /> : null;
 }
 
 function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode }) {
@@ -226,8 +227,29 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   }, []);
   const meter = useMeterAtTransport();
   const barBeats = meter.beats;
-  const zoomCellW = useSequencerView((s) => s.cellW[nodeId]);
-  const setCellW = useSequencerView((s) => s.setCellW);
+  const [savedView, saveView] = useSequencerSavedView(nodeId);
+  const [zoomCellW, setZoomCellW] = useState<number | null>(() =>
+    savedView.cellW === null ? null : clamp(savedView.cellW, MIN_CELL_W, MAX_CELL_W),
+  );
+  const unsavedZoom = useRef<{ cellW: number | null } | null>(null);
+  useEffect(() => {
+    if (zoomCellW === savedView.cellW) {
+      unsavedZoom.current = null;
+      return;
+    }
+    unsavedZoom.current = { cellW: zoomCellW };
+    const timer = window.setTimeout(() => {
+      unsavedZoom.current = null;
+      saveView({ cellW: zoomCellW });
+    }, ZOOM_SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [zoomCellW, savedView.cellW, saveView]);
+  useEffect(
+    () => () => {
+      if (unsavedZoom.current) saveView(unsavedZoom.current);
+    },
+    [saveView],
+  );
   const zoomRef = useRef({ cellW: MIN_CELL_W });
   const pendingScroll = useRef<number | null>(null);
 
@@ -245,11 +267,11 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
       const next = clamp(Math.round(cur * Math.exp(-e.deltaY * 0.0015)), MIN_CELL_W, MAX_CELL_W);
       if (next === cur) return;
       pendingScroll.current = Math.max(0, pos * next - px);
-      setCellW(nodeId, next);
+      setZoomCellW(next);
     }
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [frameEl, nodeId, setCellW]);
+  }, [frameEl]);
 
   useLayoutEffect(() => {
     if (pendingScroll.current === null || !frameEl) return;
@@ -275,7 +297,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const numSteps = numStepsFromPatternLength(patternLengthBeats, stepLengthBeats);
   const range: StepRange = selection ? normalizeRange(selection, numSteps) : { from: 0, to: numSteps - 1 };
   const rangeLength = range.to - range.from + 1;
-  const fitting = zoomCellW === undefined;
+  const fitting = zoomCellW === null;
   const fitCellW = frameSize.w > 0 ? clamp(Math.floor((frameSize.w - LABEL_W - TAIL_W) / numSteps), MIN_CELL_W, MAX_CELL_W) : DEFAULT_CELL_W;
   const cellW = zoomCellW ?? fitCellW;
   zoomRef.current.cellW = cellW;
@@ -599,7 +621,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
             <SequencerKeyMenu nodeId={nodeId} data={data} label="Key" compact={compact} />
             <button
               type="button"
-              onClick={() => setCellW(nodeId, null)}
+              onClick={() => setZoomCellW(null)}
               aria-pressed={fitting}
               className={chipButtonClass(fitting ? "selected" : "neutral")}
               data-hint="Fit every step in the width   [Ctrl]+[Wheel]: zoom time"

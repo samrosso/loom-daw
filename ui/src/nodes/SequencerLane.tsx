@@ -2,7 +2,7 @@
  * Sequencer node step lane: gate strip and value lane.
  * Lens tabs pick the value drawn. Gestures live in useStepGestures.
  * Swung gates and snapped pitches show as hints.
- * Lens is session-only.
+ * Lens saves on the node.
  */
 import {
   memo,
@@ -19,7 +19,7 @@ import { TabStrip } from "@/lib/TabStrip";
 import { findStep, playedStepOffset } from "@/nodes/sequencerShared";
 import { clamp } from "@/lib/math";
 import { ROW_LABELS, ROW_SPECS, VALUE_ROWS, fractionOf, viewRangeFor } from "@/nodes/sequencerEdit";
-import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
+import { useSequencerSavedView } from "@/nodes/sequencerView";
 import { SequencerStepCell } from "@/nodes/SequencerStepCell";
 import { SequencerStepMenu } from "@/nodes/SequencerStepMenu";
 import { seamNear, useStepGestures, type StepGeometry } from "@/nodes/useStepGestures";
@@ -175,8 +175,7 @@ function SequencerLaneImpl({
   forward,
   onCommit,
 }: SequencerLaneProps) {
-  const lens = useSequencerView((s) => s.lens[nodeId] ?? DEFAULT_LENS);
-  const setLens = useSequencerView((s) => s.setLens);
+  const [{ lens }, saveView] = useSequencerSavedView(nodeId);
   const spec = ROW_SPECS[lens];
   const view = viewRangeFor(lens);
   const zero = spec.bipolar ? fractionOf(0, view) : 0;
@@ -251,7 +250,7 @@ function SequencerLaneImpl({
           className: `sequencer-lane__tab--${row}`,
         }))}
         value={lens}
-        onChange={(row) => setLens(nodeId, row)}
+        onChange={(row) => saveView({ lens: row })}
         trailing={<span className="sequencer-lane__readout">{readout}</span>}
       />
 
