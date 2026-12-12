@@ -1188,13 +1188,78 @@ private:
         inputEvents.push (&ev.header);
     }
 
-    // MPE default bend ranges. Plain channel 1 gets master range.
-    static constexpr double masterBendRange = 2.0;
-    static constexpr double memberBendRange = 48.0;
+    int masterChannelOf (int channel) const noexcept
+    {
+        if (lowerZoneMembers > 0 && channel >= 1 && channel <= lowerZoneMembers)
+            return 0;
+        if (upperZoneMembers > 0 && channel <= 14 && channel >= 15 - upperZoneMembers)
+            return 15;
+        return -1;
+    }
 
     double tuningFor (int channel) const noexcept
     {
-        return masterBend * masterBendRange + (channel == 0 ? 0.0 : memberBend[channel] * memberBendRange);
+        const int master = masterChannelOf (channel);
+        return channelBend[channel] * bendRange[channel]
+             + (master >= 0 ? channelBend[master] * bendRange[master] : 0.0);
+    }
+
+    void pushTuningForAllHeldNotes (uint32_t time)
+    {
+        forEachHeldNote (-1, [&] (int ch, int key)
+                         { pushExpression (CLAP_NOTE_EXPRESSION_TUNING, ch, key, tuningFor (ch), time); });
+    }
+
+    // RPN 0 on a member sets every member's range.
+    void setBendRange (int channel, double semitones, uint32_t time)
+    {
+        const int master = masterChannelOf (channel);
+        for (int ch = 0; ch < 16; ++ch)
+            if (ch == channel || (master >= 0 && masterChannelOf (ch) == master))
+                bendRange[ch] = semitones;
+        pushTuningForAllHeldNotes (time);
+    }
+
+    // MPE Configuration Message. The newest zone wins any overlap.
+    void setZone (int masterChannel, int members, uint32_t time)
+    {
+        members = juce::jlimit (0, 15, members);
+        if (masterChannel == 0)
+        {
+            lowerZoneMembers = members;
+            upperZoneMembers = juce::jmin (upperZoneMembers, juce::jmax (0, 14 - members));
+        }
+        else
+        {
+            upperZoneMembers = members;
+            lowerZoneMembers = juce::jmin (lowerZoneMembers, juce::jmax (0, 14 - members));
+        }
+
+        if (members > 0)
+        {
+            bendRange[masterChannel] = 2.0;
+            for (int ch = 0; ch < 16; ++ch)
+                if (masterChannelOf (ch) == masterChannel)
+                    bendRange[ch] = 48.0;
+        }
+        pushTuningForAllHeldNotes (time);
+    }
+
+    void handleRpnController (int channel, int controller, int value, uint32_t time)
+    {
+        auto& rpn = rpnSelection[channel];
+        if (controller == 101)
+            rpn.msb = value;
+        else if (controller == 100)
+            rpn.lsb = value;
+        else if (controller == 99 || controller == 98)
+            rpn = {};
+        else if (rpn.msb == 0 && rpn.lsb == 0 && controller == 6)
+            setBendRange (channel, value, time);
+        else if (rpn.msb == 0 && rpn.lsb == 0 && controller == 38)
+            setBendRange (channel, std::floor (bendRange[channel]) + value / 100.0, time);
+        else if (rpn.msb == 0 && rpn.lsb == 6 && controller == 6 && (channel == 0 || channel == 15))
+            setZone (channel, value, time);
     }
 
     void pushCurrentExpressions (int channel, int key, uint32_t time)
@@ -1228,13 +1293,13 @@ private:
             const double bend = (double) (((data[2] & 0x7F) << 7) | (data[1] & 0x7F)) - 8192.0;
             const double normalised = juce::jlimit (-1.0, 1.0, bend / 8192.0);
 
-            if (channel == 0)
-                masterBend = normalised;
-            else
-                memberBend[channel] = normalised;
+            channelBend[channel] = normalised;
 
-            forEachHeldNote (channel == 0 ? -1 : channel, [&] (int ch, int key)
-                             { pushExpression (CLAP_NOTE_EXPRESSION_TUNING, ch, key, tuningFor (ch), time); });
+            forEachHeldNote (-1, [&] (int ch, int key)
+            {
+                if (ch == channel || masterChannelOf (ch) == channel)
+                    pushExpression (CLAP_NOTE_EXPRESSION_TUNING, ch, key, tuningFor (ch), time);
+            });
         }
         else if (kind == 0xD0 && size >= 2)
         {
@@ -1266,15 +1331,20 @@ private:
                     heldNotes[ch][key] = false;
                 });
             }
+            else
+            {
+                handleRpnController (channel, controller, data[2] & 0x7F, time);
+            }
         }
     }
 
+    // Zones and bend ranges outlive a reactivation.
     void resetExpressionState() noexcept
     {
         for (auto& row : heldNotes)
             std::fill (std::begin (row), std::end (row), false);
-        masterBend = 0.0;
-        std::fill (std::begin (memberBend), std::end (memberBend), 0.0);
+        std::fill (std::begin (channelBend), std::end (channelBend), 0.0);
+        std::fill (std::begin (rpnSelection), std::end (rpnSelection), RpnSelection {});
         std::fill (std::begin (channelPressure), std::end (channelPressure), 0.0);
         std::fill (std::begin (channelBrightness), std::end (channelBrightness), -1.0);
     }
@@ -1477,8 +1547,15 @@ private:
 
     // Audio-thread-only MIDI-to-expression state, see pushExpressionFromMidi().
     bool heldNotes[16][128] {};
-    double masterBend = 0.0;
-    double memberBend[16] {};
+    double channelBend[16] {};
+
+    // Until an MCM arrives: one implicit 15-member lower zone.
+    int lowerZoneMembers = 15, upperZoneMembers = 0;
+    double bendRange[16] { 2.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0,
+                           48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0, 48.0 };
+
+    struct RpnSelection { int msb = 127, lsb = 127; };
+    RpnSelection rpnSelection[16];
     double channelPressure[16] {};
     double channelBrightness[16] { -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
                                    -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0 };   // -1: never sent
