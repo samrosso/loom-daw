@@ -1,5 +1,6 @@
 #include "ModulationRouter.h"
 
+#include "../Nodes/FastDsp.h"
 #include "../Nodes/ParameterizedNode.h"
 
 #include <algorithm>
@@ -524,19 +525,41 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
             }
         }
 
-        for (int s = 0; s < numSamples; ++s)
+        const float rangeMin = a.range.getStart();
+        const float rangeMax = a.range.getEnd();
+        const float* const baseRow = perSampleBase ? autoBase.data() : nullptr;
+        const float constantBase = a.logarithmic ? baseFraction : a.base;
+        int s = 0;
+
+        if (a.logarithmic)
         {
+            // MSVC won't vectorize the log curve, so SSE2 by hand.
+            // Within about 1e-6 of fractionToValue's std::pow.
+            // Last sample stays scalar, matching the no-ramp path exactly.
+            const float floor = logFloor (rangeMin, rangeMax);
+            const __m128 log2Ratio = _mm_set1_ps (std::log2 (rangeMax / floor));
+            const __m128 floor4 = _mm_set1_ps (floor), min4 = _mm_set1_ps (rangeMin), max4 = _mm_set1_ps (rangeMax);
+            const __m128 zero = _mm_setzero_ps(), one = _mm_set1_ps (1.0f), constant4 = _mm_set1_ps (constantBase);
+
+            for (; s + 4 < numSamples; s += 4)
+            {
+                const __m128 base = baseRow != nullptr ? _mm_loadu_ps (baseRow + s) : constant4;
+                const __m128 fraction = _mm_min_ps (one, _mm_max_ps (zero, _mm_add_ps (base, _mm_loadu_ps (perSample.data() + s))));
+                const __m128 curve = _mm_mul_ps (floor4, fastdsp::fastExp2x4 (_mm_mul_ps (fraction, log2Ratio)));
+                const __m128 atZero = _mm_cmple_ps (fraction, zero);
+                const __m128 value = _mm_or_ps (_mm_and_ps (atZero, min4), _mm_andnot_ps (atZero, curve));
+                _mm_storeu_ps (perSample.data() + s, _mm_min_ps (max4, _mm_max_ps (min4, value)));
+            }
+        }
+
+        for (; s < numSamples; ++s)
+        {
+            const float base = baseRow != nullptr ? baseRow[s] : constantBase;
             float value;
             if (a.logarithmic)
-            {
-                const float base = perSampleBase ? autoBase[(size_t) s] : baseFraction;
-                const float newFraction = juce::jlimit (0.0f, 1.0f, base + perSample[(size_t) s]);
-                value = fractionToValue (newFraction, a.range.getStart(), a.range.getEnd());
-            }
+                value = fractionToValue (juce::jlimit (0.0f, 1.0f, base + perSample[(size_t) s]), rangeMin, rangeMax);
             else
-            {
-                value = (perSampleBase ? autoBase[(size_t) s] : a.base) + perSample[(size_t) s];
-            }
+                value = base + perSample[(size_t) s];
 
             perSample[(size_t) s] = a.range.clipValue (value);
         }
