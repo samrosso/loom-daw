@@ -28,8 +28,8 @@ namespace loom
     lives in snapshots, since only trailing buses drop.
     Never evict decoded buffers that clips borrow.
     DESIGN NOTE: stretch state sits outside snapshots,
-    keyed by array position. A reset's first grain
-    is quieter. Accepted.
+    keyed by array position. A reset normalizes its
+    first grains by the summed window.
 */
 class AudioLoopProcessor final : public NodeProcessorBase, public ParameterizedNode
 {

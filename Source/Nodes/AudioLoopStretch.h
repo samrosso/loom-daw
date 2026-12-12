@@ -34,10 +34,25 @@ public:
     // Copies out, zero-padding if short, then shifts.
     void consume (float* outL, float* outR, int count);
 
+    // After a reset, the first `length` samples lack full overlap.
+    // consume() divides them by the summed window instead.
+    void beginStartup (int length, float steadySum);
+    [[nodiscard]] bool inStartup() const { return startupLeft > 0; }
+    void addEnvelope (const float* window, int grainLen, int hopPosition, bool squared);
+
+    // Mean overlap sum of `window` at `hop`.
+    [[nodiscard]] static float steadySumOf (const float* window, int grainLen, int hop, bool squared);
+
+    static constexpr int declickSamples = 64;
+
 private:
     std::array<float, (size_t) capacity> bufferL {};
     std::array<float, (size_t) capacity> bufferR {};
+    std::array<float, (size_t) capacity> envelope {};
     int completeLocal = 0;
+    int startupLeft = 0;
+    int startupLength = 0;
+    float steady = 1.0f;
 };
 
 /**
@@ -68,6 +83,7 @@ private:
 
     OlaAccumulator accum;
     std::array<float, (size_t) grainLength> windowTable {};
+    float steadySum = 1.0f;
     std::array<float, (size_t) (grainLength + 2 * searchRadius)> candidateL {}, candidateR {};
     std::array<float, (size_t) correlationWindow> templateL {}, templateR {};   // R only satisfies extractResampledFrame
 
@@ -115,6 +131,7 @@ private:
     double sourceReadCursor = 0.0;
     double expectedNextIdealNaturalSource = 0.0;
     bool hasPrior = false;
+    bool firstFrame = true;
     int nextHopLocal = 0;
 };
 
