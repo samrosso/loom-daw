@@ -20,6 +20,65 @@ namespace
         const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
         return ((c3 * f + c2) * f + c1) * f + y0;
     }
+
+    // 4K+3 taps, so every other tap is zero.
+    constexpr int halfBandTaps = 95;
+    constexpr int halfBandCentre = halfBandTaps / 2;
+    // Mips stop once a level gets this short.
+    constexpr int minMipSourceLength = 64;
+
+    // Blackman-windowed sinc, cut at a quarter rate.
+    const std::array<float, halfBandTaps>& halfBandKernel()
+    {
+        static const auto kernel = []
+        {
+            std::array<float, halfBandTaps> h {};
+            const double pi = juce::MathConstants<double>::pi;
+            double sum = 0.0;
+            for (int n = 0; n < halfBandTaps; ++n)
+            {
+                const int k = n - halfBandCentre;
+                const double sinc = k == 0 ? 0.5 : std::sin (pi * k / 2.0) / (pi * k);
+                const double x = (double) n / (halfBandTaps - 1);
+                const double w = 0.42 - 0.5 * std::cos (2.0 * pi * x) + 0.08 * std::cos (4.0 * pi * x);
+                h[(size_t) n] = (float) (sinc * w);
+                sum += sinc * w;
+            }
+            for (auto& t : h)
+                t = (float) (t / sum);
+            return h;
+        }();
+        return kernel;
+    }
+
+    // Output j centres on source 2j. Zero past the ends.
+    void decimateHalf (const juce::AudioBuffer<float>& src, juce::AudioBuffer<float>& dst, int channels)
+    {
+        const int n = src.getNumSamples();
+        const int out = (n + 1) / 2;
+        dst.setSize (channels, out, false, false, true);
+        const auto& h = halfBandKernel();
+
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const float* s = src.getReadPointer (ch);
+            float* d = dst.getWritePointer (ch);
+            const auto at = [s, n] (int i) { return i >= 0 && i < n ? s[i] : 0.0f; };
+
+            for (int j = 0; j < out; ++j)
+            {
+                const int c = 2 * j;
+                float acc = h[(size_t) halfBandCentre] * s[c];
+                const bool interior = c - halfBandCentre >= 0 && c + halfBandCentre < n;
+                for (int k = 1; k <= halfBandCentre; k += 2)
+                {
+                    const float tap = h[(size_t) (halfBandCentre + k)];
+                    acc += tap * (interior ? s[c + k] + s[c - k] : at (c + k) + at (c - k));
+                }
+                d[j] = acc;
+            }
+        }
+    }
 }
 
 std::vector<ParamDescriptor> SamplerProcessor::makeAddedParams()
@@ -36,6 +95,12 @@ std::vector<ParamDescriptor> SamplerProcessor::makeAddedParams()
         { loopStartParamId, "Loop Start", 0.0f, { 0.0f, 1.0f }, true },
         { loopEndParamId, "Loop End", 1.0f, { 0.0f, 1.0f }, true },
         { reverseParamId, "Reverse", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, stepped },
+        { voicesParamId, "Voices", (float) defaultVoices, { 1.0f, (float) maxVoices }, true },
+        { voiceModeParamId, "Voice Mode", 0.0f, { 0.0f, 2.0f }, true, std::nullopt, stepped },
+        { glideParamId, "Glide", 0.0f, { 0.0f, maxGlideMs }, true },
+        { glideModeParamId, "Glide Mode", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, stepped },
+        { keyLowParamId, "Key Low", 0.0f, { 0.0f, 127.0f }, true },
+        { keyHighParamId, "Key High", 127.0f, { 0.0f, 127.0f }, true },
     };
     // Fix resetValue for nonzero defaults on backfill.
     for (auto& p : params)
@@ -58,6 +123,10 @@ void SamplerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     for (auto& v : voices)
         v = Voice {};
 
+    numHeldNotes = 0;
+    lastNoteOn = -1;
+    newestVoice = nullptr;
+    lastMonoPan = 2.0f;
     sustainPedalDown = false;
     stealFadeSamples = juce::jmax (1, juce::roundToInt (stealFadeSeconds * sampleRate));
 
@@ -68,9 +137,62 @@ void SamplerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     appliedReverse = reverseEnabled.load (std::memory_order_relaxed);
 }
 
-double SamplerProcessor::noteRatioFor (int note) const noexcept
+void SamplerProcessor::setVoicePitch (Voice& v, double pitch) const noexcept
 {
-    return std::pow (2.0, (double) (note - appliedRoot) / 12.0);
+    v.pitch = pitch;
+    v.noteOctaves = (pitch - (double) appliedRoot) / 12.0;
+    v.noteRatio = std::exp2 (v.noteOctaves);
+}
+
+// Glide 0 lands at once.
+void SamplerProcessor::glideVoiceTo (Voice& v, int note, double fromPitch) noexcept
+{
+    v.note = note;
+    const auto glideSamples = (int) std::round ((double) glideMs.load (std::memory_order_relaxed) * currentSampleRate / 1000.0);
+
+    if (glideSamples <= 0 || fromPitch == (double) note)
+    {
+        v.glideSamplesLeft = 0;
+        v.glideStep = 0.0;
+        setVoicePitch (v, (double) note);
+        return;
+    }
+
+    v.glideSamplesLeft = glideSamples;
+    v.glideStep = ((double) note - fromPitch) / (double) glideSamples;
+    setVoicePitch (v, fromPitch);
+}
+
+// Mono retrigger: back to Start, the tail hides the jump.
+void SamplerProcessor::restartVoice (Voice& v, double startSample) noexcept
+{
+    startTail (v);
+    v.position = startSample;
+    v.phase = EnvelopePhase::Attack;
+    v.envelopeLevel = 0.0f;
+    v.stageProgress = 0.0f;
+    v.lastGain = 0.0f;
+}
+
+void SamplerProcessor::pushHeldNote (int note) noexcept
+{
+    removeHeldNote (note);
+    if (numHeldNotes == maxHeldNotes)
+    {
+        // Full: the oldest key drops off the bottom.
+        std::move (heldNotes.begin() + 1, heldNotes.end(), heldNotes.begin());
+        --numHeldNotes;
+    }
+    heldNotes[(size_t) numHeldNotes++] = note;
+}
+
+void SamplerProcessor::removeHeldNote (int note) noexcept
+{
+    int kept = 0;
+    for (int i = 0; i < numHeldNotes; ++i)
+        if (heldNotes[(size_t) i] != note)
+            heldNotes[(size_t) kept++] = heldNotes[(size_t) i];
+    numHeldNotes = kept;
 }
 
 void SamplerProcessor::releaseResources() {}
@@ -80,6 +202,17 @@ void SamplerProcessor::setSample (juce::AudioBuffer<float> buffer, double source
     auto& slot = samples.writeBuffer();
     slot.buffer = std::move (buffer);
     slot.sourceSampleRate = sourceSampleRate > 0.0 ? sourceSampleRate : 44100.0;
+
+    const int channels = juce::jmin (2, slot.buffer.getNumChannels());
+    slot.numLevels = 1;
+    const juce::AudioBuffer<float>* previous = &slot.buffer;
+    while (channels > 0 && slot.numLevels < maxMipLevels && previous->getNumSamples() >= minMipSourceLength)
+    {
+        auto& level = slot.mips[(size_t) (slot.numLevels - 1)];
+        decimateHalf (*previous, level, channels);
+        previous = &level;
+        ++slot.numLevels;
+    }
 
     samples.publish();
 }
@@ -108,6 +241,12 @@ void SamplerProcessor::setParamValue (uint32_t paramId, float value)
         case loopStartParamId: loopStartFraction.store (juce::jlimit (0.0f, 1.0f, value)); break;
         case loopEndParamId:   loopEndFraction.store (juce::jlimit (0.0f, 1.0f, value)); break;
         case reverseParamId:   reverseEnabled.store (value >= 0.5f); break;
+        case voicesParamId:    voiceLimit.store (juce::jlimit (1, maxVoices, juce::roundToInt (value))); break;
+        case voiceModeParamId: voiceMode.store (juce::jlimit (0, 2, juce::roundToInt (value))); break;
+        case glideParamId:     glideMs.store (juce::jlimit (0.0f, maxGlideMs, value)); break;
+        case glideModeParamId: glideMode.store (juce::jlimit (0, 1, juce::roundToInt (value))); break;
+        case keyLowParamId:    keyLow.store (juce::jlimit (0, 127, juce::roundToInt (value))); break;
+        case keyHighParamId:   keyHigh.store (juce::jlimit (0, 127, juce::roundToInt (value))); break;
         default: break;
     }
 }
@@ -151,36 +290,89 @@ void SamplerProcessor::startTail (Voice& v)
     v.tailActive = true;
     v.tailOneShot = v.oneShot;
     v.tailPosition = v.position;
+    v.tailNoteOctaves = v.noteOctaves;
     v.tailNoteRatio = v.noteRatio;
     v.tailGain = v.lastGain;
     v.tailSamplesLeft = stealFadeSamples;
 }
 
+// Mono and Legato: one voice, last note priority.
+// False when no voice is held.
+bool SamplerProcessor::handleMonoNoteOn (int note, float velocityGain, double startSample)
+{
+    Voice* held = nullptr;
+    for (auto& v : voices)
+        if (v.active && v.phase != EnvelopePhase::Release && (held == nullptr || v.voiceOrder > held->voiceOrder))
+            held = &v;
+
+    if (held == nullptr)
+        return false;
+
+    pushHeldNote (note);
+    if (static_cast<VoiceMode> (voiceMode.load (std::memory_order_relaxed)) == VoiceMode::Mono)
+    {
+        restartVoice (*held, startSample);
+        held->velocityGain = velocityGain;
+    }
+    glideVoiceTo (*held, note, held->pitch);
+    held->heldByPedal = false;
+    held->voiceOrder = ++nextVoiceOrder;
+    newestVoice = held;
+    lastNoteOn = note;
+    return true;
+}
+
 void SamplerProcessor::handleNoteOn (int note, float velocityGain, double startSample, bool oneShot, bool gate)
 {
+    const int lowKey = keyLow.load (std::memory_order_relaxed);
+    const int highKey = keyHigh.load (std::memory_order_relaxed);
+    if (note < juce::jmin (lowKey, highKey) || note > juce::jmax (lowKey, highKey))
+        return;
+
+    if (static_cast<VoiceMode> (voiceMode.load (std::memory_order_relaxed)) != VoiceMode::Poly)
+    {
+        if (handleMonoNoteOn (note, velocityGain, startSample))
+            return;
+        pushHeldNote (note);
+    }
+
+    // Glide from the newest voice, else last note.
+    bool otherHeld = false;
+    for (const auto& v : voices)
+        if (v.active && v.phase != EnvelopePhase::Release && v.note != note) { otherHeld = true; break; }
+
+    const bool glideOn = glideMs.load (std::memory_order_relaxed) > 0.0f && lastNoteOn >= 0
+                         && (static_cast<GlideMode> (glideMode.load (std::memory_order_relaxed)) == GlideMode::Always || otherHeld);
+    const double glideFrom = newestVoice != nullptr && newestVoice->active ? newestVoice->pitch : (double) lastNoteOn;
+
     // Same pitch retriggers in place, avoiding doubles.
     // Else free, then oldest releasing, then oldest.
+    // Voices caps the slots a new note may take.
+    const int limit = juce::jlimit (1, maxVoices, voiceLimit.load (std::memory_order_relaxed));
     Voice* target = nullptr;
 
     for (auto& v : voices)
         if (v.active && v.note == note) { target = &v; break; }
 
     if (target == nullptr)
-        for (auto& v : voices)
-            if (! v.active) { target = &v; break; }
+        for (int i = 0; i < limit; ++i)
+            if (! voices[(size_t) i].active) { target = &voices[(size_t) i]; break; }
 
     if (target == nullptr)
     {
         uint64_t oldest = std::numeric_limits<uint64_t>::max();
-        for (auto& v : voices)
+        for (int i = 0; i < limit; ++i)
+        {
+            auto& v = voices[(size_t) i];
             if (v.phase == EnvelopePhase::Release && v.voiceOrder < oldest) { oldest = v.voiceOrder; target = &v; }
+        }
     }
 
     if (target == nullptr)
     {
         uint64_t oldest = std::numeric_limits<uint64_t>::max();
-        for (auto& v : voices)
-            if (v.voiceOrder < oldest) { oldest = v.voiceOrder; target = &v; }
+        for (int i = 0; i < limit; ++i)
+            if (voices[(size_t) i].voiceOrder < oldest) { oldest = voices[(size_t) i].voiceOrder; target = &voices[(size_t) i]; }
     }
 
     if (target == nullptr)
@@ -202,11 +394,31 @@ void SamplerProcessor::handleNoteOn (int note, float velocityGain, double startS
     target->gate = gate;
     target->heldByPedal = false;
     target->voiceOrder = ++nextVoiceOrder;
-    target->noteRatio = noteRatioFor (note);
+    glideVoiceTo (*target, note, glideOn ? glideFrom : (double) note);
+    newestVoice = target;
+    lastNoteOn = note;
 }
 
-void SamplerProcessor::handleNoteOff (int note)
+void SamplerProcessor::handleNoteOff (int note, double startSample)
 {
+    // Mono and Legato fall back to the newest held key.
+    if (const auto mode = static_cast<VoiceMode> (voiceMode.load (std::memory_order_relaxed)); mode != VoiceMode::Poly)
+    {
+        removeHeldNote (note);
+        if (numHeldNotes > 0)
+        {
+            for (auto& v : voices)
+                if (v.active && v.note == note && v.phase != EnvelopePhase::Release)
+                {
+                    if (mode == VoiceMode::Mono)
+                        restartVoice (v, startSample);
+                    glideVoiceTo (v, heldNotes[(size_t) (numHeldNotes - 1)], v.pitch);
+                    v.heldByPedal = false;
+                }
+            return;
+        }
+    }
+
     for (auto& v : voices)
     {
         if (! v.active || v.note != note || v.phase == EnvelopePhase::Release)
@@ -268,7 +480,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         appliedRoot = root;
         for (auto& v : voices)
             if (v.active)
-                v.noteRatio = noteRatioFor (v.note);
+                setVoicePitch (v, v.pitch);
     }
 
     // Reverse flipped: mirror ringing positions.
@@ -341,34 +553,57 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int firstPastLoop = (int) std::ceil (loopEndSample);
     const int wrapIndex = (int) wrapStart;
     const int lastIndex = sampleLength - 1;
-    const int chR = juce::jmin (1, sampleChannels - 1);
-    const float* srcL = sampleLength > 0 ? slot.buffer.getReadPointer (0) : nullptr;
-    const float* srcR = sampleLength > 0 ? slot.buffer.getReadPointer (chR) : nullptr;
+    const bool monoSource = sampleChannels == 1;
 
-    // Hermite read in mirrored coordinates when reversed.
-    // `wraps` interpolates toward the wrap point.
-    const auto readRaw = [&] (double position, bool wraps, float& outL, float& outR)
+    // Level 0 is the source; mono leaves r null.
+    struct LevelView { const float* l = nullptr; const float* r = nullptr; int last = 0; };
+    std::array<LevelView, maxMipLevels> levels {};
+    const int numLevels = sampleLength > 0 ? juce::jlimit (1, maxMipLevels, slot.numLevels) : 1;
+    for (int k = 0; sampleLength > 0 && k < numLevels; ++k)
     {
-        const int p0 = juce::jlimit (0, lastIndex, (int) position);
-        const float frac = juce::jlimit (0.0f, 1.0f, (float) (position - (double) p0));
+        const auto& b = k == 0 ? slot.buffer : slot.mips[(size_t) (k - 1)];
+        levels[(size_t) k] = { b.getReadPointer (0), monoSource ? nullptr : b.getReadPointer (1), b.getNumSamples() - 1 };
+    }
 
-        const auto at = [&] (int k)
+    // Source samples per output sample at 0 semitones.
+    const double sourceOctaves = std::log2 (slot.sourceSampleRate / currentSampleRate);
+
+    // Hermite read in physical coordinates of one level.
+    // Reverse mirrors the position first.
+    // `wraps` sends points past Loop End to the wrap.
+    const auto readRaw = [&] (int level, double position, bool wraps, float& outL, float& outR)
+    {
+        const auto& lv = levels[(size_t) level];
+        const double forward = juce::jlimit (0.0, (double) lastIndex, reverse ? (double) lastIndex - position : position);
+        const double phys = std::ldexp (forward, -level);
+        const int p0 = juce::jlimit (0, lv.last, (int) phys);
+        const float frac = juce::jlimit (0.0f, 1.0f, (float) (phys - (double) p0));
+        const int half = (1 << level) >> 1;
+
+        const auto at = [&] (int j)
         {
-            if (wraps && k >= firstPastLoop)
-                k = wrapIndex + (k - firstPastLoop);
-            k = juce::jlimit (0, lastIndex, k);
-            return reverse ? lastIndex - k : k;
+            if (wraps)
+            {
+                const int s = j << level;
+                int virt = reverse ? lastIndex - s : s;
+                if (virt >= firstPastLoop)
+                {
+                    virt = wrapIndex + (virt - firstPastLoop);
+                    j = (juce::jmax (0, reverse ? lastIndex - virt : virt) + half) >> level;
+                }
+            }
+            return juce::jlimit (0, lv.last, j);
         };
 
         const int im1 = at (p0 - 1), i0 = at (p0), i1 = at (p0 + 1), i2 = at (p0 + 2);
-        outL = hermite (srcL[im1], srcL[i0], srcL[i1], srcL[i2], frac);
-        outR = hermite (srcR[im1], srcR[i0], srcR[i1], srcR[i2], frac);
+        outL = hermite (lv.l[im1], lv.l[i0], lv.l[i1], lv.l[i2], frac);
+        outR = lv.r != nullptr ? hermite (lv.r[im1], lv.r[i0], lv.r[i1], lv.r[i2], frac) : outL;
     };
 
     // readRaw plus the loop crossfade.
-    const auto readFrame = [&] (double position, bool wraps, float& outL, float& outR)
+    const auto readFrame = [&] (int level, double position, bool wraps, float& outL, float& outR)
     {
-        readRaw (position, wraps, outL, outR);
+        readRaw (level, position, wraps, outL, outR);
 
         if (! (wraps && crossfading && position >= fadeStart))
             return;
@@ -378,9 +613,34 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const float fadeInGain = std::sin (w * juce::MathConstants<float>::halfPi);
 
         float inL = 0.0f, inR = 0.0f;
-        readRaw (position - crossfadeOffset, false, inL, inR);
+        readRaw (level, position - crossfadeOffset, false, inL, inR);
         outL = outL * fadeOutGain + inL * fadeInGain;
         outR = outR * fadeOutGain + inR * fadeInGain;
+    };
+
+    // `octaves` is log2 of the step in source samples.
+    // Blends the two levels around it.
+    const auto readVoice = [&] (double position, bool wraps, double octaves, float& outL, float& outR)
+    {
+        if (octaves <= 0.0 || numLevels == 1)
+        {
+            readFrame (0, position, wraps, outL, outR);
+            return;
+        }
+
+        const int lo = (int) octaves;
+        if (lo >= numLevels - 1)
+        {
+            readFrame (numLevels - 1, position, wraps, outL, outR);
+            return;
+        }
+
+        float hiL = 0.0f, hiR = 0.0f;
+        readFrame (lo, position, wraps, outL, outR);
+        readFrame (lo + 1, position, wraps, hiL, hiR);
+        const float w = (float) (octaves - (double) lo);
+        outL += (hiL - outL) * w;
+        outR += (hiR - outR) * w;
     };
 
     // Velocity amount, 0 ignores velocity.
@@ -409,7 +669,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             else if (msg.isNoteOff())
             {
-                handleNoteOff (msg.getNoteNumber());
+                handleNoteOff (msg.getNoteNumber(), playStartSample);
             }
             else if (msg.isPitchWheel())
             {
@@ -432,12 +692,14 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             else if (msg.isAllNotesOff())
             {
+                numHeldNotes = 0;
                 for (auto& v : voices)
                     if (v.active && v.phase != EnvelopePhase::Release)
                         startRelease (v);
             }
             else if (msg.isAllSoundOff())
             {
+                numHeldNotes = 0;
                 for (auto& v : voices)
                 {
                     startTail (v);
@@ -456,11 +718,19 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const auto p = pan.getNextValue();
         const auto t = tune.getNextValue() + bend;
 
-        // Same linear-balance formula as PanProcessor.
-        // Its simplification is reused deliberately.
-        const auto leftGain = g * (1.0f - juce::jmax (0.0f, p));
-        const auto rightGain = g * (1.0f + juce::jmin (0.0f, p));
+        // Stereo: PanProcessor's linear balance.
+        // Mono: constant power, unity at centre.
+        if (monoSource && p != lastMonoPan)
+        {
+            const float theta = (p + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            monoPanLeft = juce::MathConstants<float>::sqrt2 * std::cos (theta);
+            monoPanRight = juce::MathConstants<float>::sqrt2 * std::sin (theta);
+            lastMonoPan = p;
+        }
+        const auto leftGain = g * (monoSource ? monoPanLeft : 1.0f - juce::jmax (0.0f, p));
+        const auto rightGain = g * (monoSource ? monoPanRight : 1.0f + juce::jmin (0.0f, p));
         const double rateRatio = std::pow (2.0, (double) t / 12.0) * (slot.sourceSampleRate / currentSampleRate);
+        const double rateOctaves = (double) t / 12.0 + sourceOctaves;
 
         float mixL = 0.0f;
         float mixR = 0.0f;
@@ -471,7 +741,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             {
                 const bool tailLoops = loop && ! v.tailOneShot;
                 float sL = 0.0f, sR = 0.0f;
-                readFrame (v.tailPosition, tailLoops, sL, sR);
+                readVoice (v.tailPosition, tailLoops, rateOctaves + v.tailNoteOctaves, sL, sR);
                 const float tailGain = v.tailGain * (float) v.tailSamplesLeft / (float) stealFadeSamples;
                 mixL += sL * tailGain;
                 mixR += sR * tailGain;
@@ -557,6 +827,9 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                   * (v.oneShot ? 1.0f - v.stageProgress : exponentialFall (v.stageProgress));
             }
 
+            if (v.glideSamplesLeft > 0)
+                setVoicePitch (v, --v.glideSamplesLeft == 0 ? (double) v.note : v.pitch + v.glideStep);
+
             // Root keytracking, Tune, bend and rate ratio.
             const double playbackRate = rateRatio * v.noteRatio;
 
@@ -573,7 +846,7 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             v.lastGain = voiceGain;
 
             float sL = 0.0f, sR = 0.0f;
-            readFrame (v.position, voiceLoops, sL, sR);
+            readVoice (v.position, voiceLoops, rateOctaves + v.noteOctaves, sL, sR);
             mixL += sL * voiceGain;
             mixR += sR * voiceGain;
 

@@ -147,6 +147,8 @@ Table buildTable()
         { "reverb", { { "Mode", { "Room", "Chamber", "Hall", "Plate", "Ambient" } },
                       { "Interval", { "+12", "+7", "+19", "-12" } },
                       { "Division", divisions }, { "Note Mod", noteMods } } },
+        { "sampler", { { "Voice Mode", { "Poly", "Mono", "Legato" } },
+                       { "Glide Mode", { "Always", "Legato" } } } },
         { "saturation", { { "Mode A", saturationModes }, { "Mode B", saturationModes },
                           { "Stereo Mode", { "L/R", "M/S" } },
                           { "Oversampling", { "Off", "2x", "4x", "8x", "16x" } },

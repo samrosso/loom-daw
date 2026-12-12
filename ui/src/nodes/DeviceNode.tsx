@@ -806,7 +806,7 @@ export function ParamKnob({
     kind === "midiSplitter" ||
     (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
     (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
-    (kind === "sampler" && (name === "Root" || name === "Bend Range")) ||
+    (kind === "sampler" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Key Low" || name === "Key High")) ||
     (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts" || name === "Choke Note"));
 
   const handleChange = (v: number) => {

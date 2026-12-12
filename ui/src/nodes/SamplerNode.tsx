@@ -48,6 +48,12 @@ const BEND_RANGE_PARAM_ID = 17;
 const LOOP_START_PARAM_ID = 18;
 const LOOP_END_PARAM_ID = 19;
 const REVERSE_PARAM_ID = 20;
+const VOICES_PARAM_ID = 21;
+const VOICE_MODE_PARAM_ID = 22;
+const GLIDE_PARAM_ID = 23;
+const GLIDE_MODE_PARAM_ID = 24;
+const KEY_LOW_PARAM_ID = 25;
+const KEY_HIGH_PARAM_ID = 26;
 
 // Minimum gap between dragged markers.
 const MIN_MARKER_GAP = 0.005;
@@ -433,7 +439,7 @@ const MODE_CHOICES = [
   { label: "One-Shot", title: "Play through with Fade In and Fade Out only" },
 ] as const;
 
-type TabId = "sample" | "env" | "loop" | "play" | "out";
+type TabId = "sample" | "env" | "loop" | "play" | "voice" | "out";
 
 function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
@@ -462,6 +468,14 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const loopStartParam = byId(LOOP_START_PARAM_ID);
   const loopEndParam = byId(LOOP_END_PARAM_ID);
   const reverseParam = byId(REVERSE_PARAM_ID);
+  const voicesParam = byId(VOICES_PARAM_ID);
+  const voiceModeParam = byId(VOICE_MODE_PARAM_ID);
+  const glideParam = byId(GLIDE_PARAM_ID);
+  const glideModeParam = byId(GLIDE_MODE_PARAM_ID);
+  const keyLowParam = byId(KEY_LOW_PARAM_ID);
+  const keyHighParam = byId(KEY_HIGH_PARAM_ID);
+  const isPoly = Math.round(voiceModeParam?.value ?? 0) === 0;
+  const isGlideOff = (glideParam?.value ?? 0) <= 0;
 
   const attackValue = attackParam?.value ?? 0;
   const decayValue = decayParam?.value ?? 0;
@@ -482,7 +496,8 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     [START_PARAM_ID, END_PARAM_ID, TUNE_PARAM_ID, REVERSE_PARAM_ID],
     isOneShot ? [ATTACK_PARAM_ID, RELEASE_PARAM_ID, GATE_PARAM_ID] : [ATTACK_PARAM_ID, DECAY_PARAM_ID, SUSTAIN_PARAM_ID, RELEASE_PARAM_ID],
     [LOOP_PARAM_ID, LOOP_START_PARAM_ID, LOOP_END_PARAM_ID, LOOP_FADE_PARAM_ID, LOOP_FADE_TIME_PARAM_ID],
-    [ROOT_PARAM_ID, VELOCITY_PARAM_ID, BEND_RANGE_PARAM_ID],
+    [ROOT_PARAM_ID, VELOCITY_PARAM_ID, BEND_RANGE_PARAM_ID, KEY_LOW_PARAM_ID, KEY_HIGH_PARAM_ID],
+    [VOICE_MODE_PARAM_ID, VOICES_PARAM_ID, GLIDE_PARAM_ID, GLIDE_MODE_PARAM_ID],
     [GAIN_PARAM_ID, PAN_PARAM_ID],
   ]);
 
@@ -551,8 +566,9 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               { id: "sample", label: "Sample", title: "Start, End, Tune and Reverse", mark: marks[0] },
               { id: "env", label: isOneShot ? "Fades" : "Env", title: isOneShot ? "Fade In and Fade Out" : "Amp envelope", mark: marks[1] },
               ...(isOneShot ? [] : [{ id: "loop" as const, label: "Loop", title: "Loop points and crossfade", mark: marks[2] }]),
-              { id: "play", label: "Play", title: "Root, velocity and bend", mark: marks[3] },
-              { id: "out", label: "Out", title: "Gain and pan", mark: marks[4] },
+              { id: "play", label: "Play", title: "Root, velocity, bend and key range", mark: marks[3] },
+              { id: "voice", label: "Voice", title: "Poly, mono and glide", mark: marks[4] },
+              { id: "out", label: "Out", title: "Gain and pan", mark: marks[5] },
             ]}
             value={shownTab}
             onChange={chooseTab}
@@ -597,6 +613,16 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 {rootParam && <ParamKnob {...paramKnobProps(rootParam)} />}
                 {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
                 {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
+                {keyLowParam && <ParamKnob {...paramKnobProps(keyLowParam)} />}
+                {keyHighParam && <ParamKnob {...paramKnobProps(keyHighParam)} />}
+              </>
+            )}
+            {shownTab === "voice" && (
+              <>
+                {voiceModeParam && <ParamKnob {...paramKnobProps(voiceModeParam)} />}
+                {voicesParam && <ParamKnob {...paramKnobProps(voicesParam)} disabled={!isPoly} />}
+                {glideParam && <ParamKnob {...paramKnobProps(glideParam)} />}
+                {glideModeParam && <ParamKnob {...paramKnobProps(glideModeParam)} disabled={isGlideOff} />}
               </>
             )}
             {shownTab === "out" && (

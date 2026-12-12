@@ -67,6 +67,9 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     "Bend Range": "semitones",
     "Loop Start": "percent",
     "Loop End": "percent",
+    Glide: "ms",
+    "Key Low": "note",
+    "Key High": "note",
   },
   granular: {
     "Output Gain": "dbSilentAtMin",
