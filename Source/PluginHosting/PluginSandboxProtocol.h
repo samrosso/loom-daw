@@ -88,8 +88,9 @@ inline LoadPluginRequest decodeLoadPlugin (const juce::MemoryBlock& mb)
     return r;
 }
 
+// Bit i set: input bus i enabled. Applied before prepareToPlay.
 inline juce::MemoryBlock encodeAttachSharedMemory (const juce::String& filePath, int numParams, int maxBlockSize,
-                                                   int numChannels, double sampleRate)
+                                                   int numChannels, double sampleRate, uint32_t enabledInputBuses)
 {
     juce::MemoryBlock mb;
     juce::MemoryOutputStream out (mb, false);
@@ -99,10 +100,19 @@ inline juce::MemoryBlock encodeAttachSharedMemory (const juce::String& filePath,
     out.writeInt (maxBlockSize);
     out.writeInt (numChannels);
     out.writeDouble (sampleRate);
+    out.writeInt (static_cast<int> (enabledInputBuses));
     return mb;
 }
 
-struct AttachSharedMemoryRequest { juce::String filePath; int numParams; int maxBlockSize; int numChannels; double sampleRate; };
+struct AttachSharedMemoryRequest
+{
+    juce::String filePath;
+    int numParams;
+    int maxBlockSize;
+    int numChannels;
+    double sampleRate;
+    uint32_t enabledInputBuses;
+};
 
 inline AttachSharedMemoryRequest decodeAttachSharedMemory (const juce::MemoryBlock& mb)
 {
@@ -114,6 +124,7 @@ inline AttachSharedMemoryRequest decodeAttachSharedMemory (const juce::MemoryBlo
     r.maxBlockSize = in.readInt();
     r.numChannels = in.readInt();
     r.sampleRate = in.readDouble();
+    r.enabledInputBuses = static_cast<uint32_t> (in.readInt());
     return r;
 }
 
@@ -161,11 +172,23 @@ inline juce::MemoryBlock decodeSetState (const juce::MemoryBlock& mb)
 
 //--- worker -> coordinator ----------------------------------------------------
 
+inline constexpr int maxChannels = 32;
+
+// One per enabled-bit in the attach mask.
+inline constexpr int maxInputBuses = 32;
+
+struct InputBusInfo
+{
+    juce::String name;
+    int channels = 0;   // when enabled
+    bool enabled = false;
+};
+
 // Lets the coordinator shape its proxy like the real plugin.
 // Sent with the load result, before the proxy exists.
 struct PluginShape
 {
-    int numInputChannels = 2;
+    std::vector<InputBusInfo> inputBuses;
     int numOutputChannels = 2;
     bool acceptsMidi = false;
     bool producesMidi = false;
@@ -189,7 +212,13 @@ inline juce::MemoryBlock encodeLoadResult (bool success, const juce::String& err
         out.writeString (p.name);
         out.writeFloat (p.defaultValue);
     }
-    out.writeInt (shape.numInputChannels);
+    out.writeInt (static_cast<int> (shape.inputBuses.size()));
+    for (const auto& bus : shape.inputBuses)
+    {
+        out.writeString (bus.name);
+        out.writeInt (bus.channels);
+        out.writeBool (bus.enabled);
+    }
     out.writeInt (shape.numOutputChannels);
     out.writeBool (shape.acceptsMidi);
     out.writeBool (shape.producesMidi);
@@ -218,7 +247,16 @@ inline LoadResult decodeLoadResult (const juce::MemoryBlock& mb)
         p.defaultValue = in.readFloat();
         r.params.push_back (p);
     }
-    r.shape.numInputChannels = in.readInt();
+    // Minimum entry: a string terminator, an int and a bool.
+    const auto busCount = juce::jmin (maxInputBuses, clampedWireCount (in, in.readInt(), 6));
+    for (int i = 0; i < busCount; ++i)
+    {
+        InputBusInfo bus;
+        bus.name = in.readString();
+        bus.channels = juce::jlimit (0, maxChannels, in.readInt());
+        bus.enabled = in.readBool();
+        r.shape.inputBuses.push_back (bus);
+    }
     r.shape.numOutputChannels = in.readInt();
     r.shape.acceptsMidi = in.readBool();
     r.shape.producesMidi = in.readBool();
@@ -228,17 +266,19 @@ inline LoadResult decodeLoadResult (const juce::MemoryBlock& mb)
 
 // Latency is only meaningful after the worker's prepareToPlay().
 // Queried at attach only. No change notification.
-inline juce::MemoryBlock encodeAttachAck (bool success, int latencySamples = 0)
+// Input channels let the proxy catch a refused bus toggle.
+inline juce::MemoryBlock encodeAttachAck (bool success, int latencySamples = 0, int numInputChannels = 0)
 {
     juce::MemoryBlock mb;
     juce::MemoryOutputStream out (mb, false);
     out.writeInt (static_cast<int> (MessageType::attachAck));
     out.writeBool (success);
     out.writeInt (latencySamples);
+    out.writeInt (numInputChannels);
     return mb;
 }
 
-struct AttachAck { bool success; int latencySamples; };
+struct AttachAck { bool success; int latencySamples; int numInputChannels; };
 
 inline AttachAck decodeAttachAck (const juce::MemoryBlock& mb)
 {
@@ -247,6 +287,7 @@ inline AttachAck decodeAttachAck (const juce::MemoryBlock& mb)
     AttachAck r;
     r.success = in.readBool();
     r.latencySamples = in.readInt();
+    r.numInputChannels = in.readInt();
     return r;
 }
 
@@ -301,8 +342,6 @@ inline SetStateAck decodeSetStateAck (const juce::MemoryBlock& mb)
 //
 // Layout: RegionHeader | params | audio | MIDI in | MIDI out.
 // Audio holds max(in, out) channels, never forced stereo.
-
-inline constexpr int maxChannels = 32;
 
 // Per direction, per frame. Overflow events are dropped.
 // Each event: 4-byte position, 2-byte length, raw bytes.

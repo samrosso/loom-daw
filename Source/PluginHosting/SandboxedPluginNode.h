@@ -42,6 +42,7 @@ public:
     bool acceptsMidi() const override  { return shape.acceptsMidi; }
     bool producesMidi() const override { return shape.producesMidi; }
     double getTailLengthSeconds() const override { return 0.0; }
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
 
     // Message thread only. Blocks and redoes the attach handshake.
     // Safe to call repeatedly. Takes latency from attachAck.
@@ -100,6 +101,7 @@ private:
                          const sandbox::PluginShape& shapeIn);
 
     static BusesProperties busesFor (const sandbox::PluginShape&);
+    uint32_t enabledInputBusMask() const;
 
     void setupParameters (const std::vector<sandbox::ParamInfo>& params);
 

@@ -38,6 +38,9 @@ private:
     void handleGetState();
     void handleSetState (const juce::MemoryBlock& state);
 
+    // Caller holds pluginMutex, with the pump stopped.
+    void applyInputBusMask (uint32_t enabledInputBuses);
+
     class PumpThread;
     friend class PumpThread;
 

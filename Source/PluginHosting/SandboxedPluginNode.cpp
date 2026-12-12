@@ -168,11 +168,40 @@ namespace
 juce::AudioProcessor::BusesProperties SandboxedPluginNode::busesFor (const sandbox::PluginShape& shape)
 {
     BusesProperties props;
-    if (shape.numInputChannels > 0)
-        props.addBus (true, "Input", sandboxChannelSet (shape.numInputChannels), true);
+    for (const auto& bus : shape.inputBuses)
+        props.addBus (true, bus.name, sandboxChannelSet (bus.channels), bus.enabled);
     if (shape.numOutputChannels > 0)
         props.addBus (false, "Output", sandboxChannelSet (shape.numOutputChannels), true);
     return props;
+}
+
+// Each bus is off or its declared size.
+// Asking the child would block a non-message thread.
+// The attach ack catches a toggle the plugin refuses.
+bool SandboxedPluginNode::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    if (layouts.inputBuses.size() != (int) shape.inputBuses.size())
+        return false;
+
+    int total = 0;
+    for (int i = 0; i < layouts.inputBuses.size(); ++i)
+    {
+        const auto& set = layouts.inputBuses.getReference (i);
+        if (! set.isDisabled() && set.size() != shape.inputBuses[(size_t) i].channels)
+            return false;
+        total += set.size();
+    }
+
+    return total <= sandbox::maxChannels && layouts.getMainOutputChannels() == shape.numOutputChannels;
+}
+
+uint32_t SandboxedPluginNode::enabledInputBusMask() const
+{
+    uint32_t mask = 0;
+    for (int i = 0; i < juce::jmin (getBusCount (true), sandbox::maxInputBuses); ++i)
+        if (auto* bus = getBus (true, i); bus != nullptr && bus->isEnabled())
+            mask |= 1u << i;
+    return mask;
 }
 
 SandboxedPluginNode::SandboxedPluginNode (juce::String pathIn, juce::String formatNameIn,
@@ -262,8 +291,16 @@ std::unique_ptr<SandboxedPluginNode> SandboxedPluginNode::create (const juce::St
     }
 
     auto shape = result.shape;
-    shape.numInputChannels = juce::jlimit (0, sandbox::maxChannels, shape.numInputChannels);
     shape.numOutputChannels = juce::jlimit (0, sandbox::maxChannels, shape.numOutputChannels);
+
+    // The first attach turns overflow buses off in the child.
+    int enabledChannels = 0;
+    for (auto& bus : shape.inputBuses)
+    {
+        if (bus.enabled && enabledChannels + bus.channels > sandbox::maxChannels)
+            bus.enabled = false;
+        enabledChannels += bus.enabled ? bus.channels : 0;
+    }
 
     auto node = std::unique_ptr<SandboxedPluginNode> (
         new SandboxedPluginNode (path, formatNameIn, std::move (coordinator), shape));
@@ -307,7 +344,8 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
         return;   // nothing to attach to, restartPlugin() recovers
 
     const int newMaxBlockSize = juce::jmax (newBlockSize, 64);
-    regionChannels = juce::jmin (sandbox::maxChannels, juce::jmax (shape.numInputChannels, shape.numOutputChannels));
+    // Enabled buses in bus order, the layout both sides use.
+    regionChannels = juce::jmin (sandbox::maxChannels, juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()));
     const auto totalSize = sandbox::regionSizeFor (static_cast<int> (paramList.size()), newMaxBlockSize, regionChannels);
 
     if (regionFile == juce::File())
@@ -363,7 +401,7 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
 
     const auto response = coordinator->request (
         sandbox::encodeAttachSharedMemory (regionFile.getFullPathName(), static_cast<int> (paramList.size()),
-                                           newMaxBlockSize, regionChannels, newSampleRate),
+                                           newMaxBlockSize, regionChannels, newSampleRate, enabledInputBusMask()),
         sandbox::MessageType::attachAck, attachTimeoutMs);
 
     if (response.isEmpty() || sandbox::peekMessageType (response) != sandbox::MessageType::attachAck)
@@ -376,6 +414,13 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
     if (! ack.success)
     {
         juce::Logger::writeToLog ("SandboxedPluginNode::prepareToPlay: worker failed to attach shared memory");
+        return;
+    }
+
+    // Mismatched channels would feed buses the wrong audio.
+    if (ack.numInputChannels != getTotalNumInputChannels())
+    {
+        juce::Logger::writeToLog ("SandboxedPluginNode::prepareToPlay: the plugin refused the input bus layout");
         return;
     }
 

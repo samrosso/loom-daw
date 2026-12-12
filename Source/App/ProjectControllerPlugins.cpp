@@ -301,6 +301,12 @@ bool ProjectController::restartPlugin (NodeId id, double sampleRate, int blockSi
 
     fresh->applyCachedParamValues (cachedValues);
 
+    // Same buses, so ports and cables still match.
+    for (int i = 1; i < fresh->getBusCount (true); ++i)
+        if (auto* oldBus = old->getBus (true, i))
+            if (auto* bus = fresh->getBus (true, i))
+                bus->enable (oldBus->isEnabled());
+
     graphModel.replaceLiveProcessor (id, std::move (fresh));
     if (auto* live = graphModel.getLiveProcessor (id))
         live->addListener (&pluginStateWatcher);
@@ -425,6 +431,11 @@ bool ProjectController::reloadPluginNode (const NodeDescriptor& desc, double sam
                                       + juce::String (desc.id) + " failed to reload, leaving it metadata-only: " + error);
             return false;
         }
+
+        for (const auto& bus : desc.pluginInputBuses)
+            if (bus.enabled)
+                if (auto* liveBus = node->getBus (true, bus.busIndex))
+                    liveBus->enable (true);
 
         // Applied after the add, via the raw pointer.
         auto* rawNode = node.get();

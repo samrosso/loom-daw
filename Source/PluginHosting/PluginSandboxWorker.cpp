@@ -288,8 +288,15 @@ void PluginSandboxWorker::handleLoadPlugin (const sandbox::LoadPluginRequest& re
         for (int i = 0; i < liveParams.size(); ++i)
             lastAppliedParamValue[(size_t) i] = liveParams.getUnchecked (i)->getValue();
 
-        // Totals across all buses. The sandbox has no bus toggles.
-        shape.numInputChannels = juce::jmin (plugin->getTotalNumInputChannels(), sandbox::maxChannels);
+        for (int i = 0; i < juce::jmin (plugin->getBusCount (true), sandbox::maxInputBuses); ++i)
+            if (auto* bus = plugin->getBus (true, i))
+                shape.inputBuses.push_back ({ bus->getName(),
+                                              juce::jmin (sandbox::maxChannels,
+                                                          bus->isEnabled() ? bus->getNumberOfChannels()
+                                                                           : bus->getLastEnabledLayout().size()),
+                                              bus->isEnabled() });
+
+        // Output buses stay fixed: their enabled total.
         shape.numOutputChannels = juce::jmin (plugin->getTotalNumOutputChannels(), sandbox::maxChannels);
         shape.acceptsMidi = plugin->acceptsMidi();
         shape.producesMidi = plugin->producesMidi();
@@ -343,23 +350,45 @@ void PluginSandboxWorker::handleAttachSharedMemory (const sandbox::AttachSharedM
     if (! wakeEvent.open (sandbox::wakeEventNameFor (file)))
         juce::Logger::writeToLog ("PluginSandboxWorker: no wake event, falling back to a 1 ms poll");
 
-    int latencySamples = 0;
+    int latencySamples = 0, numInputChannels = 0;
     {
         const std::lock_guard<std::mutex> lock (pluginMutex);
         if (plugin != nullptr)
         {
+            applyInputBusMask (req.enabledInputBuses);
             plugin->setPlayHead (&playHead);
             sampleRate = req.sampleRate;
             plugin->prepareToPlay (sampleRate, req.maxBlockSize);
             // Latency is only meaningful after prepareToPlay().
             latencySamples = plugin->getLatencySamples();
+            numInputChannels = plugin->getTotalNumInputChannels();
         }
     }
 
     pumpThread = std::make_unique<PumpThread> (*this);
     pumpThread->startThread (juce::Thread::Priority::high);
 
-    sendMessageToCoordinator (sandbox::encodeAttachAck (true, latencySamples));
+    sendMessageToCoordinator (sandbox::encodeAttachAck (true, latencySamples, numInputChannels));
+}
+
+void PluginSandboxWorker::applyInputBusMask (uint32_t enabledInputBuses)
+{
+    bool released = false;
+    for (int i = 0; i < juce::jmin (plugin->getBusCount (true), sandbox::maxInputBuses); ++i)
+    {
+        auto* bus = plugin->getBus (true, i);
+        const bool wanted = ((enabledInputBuses >> i) & 1u) != 0;
+        if (bus == nullptr || bus->isEnabled() == wanted)
+            continue;
+
+        if (! released)
+        {
+            plugin->releaseResources();
+            released = true;
+        }
+        if (! bus->enable (wanted))
+            juce::Logger::writeToLog ("PluginSandboxWorker: plugin refused to toggle input bus " + juce::String (i));
+    }
 }
 
 void PluginSandboxWorker::handleGetState()
