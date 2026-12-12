@@ -55,6 +55,8 @@ const KIND_LABELS: Record<string, string> = {
   stereosplitter: "Stereo Splitter",
   stereomerger: "Stereo Merger",
   fade: "Fade",
+  input: "Input",
+  feedbackDelay: "Feedback Delay",
 };
 
 // Labels come from C++ ParamOptionLabels.cpp.

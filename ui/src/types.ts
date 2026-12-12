@@ -1,4 +1,5 @@
 // Hand-synced with GraphTypes.h and GraphStateSerialization.cpp.
+// ProjectControllerTests checks NodeKind and pluginFormat.
 
 export type NodeKind =
   | "gain"
@@ -6,6 +7,8 @@ export type NodeKind =
   | "mixer"
   | "input"
   | "output"
+  // Two live halves, see NodeKind::FeedbackDelay. Not in the palette.
+  | "feedbackDelay"
   | "plugin"
   | "pianoroll"
   | "sequencer"

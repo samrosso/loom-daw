@@ -1441,6 +1441,7 @@ private:
         expect (creatableWireNames().contains ("midiSwitch"));
 
         runOptionLabelCoverage();
+        runWireSchemaSync();
         runNewPortIdAndEdgeKinds();
 
         expectWithinAbsoluteError (modulationContribution (1.0f, 1.0f, false, { -1.0f, 1.0f }, { 0.0f, 100.0f }, false),
@@ -1479,6 +1480,66 @@ private:
                     expect (numeric.count (key) != 0, key + " has no option labels");
             }
         }
+    }
+
+    // Quoted members of a one-line or multi-line TS union.
+    static std::set<juce::String> tsUnionMembers (const juce::String& ts, const juce::String& header)
+    {
+        std::set<juce::String> members;
+        bool inUnion = false;
+        for (const auto& raw : juce::StringArray::fromLines (ts))
+        {
+            auto line = raw.trim();
+            if (! inUnion && line.startsWith (header))
+            {
+                inUnion = true;
+                line = line.fromFirstOccurrenceOf (header, false, false).trim();
+            }
+            if (! inUnion || line.startsWith ("//"))
+                continue;
+
+            for (auto rest = line; rest.contains ("\"");)
+            {
+                members.insert (rest.fromFirstOccurrenceOf ("\"", false, false).upToFirstOccurrenceOf ("\"", false, false));
+                rest = rest.fromFirstOccurrenceOf ("\"", false, false).fromFirstOccurrenceOf ("\"", false, false);
+            }
+            if (line.endsWith (";"))
+                break;
+        }
+        return members;
+    }
+
+    // types.ts is hand-synced. Skipped in LOOM_SHIP builds.
+    void runWireSchemaSync()
+    {
+       #ifdef LOOM_UI_SRC_DIR
+        const auto ts = juce::File (LOOM_UI_SRC_DIR).getChildFile ("types.ts").loadFileAsString();
+        expect (ts.isNotEmpty(), "ui/src/types.ts not readable");
+        if (ts.isEmpty())
+            return;
+
+        std::set<juce::String> cppKinds { "unknown" };
+        for (int k = 0; k < nodeKindCount; ++k)
+            if (const auto* name = nodeKindTraits (static_cast<NodeKind> (k)).wireName)
+                cppKinds.insert (name);
+
+        const auto tsKinds = tsUnionMembers (ts, "export type NodeKind =");
+        for (const auto& k : cppKinds)
+            expect (tsKinds.count (k) != 0, "types.ts NodeKind lacks \"" + k + "\"");
+        for (const auto& k : tsKinds)
+            expect (cppKinds.count (k) != 0, "types.ts NodeKind has \"" + k + "\", which no C++ kind sends");
+
+        std::set<juce::String> cppFormats;
+        for (const auto format : { NodeDescriptor::Format::VST3, NodeDescriptor::Format::CLAP })
+        {
+            NodeDescriptor d;
+            d.pluginFormat = format;
+            juce::DynamicObject obj;
+            nodeKindTraits (NodeKind::PluginInstance).writeBridgeState (d, obj, false);
+            cppFormats.insert (obj.getProperty ("pluginFormat").toString());
+        }
+        expect (tsUnionMembers (ts, "pluginFormat?:") == cppFormats, "types.ts pluginFormat differs from C++");
+       #endif
     }
 
     void runNewPortIdAndEdgeKinds()

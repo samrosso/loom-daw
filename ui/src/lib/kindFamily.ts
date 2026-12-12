@@ -14,6 +14,7 @@ export const KIND_FAMILY: Record<NodeKind, KindFamily> = {
   mixer: "audio",
   input: "audio",
   output: "audio",
+  feedbackDelay: "audio",
   plugin: "audio",
   pianoroll: "midi",
   sequencer: "midi",

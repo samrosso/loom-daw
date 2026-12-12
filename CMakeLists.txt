@@ -618,6 +618,9 @@ target_compile_definitions (Loom PRIVATE
 if (NOT LOOM_SHIP)
     set_property (SOURCE Source/App/WebAssetProvider.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         LOOM_UI_DIST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/dist")
+    # Wire schema test reads types.ts.
+    set_property (SOURCE Source/App/ProjectControllerTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        LOOM_UI_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/src")
     # LOOM_UI_DEV_URL hot reload. Never in a shipped build.
     set_property (SOURCE Source/App/MainComponent.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         LOOM_ALLOW_UI_DEV_URL=1)
