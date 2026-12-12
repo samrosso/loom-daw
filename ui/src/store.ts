@@ -45,7 +45,6 @@ export {
   modulationSpan,
   isParamAutomated,
   paramOptions,
-  paramAffectsLatency,
 } from "./store/selectors";
 export type { GraphStore, LoomNode, LoomEdge } from "./store/storeTypes";
 

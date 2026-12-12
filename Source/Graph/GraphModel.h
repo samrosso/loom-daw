@@ -518,6 +518,9 @@ public:
     [[nodiscard]] int getUpstreamAudioLatencySamples (NodeId id) const;
 
     // Re-syncs reported latency, rebuilding the graph if changed.
+    // True if a lane drives a latency param here.
+    [[nodiscard]] bool hasLatencyAutomation (NodeId id) const;
+
     // No-op for kinds without the syncLatency hook.
     void syncNodeLatency (NodeId id);
 

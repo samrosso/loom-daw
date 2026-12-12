@@ -194,8 +194,6 @@ export interface ParamDescriptor {
   // Stepped choice names, index i is rangeStart + i.
   // Absent for numeric or on/off params.
   options?: string[];
-  // Can't be automated. Absent on Group mirrors.
-  affectsLatency?: boolean;
   // Set when a Control input port exists. Else absent.
   mappedControlPort?: number;
   // Mirrored onto the parent Group. Unrelated to `exposed`.

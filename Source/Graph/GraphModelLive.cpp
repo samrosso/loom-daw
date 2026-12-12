@@ -106,6 +106,10 @@ void GraphModel::addLiveNode (const NodeDescriptor& descriptor)
 
     auto* rawProcessor = processor.get();
 
+    // Undo and load rebuild nodes under existing lanes.
+    if (traits.syncLatency != nullptr && hasLatencyAutomation (descriptor.id))
+        traits.syncLatency (*rawProcessor, true);
+
     // addNode() destroys the processor on duplicate ids.
     // Release builds would then crash on the dangling pointer.
     // fromXmlString() already drops duplicates; this is backup.
@@ -699,8 +703,20 @@ void GraphModel::syncNodeLatency (NodeId id)
         return;
 
     if (auto* processor = getLiveProcessor (id))
-        if (traits.syncLatency (*processor))
+        if (traits.syncLatency (*processor, hasLatencyAutomation (id)))
             graph.rebuild();
+}
+
+bool GraphModel::hasLatencyAutomation (NodeId id) const
+{
+    const auto it = descriptors.find (id);
+    if (it == descriptors.end())
+        return false;
+
+    for (auto key = automationTargetKeys.lower_bound ({ id, 0 }); key != automationTargetKeys.end() && key->first == id; ++key)
+        if (nodeKindParamAffectsLatency (it->second.kind, key->second))
+            return true;
+    return false;
 }
 
 int GraphModel::getUpstreamAudioLatencySamples (NodeId id) const

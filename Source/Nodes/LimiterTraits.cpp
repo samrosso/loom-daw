@@ -8,8 +8,7 @@ namespace loom
 
 namespace
 {
-// Lookahead is stepped, so writes are message-thread only.
-// setParam then re-reports latency.
+// Knob edits re-report latency; automation runs on a reserve.
 void buildLimiter (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "Audio In", PortKind::Audio, PortDirection::In, 2 });
@@ -36,10 +35,10 @@ bool limiterParamAffectsLatency (uint32_t paramId)
     return paramId == LimiterProcessor::lookaheadParamId;
 }
 
-bool syncLimiterLatency (juce::AudioProcessor& processor)
+bool syncLimiterLatency (juce::AudioProcessor& processor, bool reserve)
 {
     auto* limiter = dynamic_cast<LimiterProcessor*> (&processor);
-    return limiter != nullptr && limiter->syncLatencyToLookahead();
+    return limiter != nullptr && limiter->syncLatencyToLookahead (reserve);
 }
 
 // Shares the Compressor's GR channel.

@@ -180,7 +180,7 @@ ArrangementTargets ProjectController::collectArrangementTargets() const
         // Group mirrors aren't real params; automate the source.
         if (desc.kind != NodeKind::Group)
             for (const auto& param : desc.params)
-                if (! param.groupExposedFromNode.has_value() && ! nodeKindParamAffectsLatency (desc.kind, param.id))
+                if (! param.groupExposedFromNode.has_value())
                     targets.automatable.insert ({ id, param.id });
 
         if (desc.kind == NodeKind::AudioLoop)
@@ -406,7 +406,7 @@ bool ProjectController::setParamInArrangement (NodeId nodeId, uint32_t paramId, 
         return false;
 
     const bool present = findArrangementAutomationLane (arrangement, id, pid) != nullptr;
-    if (present == inArrangement || (inArrangement && nodeKindParamAffectsLatency (desc->kind, pid)))
+    if (present == inArrangement)
         return false;
 
     auto next = arrangement;
@@ -888,7 +888,7 @@ bool ProjectController::isAutomatableParam (NodeId nodeId, uint32_t paramId) con
         return false;
     for (const auto& p : desc->params)
         if (p.id == paramId)
-            return ! p.groupExposedFromNode.has_value() && ! nodeKindParamAffectsLatency (desc->kind, paramId);
+            return ! p.groupExposedFromNode.has_value();
     return false;
 }
 

@@ -17,7 +17,9 @@ namespace loom
     DESIGN NOTE: averaged window minima never overshoot.
     A final clamp catches float drift.
     DESIGN NOTE: Lookahead is stepped, never modulated.
-    Changes rebuild the graph and may glitch. */
+    Changes rebuild the graph and may glitch.
+    DESIGN NOTE: a reserve reports max lookahead.
+    Gains then wait in gainDelay, so audio never jumps. */
 class LimiterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
@@ -43,7 +45,7 @@ public:
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. True if latency changed: rebuild.
-    bool syncLatencyToLookahead();
+    bool syncLatencyToLookahead (bool reserve);
 
     // Public so tests and GraphModel agree.
     static int lookaheadSamplesFor (float lookaheadMs, double sampleRate) noexcept;
@@ -60,6 +62,7 @@ private:
     std::atomic<float> ceilingDb { -0.3f };
     std::atomic<float> releaseMs { 100.0f };
     std::atomic<float> lookaheadMs { 2.0f };
+    std::atomic<bool> reserveLatency { false };
 
     std::atomic<float> currentGainReductionDb { 0.0f };
 
@@ -68,7 +71,9 @@ private:
     // Audio state, sized for maximum lookahead.
     int capacity = 0;              // lookahead + 1, at max.
     int activeLookahead = -1;      // -1 forces reset.
+    bool activeReserve = false;
     std::vector<float> delayLine[2];
+    std::vector<float> gainDelay;
     int delayWritePos = 0;
 
     // Sliding window minimum: a monotonic queue in a ring.

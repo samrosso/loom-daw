@@ -11,8 +11,9 @@
 #include "GainProcessor.h"
 #include "LevelTapProcessor.h"
 #include "LfoProcessor.h"
-#include "MidiTransposeProcessor.h"
+#include "LimiterProcessor.h"
 #include "LooperProcessor.h"
+#include "MidiTransposeProcessor.h"
 #include "MidiVelocityProcessor.h"
 #include "MixerProcessor.h"
 #include "MacroProcessor.h"
@@ -21,6 +22,8 @@
 #include "PanProcessor.h"
 #include "ParameterizedNode.h"
 #include "PassthroughProcessor.h"
+#include "PitchShifterProcessor.h"
+#include "SaturationProcessor.h"
 #include "ScaleFitProcessor.h"
 #include "SineSourceProcessor.h"
 #include "StereoMergerProcessor.h"
@@ -177,12 +180,74 @@ public:
         beginTest ("Delay: exact echo timing (free + synced), feedback decay, ping-pong bounce, freeze, feedback filter shaping, dry/wet");
         runDelayTest();
 
-    }
         beginTest ("Looper: an export at another rate plays the loop resampled, then the live take comes back");
         runLooperExportRateTest();
 
+        beginTest ("Latency reserve: Limiter, Pitch Shifter Live and Saturation delay audio by the reported worst case");
+        runLatencyReserveTest();
+    }
+
 private:
-    void runGainUnityTest()
+    // Settles smoothing on silence, then times an impulse.
+    static int impulseDelay (juce::AudioProcessor& processor, int channels)
+    {
+        constexpr int block = 512;
+        processor.prepareToPlay (48000.0, block);
+        juce::AudioBuffer<float> buffer (channels, block);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < 20; ++b)
+        {
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+
+        int peakAt = -1;
+        float peak = 0.0f;
+        for (int b = 0; b < 12; ++b)
+        {
+            buffer.clear();
+            if (b == 0)
+                buffer.setSample (0, 0, 0.25f);
+            processor.processBlock (buffer, midi);
+            for (int i = 0; i < block; ++i)
+                if (std::abs (buffer.getSample (0, i)) > peak)
+                {
+                    peak = std::abs (buffer.getSample (0, i));
+                    peakAt = b * block + i;
+                }
+        }
+        return peakAt;
+    }
+
+    void runLatencyReserveTest()
+    {
+        LimiterProcessor limiter;
+        limiter.setParamValue (LimiterProcessor::lookaheadParamId, 2.0f);
+        limiter.syncLatencyToLookahead (true);
+        const auto limiterDelay = impulseDelay (limiter, 2);
+        expectEquals (limiter.getLatencySamples(), LimiterProcessor::lookaheadSamplesFor (LimiterProcessor::maxLookaheadMs, 48000.0));
+        expectEquals (limiterDelay, limiter.getLatencySamples(), "Limiter");
+
+        PitchShifterProcessor shifter;
+        shifter.setParamValue (PitchShifterProcessor::modeParamId, 0.0f);
+        shifter.setParamValue (PitchShifterProcessor::mixParamId, 0.0f);
+        shifter.syncLatencyToMode (true);
+        const auto shifterDelay = impulseDelay (shifter, 2);
+        expectEquals (shifter.getLatencySamples(), PitchShifterProcessor::fftSize);
+        expectEquals (shifterDelay, shifter.getLatencySamples(), "Pitch Shifter Live");
+
+        using S = SaturationProcessor;
+        S saturation;
+        saturation.setParamValue (S::oversamplingParamId, 1.0f);
+        saturation.setParamValue (S::osFilterParamId, (float) S::OsFilter::Iir);
+        saturation.setParamValue (S::mixParamId, 0.0f);
+        saturation.syncLatencyToSettings (true);
+        const auto saturationDelay = impulseDelay (saturation, 4);
+        expectEquals (saturation.getLatencySamples(), S::worstLatency());
+        expect (S::worstLatency() > 0);
+        expectEquals (saturationDelay, saturation.getLatencySamples(), "Saturation 2x IIR");
+    }
+
     void runLooperExportRateTest()
     {
         constexpr double liveRate = 48000.0;
@@ -245,6 +310,7 @@ private:
         expectLessThan (restored, 1.0e-5f, "the live take resumes untouched where it stood");
     }
 
+    void runGainUnityTest()
     {
         juce::AudioProcessorGraph graph;
         auto* sine = graph.addNode (std::make_unique<SineSourceProcessor> (440.0f, 0.5f)).get();

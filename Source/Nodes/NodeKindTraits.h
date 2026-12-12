@@ -68,7 +68,9 @@ struct NodeKindTraits
     bool (*paramAffectsLatency) (uint32_t paramId) = nullptr;
 
     // Message thread. True if latency moved: rebuild.
-    bool (*syncLatency) (juce::AudioProcessor&) = nullptr;
+    // `reserve`: report the worst case, pad internally.
+    // Set while an automation lane drives a latency param.
+    bool (*syncLatency) (juce::AudioProcessor&, bool reserve) = nullptr;
 
     // --- Polling ----------------------------------------------------------
 
@@ -129,7 +131,7 @@ struct NodeKindTraits
     return nodeKindTraits (kind).breaksFeedbackCycle;
 }
 
-// Such params can't be automated: resync is message-thread.
+// Automating one makes the node reserve worst-case latency.
 [[nodiscard]] inline bool nodeKindParamAffectsLatency (NodeKind kind, uint32_t paramId) noexcept
 {
     const auto* hook = nodeKindTraits (kind).paramAffectsLatency;

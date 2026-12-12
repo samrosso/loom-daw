@@ -28,7 +28,7 @@ std::unique_ptr<juce::AudioProcessor> createPitchShifter (const NodeDescriptor& 
     for (const auto& param : d.params)
         if (param.id == P::modeParamId)
             shifter->setParamValue (param.id, param.defaultValue);
-    shifter->syncLatencyToMode();
+    shifter->syncLatencyToMode (false);
     return shifter;
 }
 
@@ -37,10 +37,10 @@ bool pitchShifterParamAffectsLatency (uint32_t paramId)
     return paramId == P::modeParamId;
 }
 
-bool syncPitchShifterLatency (juce::AudioProcessor& processor)
+bool syncPitchShifterLatency (juce::AudioProcessor& processor, bool reserve)
 {
     auto* shifter = dynamic_cast<P*> (&processor);
-    return shifter != nullptr && shifter->syncLatencyToMode();
+    return shifter != nullptr && shifter->syncLatencyToMode (reserve);
 }
 } // namespace
 

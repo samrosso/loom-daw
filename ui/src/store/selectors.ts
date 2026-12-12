@@ -168,15 +168,3 @@ export function paramOptions(
   }
   return undefined;
 }
-
-export function paramAffectsLatency(nodes: readonly LoomNode[], nodeId: number, paramId: number): boolean {
-  let node = nodeId;
-  let param = paramId;
-  for (let guard = 0; guard < 32; guard++) {
-    const p = nodeDataById(nodes, node)?.params.find((x) => x.id === param);
-    if (p?.groupExposedFromNode === undefined || p.groupExposedFromParam === undefined) return !!p?.affectsLatency;
-    node = p.groupExposedFromNode;
-    param = p.groupExposedFromParam;
-  }
-  return false;
-}

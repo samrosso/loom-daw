@@ -67,7 +67,7 @@ void GraphModel::setParam (NodeId id, uint32_t paramId, float value)
             applyResolvedValue (resolveParamTarget (*node->getProcessor(), paramId), param.defaultValue);
 
         // Latency params: re-report and rebuild for compensation.
-        // Only this message-thread path writes them.
+        // Under a lane the reserve holds; nothing moves.
         if (const auto& traits = nodeKindTraits (it->second.kind);
             traits.paramAffectsLatency != nullptr && traits.paramAffectsLatency (paramId))
             syncNodeLatency (id);
@@ -507,11 +507,26 @@ void GraphModel::setAutomationRoutes (std::vector<AutomationRouteSpec> routes)
             releasedAutomationTargets.push_back ({ old.targetNodeId, old.targetParamId, false, nullptr });
     }
 
+    std::set<NodeId> touched;
+    for (const auto& r : automationRoutes)
+        touched.insert (r.targetNodeId);
+    for (const auto& r : routes)
+        touched.insert (r.targetNodeId);
+
+    std::set<NodeId> reservedBefore;
+    for (const auto id : touched)
+        if (hasLatencyAutomation (id))
+            reservedBefore.insert (id);
+
     automationRoutes = std::move (routes);
     automationTargetKeys.clear();
     for (const auto& r : automationRoutes)
         automationTargetKeys.emplace (r.targetNodeId, r.targetParamId);
     republishModulationRoutes();
+
+    for (const auto id : touched)
+        if (hasLatencyAutomation (id) != (reservedBefore.count (id) != 0))
+            syncNodeLatency (id);
 }
 
 bool GraphModel::isAutomationTarget (NodeId nodeId, uint32_t paramId) const

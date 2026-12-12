@@ -226,6 +226,21 @@ int SaturationProcessor::latencyFor (int osIndex, int filter)
     return firLatency[(size_t) juce::jmin (osIndex, maxOversamplingIndex) - 1];
 }
 
+int SaturationProcessor::worstLatency()
+{
+    int worst = 0;
+    for (int i = 1; i <= maxOversamplingIndex; ++i)
+        worst = juce::jmax (worst, latencyFor (i, (int) OsFilter::Fir));
+    return worst;
+}
+
+int SaturationProcessor::reportedLatency() const
+{
+    if (reserveLatency.load (std::memory_order_relaxed))
+        return worstLatency();
+    return latencyFor (oversamplingIndex.load (std::memory_order_relaxed), osFilter.load (std::memory_order_relaxed));
+}
+
 float SaturationProcessor::dcBlockerPole (double sampleRate) noexcept
 {
     if (sampleRate <= 0.0)
@@ -295,6 +310,14 @@ void SaturationProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         lowDelay[(size_t) ch].assign ((size_t) delayCapacity, 0.0f);
     }
 
+    reservedSamples = worstLatency();
+    padCapacity = reservedSamples + 1;
+    for (auto& ring : padRing)
+        ring.assign ((size_t) padCapacity, 0.0f);
+    padWrite = 0;
+    inputPad = 0;
+    activeReserve = false;
+
     dcPole = dcBlockerPole (currentSampleRate);
     sagAttack = timeConstantCoeff (currentSampleRate, sagAttackSeconds);
     sagRelease = timeConstantCoeff (currentSampleRate, sagReleaseSeconds);
@@ -319,8 +342,7 @@ void SaturationProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     pendingEngine = -1;
     engineHold = 0;
 
-    setLatencySamples (latencyFor (oversamplingIndex.load (std::memory_order_relaxed),
-                                   osFilter.load (std::memory_order_relaxed)));
+    setLatencySamples (reportedLatency());
 }
 
 void SaturationProcessor::resetDspState() noexcept
@@ -363,10 +385,10 @@ void SaturationProcessor::releaseResources()
             engine->reset();
 }
 
-bool SaturationProcessor::syncLatencyToSettings()
+bool SaturationProcessor::syncLatencyToSettings (bool reserve)
 {
-    const auto samples = latencyFor (oversamplingIndex.load (std::memory_order_relaxed),
-                                     osFilter.load (std::memory_order_relaxed));
+    reserveLatency.store (reserve, std::memory_order_relaxed);
+    const auto samples = reportedLatency();
     if (samples == getLatencySamples())
         return false;
 
@@ -437,15 +459,36 @@ std::vector<float> SaturationProcessor::sampleModeA (int count) const
     return out;
 }
 
-void SaturationProcessor::swapEngine (int newEngine) noexcept
+void SaturationProcessor::swapEngine (int newEngine, bool reserve) noexcept
 {
     activeEngine = newEngine;
     if (newEngine >= 0)
         engines[(size_t) newEngine]->reset();
     activeLatency = newEngine >= 0 ? engineLatency[(size_t) newEngine] : 0;
+    activeReserve = reserve;
+    inputPad = reserve ? juce::jlimit (0, padCapacity - 1, reservedSamples - activeLatency) : 0;
     // A loop tuned for the old rate would ring.
     fbLp.fill (0.0f);
     fbOut.fill (0.0f);
+}
+
+void SaturationProcessor::padInput (float* const* data, int numSamples) noexcept
+{
+    // Always fed, so a new pad reads real input.
+    for (int i = 0; i < numSamples; ++i)
+    {
+        auto readPos = padWrite - inputPad;
+        if (readPos < 0)
+            readPos += padCapacity;
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            auto& ring = padRing[(size_t) ch];
+            ring[(size_t) padWrite] = data[ch][i];
+            data[ch][i] = ring[(size_t) readPos];
+        }
+        if (++padWrite >= padCapacity)
+            padWrite = 0;
+    }
 }
 
 void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -477,24 +520,27 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         const int requested = engineIndexFor (oversamplingIndex.load (std::memory_order_relaxed),
                                               osFilter.load (std::memory_order_relaxed));
+        const bool reserve = reserveLatency.load (std::memory_order_relaxed);
+        const bool settled = requested == activeEngine && reserve == activeReserve;
 
         if (activeEngine == -2)
         {
-            swapEngine (requested);   // first block after prepare: no fade
+            swapEngine (requested, reserve);   // first block after prepare: no fade
         }
         else if (engineFade == EngineFade::Out)
         {
             pendingEngine = requested;
-            if (requested == activeEngine)
+            if (settled)
                 engineFade = EngineFade::In;   // changed back mid-fade
             else if (engineGain <= 0.0f)
             {
-                swapEngine (pendingEngine);
+                // The pad's jump reaches the output inside the hold.
+                swapEngine (pendingEngine, reserve);
                 engineHold = activeLatency + (activeEngine >= 0 ? 16 : 0);
                 engineFade = EngineFade::In;
             }
         }
-        else if (requested != activeEngine)
+        else if (! settled)
         {
             pendingEngine = requested;
             engineFade = EngineFade::Out;
@@ -516,6 +562,7 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         for (int ch = 0; ch < keyChannels; ++ch)
             key[ch] = keyBus.getReadPointer (ch, done);
 
+        padInput (out, length);
         processChunk (in, key, hasKey ? keyChannels : 0, out, length);
         done += length;
     }

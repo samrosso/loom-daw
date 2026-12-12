@@ -20,6 +20,7 @@ namespace loom
     DESIGN NOTE: Live mode crossfades two delay taps; zero latency.
     DESIGN NOTE: HQ is a phase vocoder, latency fftSize.
     DESIGN NOTE: Mode switches report latency and fade in.
+    DESIGN NOTE: a reserve reports fftSize; Live reads the dry ring.
     DESIGN NOTE: feedback reshifts; stable below maxFeedback. */
 class PitchShifterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
@@ -66,7 +67,7 @@ public:
     static int latencyForMode (int mode) noexcept;
 
     // Message thread. True if latency moved.
-    bool syncLatencyToMode();
+    bool syncLatencyToMode (bool reserve);
 
     const juce::String getName() const override { return "Pitch Shifter"; }
 private:
@@ -83,8 +84,10 @@ private:
     float readDelayed (int channel, float delaySamples) const noexcept;
     void resetEngines() noexcept;
     void processVocoderFrame (VocoderChannel& ch, float ratio) noexcept;
+    int reportedLatency() const noexcept;
 
     std::atomic<int> mode { (int) Mode::HighQuality };
+    std::atomic<bool> reserveLatency { false };
 
     ModulatableParam semitones { 0.0f };
     ModulatableParam fineCents { 0.0f };
@@ -95,6 +98,7 @@ private:
     // Audio only after prepareToPlay.
     double currentSampleRate = 44100.0;
     int activeMode = -1;
+    bool activeReserve = false;
     int fadeRemaining = 0;
 
     // Live rings share index and phase, for coherence.

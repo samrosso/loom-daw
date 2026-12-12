@@ -35,6 +35,7 @@ void LimiterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     queueValue.assign ((size_t) queueCapacity, 1.0f);
     queueTime.assign ((size_t) queueCapacity, 0);
     boxRing.assign ((size_t) capacity, 1.0f);
+    gainDelay.assign ((size_t) capacity, 1.0f);
 
     delayWritePos = 0;
     sampleCounter = 0;
@@ -42,14 +43,17 @@ void LimiterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     releaseEnvelope = 1.0f;
     currentGainReductionDb.store (0.0f, std::memory_order_relaxed);
 
-    setLatencySamples (lookaheadSamplesFor (lookaheadMs.load (std::memory_order_relaxed), sampleRate));
+    const auto reserved = reserveLatency.load (std::memory_order_relaxed);
+    setLatencySamples (lookaheadSamplesFor (reserved ? maxLookaheadMs : lookaheadMs.load (std::memory_order_relaxed), sampleRate));
 }
 
 void LimiterProcessor::releaseResources() {}
 
-bool LimiterProcessor::syncLatencyToLookahead()
+bool LimiterProcessor::syncLatencyToLookahead (bool reserve)
 {
-    const auto samples = lookaheadSamplesFor (lookaheadMs.load (std::memory_order_relaxed), currentSampleRate);
+    reserveLatency.store (reserve, std::memory_order_relaxed);
+    const auto ms = reserve ? maxLookaheadMs : lookaheadMs.load (std::memory_order_relaxed);
+    const auto samples = lookaheadSamplesFor (ms, currentSampleRate);
     if (samples == getLatencySamples())
         return false;
 
@@ -63,6 +67,7 @@ void LimiterProcessor::resetPipeline (float startGain) noexcept
     queueSize = 0;
     releaseEnvelope = startGain;
     std::fill (boxRing.begin(), boxRing.end(), startGain);
+    std::fill (gainDelay.begin(), gainDelay.end(), startGain);
     boxPos = 0;
     boxSum = (double) startGain * (double) (activeLookahead + 1);
 }
@@ -81,15 +86,18 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     const auto lookahead = juce::jmin (capacity - 1,
                                        lookaheadSamplesFor (lookaheadMs.load (std::memory_order_relaxed), currentSampleRate));
-    if (lookahead != activeLookahead)
+    const auto reserve = reserveLatency.load (std::memory_order_relaxed);
+    if (lookahead != activeLookahead || reserve != activeReserve)
     {
         // Keep the old gain, so lookahead changes don't jump.
         const auto startGain = activeLookahead < 0 ? 1.0f : releaseEnvelope;
         activeLookahead = lookahead;
+        activeReserve = reserve;
         resetPipeline (startGain);
     }
 
     const int window = activeLookahead + 1;
+    const int gainPad = activeReserve ? capacity - 1 - activeLookahead : 0;
     float minGain = 1.0f;
 
     inputGain.beginBlock();
@@ -145,10 +153,18 @@ void LimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         boxRing[(size_t) boxPos] = releaseEnvelope;
         if (++boxPos >= window)
             boxPos = 0;
-        const auto gain = juce::jlimit (0.0f, 1.0f, (float) (boxSum / (double) window));
+        auto gain = juce::jlimit (0.0f, 1.0f, (float) (boxSum / (double) window));
+        if (gainPad > 0)
+        {
+            gainDelay[(size_t) delayWritePos] = gain;
+            auto gainPos = delayWritePos - gainPad;
+            if (gainPos < 0)
+                gainPos += capacity;
+            gain = gainDelay[(size_t) gainPos];
+        }
         minGain = juce::jmin (minGain, gain);
 
-        auto readPos = delayWritePos - activeLookahead;
+        auto readPos = delayWritePos - activeLookahead - gainPad;
         if (readPos < 0)
             readPos += capacity;
         for (int ch = 0; ch < numChannels; ++ch)

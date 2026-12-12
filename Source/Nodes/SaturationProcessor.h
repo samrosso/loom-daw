@@ -24,6 +24,7 @@ namespace loom
     DESIGN NOTE, dry reference: taken after Input Gain.
     DESIGN NOTE, shaper: pure, bounded modes. NaN maps to 0.
     DESIGN NOTE, oversampling: engines prebuilt. Swaps fade out.
+    DESIGN NOTE, reserve: worst FIR latency; input pads the rest.
     DESIGN NOTE, block-rate filters: coefficients per chunk.
     DESIGN NOTE, detectors: Key In while wired, else input.
     DESIGN NOTE, feedback: internal one-sample loop, always bounded.
@@ -167,7 +168,10 @@ public:
 
     // Message thread only. True when latency changed,
     // so the caller must rebuild compensation.
-    bool syncLatencyToSettings();
+    bool syncLatencyToSettings (bool reserve);
+
+    // The largest latencyFor over all settings.
+    [[nodiscard]] static int worstLatency();
 
     // Message thread only. `points` sorted by x.
     // An empty list keeps the current curve.
@@ -245,8 +249,10 @@ private:
                        float* const* out, int numSamples) noexcept;
     void runShaper (float* const* data, int numBaseSamples, int factor) noexcept;
     void updateBlockFilters (int numSamples) noexcept;
-    void swapEngine (int newEngine) noexcept;
+    void swapEngine (int newEngine, bool reserve) noexcept;
+    void padInput (float* const* data, int numSamples) noexcept;
     void resetDspState() noexcept;
+    [[nodiscard]] int reportedLatency() const;
 
     // Continuous params, indexed by param id. Stepped ids unused.
     std::array<ModulatableParam, (size_t) paramCount + 1> params;
@@ -257,6 +263,7 @@ private:
     std::atomic<int> stereoMode { 0 };
     std::atomic<int> oversamplingIndex { 2 };
     std::atomic<int> osFilter { 0 };
+    std::atomic<bool> reserveLatency { false };
 
     // Last used values, for the transfer display. Relaxed.
     std::atomic<float> liveDriveDb { 12.0f }, liveBias { 0.0f }, liveShapeA { 0.5f },
@@ -287,6 +294,14 @@ private:
     int pendingEngine = -1;
     // Silence after a swap, hiding startup transients.
     int engineHold = 0;
+
+    // Reserve pad, ahead of everything. Changes only at a swap.
+    std::array<std::vector<float>, (size_t) numChannels> padRing;
+    int padCapacity = 1;
+    int padWrite = 0;
+    int inputPad = 0;
+    int reservedSamples = 0;
+    bool activeReserve = false;
 
     ModeSlot slotA, slotB;
     float modeFadeStep = 1.0f;

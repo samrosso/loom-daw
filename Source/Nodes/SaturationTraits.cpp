@@ -41,7 +41,7 @@ std::unique_ptr<juce::AudioProcessor> createSaturation (const NodeDescriptor& d)
         if (param.id == SaturationProcessor::oversamplingParamId || param.id == SaturationProcessor::osFilterParamId)
             saturation->setParamValue (param.id, param.defaultValue);
     // Reported from the start, before the graph prepares.
-    saturation->syncLatencyToSettings();
+    saturation->syncLatencyToSettings (false);
     return saturation;
 }
 
@@ -56,10 +56,10 @@ bool saturationParamAffectsLatency (uint32_t paramId)
     return paramId == SaturationProcessor::oversamplingParamId || paramId == SaturationProcessor::osFilterParamId;
 }
 
-bool syncSaturationLatency (juce::AudioProcessor& processor)
+bool syncSaturationLatency (juce::AudioProcessor& processor, bool reserve)
 {
     auto* saturation = dynamic_cast<SaturationProcessor*> (&processor);
-    return saturation != nullptr && saturation->syncLatencyToSettings();
+    return saturation != nullptr && saturation->syncLatencyToSettings (reserve);
 }
 
 void pollSaturation (const NodePollContext& ctx)
