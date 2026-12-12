@@ -3556,6 +3556,17 @@ input.device-node__depth-readout {
   outline-offset: -1px;
 }
 
+/* Live modulated value. Purple means modulation. */
+.sequencer-lane__live-tick {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-purple-400));
+  pointer-events: none;
+}
+
 /* One segment per ratchet hit. */
 .sequencer-lane__segments {
   position: absolute;

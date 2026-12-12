@@ -23,7 +23,8 @@ import { DEFAULT_LENS, useSequencerView } from "@/nodes/sequencerView";
 import { SequencerStepCell } from "@/nodes/SequencerStepCell";
 import { SequencerStepMenu } from "@/nodes/SequencerStepMenu";
 import { seamNear, useStepGestures, type StepGeometry } from "@/nodes/useStepGestures";
-import type { MidiNoteDescriptor } from "@/types";
+import { useSequencerLiveMods } from "@/nodes/sequencerLiveMod";
+import type { MidiNoteDescriptor, ParamDescriptor } from "@/types";
 
 // Min step width. Slower rates widen columns.
 export const COLUMN_W = 30;
@@ -149,9 +150,9 @@ export interface SequencerLaneProps {
   // Swing 0..1, scale intervals, Forward flag.
   swing: number;
   scaleIntervals: number[] | null;
-  // Pitch Mod set value, and whether a route drives it.
+  // Pitch Mod set value.
   pitchMod: number;
-  pitchModulated: boolean;
+  params: ParamDescriptor[];
   forward: boolean;
   onCommit: (notes: MidiNoteDescriptor[]) => void;
 }
@@ -170,7 +171,7 @@ function SequencerLaneImpl({
   swing,
   scaleIntervals,
   pitchMod,
-  pitchModulated,
+  params,
   forward,
   onCommit,
 }: SequencerLaneProps) {
@@ -182,6 +183,14 @@ function SequencerLaneImpl({
   const snapping = lens === "pitch" && scaleIntervals !== null;
 
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const liveMods = useSequencerLiveMods(nodeId, params, gridRef);
+  const lensLive = liveMods.rows.has(lens);
+  // Tick value for a lit step, null for none.
+  const liveTick = (raw: number): "var" | number | null => {
+    if (!lensLive) return null;
+    if (lens !== "pitch") return "var";
+    return playedStepOffset(raw, liveMods.pitch, scaleIntervals) + liveMods.pitch;
+  };
 
   // Canvas zoom is divided out.
   function geometry(): StepGeometry | null {
@@ -220,8 +229,9 @@ function SequencerLaneImpl({
     if (lit && v !== null && snapping) {
       const played = playedStepOffset(v, pitchMod, scaleIntervals);
       if (played !== v) text = `${spec.format(v)} > ${spec.format(played)}`;
-      if (pitchModulated) text += " at set Pitch Mod";
     }
+    const tick = lit && v !== null ? liveTick(v) : null;
+    if (typeof tick === "number") text += `, live ${spec.format(clamp(tick, view.min, view.max))}`;
     readout = `Step ${hoverStep + 1}  ${text}`;
   }
 
@@ -286,6 +296,7 @@ function SequencerLaneImpl({
                     height={LANE_H}
                     value={played}
                     ghost={snapping && raw !== null && played !== raw ? raw : null}
+                    live={raw === null ? null : liveTick(raw)}
                     viewMin={view.min}
                     viewMax={view.max}
                   />

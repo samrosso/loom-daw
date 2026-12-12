@@ -86,6 +86,7 @@ import {
   type ValueRow,
 } from "@/nodes/sequencerEdit";
 import { useSequencerView } from "@/nodes/sequencerView";
+import { useSequencerLiveMods } from "@/nodes/sequencerLiveMod";
 import { SequencerKeyMenu, SequencerPatternMenu, intCommit } from "@/nodes/SequencerMenus";
 import { SequencerStepCell } from "@/nodes/SequencerStepCell";
 import { SequencerStepMenu } from "@/nodes/SequencerStepMenu";
@@ -265,6 +266,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   const scaleChoice = Math.round(paramValue(SCALE_PARAM_ID, 0));
   const scaleIntervals = scaleIntervalsForChoice(scaleChoice);
   const pitchMod = paramValue(PITCH_MOD_PARAM_ID, 0);
+  const liveMods = useSequencerLiveMods(nodeId, data.params, rootRef);
   const tailParam = (row: SequencerRow) => data.params.find((p) => p.id === TAIL_PARAM_IDS[row]);
   // Non-Forward playhead follows the reported step.
   const forward = direction === DIRECTION_FORWARD;
@@ -493,18 +495,28 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
   }
 
   // Pitch shows what plays, the drawn value as a ghost.
-  function stepText(row: ValueRow, step: number): { value: number | null; ghost: number | null; text: string } {
+  // A driven Mod row adds a live tick.
+  function stepText(row: ValueRow, step: number): { value: number | null; ghost: number | null; live: "var" | number | null; text: string } {
     const spec = ROW_SPECS[row];
     const raw = gestures.isOn(step) ? gestures.shownValue(row, step) : null;
-    if (raw === null) return { value: null, ghost: null, text: "" };
+    if (raw === null) return { value: null, ghost: null, live: null, text: "" };
     const played = row === "pitch" ? playedStepOffset(raw, pitchMod, scaleIntervals) : raw;
-    const text = played !== raw ? `${spec.format(raw)} > ${spec.format(played)}` : spec.format(raw);
-    return { value: played, ghost: played !== raw ? raw : null, text };
+    let text = played !== raw ? `${spec.format(raw)} > ${spec.format(played)}` : spec.format(raw);
+    let live: "var" | number | null = null;
+    if (liveMods.rows.has(row)) {
+      if (row !== "pitch") live = "var";
+      else {
+        live = playedStepOffset(raw, liveMods.pitch, scaleIntervals) + liveMods.pitch;
+        const view = viewRangeFor(row);
+        text += `, live ${spec.format(clamp(live, view.min, view.max))}`;
+      }
+    }
+    return { value: played, ghost: played !== raw ? raw : null, live, text };
   }
 
   function renderValueCell(row: ValueRow, step: number) {
     const view = viewRangeFor(row);
-    const { value, ghost, text } = stepText(row, step);
+    const { value, ghost, live, text } = stepText(row, step);
     return (
       <SequencerStepCell
         key={step}
@@ -514,6 +526,7 @@ function SequencerEditorBody({ nodeId, node }: { nodeId: number; node: LoomNode 
         height={rowHeight(row)}
         value={value}
         ghost={ghost}
+        live={live}
         viewMin={view.min}
         viewMax={view.max}
         hint={value === null ? undefined : `Step ${step + 1}: ${text}`}

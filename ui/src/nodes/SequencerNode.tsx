@@ -10,7 +10,6 @@ import { memo, useCallback, useRef } from "react";
 import { type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { useLiveValue } from "@/live/useLive";
-import { edgesTargeting } from "@/store/selectors";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { DraftLengthField } from "@/lib/length/LengthField";
@@ -83,7 +82,6 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     .map(param)
     .filter((p): p is ParamDescriptor => p !== undefined);
   const pitchModParam = param(PITCH_MOD_PARAM_ID);
-  const pitchModulated = useGraphStore((s) => edgesTargeting(s, nodeId, pitchModParam?.mappedControlPort).length > 0);
   const isOneShot = (oneShotParam?.value ?? 0) >= 0.5;
   // Pattern anchor for Trigger/One-Shot. Changes rarely.
   const anchorPpq = useLiveValue("sequencerAnchors", nodeId, 0);
@@ -149,7 +147,7 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         swing={swingParam?.value ?? 0}
         scaleIntervals={scaleIntervals}
         pitchMod={pitchModParam?.value ?? 0}
-        pitchModulated={pitchModulated}
+        params={data.params}
         forward={forward}
         onCommit={commitSteps}
       />
