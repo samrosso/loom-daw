@@ -26,6 +26,7 @@ namespace loom
     DESIGN NOTE: pedal and panic are honoured.
     DESIGN NOTE: latency reports 0 despite FM lag.
     DESIGN NOTE: FM In is phase modulation, 4x.
+    DESIGN NOTE: B Sync resets B per unison sub.
     DESIGN NOTE: additions default to old sound.
 */
 struct SourceValueBlock;
@@ -75,6 +76,7 @@ public:
     static constexpr uint32_t subLevelParamId = 32;
     static constexpr uint32_t subShapeParamId = 33;
     static constexpr uint32_t subOctaveParamId = 34;
+    static constexpr uint32_t bSyncParamId = 35;
 
     // Bottom stop is silence, the default.
     static constexpr DecibelRange subLevelRange { -60.0f, 0.0f, true };
@@ -214,6 +216,9 @@ private:
         std::array<double, (size_t) maxUnisonVoices> bPhase {};
         double subPhase = 0.0;
 
+        // B Sync step correction owed to the next sample.
+        std::array<float, (size_t) maxUnisonVoices> bSyncBlep {};
+
         // Per-sub wander in [-1, 1].
         std::array<float, (size_t) maxUnisonVoices> drift {};
         std::array<float, (size_t) maxUnisonVoices> driftTarget {};
@@ -239,6 +244,14 @@ private:
 
     // Longer than the decimator's group delay.
     static constexpr int fmCrossfadeSamples = 64;
+
+    // FM carriers retune once per chunk of output samples.
+    static constexpr int fmChunkSamples = 32;
+
+    // Carrier increments per voice, sub and chunk.
+    // Sized in prepareToPlay.
+    std::vector<double> fmChunkIncrement;
+    int fmMaxChunks = 1;
 
     std::unique_ptr<juce::dsp::Oversampling<float>> fmInUpsampler;
 
@@ -290,6 +303,7 @@ private:
     std::atomic<int> bWaveform { 3 };   // Saw
     std::atomic<int> subShape { 0 };
     std::atomic<int> subOctave { 0 };   // 0 = one octave down, 1 = two
+    std::atomic<int> bSync { 0 };
     std::atomic<float> glideMs { 0.0f };
     std::atomic<float> velocityAmount { 1.0f };
     std::atomic<float> bendRange { 2.0f };

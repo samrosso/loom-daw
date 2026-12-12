@@ -19,6 +19,7 @@ enum Row
     RowMixR, RowAR, RowBL, RowBR, RowSub, RowTmp,
     RowSpread, RowBlend, RowAbMix, RowRing, RowSubGain, RowCentreW, RowOuterW, RowUnisonGain,
     RowHalf,   // always 0.5: the Sub's square pulse width
+    RowCoarse, RowFine, RowDetune,   // FM blocks read tunes ahead
     NumRows
 };
 
@@ -186,6 +187,33 @@ forcedinline float renderWaveform (OscillatorProcessor::Waveform wave, double ph
         default:
             return fastSine (phase);
     }
+}
+
+// Value without step corrections, for B Sync.
+forcedinline float naiveWaveform (OscillatorProcessor::Waveform wave, double phase, double increment,
+                                  double pulseWidth, const float* customTable) noexcept
+{
+    using W = OscillatorProcessor::Waveform;
+    switch (wave)
+    {
+        case W::Square:   return phase < juce::jlimit (0.01, 0.99, pulseWidth) ? 1.0f : -1.0f;
+        case W::Saw:      return (float) (2.0 * phase - 1.0);
+        case W::Triangle: return (float) (phase < 0.25 ? 4.0 * phase : phase < 0.75 ? 2.0 - 4.0 * phase : 4.0 * phase - 4.0);
+        case W::Custom:
+            return customTable != nullptr
+                       ? tableSample (customTable + mipLevelFor (increment) * OscillatorProcessor::kWavetableSize, phase)
+                       : 0.0f;
+        case W::Noise:
+        case W::Sine:
+        default:          return fastSine (phase);
+    }
+}
+
+// The phase-0 step renderWaveform already corrects.
+forcedinline float naturalWrapStep (OscillatorProcessor::Waveform wave) noexcept
+{
+    using W = OscillatorProcessor::Waveform;
+    return wave == W::Saw ? -2.0f : wave == W::Square ? 2.0f : 0.0f;
 }
 
 // Block path, matching per-sample arithmetic exactly.
@@ -384,6 +412,8 @@ void OscillatorProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     blockScratch.clear();
     juce::FloatVectorOperations::fill (blockScratch.getWritePointer (RowHalf), 0.5f, maxBlockSizeSeen);
     pmScratch.setSize (1, maxBlockSizeSeen << fmOversampleFactorExponent, false, false, true);
+    fmMaxChunks = (maxBlockSizeSeen + fmChunkSamples - 1) / fmChunkSamples;
+    fmChunkIncrement.assign ((size_t) (numVoices * maxUnisonVoices * fmMaxChunks), 0.0);
     lastPmOffset = 0.0f;
     fmEngagedLastBlock = false;
 
@@ -431,6 +461,7 @@ void OscillatorProcessor::setParamValue (uint32_t paramId, float value)
         case subLevelParamId:       subGain.setTargetDecibels (value, subLevelRange); break;
         case subShapeParamId:       subShape.store (juce::jlimit (0, 1, (int) std::round (value))); break;
         case subOctaveParamId:      subOctave.store (juce::jlimit (0, 1, (int) std::round (value))); break;
+        case bSyncParamId:          bSync.store (juce::jlimit (0, 1, (int) std::round (value))); break;
         default: break;
     }
 }
@@ -728,6 +759,7 @@ void OscillatorProcessor::handleNoteOn (int note, float rawVelocity)
             target->bPhase[u] = target->unisonPhase[u];
         }
         target->subPhase = startPhase;
+        target->bSyncBlep.fill (0.0f);
         seedDrift (*target);
 
         // Zero level hides the phase snap.
@@ -802,7 +834,7 @@ void OscillatorProcessor::handleSustainPedal (bool down)
 // DESIGN NOTE: FM renders at 4x in a pre-pass.
 // Only the per-sample loop advances the carrier.
 // Cold decimators warm first. Switches crossfade.
-// FM voices hold block-start pitch.
+// FM carriers retune per fmChunkSamples; glides are predicted.
 void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     const int numSamples = buffer.getNumSamples();
@@ -1002,6 +1034,7 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // All off keeps the original arithmetic.
     const bool weighted = voiceUnisonCount > 1 && (isEngaged (unisonSpread, 0.0f) || isEngaged (unisonBlend, 0.5f));
     const bool bOn = isEngaged (abMix, 0.0f) || isEngaged (ringAmount, 0.0f);
+    const bool syncOn = bOn && bSync.load (std::memory_order_relaxed) != 0 && bWave != Waveform::Noise;
     const bool subOn = isEngaged (subGain, 0.0f);
     const bool layered = bOn || subOn;
 
@@ -1067,8 +1100,17 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     std::array<const float*, numVoices> fmOutR {};
     std::array<int, numVoices> fmCrossfadeCount {};
     std::array<int, numVoices> fmCrossfadeElapsedBefore {};
-    std::array<std::array<double, (size_t) maxUnisonVoices>, (size_t) numVoices> fmIncrement {};
+    const auto chunkSlot = [this] (int voiceIdx, int u, int chunk)
+    {
+        return (size_t) (((voiceIdx * maxUnisonVoices) + u) * fmMaxChunks + chunk);
+    };
     bool fmAmountConsumed = false;
+
+    // Filled by the pre-pass, so chunks see future tunes.
+    bool tuneRowsConsumed = false;
+    const float* const coarseRow = blockScratch.getReadPointer (RowCoarse);
+    const float* const fineRow = blockScratch.getReadPointer (RowFine);
+    const float* const detuneRow = blockScratch.getReadPointer (RowDetune);
 
     // Runs until every fade-out ends. Skips oversize blocks:
     // their bounds checks are jassert-only.
@@ -1108,11 +1150,22 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             std::fill (pm, pm + osSamples, 0.0f);
         }
 
-        // 12-TET plus tunes and wheel, once per pre-pass.
-        const double tuneSemitones = (double) coarseTune.getCurrentValue()
-                                   + (double) fineTune.getCurrentValue() / 100.0 + pitchBendSemitones;
-        const double detuneCents = (double) unisonDetuneCents.getCurrentValue();
+        if (rowsFilled)
+        {
+            float* const coarseFill = blockScratch.getWritePointer (RowCoarse);
+            float* const fineFill = blockScratch.getWritePointer (RowFine);
+            float* const detuneFill = blockScratch.getWritePointer (RowDetune);
+            for (int i = 0; i < numSamples; ++i)
+            {
+                coarseFill[i] = coarseTune.getNextValue();
+                fineFill[i] = fineTune.getNextValue();
+                detuneFill[i] = unisonDetuneCents.getNextValue();
+            }
+            tuneRowsConsumed = true;
+        }
+
         const double blockPulseWidth = (double) pulseWidth.getCurrentValue();
+        const int numChunks = (numSamples + fmChunkSamples - 1) / fmChunkSamples;
 
         for (int voiceIdx = 0; voiceIdx < numVoices; ++voiceIdx)
         {
@@ -1133,18 +1186,35 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             for (int u = 0; u < voiceUnisonCount; ++u)
             {
                 const double spreadFraction = layout.fraction[(size_t) u];
-                const double semitones = (v.pitch - 69.0) + tuneSemitones + spreadFraction * detuneCents / 100.0
-                                       + driftCents[(size_t) voiceIdx][(size_t) u] / 100.0;
-                const double increment = clampIncrement (440.0 * std::pow (2.0, semitones / 12.0) / currentSampleRate);
-                fmIncrement[(size_t) voiceIdx][(size_t) u] = increment;
-                const double osIncrement = increment / (double) factor;
+
+                // Pitch at each chunk start. Glide is predicted
+                // the way the per-sample loop steps it.
+                for (int c = 0; c < numChunks; ++c)
+                {
+                    const int i0 = c * fmChunkSamples;
+                    const double pitch = v.glideSamplesLeft <= 0 ? v.pitch
+                                       : i0 + 1 >= v.glideSamplesLeft ? (double) v.note
+                                                                      : v.pitch + v.glideStep * (double) (i0 + 1);
+                    const double coarse = tuneRowsConsumed ? (double) coarseRow[i0] : (double) coarseTune.getCurrentValue();
+                    const double fine = tuneRowsConsumed ? (double) fineRow[i0] : (double) fineTune.getCurrentValue();
+                    const double detune = tuneRowsConsumed ? (double) detuneRow[i0] : (double) unisonDetuneCents.getCurrentValue();
+                    const double semitones = (pitch - 69.0) + coarse + fine / 100.0 + pitchBendSemitones
+                                           + spreadFraction * detune / 100.0 + driftCents[(size_t) voiceIdx][(size_t) u] / 100.0;
+                    fmChunkIncrement[chunkSlot (voiceIdx, u, c)]
+                        = clampIncrement (440.0 * std::exp2 (semitones / 12.0) / currentSampleRate);
+                }
 
                 // A copy: the real carrier advances elsewhere.
                 double ph = v.unisonPhase[(size_t) u];
                 double previousOffset = (double) lastPmOffset;
+                double osIncrement = 0.0;
+                const int osChunk = fmChunkSamples * factor;
 
                 for (int k = 0; k < osSamples; ++k)
                 {
+                    if (k % osChunk == 0)
+                        osIncrement = fmChunkIncrement[chunkSlot (voiceIdx, u, k / osChunk)] / (double) factor;
+
                     const double offset = (double) pm[k];
                     double rendered = ph + offset;
                     rendered -= std::floor (rendered);
@@ -1469,9 +1539,9 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // DESIGN NOTE: block path renders voice by voice.
     // Bit-identical to the per-sample loop, tested.
     // Excludes FM, moving pitch and oversize blocks.
-    // Also Noise: voices share one Random.
+    // Also Noise: voices share one Random. And B Sync.
     const bool noiseInBlock = wave == Waveform::Noise || (bOn && bWave == Waveform::Noise);
-    const bool useBlockPath = ! anyVoiceNeedsPrePass && ! perSamplePitch && ! noiseInBlock
+    const bool useBlockPath = ! anyVoiceNeedsPrePass && ! perSamplePitch && ! noiseInBlock && ! syncOn
                               && rowsFilled && ! forceGeneralRenderPath;
 
     if (useBlockPath)
@@ -1684,10 +1754,10 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
             const auto g = gain.getNextValue();
             const auto p = pan.getNextValue();
-            const auto coarse = coarseTune.getNextValue();
-            const auto fine = fineTune.getNextValue();
+            const auto coarse = tuneRowsConsumed ? coarseRow[i] : coarseTune.getNextValue();
+            const auto fine = tuneRowsConsumed ? fineRow[i] : fineTune.getNextValue();
             const auto pw = pulseWidth.getNextValue();
-            const auto detuneCents = unisonDetuneCents.getNextValue();
+            const auto detuneCents = tuneRowsConsumed ? detuneRow[i] : unisonDetuneCents.getNextValue();
             const auto bCoarse = bCoarseTune.getNextValue();
             const auto bFine = bFineTune.getNextValue();
             if (! fmAmountConsumed)
@@ -1765,8 +1835,11 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 const auto& drifts = driftRatio[(size_t) voiceIdx];
 
                 // `render` false only advances phases.
+                // `wraps`: step fraction past each sub's wrap.
+                // -1 means no wrap.
                 auto stack = [&] (Waveform w, std::array<double, (size_t) maxUnisonVoices>& phases,
-                                  auto incrementForSub, bool render, float& outL, float& outR)
+                                  auto incrementForSub, bool render, float& outL, float& outR,
+                                  double* wraps = nullptr)
                 {
                     float sumL = 0.0f, sumR = 0.0f;
                     for (int u = 0; u < voiceUnisonCount; ++u)
@@ -1789,14 +1862,19 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                         }
 
                         ph += increment;
-                        if (ph >= 1.0)
+                        const bool wrapped = ph >= 1.0;
+                        if (wrapped)
                             ph -= std::floor (ph);
+                        if (wraps != nullptr)
+                            wraps[u] = wrapped ? ph / increment : -1.0;
                     }
                     outL = sumL * ug;
                     outR = sumR * ug;
                 };
 
                 float aL = 0.0f, aR = 0.0f;
+                std::array<double, (size_t) maxUnisonVoices> aWraps;
+                double* const aWrapsOut = syncOn ? aWraps.data() : nullptr;
 
                 if (mode == FmRender::None)
                 {
@@ -1804,18 +1882,19 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                     stack (wave, v.unisonPhase,
                            [&] (int u) { return perSamplePitch ? clampIncrement (base * detuneRatio[(size_t) u] * drifts[(size_t) u])
                                                                : nonFmIncrement[(size_t) voiceIdx][(size_t) u]; },
-                           true, aL, aR);
+                           true, aL, aR, aWrapsOut);
                 }
                 else
                 {
-                    // Carrier matches the pre-pass's block-start pitch.
+                    // Carrier matches the pre-pass's chunk pitch.
                     const bool crossfading = i < fmCrossfadeCount[(size_t) voiceIdx];
                     const bool plainHeard = mode == FmRender::Warming || mode == FmRender::FadeOut || crossfading;
 
                     float plainL = 0.0f, plainR = 0.0f;
+                    const int chunk = i / fmChunkSamples;
                     stack (wave, v.unisonPhase,
-                           [&] (int u) { return fmIncrement[(size_t) voiceIdx][(size_t) u]; },
-                           plainHeard, plainL, plainR);
+                           [&] (int u) { return fmChunkIncrement[chunkSlot (voiceIdx, u, chunk)]; },
+                           plainHeard, plainL, plainR, aWrapsOut);
 
                     const float t = (float) (fmCrossfadeElapsedBefore[(size_t) voiceIdx] + i) / (float) fmCrossfadeSamples;
                     auto blendFm = [&] (float plain, float fm) -> float
@@ -1841,11 +1920,65 @@ void OscillatorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 if (layered)
                 {
                     float bL = 0.0f, bR = 0.0f;
-                    if (bOn)
-                        stack (bWave, v.bPhase,
-                               [&] (int u) { return perSamplePitch ? clampIncrement (base * bRatio * detuneRatio[(size_t) u] * drifts[(size_t) u])
-                                                                   : nonFmIncrementB[(size_t) voiceIdx][(size_t) u]; },
-                               true, bL, bR);
+                    const auto bIncrementFor = [&] (int u)
+                    {
+                        return perSamplePitch ? clampIncrement (base * bRatio * detuneRatio[(size_t) u] * drifts[(size_t) u])
+                                              : nonFmIncrementB[(size_t) voiceIdx][(size_t) u];
+                    };
+                    if (syncOn)
+                    {
+                        // Each A wrap resets B. PolyBLEP halves
+                        // land on this sample and the next.
+                        // renderWaveform's own phase-0 halves are undone.
+                        const float naturalStep = naturalWrapStep (bWave);
+                        float sumL = 0.0f, sumR = 0.0f;
+                        for (int u = 0; u < voiceUnisonCount; ++u)
+                        {
+                            const double increment = bIncrementFor (u);
+                            auto& ph = v.bPhase[(size_t) u];
+                            float s = renderWaveform (bWave, ph, increment, (double) pw, noiseRandom, customTable)
+                                    + v.bSyncBlep[(size_t) u];
+                            v.bSyncBlep[(size_t) u] = 0.0f;
+
+                            const double after = aWraps[(size_t) u];
+                            if (after >= 0.0)
+                            {
+                                const double before = 1.0 - after;
+                                const double toWrap = (1.0 - ph) / increment;
+                                if (ph > 1.0 - increment && toWrap >= before)
+                                    s -= naturalStep * 0.5f * (float) ((1.0 - toWrap) * (1.0 - toWrap));
+
+                                const double atReset = wrapPhaseSum (ph + before * increment);
+                                const float step = naiveWaveform (bWave, 0.0, increment, (double) pw, customTable)
+                                                 - naiveWaveform (bWave, atReset, increment, (double) pw, customTable);
+                                s += step * 0.5f * (float) (after * after);
+                                v.bSyncBlep[(size_t) u] = -(step - naturalStep) * 0.5f * (float) (before * before);
+                                ph = after * increment;
+                            }
+                            else
+                            {
+                                ph += increment;
+                                if (ph >= 1.0)
+                                    ph -= std::floor (ph);
+                            }
+
+                            if (weighted)
+                            {
+                                sumL += s * weightL[(size_t) u];
+                                sumR += s * weightR[(size_t) u];
+                            }
+                            else
+                            {
+                                sumL += s;
+                            }
+                        }
+                        bL = sumL * ug;
+                        bR = sumR * ug;
+                    }
+                    else if (bOn)
+                    {
+                        stack (bWave, v.bPhase, bIncrementFor, true, bL, bR);
+                    }
 
                     float s = 0.0f;
                     if (subOn)

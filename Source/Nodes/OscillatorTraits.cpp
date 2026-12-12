@@ -38,6 +38,7 @@ void addOverhaulParams (NodeDescriptor& d)
     addParamIfMissing (d, O::subLevelParamId, "Sub Level", O::subLevelRange.minDb, { O::subLevelRange.minDb, O::subLevelRange.maxDb });
     addParamIfMissing (d, O::subShapeParamId, "Sub Shape", 0.0f, { 0.0f, 1.0f }, true);
     addParamIfMissing (d, O::subOctaveParamId, "Sub Octave", 0.0f, { 0.0f, 1.0f }, true);
+    addParamIfMissing (d, O::bSyncParamId, "B Sync", 0.0f, { 0.0f, 1.0f }, true);
 
     for (const auto& [id, name] : { std::pair<PortId, const char*> { O::envOutPortId, "Env Out" },
                                     std::pair<PortId, const char*> { O::gateOutPortId, "Gate Out" } })
