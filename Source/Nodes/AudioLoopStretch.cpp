@@ -302,7 +302,7 @@ namespace
         fft.performRealOnlyInverseTransform (scratch.data());
 
         for (int i = 0; i < fftSize; ++i)
-            outGrain[i] = scratch[(size_t) i] * window[(size_t) i];   // synthesis window: Hann/Hann is COLA-exact at 75% overlap
+            outGrain[i] = scratch[(size_t) i] * window[(size_t) i];   // Hann/Hann sums to 1.5 at 75% overlap
     }
 }
 
@@ -332,7 +332,9 @@ void PhaseVocoderEngine::render (const juce::dsp::FFT& fft, const std::array<flo
         prevPhaseR.fill (0.0f);
         synPhaseL.fill (0.0f);
         synPhaseR.fill (0.0f);
-        accum.beginStartup (fftSize - hop, OlaAccumulator::steadySumOf (window.data(), fftSize, hop, true));
+        const float steadySum = OlaAccumulator::steadySumOf (window.data(), fftSize, hop, true);
+        accum.beginStartup (fftSize - hop, steadySum);
+        synthesisGain = 1.0f / steadySum;
         firstFrame = true;
         nextHopLocal = 0;
         sourceReadCursor = idealNaturalSourceStart;
@@ -376,6 +378,12 @@ void PhaseVocoderEngine::synthesizeGrain (const juce::dsp::FFT& fft, const std::
     pvProcessChannel (frameR.data(), fftScratchR, prevPhaseR, synPhaseR, window, fft, haPhaseDomain, (double) hop,
                       firstFrame, grainR.data());
     firstFrame = false;
+
+    for (int i = 0; i < fftSize; ++i)
+    {
+        grainL[(size_t) i] *= synthesisGain;
+        grainR[(size_t) i] *= synthesisGain;
+    }
 
     accum.addGrain (grainL.data(), grainR.data(), fftSize, nextHopLocal);
     if (accum.inStartup())

@@ -132,6 +132,7 @@ private:
     double expectedNextIdealNaturalSource = 0.0;
     bool hasPrior = false;
     bool firstFrame = true;
+    float synthesisGain = 1.0f;   // 1 / summed squared window
     int nextHopLocal = 0;
 };
 
