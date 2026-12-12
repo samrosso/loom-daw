@@ -329,6 +329,15 @@ private:
             const auto learned = learnSlot (heldB, makeKey (0, 8));
             expect (learned.degree == 1 && learned.alter == -1, "B over C Major Pentatonic learns as flat I");
 
+            Settings wide;
+            wide.mode = Mode::Learn;
+            wide.learnMask = 0x3ff;
+            wide.smooth = false;
+            const auto capped = buildChord (60, wide, key, -1, 60, {});
+            expect (capped.pitches.size == maxOutputNotes && capped.pitches.v[0] == 60
+                        && capped.pitches.v[(size_t) maxOutputNotes - 1] == 69,
+                    "The note cap keeps the lowest and the top");
+
             s.mode = Mode::Scale;
             s.voicing = Voicing::Close;
             s.smooth = true;
@@ -386,6 +395,20 @@ private:
             h.head.info.setIsPlaying (false);
             h.run();
             expect (h.notes().empty(), "Transport stop releases the chord");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.set (ChordProcessor::inputParamId, (float) InputMode::Mono);
+            h.note (true, 48);
+            h.note (true, 50);
+            h.note (false, 50);
+            const auto back = h.notes();
+            expect (! back.empty() && back.front() == 48, "Mono returns to the key still held");
+            h.note (false, 48);
+            expect (h.notes().empty() && h.errors == 0, "Mono return leaves no stuck note");
         }
 
         {

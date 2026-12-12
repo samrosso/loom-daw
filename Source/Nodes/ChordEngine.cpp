@@ -94,22 +94,28 @@ namespace
         std::sort (a.v.begin(), a.v.begin() + a.size);
     }
 
-    int moveCost (const Notes& a, const Notes& b) noexcept
+    int nearestCost (const Notes& from, const Notes& to) noexcept
     {
         int sum = 0;
-        if (a.size == b.size)
-        {
-            for (int i = 0; i < a.size; ++i)
-                sum += std::abs (a.v[(size_t) i] - b.v[(size_t) i]);
-            return sum;
-        }
-        for (const int x : a)
+        for (const int x : from)
         {
             int best = std::numeric_limits<int>::max();
-            for (const int y : b)
+            for (const int y : to)
                 best = std::min (best, std::abs (x - y));
             sum += best;
         }
+        return sum;
+    }
+
+    // Unequal sizes count both ways, so dropped voices cost too.
+    double moveCost (const Notes& a, const Notes& b) noexcept
+    {
+        if (a.size != b.size)
+            return 0.5 * (nearestCost (a, b) + nearestCost (b, a));
+
+        int sum = 0;
+        for (int i = 0; i < a.size; ++i)
+            sum += std::abs (a.v[(size_t) i] - b.v[(size_t) i]);
         return sum;
     }
 
@@ -394,7 +400,14 @@ Chord buildChord (int pitch, const Settings& settings, const Key& key, int slot,
     Notes voiced;
     if (settings.smooth)
     {
-        voiced = smoothVoice (tones, base.root, previous, settings.voicing, center, inversion);
+        // The added Bass is not a voice to lead from.
+        Notes upper = previous;
+        if (settings.bass > 0 && upper.size > 1)
+        {
+            std::copy (upper.v.begin() + 1, upper.v.begin() + upper.size, upper.v.begin());
+            --upper.size;
+        }
+        voiced = smoothVoice (tones, base.root, upper, settings.voicing, center, inversion);
     }
     else
     {
@@ -415,9 +428,16 @@ Chord buildChord (int pitch, const Settings& settings, const Key& key, int slot,
     }
 
     all.sortUnique();
+    Notes inRange;
     for (const int p : all)
-        if (p >= 0 && p <= 127 && out.pitches.size < maxOutputNotes)
-            out.pitches.add (p);
+        if (p >= 0 && p <= 127)
+            inRange.add (p);
+
+    // Over the cap, cut above the lowest. The top carries the melody.
+    const int excess = inRange.size - maxOutputNotes;
+    for (int i = 0; i < inRange.size; ++i)
+        if (excess <= 0 || i == 0 || i > excess)
+            out.pitches.add (inRange.v[(size_t) i]);
     return out;
 }
 

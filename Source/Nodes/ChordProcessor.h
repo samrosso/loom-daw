@@ -25,9 +25,9 @@ namespace loom
     it emitted. Note Off releases those, never a rebuilt
     chord. Output pitches are ref-counted per channel.
 
-    DESIGN NOTE, changes: a differing Settings under held
-    notes is a change. While playing it waits for the
-    next Quantize line. On change then picks the reaction.
+    DESIGN NOTE, changes: a differing Settings is a change.
+    While playing it waits for the next Quantize line.
+    New notes wait too. On change picks the held reaction.
 */
 class ChordProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
@@ -196,13 +196,15 @@ private:
     Feel feel;
     bool wasPlaying = false;
 
-    chord::Settings applied;
+    chord::Settings applied, blockTarget;
     int appliedClockSlot = -1;
     bool changePending = false;
 
     std::array<std::array<Voice, 128>, numChannels> voices {};
     std::array<int, maxOrdered> order {};
     int orderCount = 0;
+    std::array<int, maxOrdered> heldKeys {};   // physically down, oldest first
+    int heldCount = 0;
     std::array<std::array<uint8_t, 128>, numChannels> refCount {};
     std::array<Pending, queueCapacity> queue {};
     int queueCount = 0;
@@ -239,7 +241,8 @@ private:
     void applyChange (int sample, const chord::Settings& desired);
     void flushQueue (int limit);
 
-    void handleNoteOn (int channel, int pitch, int velocity, int sample, const chord::Settings& desired);
+    // `returning` replays a still-held key in Mono or Legato.
+    void handleNoteOn (int channel, int pitch, int velocity, int sample, bool returning = false);
     void handleNoteOff (int channel, int pitch, int sample);
     void handleLearn (bool on, int pitch);
 

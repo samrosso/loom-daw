@@ -252,6 +252,7 @@ void ChordProcessor::resetAll() noexcept
         channel.fill (0);
     queueCount = 0;
     orderCount = 0;
+    heldCount = 0;
     keyHeld.fill (0);
     noteCounter = -1;
     strikeCounter = 0;
@@ -281,22 +282,37 @@ void ChordProcessor::releasePitch (int channel, int pitch, int sample)
         scratch.addEvent (juce::MidiMessage::noteOff (channel + 1, pitch, (juce::uint8) 0), sample);
 }
 
+namespace
+{
+    template <size_t N>
+    void listRemove (std::array<int, N>& list, int& count, int owner) noexcept
+    {
+        for (int i = 0; i < count; ++i)
+            if (list[(size_t) i] == owner)
+            {
+                std::copy (list.begin() + i + 1, list.begin() + count, list.begin() + i);
+                --count;
+                return;
+            }
+    }
+
+    template <size_t N>
+    void listAdd (std::array<int, N>& list, int& count, int owner) noexcept
+    {
+        listRemove (list, count, owner);
+        if (count < (int) N)
+            list[(size_t) count++] = owner;
+    }
+}
+
 void ChordProcessor::addOrdered (int owner) noexcept
 {
-    removeOrdered (owner);
-    if (orderCount < maxOrdered)
-        order[(size_t) orderCount++] = owner;
+    listAdd (order, orderCount, owner);
 }
 
 void ChordProcessor::removeOrdered (int owner) noexcept
 {
-    for (int i = 0; i < orderCount; ++i)
-        if (order[(size_t) i] == owner)
-        {
-            std::copy (order.begin() + i + 1, order.begin() + orderCount, order.begin() + i);
-            --orderCount;
-            return;
-        }
+    listRemove (order, orderCount, owner);
 }
 
 void ChordProcessor::computeVelocities (const Voice& voice, std::array<int, chord::maxOutputNotes>& velocity,
@@ -487,6 +503,12 @@ void ChordProcessor::release (int owner, int sample)
 
 void ChordProcessor::releaseAll (int sample, int channel)
 {
+    int kept = 0;
+    for (int i = 0; i < heldCount; ++i)
+        if (channel >= 0 && (heldKeys[(size_t) i] >> 7) != channel)
+            heldKeys[(size_t) kept++] = heldKeys[(size_t) i];
+    heldCount = kept;
+
     for (int c = 0; c < numChannels; ++c)
     {
         if (channel >= 0 && c != channel)
@@ -540,16 +562,20 @@ int ChordProcessor::nextApplySample (int from, int to, const chord::Settings& de
         fresh = ! changePending;
         changePending = true;
     }
-    else if (desired.prog && desired.advance == chord::Advance::Clock && orderCount > 0)
+    else
     {
-        const double beat = beatAt (from);
-        if (chord::clockSlot (desired, beat) != appliedClockSlot)
-            changeAt = from;
-        else if (clock.beatsPerSample > 0.0)
+        changePending = false;
+        if (desired.prog && desired.advance == chord::Advance::Clock && orderCount > 0)
         {
-            const double edge = std::ceil ((chord::nextClockBoundary (desired, beat) - clock.beat0) / clock.beatsPerSample);
-            if (edge > from && edge < to)
-                changeAt = (int) edge;
+            const double beat = beatAt (from);
+            if (chord::clockSlot (desired, beat) != appliedClockSlot)
+                changeAt = from;
+            else if (clock.beatsPerSample > 0.0)
+            {
+                const double edge = std::ceil ((chord::nextClockBoundary (desired, beat) - clock.beat0) / clock.beatsPerSample);
+                if (edge > from && edge < to)
+                    changeAt = (int) edge;
+            }
         }
     }
 
@@ -683,7 +709,7 @@ void ChordProcessor::handleLearn (bool on, int pitch)
     learnSeen = learnArmed.load (std::memory_order_acquire);
 }
 
-void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sample, const chord::Settings& target)
+void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sample, bool returning)
 {
     const int owner = channel * 128 + pitch;
     if (voiceOf (owner).active)
@@ -703,15 +729,20 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
         return;
     }
 
-    auto desired = target;
+    // A deferred change waits for its line, new notes too.
+    auto desired = changePending ? applied : blockTarget;
     if (const int keyRoot = heldKeyRoot(); keyRoot >= 0)
         desired.root = keyRoot;
 
-    const int64_t now = blockStart + sample;
-    if (noteCounter < 0 || now - lastNoteOnAt > (int64_t) (noteGroupSeconds * sampleRate))
-        ++noteCounter;
-    lastNoteOnAt = now;
-    voice.noteIndex = noteCounter;
+    if (! returning)
+    {
+        const int64_t now = blockStart + sample;
+        if (noteCounter < 0 || now - lastNoteOnAt > (int64_t) (noteGroupSeconds * sampleRate))
+            ++noteCounter;
+        lastNoteOnAt = now;
+        voice.noteIndex = noteCounter;
+        listAdd (heldKeys, heldCount, owner);
+    }
     voice.raw = false;
 
     const int previousOwner = orderCount > 0 ? order[(size_t) orderCount - 1] : -1;
@@ -725,7 +756,7 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
     }
 
     const auto key = chord::makeKey (desired.root, desired.scale);
-    const int slot = slotFor (desired, key, pitch, noteCounter, beatAt (sample));
+    const int slot = slotFor (desired, key, pitch, voice.noteIndex, beatAt (sample));
     const auto built = chord::buildChord (pitch, desired, key, slot, feel.center, previous);
     lastChord = built.pitches;
 
@@ -785,8 +816,21 @@ void ChordProcessor::handleNoteOff (int channel, int pitch, int sample)
         handleLearn (false, pitch);
 
     const int owner = channel * 128 + pitch;
-    if (voiceOf (owner).active)
-        release (owner, sample);
+    listRemove (heldKeys, heldCount, owner);
+    auto& voice = voiceOf (owner);
+    if (! voice.active)
+        return;
+
+    // Mono and Legato return to the newest held key.
+    if (feel.input != chord::InputMode::Poly && ! voice.raw && heldCount > 0)
+    {
+        const int back = heldKeys[(size_t) heldCount - 1];
+        handleNoteOn (back >> 7, back & 127, voiceOf (back).velocity, sample, true);
+        if (voice.active)
+            release (owner, sample);
+        return;
+    }
+    release (owner, sample);
 }
 
 void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -796,7 +840,8 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     blockLength = std::max (1, numSamples);
 
     feel = readFeel();
-    auto target = readSettings();
+    blockTarget = readSettings();
+    auto& target = blockTarget;
     readClock (numSamples);
 
     // Each playback restarts Seed's sequence.
@@ -846,7 +891,7 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const auto msg = metadata.getMessage();
         const int channel = juce::jlimit (1, 16, msg.getChannel()) - 1;
         if (msg.isNoteOn())
-            handleNoteOn (channel, msg.getNoteNumber(), msg.getVelocity(), pos, target);
+            handleNoteOn (channel, msg.getNoteNumber(), msg.getVelocity(), pos);
         else if (msg.isNoteOff())
             handleNoteOff (channel, msg.getNoteNumber(), pos);
         else
