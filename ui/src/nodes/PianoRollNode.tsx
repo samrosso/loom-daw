@@ -1,6 +1,7 @@
 /**
  * Piano Roll node: a looping MIDI pattern source.
  * Click adds a note, drag sets its length.
+ * Dragging a note moves it; its right edge resizes.
  * Shift+click removes. Other edits use the docked editor.
  *
  * Resizable with its own scrollbars.
@@ -33,7 +34,7 @@ import {
   PianoRollArmButton,
   usePianoRollInArrangement,
 } from "@/nodes/pianoRollShared";
-import { FULL_PITCHES, foldPitches } from "@/nodes/pianoRollEditorModel";
+import { FULL_PITCHES, dragNotes, dropOverlaps, foldPitches, type DragMode } from "@/nodes/pianoRollEditorModel";
 import { portsByDirection } from "@/lib/ports";
 import { clamp } from "@/lib/math";
 import type { MidiNoteDescriptor } from "@/types";
@@ -44,6 +45,9 @@ const PX_PER_BEAT = CELL_PX / STEP_LENGTH_BEATS;
 const LABEL_WIDTH_PX = 32;
 // Quiet time before saving scroll.
 const SCROLL_SAVE_DEBOUNCE_MS = 250;
+// Right-edge resize zone. Narrower notes only move.
+const RESIZE_EDGE_PX = 4;
+const MIN_RESIZABLE_PX = 8;
 
 function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
@@ -62,6 +66,8 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
   // Preview of a note being drag-created.
   const [createPreview, setCreatePreview] = useState<MidiNoteDescriptor | null>(null);
+  // The pattern mid move or resize.
+  const [dragPreview, setDragPreview] = useState<MidiNoteDescriptor[] | null>(null);
   // Removes window listeners if unmounted mid-drag.
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
@@ -185,17 +191,62 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     dragCleanupRef.current = cleanup;
   }
 
+  // Whole steps only, so off-grid notes keep their offset.
+  function beginNoteDrag(e: React.PointerEvent, note: MidiNoteDescriptor, mode: DragMode) {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const ids = new Set([note.id ?? 0]);
+    const rowOf = new Map<number, number>();
+    pitches.forEach((p, i) => rowOf.set(p, i));
+    const end = note.startBeat + note.lengthBeats;
+    let preview: MidiNoteDescriptor[] | null = null;
+
+    function onMove(ev: PointerEvent) {
+      const zoom = getZoom();
+      const dxBeats = (ev.clientX - startX) / (PX_PER_BEAT * zoom);
+      let beats: number;
+      if (mode === "move") {
+        beats = Math.round(dxBeats / STEP_LENGTH_BEATS) * STEP_LENGTH_BEATS;
+      } else {
+        const snappedEnd = Math.round((end + dxBeats) / STEP_LENGTH_BEATS) * STEP_LENGTH_BEATS;
+        const minEnd = note.startBeat + Math.min(note.lengthBeats, STEP_LENGTH_BEATS);
+        beats = Math.max(minEnd, snappedEnd) - end;
+      }
+      const rows = mode === "move" ? Math.round((ev.clientY - startY) / (CELL_PX * zoom)) : 0;
+      preview = beats === 0 && rows === 0 ? null : dragNotes(notes, ids, mode, { beats, rows }, pitches, rowOf, patternLengthBeats);
+      setDragPreview(preview);
+    }
+
+    function cleanup() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      dragCleanupRef.current = null;
+    }
+
+    function onUp() {
+      cleanup();
+      setDragPreview(null);
+      if (preview) void setPianoRollNotes(nodeId, dropOverlaps(preview, ids), patternLengthBeats);
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    dragCleanupRef.current = cleanup;
+  }
+
   // --- the grid: one canvas over the visible window ---
   // A long pattern costs only a node-sized bitmap.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const paintState = useRef({ notes, pitches, numSteps, createPreview });
-  paintState.current = { notes, pitches, numSteps, createPreview };
+  paintState.current = { notes: dragPreview ?? notes, pitches, numSteps, createPreview };
   const repaint = useCallback(() => {
     const canvas = canvasRef.current;
     const scroller = gridScrollRef.current;
     if (canvas && scroller) paintNodeGrid(canvas, scroller, paintState.current);
   }, []);
-  useLayoutEffect(repaint, [repaint, notes, pitches, numSteps, createPreview]);
+  useLayoutEffect(repaint, [repaint, notes, pitches, numSteps, createPreview, dragPreview]);
   useEffect(() => {
     const scroller = gridScrollRef.current;
     if (!scroller) return;
@@ -226,6 +277,11 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     return notes.find((n) => n.pitch === pitch && beat >= n.startBeat && beat < n.startBeat + Math.max(n.lengthBeats, STEP_LENGTH_BEATS / 2));
   }
 
+  function onResizeEdge(note: MidiNoteDescriptor, beat: number): boolean {
+    const w = Math.max(2, note.lengthBeats * PX_PER_BEAT - 1);
+    return w >= MIN_RESIZABLE_PX && (beat - note.startBeat) * PX_PER_BEAT >= w - RESIZE_EDGE_PX;
+  }
+
   function onGridPointerDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     const p = gridPoint(e);
@@ -233,9 +289,12 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     const pitch = pitches[p.row];
     const hit = noteAt(pitch, p.beat);
     if (hit) {
-      // Only Shift+click removes.
-      e.stopPropagation();
-      if (e.shiftKey) removeNote(hit);
+      if (e.shiftKey) {
+        e.stopPropagation();
+        removeNote(hit);
+        return;
+      }
+      beginNoteDrag(e, hit, onResizeEdge(hit, p.beat) ? "resize-end" : "move");
       return;
     }
     beginNoteCreate(e, pitch, p.step);
@@ -247,10 +306,15 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     if (!canvas || !p || p.inLabels) return;
     const pitch = pitches[p.row];
     const hit = noteAt(pitch, p.beat);
+    const edge = hit !== undefined && onResizeEdge(hit, p.beat);
     const title = hit
-      ? `${pitchName(hit.pitch)} @ beat ${hit.startBeat.toFixed(2)}, ${hit.lengthBeats.toFixed(2)} beats long, velocity ${normalizedToMidiVelocity(hit.velocity)}. Shift+click to remove.`
+      ? `${pitchName(hit.pitch)} @ beat ${hit.startBeat.toFixed(2)}, ${hit.lengthBeats.toFixed(2)} beats long, velocity ${normalizedToMidiVelocity(hit.velocity)}. Drag to move, drag the right edge to resize, Shift+click to remove.`
       : `${pitchName(pitch)} @ beat ${(Math.max(0, p.step) * STEP_LENGTH_BEATS).toFixed(2)}: click to add a note, drag to set its length`;
     if (canvas.title !== title) canvas.title = title;
+    if (!dragCleanupRef.current) {
+      const cursor = edge ? "ew-resize" : hit ? "move" : "";
+      if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+    }
   }
   function removeNote(note: MidiNoteDescriptor) {
     const next = notes.filter((n) => !sameNote(n, note));
