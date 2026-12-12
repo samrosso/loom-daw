@@ -123,6 +123,9 @@ std::map<juce::String, Labels> chordLabels()
         { "Anchor", { "Key", "Input" } },
         { "On Change", { "Hold", "Follow", "Retrig" } },
         { "Quantize", { "Off", "1/16", "1/8", "1/4", "Bar" } },
+        { "Inversion", signedNumbers (-3, 3) },
+        { "Step", numbered (1, 8) },
+        { "Shift", signedNumbers (-7, 7) },
     };
 
     Labels slotChords { "Auto" };

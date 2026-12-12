@@ -122,6 +122,8 @@ juce::var nodeDescriptorToVar (const NodeDescriptor& d, bool crashed, const std:
         paramObj->setProperty ("rangeEnd", static_cast<double> (p.range.getEnd()));
         paramObj->setProperty ("exposed", p.exposed);
         paramObj->setProperty ("stepped", p.stepped);
+        if (p.quantized)
+            paramObj->setProperty ("quantized", true);
         paramObj->setProperty ("logarithmic", p.logarithmic);
         if (! p.optionLabels.isEmpty())
         {

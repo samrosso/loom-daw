@@ -854,6 +854,12 @@ private:
         model.addNode (stepped);
         expect (! model.setControlTarget (3, 1, true).has_value(),
                 "a stepped/discrete param must be rejected as a modulation target");
+
+        auto quantized = makeGainNode (4);
+        quantized.params[0].stepped = true;
+        quantized.params[0].quantized = true;
+        model.addNode (quantized);
+        expect (model.setControlTarget (4, 1, true).has_value(), "a quantized stepped param accepts a cable");
     }
 
     /**

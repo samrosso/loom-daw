@@ -15,6 +15,16 @@ void buildChord (NodeDescriptor& d)
     d.params = ChordProcessor::makeParams();
 }
 
+// The processor rounds these with hysteresis.
+void deriveChordFlags (NodeDescriptor& d)
+{
+    using P = ChordProcessor;
+    constexpr uint32_t ids[] { P::rootParamId, P::shapeParamId, P::sizeParamId, P::stackParamId,
+                               P::inversionParamId, P::voicingParamId, P::stepParamId, P::shiftParamId };
+    for (auto& p : d.params)
+        p.quantized = std::find (std::begin (ids), std::end (ids), p.id) != std::end (ids);
+}
+
 int paramValue (const NodeDescriptor& d, uint32_t id)
 {
     for (const auto& p : d.params)
@@ -56,6 +66,7 @@ const NodeKindTraits& chordTraits()
         .kind = NodeKind::Chord,
         .wireName = "chord",
         .buildDescriptor = &buildChord,
+        .deriveParamFlags = &deriveChordFlags,
         .createProcessor = &makeNodeProcessor<ChordProcessor>,
         .pollState = &pollChord,
     };

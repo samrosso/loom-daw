@@ -64,6 +64,7 @@ function GroupMirrorKnob({
       rangeEnd={p.rangeEnd}
       resetValue={p.resetValue}
       stepped={p.stepped}
+      quantized={p.quantized}
       logarithmic={p.logarithmic}
       mappedControlPort={p.mappedControlPort}
       kind={sourceKind}

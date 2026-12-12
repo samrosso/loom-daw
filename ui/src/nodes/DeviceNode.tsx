@@ -61,6 +61,10 @@ const KIND_LABELS: Record<string, string> = {
 
 // Labels come from C++ ParamOptionLabels.cpp.
 // Without them, choices show raw integers.
+function optionText(options: readonly string[], value: number, rangeStart: number): string {
+  return options[Math.round(value) - rangeStart] ?? String(Math.round(value));
+}
+
 function steppedOptions(known: readonly string[] | undefined, rangeStart: number, rangeEnd: number): SelectOption[] {
   const count = Math.round(rangeEnd - rangeStart) + 1;
   return Array.from({ length: count }, (_, i) => {
@@ -671,15 +675,18 @@ function ModulatedValueText({
   modulatedKey,
   format,
   rangeStart,
+  options,
   className = "device-node__param-live-pill",
 }: {
   modulatedKey: string;
   format: ParamFormat;
   rangeStart: number;
+  options?: readonly string[];
   className?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const textOf = (v: number | undefined) => (v === undefined ? "" : formatParamValue(format, v, rangeStart));
+  const textOf = (v: number | undefined) =>
+    v === undefined ? "" : options ? optionText(options, v, rangeStart) : formatParamValue(format, v, rangeStart);
   const slot = useLiveSlot({
     kind: "knob.modValue",
     sources: [{ channel: "modulatedValues", key: modulatedKey }],
@@ -704,6 +711,7 @@ export function ParamKnob({
   rangeEnd,
   resetValue,
   stepped,
+  quantized,
   logarithmic,
   mappedControlPort,
   kind,
@@ -725,6 +733,8 @@ export function ParamKnob({
   // Double-click reset target, ParamDescriptor::resetValue.
   resetValue?: number;
   stepped?: boolean;
+  // A stepped param that takes cables: a snapping knob.
+  quantized?: boolean;
   // Required, from ParamDescriptor::logarithmic.
   logarithmic: boolean;
   mappedControlPort?: number;
@@ -809,7 +819,8 @@ export function ParamKnob({
     (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
     (kind === "sampler" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Key Low" || name === "Key High")) ||
     (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts" || name === "Choke Note")) ||
-    (kind === "chord" && ["Inversion", "Center", "Seed", "Step", "Shift"].includes(name));
+    (kind === "chord" && (name === "Center" || name === "Seed")) ||
+    !!quantized;
 
   const handleChange = (v: number) => {
     const next = isIntegerKnob ? Math.round(v) : v;
@@ -827,7 +838,7 @@ export function ParamKnob({
   // Every hook stays above the stepped early returns.
   const valueEdit = useNumericValueEdit(rangeStart, rangeEnd, handleChange, handleCommit, paramEditScale(valueFormat));
 
-  // Stepped params are never modulation targets.
+  // Stepped selects are never modulation targets.
   const groupCorner = canExposeToGroup ? (
     <GroupExposeButton
       nodeId={nodeId}
@@ -847,7 +858,7 @@ export function ParamKnob({
   );
 
   // One named step reads as a select.
-  if (stepped && rangeEnd - rangeStart === 1 && !options) {
+  if (stepped && !quantized && rangeEnd - rangeStart === 1 && !options) {
     const on = shownStep >= 0.5;
     return (
       <Menu.Root>
@@ -874,7 +885,7 @@ export function ParamKnob({
     );
   }
 
-  if (stepped) {
+  if (stepped && !quantized) {
     const choices = steppedOptions(options, rangeStart, rangeEnd);
     const cell = (
       <ParamCell name={name} span={span} corner={groupCorner}>
@@ -929,11 +940,14 @@ export function ParamKnob({
       modulatedKey={modulatedKey}
       format={valueFormat}
       rangeStart={rangeStart}
+      options={options}
       className="device-node__param-value device-node__param-value--live"
     />
   ) : (
     <KnobValueText edit={valueEdit} className="device-node__param-value">
-      {isIntegerKnob && valueFormat === "number"
+      {options
+        ? optionText(options, localValue, rangeStart)
+        : isIntegerKnob && valueFormat === "number"
         ? String(Math.round(localValue))
         : formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
     </KnobValueText>
@@ -948,7 +962,7 @@ export function ParamKnob({
       onPointerLeave={hovered ? () => setHovered(false) : undefined}
     >
       {showModulatedValue && modulatedKey !== undefined && (hovered || dragging) && !showLiveInPlace && (
-        <ModulatedValueText modulatedKey={modulatedKey} format={valueFormat} rangeStart={rangeStart} />
+        <ModulatedValueText modulatedKey={modulatedKey} format={valueFormat} rangeStart={rangeStart} options={options} />
       )}
       {!isRow && nameEl}
       <div className="device-node__param-dial">
@@ -1136,6 +1150,7 @@ function DeviceNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 rangeEnd={p.rangeEnd}
                 resetValue={p.resetValue}
                 stepped={p.stepped}
+                quantized={p.quantized}
                 logarithmic={p.logarithmic}
                 mappedControlPort={p.mappedControlPort}
                 kind={data.kind}

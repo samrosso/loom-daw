@@ -55,6 +55,7 @@ namespace VT
     // Modulation system
     inline const juce::Identifier paramMappedControlPort { "paramMappedControlPort" };
     inline const juce::Identifier paramStepped { "paramStepped" };
+    inline const juce::Identifier paramQuantized { "paramQuantized" };
     inline const juce::Identifier edgeAmount { "edgeAmount" };
     inline const juce::Identifier edgeUnipolar { "edgeUnipolar" };
 

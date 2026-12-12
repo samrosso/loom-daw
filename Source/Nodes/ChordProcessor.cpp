@@ -43,7 +43,7 @@ std::vector<ParamDescriptor> ChordProcessor::makeParams()
     add (sizeParamId, "Size", 1.0f, 0.0f, (float) numSizes - 1, true);
     add (stackParamId, "Stack", 0.0f, 0.0f, (float) numStacks - 1, true);
     add (learnMaskParamId, "Learned Shape", (float) defaultLearnMask, 0.0f, (float) maxLearnMask, true, false);
-    add (inversionParamId, "Inversion", 0.0f, (float) -maxInversion, (float) maxInversion, false);
+    add (inversionParamId, "Inversion", 0.0f, (float) -maxInversion, (float) maxInversion, true);
     add (voicingParamId, "Voicing", 0.0f, 0.0f, (float) numVoicings - 1, true);
     add (bassParamId, "Bass", 0.0f, 0.0f, 2.0f, true);
     add (omitParamId, "Omit", 0.0f, 0.0f, 2.0f, true);
@@ -57,12 +57,12 @@ std::vector<ParamDescriptor> ChordProcessor::makeParams()
     add (seedParamId, "Seed", 1.0f, 0.0f, 999.0f, false);
     add (progParamId, "Prog", 0.0f, 0.0f, 1.0f, true);
     add (lengthParamId, "Length", 4.0f, 1.0f, (float) numSlots, true);
-    add (stepParamId, "Step", 1.0f, 1.0f, (float) numSlots, false);
+    add (stepParamId, "Step", 1.0f, 1.0f, (float) numSlots, true);
     add (advanceParamId, "Advance", 0.0f, 0.0f, 3.0f, true);
     add (anchorParamId, "Anchor", 0.0f, 0.0f, 1.0f, true);
     add (onChangeParamId, "On Change", (float) OnChange::Follow, 0.0f, 2.0f, true);
     add (quantizeParamId, "Quantize", 1.0f, 0.0f, (float) numQuantize - 1, true);
-    add (shiftParamId, "Shift", 0.0f, (float) -maxShift, (float) maxShift, false);
+    add (shiftParamId, "Shift", 0.0f, (float) -maxShift, (float) maxShift, true);
 
     // Slots are edited by ChordNode, so not exposed.
     for (int n = 0; n < numSlots; ++n)

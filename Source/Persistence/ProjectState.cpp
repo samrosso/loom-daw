@@ -81,6 +81,8 @@ namespace
         pvt.setProperty (VT::paramRangeEnd, static_cast<double> (param.range.getEnd()), nullptr);
         pvt.setProperty (VT::paramExposed, param.exposed, nullptr);
         pvt.setProperty (VT::paramStepped, param.stepped, nullptr);
+        if (param.quantized)
+            pvt.setProperty (VT::paramQuantized, true, nullptr);
 
         if (param.mappedControlPort.has_value())
             pvt.setProperty (VT::paramMappedControlPort, static_cast<int> (*param.mappedControlPort), nullptr);
@@ -292,6 +294,7 @@ namespace
                 param.range = { rangeStart, rangeEnd };
                 param.exposed = static_cast<bool> (child.getProperty (VT::paramExposed, false));
                 param.stepped = static_cast<bool> (child.getProperty (VT::paramStepped, false));
+                param.quantized = static_cast<bool> (child.getProperty (VT::paramQuantized, false));
 
                 if (child.hasProperty (VT::paramMappedControlPort))
                     param.mappedControlPort = static_cast<PortId> (static_cast<int> (child.getProperty (VT::paramMappedControlPort)));

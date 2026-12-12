@@ -141,6 +141,10 @@ struct ParamDescriptor
                                                // these: modulating discrete
                                                // choices is DSP-unstable.
 
+    // Stepped, yet cables may drive it. The node rounds.
+    // Derived by traits, saved only for Group mirrors.
+    bool quantized = false;
+
     // Logarithmic taper, e.g. frequency or sustain.
     // Derived from name and range, never saved.
     // Never set for plugin params: they may already curve.

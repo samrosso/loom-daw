@@ -189,8 +189,10 @@ export interface ParamDescriptor {
   // Double-click reset value. Set once at creation.
   // `value` is C++'s `defaultValue`, which mutates.
   resetValue: number;
-  // Discrete choice. Never a modulation target.
+  // Discrete choice. Not a modulation target unless quantized.
   stepped: boolean;
+  // Stepped, yet cables drive it. Renders as a snapping knob.
+  quantized?: boolean;
   // Log taper, set server-side from the name.
   // ModulationRouter applies depth over the log sweep.
   logarithmic: boolean;

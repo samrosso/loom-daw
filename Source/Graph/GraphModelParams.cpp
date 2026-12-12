@@ -263,7 +263,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
 
     if (enabled)
     {
-        if (param->stepped)
+        if (param->stepped && ! param->quantized)
         {
             juce::Logger::writeToLog ("GraphModel::setControlTarget: rejected - param " + juce::String (paramId)
                                       + " on node " + juce::String (id) + " is a stepped/discrete choice, not a "
