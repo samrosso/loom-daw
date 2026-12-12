@@ -377,7 +377,7 @@ export interface NodeDescriptor {
   pluginIdentifier?: string;
   pluginName?: string;
   pluginVendor?: string;
-  pluginFormat?: "VST3" | "AU" | "CLAP";
+  pluginFormat?: "VST3" | "CLAP";
   // Out-of-process. `crashed` only matters when sandboxed.
   sandboxed?: boolean;
   crashed?: boolean;

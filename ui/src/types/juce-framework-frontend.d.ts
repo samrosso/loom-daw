@@ -11,22 +11,9 @@ declare module "juce-framework-frontend" {
   export function getNativeFunction(
     name: string
   ): (...args: unknown[]) => Promise<unknown>;
-
-  /** Absolute URL of a C++ ResourceProvider resource. */
-  export function getBackendResourceAddress(path: string): string;
-
-  export function getSliderState(name: string): unknown;
-  export function getToggleState(name: string): unknown;
-  export function getComboBoxState(name: string): unknown;
-
-  export class ControlParameterIndexUpdater {
-    constructor(controlParameterIndexAnnotation: string);
-    handleMouseMove(event: MouseEvent): void;
-  }
 }
 
 interface JuceBackend {
-  emitEvent(eventId: string, object: unknown): void;
   addEventListener(eventId: string, fn: (payload: unknown) => void): number;
   removeEventListener(token: number): void;
 }
@@ -34,8 +21,5 @@ interface JuceBackend {
 interface Window {
   __JUCE__?: {
     backend: JuceBackend;
-    initialisationData: Record<string, unknown> & {
-      __juce__functions?: string[];
-    };
   };
 }

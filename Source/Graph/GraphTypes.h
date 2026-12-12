@@ -751,7 +751,8 @@ struct NodeDescriptor
 
     // populated only when kind == PluginInstance
     juce::String pluginIdentifier;
-    enum class Format { VST3, AU, CLAP } pluginFormat {};
+    // Saved as int. 1 was AU, never written.
+    enum class Format { VST3 = 0, CLAP = 2 } pluginFormat {};
 
     // DESIGN NOTE: captured at load for the device header.
     juce::String pluginName;

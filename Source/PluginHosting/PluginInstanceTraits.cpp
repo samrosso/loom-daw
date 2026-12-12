@@ -14,7 +14,6 @@ juce::String pluginFormatToString (NodeDescriptor::Format format)
     switch (format)
     {
         case NodeDescriptor::Format::VST3: return "VST3";
-        case NodeDescriptor::Format::AU:   return "AU";
         case NodeDescriptor::Format::CLAP: return "CLAP";
     }
     return "VST3";
