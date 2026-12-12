@@ -15,7 +15,6 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { LiveText } from "@/live/overlay/LiveText";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
-import { LOWEST_PITCH, HIGHEST_PITCH } from "@/nodes/pianoRollShared";
 import { ArmRecordButton, TakeHistoryPanel } from "@/nodes/recorderShared";
 import { formatElapsed } from "@/lib/format";
 import { portsByDirection } from "@/lib/ports";
@@ -43,7 +42,16 @@ function RecorderCounter({ nodeId }: { nodeId: number }) {
 function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescriptor[]; patternLengthBeats: number }) {
   if (notes.length === 0 || patternLengthBeats <= 0) return null;
 
-  const pitchSpan = Math.max(1, HIGHEST_PITCH - LOWEST_PITCH);
+  // Fits the take's pitches, padded to at least an octave.
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const n of notes) {
+    lowest = Math.min(lowest, n.pitch);
+    highest = Math.max(highest, n.pitch);
+  }
+  const pad = Math.max(0, 12 - (highest - lowest)) / 2;
+  const top = highest + pad;
+  const pitchSpan = highest - lowest + 2 * pad;
 
   return (
     <div className="midi-recorder-node__pattern-wrap">
@@ -51,7 +59,7 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
         height={VIZ_HEIGHT.preview}
         hoverLabels={false}
         className="midi-recorder-node__pattern-preview"
-        deps={[notes, patternLengthBeats]}
+        deps={[notes, patternLengthBeats, top, pitchSpan]}
         draw={({ ctx, box }) => {
           const noteH = Math.max(2, Math.min(4, box.h / pitchSpan));
           const px = devicePx(ctx);
@@ -59,7 +67,7 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
           for (const n of notes) {
             const x = box.x + (n.startBeat / patternLengthBeats) * box.w;
             const w = Math.max(px, (n.lengthBeats / patternLengthBeats) * box.w - px);
-            const y = box.y + ((HIGHEST_PITCH - n.pitch) / pitchSpan) * (box.h - noteH);
+            const y = box.y + ((top - n.pitch) / pitchSpan) * (box.h - noteH);
             ctx.fillRect(x, y, w, noteH);
           }
         }}

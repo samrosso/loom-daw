@@ -14,8 +14,6 @@ import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 
 export const STEPS_PER_BEAT = 4; // sixteenth notes at 4/4
 export const STEP_LENGTH_BEATS = 1 / STEPS_PER_BEAT;
-export const LOWEST_PITCH = 12; // C-1.
-export const HIGHEST_PITCH = 84; // C5, six octaves.
 export const MIN_NOTE_LENGTH_BEATS = 0.0625; // 64th, matches the backend floor.
 export const DEFAULT_VELOCITY_MIDI = 100; // out of 127.
 // PianoRollProcessor::maxNotes: the backend drops any note past it.
@@ -108,20 +106,6 @@ export function notesOverlap(a: MidiNoteDescriptor, b: MidiNoteDescriptor): bool
     a.startBeat < b.startBeat + b.lengthBeats &&
     b.startBeat < a.startBeat + a.lengthBeats
   );
-}
-
-// Every pitch row, top to bottom.
-export const ALL_PITCHES: number[] = (() => {
-  const result: number[] = [];
-  for (let p = HIGHEST_PITCH; p >= LOWEST_PITCH; p--) result.push(p);
-  return result;
-})();
-
-// Empty pattern keeps full range, so clicks work.
-export function foldedPitches(notes: MidiNoteDescriptor[]): number[] {
-  if (notes.length === 0) return ALL_PITCHES;
-  const used = new Set(notes.map((n) => n.pitch));
-  return ALL_PITCHES.filter((p) => used.has(p));
 }
 
 /**

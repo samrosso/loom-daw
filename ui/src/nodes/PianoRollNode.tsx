@@ -29,11 +29,11 @@ import {
   notesOverlap,
   isBlackKey,
   isC,
-  foldedPitches,
   PianoRollPlayhead,
   PianoRollArmButton,
   usePianoRollInArrangement,
 } from "@/nodes/pianoRollShared";
+import { FULL_PITCHES, foldPitches } from "@/nodes/pianoRollEditorModel";
 import { portsByDirection } from "@/lib/ports";
 import { clamp } from "@/lib/math";
 import type { MidiNoteDescriptor } from "@/types";
@@ -80,14 +80,37 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const savedScrollX = data.pianoRollScrollX ?? 0;
   const savedScrollY = data.pianoRollScrollY ?? 0;
 
+  // Fold hides empty rows. View state only.
+  const [folded, setFolded] = useState(false);
+  const pitches = useMemo(() => (folded ? foldPitches(notes) : FULL_PITCHES), [folded, notes]);
+  const rowsRef = useRef({ pitches, notes });
+  rowsRef.current = { pitches, notes };
+
+  // Programmatic scrolls fire scroll events too. Those are not saved.
+  const quietScrollRef = useRef<{ x: number; y: number } | null>(null);
+  const scrollQuietly = useCallback((el: HTMLDivElement, x: number, y: number) => {
+    el.scrollLeft = x;
+    el.scrollTop = y;
+    quietScrollRef.current = { x: el.scrollLeft, y: el.scrollTop };
+  }, []);
+
   // Covers project loads and Overview copies.
   // Layout effect, so no unscrolled frame paints.
+  // Saved Y of 0 means unscrolled: centre on notes.
   useLayoutEffect(() => {
     const el = gridScrollRef.current;
     if (!el || pendingScrollRef.current) return;
-    el.scrollLeft = savedScrollX;
-    el.scrollTop = savedScrollY;
-  }, [savedScrollX, savedScrollY]);
+    const { pitches: ps, notes: ns } = rowsRef.current;
+    scrollQuietly(el, savedScrollX, savedScrollY > 0 ? savedScrollY : centredScrollTop(ps, ns, el.clientHeight));
+  }, [savedScrollX, savedScrollY, scrollQuietly]);
+
+  const centreAfterFold = useRef(false);
+  useLayoutEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el || !centreAfterFold.current) return;
+    centreAfterFold.current = false;
+    el.scrollTop = centredScrollTop(pitches, notes, el.clientHeight);
+  }, [pitches, notes]);
 
   const flushScrollSave = useCallback(() => {
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
@@ -101,16 +124,18 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   useEffect(() => flushScrollSave, [flushScrollSave]);
 
   function handleGridScroll(e: React.UIEvent<HTMLDivElement>) {
+    const quiet = quietScrollRef.current;
+    quietScrollRef.current = null;
+    if (quiet && quiet.x === e.currentTarget.scrollLeft && quiet.y === e.currentTarget.scrollTop) {
+      repaint();
+      return;
+    }
     pendingScrollRef.current = { x: e.currentTarget.scrollLeft, y: e.currentTarget.scrollTop };
     repaint();
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
     scrollSaveTimerRef.current = window.setTimeout(flushScrollSave, SCROLL_SAVE_DEBOUNCE_MS);
   }
 
-  // Fold hides empty rows. View state only.
-  const [folded, setFolded] = useState(false);
-  // Unfolded range fits notes plus an octave each side.
-  const pitches = useMemo(() => (folded ? foldedPitches(notes) : fittedPitches(notes)), [folded, notes]);
   function changePatternLength(beats: number) {
     if (!Number.isFinite(beats) || beats <= 0) return;
     void setPianoRollNotes(nodeId, notes, beats);
@@ -269,7 +294,10 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           {inArrangement && <ArrangementBadge nodeId={nodeId} />}
           <button
             type="button"
-            onClick={() => setFolded((f) => !f)}
+            onClick={() => {
+              centreAfterFold.current = true;
+              setFolded((f) => !f);
+            }}
             aria-pressed={folded}
             className={chipButtonClass(folded ? "selected" : "neutral", "piano-roll-node__fold-button")}
             title={folded ? "Show every pitch row" : "Fold: hide rows with no notes"}
@@ -329,19 +357,21 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
 export const PianoRollNode = memo(PianoRollNodeImpl);
 
-// Whole octaves around notes, else C2 to B4.
-function fittedPitches(notes: MidiNoteDescriptor[]): number[] {
-  let lo = 48;
-  let hi = 83;
+// Middle of the notes, else C3, at the view's middle.
+function centredScrollTop(pitches: number[], notes: MidiNoteDescriptor[], viewH: number): number {
+  let lo = 60;
+  let hi = 60;
   if (notes.length > 0) {
-    const min = Math.min(...notes.map((n) => n.pitch));
-    const max = Math.max(...notes.map((n) => n.pitch));
-    lo = Math.max(0, Math.floor(min / 12) * 12 - 12);
-    hi = Math.min(127, Math.floor(max / 12) * 12 + 23);
+    lo = Infinity;
+    hi = -Infinity;
+    for (const n of notes) {
+      lo = Math.min(lo, n.pitch);
+      hi = Math.max(hi, n.pitch);
+    }
   }
-  const out: number[] = [];
-  for (let p = hi; p >= lo; p--) out.push(p);
-  return out;
+  const mid = Math.round((lo + hi) / 2);
+  const row = Math.max(0, pitches.findIndex((p) => p <= mid));
+  return Math.max(0, row * CELL_PX + CELL_PX / 2 - viewH / 2);
 }
 
 // Editor colours: amber notes, key-shaded rows.
