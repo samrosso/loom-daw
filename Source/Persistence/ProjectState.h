@@ -362,6 +362,11 @@ public:
 
     static int addMissingSamplerParams (juce::ValueTree& root);
 
+    // Old Mixers may give a mod port an input's id.
+    // Moves the mod port; edges follow by source port kind.
+    // Returns how many ports it moved.
+    static int repairMixerPortCollisions (juce::ValueTree& root);
+
     // Brings Meter nodes to the current descriptor.
     // Remaps seven-view saves to five views.
     // Returns how many nodes it changed.

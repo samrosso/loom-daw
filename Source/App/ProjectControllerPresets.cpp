@@ -132,6 +132,7 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
     ProjectState::addMissingMidiOutputParams (root);
     ProjectState::addMissingPianoInputParams (root);
     ProjectState::addMissingSamplerParams (root);
+    ProjectState::repairMixerPortCollisions (root);
     ProjectState::migrateMeterParams (root);
     ProjectState::dropDeadGroupMirrors (root);
     ProjectState::addMissingScaleFitParts (root);
@@ -221,6 +222,7 @@ bool ProjectController::applyDefaultPresetToLoadedPlugin (NodeId id, const juce:
     ProjectState::addMissingMidiOutputParams (root);
     ProjectState::addMissingPianoInputParams (root);
     ProjectState::addMissingSamplerParams (root);
+    ProjectState::repairMixerPortCollisions (root);
     ProjectState::migrateMeterParams (root);
     ProjectState::dropDeadGroupMirrors (root);
     ProjectState::addMissingScaleFitParts (root);
@@ -358,6 +360,7 @@ NodeId ProjectController::createGroupFromPreset (const juce::File& presetFile, j
     ProjectState::addMissingMidiOutputParams (root);
     ProjectState::addMissingPianoInputParams (root);
     ProjectState::addMissingSamplerParams (root);
+    ProjectState::repairMixerPortCollisions (root);
     ProjectState::migrateMeterParams (root);
     ProjectState::dropDeadGroupMirrors (root);
     ProjectState::addMissingScaleFitParts (root);

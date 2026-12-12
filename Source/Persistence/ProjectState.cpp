@@ -1921,6 +1921,10 @@ bool ProjectState::fromXmlString (const juce::String& xml)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
                                   + " Mixer param(s) missing from an older project");
 
+    if (const auto moved = repairMixerPortCollisions (tree); moved > 0)
+        juce::Logger::writeToLog ("ProjectState::fromXmlString: moved " + juce::String (moved)
+                                  + " Mixer mod port(s) off an input's id");
+
     if (const auto converted = migrateLegacyParams (tree); converted > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: rewrote " + juce::String (converted)
                                   + " param(s) saved by an older version");
@@ -2607,6 +2611,77 @@ int ProjectState::addMissingMixerParams()
     }
 
     return added;
+}
+
+int ProjectState::repairMixerPortCollisions (juce::ValueTree& root)
+{
+    const auto intOf = [] (const juce::ValueTree& vt, const juce::Identifier& id)
+    { return static_cast<int> (vt.getProperty (id)); };
+    const auto nodeIdOf = [] (const juce::ValueTree& vt, const juce::Identifier& id)
+    { return static_cast<NodeId> (static_cast<int64_t> (vt.getProperty (id))); };
+
+    std::unordered_map<NodeId, juce::ValueTree> nodes;
+    for (auto child : root)
+        if (child.getType() == VT::Node)
+            nodes[nodeIdOf (child, VT::id)] = child;
+
+    // Edges share one id, so the source port's kind decides.
+    const auto sourceIsControl = [&] (const juce::ValueTree& edge)
+    {
+        const auto it = nodes.find (nodeIdOf (edge, VT::fromNode));
+        if (it == nodes.end())
+            return false;
+        for (const auto& port : it->second)
+            if (port.getType() == VT::Port && intOf (port, VT::portId) == intOf (edge, VT::fromPort)
+                && intOf (port, VT::portDirection) == static_cast<int> (PortDirection::Out))
+                return intOf (port, VT::portKind) == static_cast<int> (PortKind::Control);
+        return false;
+    };
+
+    int moved = 0;
+    for (auto& [mixerId, node] : nodes)
+    {
+        if (static_cast<NodeKind> (intOf (node, VT::kind)) != NodeKind::Mixer)
+            continue;
+
+        std::unordered_set<int> audioInIds;
+        int nextPortId = 2 * MixerProcessor::maxInputs - 1;
+        for (const auto& port : node)
+        {
+            if (port.getType() != VT::Port)
+                continue;
+            nextPortId = juce::jmax (nextPortId, intOf (port, VT::portId));
+            if (intOf (port, VT::portKind) == static_cast<int> (PortKind::Audio)
+                && intOf (port, VT::portDirection) == static_cast<int> (PortDirection::In))
+                audioInIds.insert (intOf (port, VT::portId));
+        }
+
+        for (auto port : node)
+        {
+            const auto oldId = intOf (port, VT::portId);
+            if (port.getType() != VT::Port || audioInIds.count (oldId) == 0
+                || intOf (port, VT::portKind) != static_cast<int> (PortKind::Control)
+                || intOf (port, VT::portDirection) != static_cast<int> (PortDirection::In))
+                continue;
+
+            const auto newId = ++nextPortId;
+            port.setProperty (VT::portId, newId, nullptr);
+
+            for (auto param : node)
+                if (param.getType() == VT::Param && param.hasProperty (VT::paramMappedControlPort)
+                    && intOf (param, VT::paramMappedControlPort) == oldId)
+                    param.setProperty (VT::paramMappedControlPort, newId, nullptr);
+
+            for (auto edge : root)
+                if (edge.getType() == VT::Edge && nodeIdOf (edge, VT::toNode) == mixerId
+                    && intOf (edge, VT::toPort) == oldId && sourceIsControl (edge))
+                    edge.setProperty (VT::toPort, newId, nullptr);
+
+            ++moved;
+        }
+    }
+
+    return moved;
 }
 
 int ProjectState::addMissingCurveLfoParams (juce::ValueTree& root)

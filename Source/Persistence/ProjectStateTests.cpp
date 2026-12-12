@@ -7,6 +7,7 @@
 #include "../Nodes/CurveLfoProcessor.h"
 #include "../Nodes/DelayProcessor.h"
 #include "../Nodes/EnvelopeProcessor.h"
+#include "../Nodes/MixerProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
 #include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
@@ -16,6 +17,7 @@
 #include <juce_core/juce_core.h>
 
 #include <functional>
+#include <set>
 
 namespace loom
 {
@@ -78,6 +80,9 @@ public:
 
         beginTest ("Old Saturation: loads as the current Saturation in Soft mode, every reference renumbered");
         runRetiredSaturationMigrationTest();
+
+        beginTest ("Mixer port collision: the mod port moves off the input id, edges follow by source kind");
+        runMixerPortCollisionTest();
 
         beginTest ("Switch Sequence steps: free lengths round-trip, steps saved in Grid units load as beats");
         runSwitchStepLengthMigrationTest();
@@ -256,6 +261,62 @@ private:
             expect (node1->canvasPosition.x == 55.0f && node1->canvasPosition.y == 66.0f,
                    "setNodePosition after undoing a removal must actually persist - "
                    "a stale/missing index entry would silently no-op this");
+    }
+
+    void runMixerPortCollisionTest()
+    {
+        // Input 3 later took Level 2 Mod's id.
+        NodeDescriptor mixer;
+        mixer.id = 1;
+        mixer.kind = NodeKind::Mixer;
+        nodeKindTraits (NodeKind::Mixer).buildDescriptor (mixer);
+        mixer.ports.push_back ({ 4, "Level 1 Mod", PortKind::Control, PortDirection::In, 0 });
+        mixer.ports.push_back ({ 5, "Level 2 Mod", PortKind::Control, PortDirection::In, 0 });
+        mixer.ports.push_back ({ 5, "Audio In 3", PortKind::Audio, PortDirection::In, 2 });
+        mixer.params[0].mappedControlPort = 4;
+        mixer.params[1].mappedControlPort = 5;
+        mixer.params.push_back ({ 3, "Level 3", 0.0f, { MixerProcessor::minLevelDb, MixerProcessor::maxLevelDb }, true });
+
+        NodeDescriptor lfo;
+        lfo.id = 3;
+        lfo.kind = NodeKind::Lfo;
+        lfo.ports.push_back ({ 1, "Out", PortKind::Control, PortDirection::Out, 0 });
+
+        ProjectState saved;
+        saved.addNode (mixer);
+        saved.addNode (makeGainNode (2));
+        saved.addNode (lfo);
+        saved.connect (10, 2, 2, 1, 5);
+        saved.connect (11, 3, 1, 1, 5);
+        saved.connect (12, 3, 1, 1, 4);
+
+        ProjectState loaded;
+        expect (loaded.fromXmlString (saved.toXmlString()), "the old project should parse");
+
+        auto tree = loaded.getTree();
+        expectEquals (ProjectState::repairMixerPortCollisions (tree), 0, "a second pass is a no-op");
+
+        GraphModel model;
+        loaded.loadInto (model);
+
+        const auto* desc = model.getNodeDescriptor (1);
+        expect (desc != nullptr, "the Mixer loads");
+        if (desc == nullptr)
+            return;
+
+        std::set<std::pair<PortId, PortDirection>> seen;
+        for (const auto& p : desc->ports)
+            expect (seen.insert ({ p.id, p.direction }).second, "port " + juce::String (p.id) + " is unique");
+
+        const auto movedId = (PortId) (2 * MixerProcessor::maxInputs);
+        expect (desc->params[1].mappedControlPort == movedId, "Level 2 follows its mod port");
+        expect (desc->params[0].mappedControlPort == (PortId) 4, "Level 1 keeps its mod port");
+
+        const auto* audio = model.getEdge (10);
+        const auto* control = model.getEdge (11);
+        expect (audio != nullptr && audio->toPort == 5, "the audio edge stays on input 3");
+        expect (control != nullptr && control->toPort == movedId, "the LFO edge follows the mod port");
+        expect (model.getEdge (12) != nullptr, "the untouched mod edge still loads");
     }
 
     void runRetiredSaturationMigrationTest()
