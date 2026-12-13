@@ -1028,7 +1028,6 @@ export function SyncLengthRow({
   return (
     <ParamCell
       name={param.name}
-      span={2}
       corner={
         canExposeToGroup ? (
           <GroupExposeButton

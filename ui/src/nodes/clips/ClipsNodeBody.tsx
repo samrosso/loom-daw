@@ -698,7 +698,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
           />
         )}
         {quantizeParam && (
-          <ParamCell name="Quantize" span={fadeParam ? 2 : "full"}>
+          <ParamCell name="Quantize" span={fadeParam ? 1 : "full"}>
             <LengthField
               beats={quantizeParam.value}
               onChange={(beats) => setParamValueLive(nodeId, quantizeParam.id, beats)}
