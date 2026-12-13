@@ -191,7 +191,7 @@ export function qualityName(intervals: readonly number[]): string {
 
 function roman(index: number, quality: string, alter: number): string {
   const r = ROMAN[index];
-  const a = alter < 0 ? "b" : alter > 0 ? "#" : "";
+  const a = alter < 0 ? "b".repeat(-alter) : "#".repeat(alter);
   if (quality === "dim") return `${a}${r.toLowerCase()}°`;
   if (quality === "m7b5") return `${a}${r.toLowerCase()}ø7`;
   if (quality === "dim7") return `${a}${r.toLowerCase()}°7`;

@@ -476,7 +476,7 @@ Slot learnSlot (const Notes& held, const Key& key) noexcept
             }
         }
     slot.degree = best + 1;
-    slot.alter = std::clamp (bestDelta, -1, 1);
+    slot.alter = std::clamp (bestDelta, -maxAlter, maxAlter);
     return slot;
 }
 

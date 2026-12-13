@@ -136,7 +136,7 @@ std::map<juce::String, Labels> chordLabels()
     {
         const auto slot = "Slot " + juce::String (n) + " ";
         out[slot + "Degree"] = { "I", "II", "III", "IV", "V", "VI", "VII" };
-        out[slot + "Alter"] = { "Flat", "Natural", "Sharp" };
+        out[slot + "Alter"] = { "Double Flat", "Flat", "Natural", "Sharp", "Double Sharp" };
         out[slot + "Chord"] = slotChords;
         out[slot + "Inversion"] = signedNumbers (-3, 3);
         out[slot + "Beats"] = numbered (1, 16);

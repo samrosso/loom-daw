@@ -328,6 +328,10 @@ private:
                 heldB.add (p);
             const auto learned = learnSlot (heldB, makeKey (0, 8));
             expect (learned.degree == 1 && learned.alter == -1, "B over C Major Pentatonic learns as flat I");
+            heldB = {};
+            heldB.add (65);
+            const auto gap = learnSlot (heldB, makeKey (0, 16));
+            expect (gap.degree == 4 && gap.alter == -2, "F over C Hirajoshi learns as double flat IV");
 
             Settings wide;
             wide.mode = Mode::Learn;

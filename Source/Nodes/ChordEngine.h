@@ -31,7 +31,7 @@ struct Notes
 struct Slot
 {
     int degree = 1;    // 1 = tonic
-    int alter = 0;     // -1 flat, +1 sharp
+    int alter = 0;     // semitones, -2 to +2
     int chord = slotChordAuto;
     int inversion = 0;
     int beats = 4;

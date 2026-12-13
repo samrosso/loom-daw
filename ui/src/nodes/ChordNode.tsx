@@ -51,7 +51,7 @@ const LEARN_MAIN = -1;
 const DEFAULT_LEARN_MASK = 145;
 const SLOT_GAP = 2;
 const CLOCK_BAR = 2;
-const ALTER_LABELS = ["b", "Nat", "#"];
+const ALTER_LABELS = ["bb", "b", "Nat", "#", "x"];
 
 const isBlack = (p: number) => BLACK_KEYS.has(((p % 12) + 12) % 12);
 const pitchesOf = (s: ChordLiveState | undefined) => {

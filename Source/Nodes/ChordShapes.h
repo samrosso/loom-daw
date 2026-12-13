@@ -72,6 +72,8 @@ inline constexpr int numSlotChords = numShapes + 3;
 inline constexpr int numSlots = 8;
 inline constexpr int maxSlotBeats = 16;
 inline constexpr int maxInversion = 3;
+// Pentatonic gaps of 4 need a double alter.
+inline constexpr int maxAlter = 2;
 inline constexpr int maxShift = 7;
 
 // Learned shapes: bit i is i semitones above the lowest.

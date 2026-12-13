@@ -73,7 +73,7 @@ std::vector<ParamDescriptor> ChordProcessor::makeParams()
             p.push_back ({ slotParamId (n, f), name (field), def, { lo, hi }, false, std::nullopt, true });
         };
         slot (slotDegree, "Degree", (float) defaultDegrees[(size_t) n], 1.0f, 7.0f);
-        slot (slotAlter, "Alter", 0.0f, -1.0f, 1.0f);
+        slot (slotAlter, "Alter", 0.0f, (float) -chord::maxAlter, (float) chord::maxAlter);
         slot (slotChord, "Chord", (float) slotChordAuto, 0.0f, (float) numSlotChords - 1);
         slot (slotInversion, "Inversion", 0.0f, (float) -maxInversion, (float) maxInversion);
         slot (slotBeats, "Beats", 4.0f, 1.0f, (float) maxSlotBeats);
@@ -165,7 +165,7 @@ chord::Settings ChordProcessor::readSettings() noexcept
     {
         auto& slot = s.slots[(size_t) n];
         slot.degree = stepped (slotParamId (n, slotDegree), 1, 7);
-        slot.alter = stepped (slotParamId (n, slotAlter), -1, 1);
+        slot.alter = stepped (slotParamId (n, slotAlter), -chord::maxAlter, chord::maxAlter);
         slot.chord = stepped (slotParamId (n, slotChord), 0, numSlotChords - 1);
         slot.inversion = stepped (slotParamId (n, slotInversion), -maxInversion, maxInversion);
         slot.beats = stepped (slotParamId (n, slotBeats), 1, maxSlotBeats);
