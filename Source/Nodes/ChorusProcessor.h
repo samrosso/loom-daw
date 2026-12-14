@@ -39,9 +39,9 @@ public:
     static constexpr uint32_t delayParamId = 7;
     static constexpr uint32_t stereoParamId = 8;
 
-    static constexpr float minRateHz = 0.05f;
+    static constexpr float minRateHz = minModRateHz;
     static constexpr float maxRateHz = 5.0f;
-    static constexpr float maxRateBeats = 64.0f;
+    static constexpr float maxRateBeats = maxModLengthBeats;
     static constexpr float minDelayMs = 1.0f;
     static constexpr float maxDelayMs = 30.0f;
     static constexpr float sweepMs = 10.0f;

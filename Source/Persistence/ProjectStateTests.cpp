@@ -600,7 +600,7 @@ private:
             expectEquals (c->params[0].defaultValue, 4.0f, "index 5 (1/1) should load as 4 beats");
             expectEquals (c->params[0].resetValue, 1.0f, "reset index 3 (1/4) should load as 1 beat");
             expectEquals (c->params[0].range.getStart(), 0.25f, "range starts at a sixteenth");
-            expectEquals (c->params[0].range.getEnd(), 64.0f, "range ends at 16 bars");
+            expectEquals (c->params[0].range.getEnd(), maxModLengthBeats, "range ends at 64 bars");
             expect (! c->params[0].stepped, "the Rate is continuous now");
         }
 

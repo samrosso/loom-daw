@@ -97,8 +97,8 @@ void FlangerProcessor::setParamValue (uint32_t paramId, float value)
     switch (paramId)
     {
         case syncParamId:      syncEnabled.store (value >= 0.5f ? 1 : 0); break;
-        case rateHzParamId:    rateHz.store (juce::jlimit (0.01f, 10.0f, value)); break;
-        case rateBeatsParamId: rateBeats.store (juce::jlimit ((float) ModFxLfo::minLengthBeats, 64.0f, value)); break;
+        case rateHzParamId:    rateHz.store (juce::jlimit (minModRateHz, 10.0f, value)); break;
+        case rateBeatsParamId: rateBeats.store (juce::jlimit ((float) ModFxLfo::minLengthBeats, maxModLengthBeats, value)); break;
         case depthParamId:     depth.setTargetValue (juce::jlimit (0.0f, 1.0f, value)); break;
         case delayParamId:     delayMs.setTargetValue (juce::jlimit (minDelayMs, maxDelayMs, value)); break;
         case feedbackParamId:  feedback.setTargetValue (juce::jlimit (-maxFeedback, maxFeedback, value)); break;

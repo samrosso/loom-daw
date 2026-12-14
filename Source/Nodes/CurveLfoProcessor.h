@@ -2,6 +2,7 @@
 
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
+#include "ModRateLimits.h"
 #include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
@@ -73,7 +74,7 @@ public:
     static constexpr uint32_t slewMsParamId = 12;
     static constexpr uint32_t unipolarParamId = 13;
     static constexpr float maxTimeMs = 5000.0f;     // same as Envelope's Attack
-    static constexpr float maxTimeBeats = 64.0f;    // same as the synced Rate
+    static constexpr float maxTimeBeats = maxModLengthBeats;
     static constexpr float maxSlewMs = 1000.0f;
 
     // In descriptor order.

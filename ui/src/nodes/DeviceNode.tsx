@@ -1009,9 +1009,6 @@ export function ParamKnob({
   );
 }
 
-// Synced Rate max: 16/1, same as backend.
-const SYNC_LENGTH_MAX_BEATS = 64;
-
 // Synced Rate length field, replacing the Hz knob.
 export function SyncLengthRow({
   nodeId,
@@ -1044,7 +1041,7 @@ export function SyncLengthRow({
         onChange={(beats) => useGraphStore.getState().setParamValueLive(nodeId, param.id, beats)}
         onCommit={(beats) => void useGraphStore.getState().setParamValue(nodeId, param.id, beats)}
         min={min}
-        max={SYNC_LENGTH_MAX_BEATS}
+        max={param.rangeEnd}
       />
     </ParamCell>
   );

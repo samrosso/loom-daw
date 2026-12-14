@@ -1,6 +1,7 @@
 #pragma once
 
 #include "NodeKindTraits.h"
+#include "ModRateLimits.h"
 #include "../Persistence/ProjectStateIds.h"
 
 #include <vector>
@@ -210,7 +211,13 @@ void addParamIfMissing (NodeDescriptor& d, uint32_t id, const juce::String& name
 
 // Resets the old stepped range, which would clamp edits.
 // Old index values now read as beats.
-void reconcileBeatLengthParam (NodeDescriptor& d, uint32_t paramId);
+void reconcileBeatLengthParam (NodeDescriptor& d, uint32_t paramId, float maxBeats = 64.0f);
+
+// Saved ranges load as written, so widen old ones.
+void widenParamRange (NodeDescriptor& d, uint32_t paramId, juce::Range<float> range);
+
+// Hz floor to minModRateHz, length cap to maxModLengthBeats.
+void widenModRateParams (NodeDescriptor& d, uint32_t rateHzParamId, uint32_t lengthBeatsParamId);
 
 // The port with this id and direction, or nullptr.
 [[nodiscard]] const PortDescriptor* findNodePort (const NodeDescriptor& d, PortId portId, PortDirection direction);
