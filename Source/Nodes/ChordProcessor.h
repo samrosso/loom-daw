@@ -104,6 +104,7 @@ public:
         chord::Notes notes;
         int root = 0;   // with Key In applied
         int scale = 0;
+        int shift = 0;
     };
     // Message thread. True once per finished capture.
     [[nodiscard]] bool takeLearnResult (LearnResult& out) noexcept;
@@ -127,8 +128,11 @@ public:
 private:
     static constexpr int numChannels = 16;
     static constexpr int queueCapacity = 512;
-    static constexpr int maxOrdered = 256;
     static constexpr double noteGroupSeconds = 0.01;
+    static constexpr int maxOrdered = 256;
+    // Every voice retriggered, the queue due, plus passthrough.
+    // A MidiBuffer event is 6 header bytes plus 3 data.
+    static constexpr int scratchBytes = (maxOrdered * chord::maxOutputNotes * 2 + queueCapacity) * 9 + 4096;
 
     struct Voice
     {
@@ -154,9 +158,6 @@ private:
     // Read once per block.
     struct Feel
     {
-        int center = 60;
-        chord::Register reg = chord::Register::Input;
-        int offset = 0;
         chord::ClockFrom clockFrom = chord::ClockFrom::Song;
         float strumMs = 0.0f;
         chord::Direction direction = chord::Direction::Up;
@@ -190,7 +191,7 @@ private:
     std::array<std::atomic<int>, chord::Notes::capacity> learnPitches {};
     std::atomic<int> learnCount { 0 };
     std::atomic<int> learnResultTarget { learnOff };
-    std::atomic<int> learnResultRoot { 0 }, learnResultScale { 0 };
+    std::atomic<int> learnResultRoot { 0 }, learnResultScale { 0 }, learnResultShift { 0 };
     std::atomic<uint32_t> learnSeq { 0 };
     uint32_t learnTaken = 0;
 
@@ -247,7 +248,6 @@ private:
     // Beats the Clock advance counts, from song or play start.
     [[nodiscard]] double slotBeatAt (int sample) const noexcept { return beatAt (sample) - slotOrigin(); }
     [[nodiscard]] double slotOrigin() const noexcept;
-    [[nodiscard]] int centerFor (int pitch) const noexcept;
     [[nodiscard]] int heldKeyRoot() const noexcept;
 
     [[nodiscard]] int nextApplySample (int from, int to, const chord::Settings& desired) noexcept;

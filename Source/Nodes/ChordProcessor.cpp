@@ -75,7 +75,7 @@ std::vector<ParamDescriptor> ChordProcessor::makeParams()
         {
             p.push_back ({ slotParamId (n, f), name (field), def, { lo, hi }, false, std::nullopt, true });
         };
-        slot (slotDegree, "Degree", (float) defaultDegrees[(size_t) n], 1.0f, 7.0f);
+        slot (slotDegree, "Degree", (float) defaultDegrees[(size_t) n], 1.0f, (float) maxDegree);
         slot (slotAlter, "Alter", 0.0f, (float) -chord::maxAlter, (float) chord::maxAlter);
         slot (slotChord, "Chord", (float) slotChordAuto, 0.0f, (float) numSlotChords - 1);
         slot (slotInversion, "Inversion", 0.0f, (float) -maxInversion, (float) maxInversion);
@@ -113,6 +113,7 @@ bool ChordProcessor::takeLearnResult (LearnResult& out) noexcept
     out.target = learnResultTarget.load (std::memory_order_relaxed);
     out.root = learnResultRoot.load (std::memory_order_relaxed);
     out.scale = learnResultScale.load (std::memory_order_relaxed);
+    out.shift = learnResultShift.load (std::memory_order_relaxed);
     out.notes.size = 0;
     const int count = juce::jlimit (0, chord::Notes::capacity, learnCount.load (std::memory_order_relaxed));
     for (int i = 0; i < count; ++i)
@@ -158,6 +159,9 @@ chord::Settings ChordProcessor::readSettings() noexcept
     s.bass = stepped (bassParamId, 0, 2);
     s.omit = stepped (omitParamId, 0, 2);
     s.smooth = stepped (smoothParamId, 0, 1) != 0;
+    s.reg = static_cast<Register> (stepped (registerParamId, 0, 1));
+    s.center = quantized (centerParamId, 36, 84);
+    s.offset = quantized (offsetParamId, -maxCenterOffset, maxCenterOffset);
     s.prog = stepped (progParamId, 0, 1) != 0;
     s.length = stepped (lengthParamId, 1, numSlots);
     s.step = quantized (stepParamId, 1, numSlots);
@@ -167,7 +171,7 @@ chord::Settings ChordProcessor::readSettings() noexcept
     for (int n = 0; n < numSlots; ++n)
     {
         auto& slot = s.slots[(size_t) n];
-        slot.degree = stepped (slotParamId (n, slotDegree), 1, 7);
+        slot.degree = stepped (slotParamId (n, slotDegree), 1, maxDegree);
         slot.alter = stepped (slotParamId (n, slotAlter), -chord::maxAlter, chord::maxAlter);
         slot.chord = stepped (slotParamId (n, slotChord), 0, numSlotChords - 1);
         slot.inversion = stepped (slotParamId (n, slotInversion), -maxInversion, maxInversion);
@@ -181,9 +185,6 @@ ChordProcessor::Feel ChordProcessor::readFeel() const noexcept
 {
     const auto f = [this] (uint32_t id) { return values[(size_t) id].load (std::memory_order_relaxed); };
     Feel out;
-    out.center = stepped (centerParamId, 36, 84);
-    out.reg = static_cast<chord::Register> (stepped (registerParamId, 0, 1));
-    out.offset = stepped (offsetParamId, -chord::maxCenterOffset, chord::maxCenterOffset);
     out.clockFrom = static_cast<chord::ClockFrom> (stepped (clockFromParamId, 0, 1));
     out.strumMs = juce::jlimit (0.0f, maxStrumMs, f (strumParamId));
     out.direction = static_cast<chord::Direction> (stepped (directionParamId, 0, 3));
@@ -235,13 +236,6 @@ double ChordProcessor::slotOrigin() const noexcept
     return feel.clockFrom == chord::ClockFrom::Play ? playOrigin : 0.0;
 }
 
-int ChordProcessor::centerFor (int pitch) const noexcept
-{
-    if (feel.reg == chord::Register::Fixed)
-        return feel.center;
-    return juce::jlimit (0, 127, pitch + feel.offset);
-}
-
 int ChordProcessor::heldKeyRoot() const noexcept
 {
     for (int p = 0; p < 128; ++p)
@@ -258,7 +252,7 @@ int ChordProcessor::slotFor (const chord::Settings& s, const chord::Key& key, in
 void ChordProcessor::prepareToPlay (double newSampleRate, int)
 {
     sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
-    scratch.ensureSize (4096);
+    scratch.ensureSize ((size_t) scratchBytes);
     resetAll();
 }
 
@@ -648,7 +642,7 @@ void ChordProcessor::applyChange (int sample, const chord::Settings& desired)
                 previous.add (voice.pitches[(size_t) k]);
 
             const int slot = slotFor (desired, key, owner & 127, voice.noteIndex, beat);
-            const auto next = chord::buildChord (owner & 127, desired, key, slot, centerFor (owner & 127), previous);
+            const auto next = chord::buildChord (owner & 127, desired, key, slot, chord::registerCenter (desired, owner & 127), previous);
             if (next.pitches == previous)
                 continue;
 
@@ -665,7 +659,8 @@ void ChordProcessor::applyChange (int sample, const chord::Settings& desired)
                 voice.sentMask = 0;
                 strike (owner, next.pitches, sample, true);
             }
-            lastChord = next.pitches;
+            if (! next.rest)
+                lastChord = next.pitches;
             publishChord (owner & 127, next, slot);
         }
     }
@@ -725,6 +720,7 @@ void ChordProcessor::handleLearn (bool on, int pitch)
     const int keyRoot = heldKeyRoot();
     learnResultRoot.store (keyRoot >= 0 ? keyRoot : applied.root, std::memory_order_relaxed);
     learnResultScale.store (applied.scale, std::memory_order_relaxed);
+    learnResultShift.store (applied.shift, std::memory_order_relaxed);
     learnSeq.fetch_add (1, std::memory_order_release);
     capture.size = 0;
 
@@ -779,7 +775,8 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
     // Later group notes voice alone. Shared leading collapses them.
     if (feel.input == chord::InputMode::Poly && ! groupStart)
         previous.size = 0;
-    if (feel.input == chord::InputMode::Legato && previousOwner >= 0)
+    // A resting voice has nothing to lead from.
+    if (feel.input == chord::InputMode::Legato && previousOwner >= 0 && voiceOf (previousOwner).count > 0)
     {
         previous.size = 0;
         const auto& old = voiceOf (previousOwner);
@@ -789,8 +786,10 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
 
     const auto key = chord::makeKey (desired.root, desired.scale);
     const int slot = slotFor (desired, key, pitch, voice.noteIndex, slotBeatAt (sample));
-    const auto built = chord::buildChord (pitch, desired, key, slot, centerFor (pitch), previous);
-    lastChord = built.pitches;
+    const auto built = chord::buildChord (pitch, desired, key, slot, chord::registerCenter (desired, pitch), previous);
+    // A Rest keeps the chord before it to lead from.
+    if (! built.rest)
+        lastChord = built.pitches;
 
     if (feel.input == chord::InputMode::Poly || previousOwner < 0)
     {

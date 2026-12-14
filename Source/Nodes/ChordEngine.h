@@ -57,6 +57,9 @@ struct Settings
     int bass = 0;
     int omit = 0;
     bool smooth = true;
+    Register reg = Register::Input;
+    int center = 60;
+    int offset = 0;
 
     bool prog = false;
     int length = 4;
@@ -72,6 +75,9 @@ struct Settings
 // Fields that cannot sound reset to defaults.
 // Compare these to tell a real change.
 [[nodiscard]] Settings audible (const Settings& s) noexcept;
+
+// Where Smooth centers a chord played from `pitch`.
+[[nodiscard]] int registerCenter (const Settings& s, int pitch) noexcept;
 
 struct Key
 {
@@ -127,7 +133,8 @@ struct Chord
 [[nodiscard]] Chord buildChord (int pitch, const Settings& s, const Key& key, int slot,
                                 int center, const Notes& previous) noexcept;
 
-// A held chord as a mask above its lowest note.
+// A held chord as a mask above its found root.
+// The root sits at or below the lowest note.
 [[nodiscard]] int learnMask (const Notes& held) noexcept;
 
 // Pitch class of the root a chord shape names.
@@ -135,7 +142,7 @@ struct Chord
 [[nodiscard]] int learnedRoot (const Notes& sorted) noexcept;
 
 // A held chord as a slot: nearest degree, alter, mask.
-// The mask keeps the voicing above the found root.
-[[nodiscard]] Slot learnSlot (const Notes& held, const Key& key) noexcept;
+// The degree discounts Shift, so playback lands on it.
+[[nodiscard]] Slot learnSlot (const Notes& held, const Key& key, int shift = 0) noexcept;
 
 } // namespace loom::chord

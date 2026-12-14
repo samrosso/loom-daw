@@ -81,6 +81,8 @@ inline constexpr int maxInversion = 3;
 // Pentatonic gaps of 4 need a double alter.
 inline constexpr int maxAlter = 2;
 inline constexpr int maxShift = 7;
+// Chromatic has 12 degrees.
+inline constexpr int maxDegree = 12;
 
 // Learned shapes: bit i is i semitones above the lowest.
 // 24 bits fit a float exactly.

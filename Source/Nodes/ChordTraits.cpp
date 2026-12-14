@@ -47,7 +47,7 @@ void pollChord (const NodePollContext& ctx)
     }
 
     const auto key = chord::makeKey (result.root, result.scale);
-    const auto slot = chord::learnSlot (result.notes, key);
+    const auto slot = chord::learnSlot (result.notes, key, result.shift);
     const int n = juce::jlimit (0, chord::numSlots - 1, result.target);
     set (ChordProcessor::slotParamId (n, ChordProcessor::slotDegree), slot.degree);
     set (ChordProcessor::slotParamId (n, ChordProcessor::slotAlter), slot.alter);

@@ -170,18 +170,26 @@ namespace
 
     // DESIGN NOTE: flats borrow from parallel minor, then Phrygian.
     // So bVI and bIII get maj7, and bII is Neapolitan.
-    // Sharps are passing diminished chords.
-    Notes alteredStack (const Key& key, int root, int alter, const Settings& s) noexcept
+    // Sharps are passing diminished chords in 3rds.
+    // Other stacks plane the unaltered degree's chord.
+    // A root landing on a key tone takes its chord.
+    Notes alteredStack (const Key& key, int degree, int root, int alter, const Settings& s) noexcept
     {
+        const int rel = wrap (root - key.root, 12);
+        for (int i = 0; i < key.count; ++i)
+            if (key.tones[(size_t) i] == rel)
+                return stackFrom (key, i, s);
+
         const int size = std::clamp (s.size, 0, numSizes - 1);
         Notes out;
         if (alter > 0)
         {
+            if (s.stack != 0)
+                return stackFrom (key, degree, s);
             addShape (out, alteredSharpShape[(size_t) size]);
             return out;
         }
 
-        const int rel = wrap (root - key.root, 12);
         for (const int scale : borrowedScales)
         {
             const auto borrowed = makeKey (key.root, scale);
@@ -237,7 +245,7 @@ namespace
             else if (s.mode == Mode::Learn)
                 addMask (b.intervals, s.learnMask);
             else if (sl.alter != 0)
-                b.intervals = alteredStack (key, b.root, sl.alter, s);
+                b.intervals = alteredStack (key, degree, b.root, sl.alter, s);
             else
                 b.intervals = stackFrom (key, degree, s);
         }
@@ -295,6 +303,12 @@ Settings audible (const Settings& s) noexcept
         out.size = d.size;
         out.stack = d.stack;
     }
+    if (! s.smooth)
+        out.reg = d.reg;
+    if (! s.smooth || s.reg != Register::Fixed)
+        out.center = d.center;
+    if (! s.smooth || s.reg != Register::Input)
+        out.offset = d.offset;
     if (! s.prog)
     {
         out.length = d.length;
@@ -324,6 +338,13 @@ Settings audible (const Settings& s) noexcept
             slot.halves = Slot {}.halves;
     }
     return out;
+}
+
+int registerCenter (const Settings& s, int pitch) noexcept
+{
+    if (s.reg == Register::Fixed)
+        return s.center;
+    return std::clamp (pitch + s.offset, 0, 127);
 }
 
 Key makeKey (int root, int chordScale) noexcept
@@ -476,6 +497,17 @@ Chord buildChord (int pitch, const Settings& settings, const Key& key, int slot,
             std::copy (upper.v.begin() + 1, upper.v.begin() + upper.size, upper.v.begin());
             --upper.size;
         }
+        // Leading outweighs Center per voice, so lead from Center's octave.
+        if (upper.size > 0)
+        {
+            double sum = 0.0;
+            for (const int p : upper)
+                sum += p;
+            const double away = center - sum / upper.size;
+            if (std::abs (away) > 7.0)
+                for (int i = 0; i < upper.size; ++i)
+                    upper.v[(size_t) i] += 12 * (int) std::lround (away / 12.0);
+        }
         voiced = smoothVoice (tones, base.root, upper, settings.voicing, center, inversion);
     }
     else
@@ -514,11 +546,14 @@ int learnMask (const Notes& held) noexcept
 {
     if (held.size == 0)
         return defaultLearnMask;
-    const int lowest = *std::min_element (held.begin(), held.end());
+    Notes sorted = held;
+    sorted.sortUnique();
+    const int lowest = sorted.v[0];
+    const int rootPitch = lowest - wrap (lowest - learnedRoot (sorted), 12);
     int mask = 0;
-    for (const int p : held)
-        if (p - lowest < learnBits)
-            mask |= 1 << (p - lowest);
+    for (const int p : sorted)
+        if (p - rootPitch < learnBits)
+            mask |= 1 << (p - rootPitch);
     return mask;
 }
 
@@ -544,7 +579,7 @@ int learnedRoot (const Notes& sorted) noexcept
     return wrap (sorted.v[0], 12);
 }
 
-Slot learnSlot (const Notes& held, const Key& key) noexcept
+Slot learnSlot (const Notes& held, const Key& key, int shift) noexcept
 {
     Slot slot;
     slot.chord = slotChordLearned;
@@ -554,14 +589,7 @@ Slot learnSlot (const Notes& held, const Key& key) noexcept
 
     Notes sorted = held;
     sorted.sortUnique();
-    const int lowest = sorted.v[0];
     const int rootClass = learnedRoot (sorted);
-    const int rootPitch = lowest - wrap (lowest - rootClass, 12);
-    slot.mask = 0;
-    for (const int p : sorted)
-        if (p - rootPitch < learnBits)
-            slot.mask |= 1 << (p - rootPitch);
-
     const int rel = wrap (rootClass - key.root, 12);
     int best = 0;
     int bestDelta = 99;
@@ -575,7 +603,7 @@ Slot learnSlot (const Notes& held, const Key& key) noexcept
                 best = i;
             }
         }
-    slot.degree = best + 1;
+    slot.degree = wrap (best - shift, key.count) + 1;
     slot.alter = std::clamp (bestDelta, -maxAlter, maxAlter);
     return slot;
 }

@@ -643,6 +643,83 @@ private:
             std::sort (classes.begin(), classes.end());
             expect (classes == std::vector<int> { 0, 4, 7 }, "Clock From Play starts slot 1 at the play bar");
         }
+
+        runChordReviewTest();
+    }
+
+    void runChordReviewTest()
+    {
+        using namespace chord;
+        const auto cMajor = makeKey (0, 0);
+        {
+            ChordHarness h;
+            h.note (true, 36);
+            h.note (false, 36);
+            h.run();
+            h.note (true, 84);
+            const auto later = h.notes();
+            expect (! later.empty() && later.front() >= 72, "Register Input follows a later note up three octaves");
+
+            h.run();
+            h.note (true, 36);
+            const auto both = h.notes();
+            expect (both.front() <= 43 && both.back() >= 84, "A later Poly note voices at its own octave");
+        }
+
+        {
+            ChordHarness h;
+            h.note (true, 60);
+            h.set (ChordProcessor::registerParamId, (float) Register::Fixed);
+            h.set (ChordProcessor::centerParamId, 84.0f);
+            h.run();
+            const auto moved = h.notes();
+            expect (! moved.empty() && moved.front() >= 72, "Register changes re-voice held chords");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::lengthParamId, 3.0f);
+            h.set (ChordProcessor::advanceParamId, (float) Advance::Note);
+            h.set (ChordProcessor::slotParamId (1, ChordProcessor::slotChord), (float) slotChordRest);
+            h.set (ChordProcessor::slotParamId (2, ChordProcessor::slotDegree), 1.0f);
+            h.set (ChordProcessor::slotParamId (2, ChordProcessor::slotInversion), 2.0f);
+            const auto strikeAt = [&h] (int pitch)
+            {
+                h.note (true, pitch);
+                const auto out = h.notes();
+                h.note (false, pitch);
+                h.run();
+                return out;
+            };
+            const auto first = strikeAt (60);
+            const auto rest = strikeAt (60);
+            const auto after = strikeAt (60);
+            expect (rest.empty() && ! first.empty() && after == first, "Smooth leads across a Rest slot");
+        }
+
+        {
+            expect (learnSlot (notesOf ({ 57, 60, 64 }), cMajor, 2).degree == 4, "Slot Learn discounts Shift");
+            expect (learnMask (notesOf ({ 64, 67, 72 })) == ((1 << 4) | (1 << 7) | (1 << 12)),
+                    "Main Learn masks above the found root");
+        }
+
+        {
+            Settings s;
+            s.prog = true;
+            s.length = 1;
+            s.smooth = false;
+            s.slots[0].degree = 3;
+            s.slots[0].alter = -2;
+            expect (pitchClassesFromRoot (buildChord (60, s, cMajor, 0, 60, {})) == std::vector<int> { 0, 3, 7, 10 },
+                    "bbIII on D takes the key's Dm7");
+            s.size = 0;
+            s.stack = 1;
+            s.slots[0].degree = 4;
+            s.slots[0].alter = 1;
+            expect (pitchClassesFromRoot (buildChord (60, s, cMajor, 0, 60, {})) == std::vector<int> { 0, 2, 7 },
+                    "#IV with Sus2 planes IV sus2");
+        }
     }
 
     void runLatencyReserveTest()
