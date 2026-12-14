@@ -165,10 +165,12 @@ function stackFrom(key: Key, degree: number, s: ChordSettings): number[] {
   return st.slice(0, Math.max(0, Math.min(4, s.size)) + 3).map((k) => degreeOffset(key, degree + k) - base);
 }
 
-function alteredStack(key: Key, root: number, alter: number, s: ChordSettings): readonly number[] {
-  const size = Math.max(0, Math.min(4, s.size));
-  if (alter > 0) return SHAPES[ALTERED_SHARP[size]];
+function alteredStack(key: Key, degree: number, root: number, alter: number, s: ChordSettings): readonly number[] {
   const rel = mod(root - key.root, 12);
+  const home = key.tones.indexOf(rel);
+  if (home >= 0) return stackFrom(key, home, s);
+  const size = Math.max(0, Math.min(4, s.size));
+  if (alter > 0) return s.stack !== 0 ? stackFrom(key, degree, s) : SHAPES[ALTERED_SHARP[size]];
   for (const scale of BORROWED_SCALES) {
     const tones = CHORD_SCALES[scale];
     const i = tones.indexOf(rel);
@@ -250,14 +252,14 @@ export function slotLabel(s: ChordSettings, n: number, input: number, keyRoot = 
   else if (sl.chord !== SLOT_CHORD_AUTO) intervals = SHAPES[sl.chord - 1] ?? [0];
   else if (s.mode === MODE.shape) intervals = SHAPES[s.shape] ?? [0];
   else if (s.mode === MODE.learn) intervals = maskIntervals(s.learnMask);
-  else if (sl.alter !== 0) intervals = alteredStack(key, root, sl.alter, s);
+  else if (sl.alter !== 0) intervals = alteredStack(key, degree, root, sl.alter, s);
   else intervals = stackFrom(key, degree, s);
 
   const quality = qualityName(intervals.length ? intervals : [0]);
   const L = key.tones.length;
   const index = mod(degree, L);
   return {
-    roman: L === 7 ? roman(index, quality, sl.alter) : `deg ${index + 1}`,
+    roman: L === 7 ? roman(index, quality, sl.alter) : `${sl.alter < 0 ? "b".repeat(-sl.alter) : "#".repeat(sl.alter)}${index + 1}`,
     name: (sl.alter < 0 ? FLAT_NAMES : NOTE_NAMES)[pc(root)] + quality,
     rest: false,
   };
@@ -269,6 +271,14 @@ export function chordName(root: number, pitches: readonly number[]): string {
   const name = NOTE_NAMES[pc(root)] + qualityName(pitches.map((p) => p - root));
   const low = Math.min(...pitches);
   return pc(low) === pc(root) ? name : `${name}/${NOTE_NAMES[pc(low)]}`;
+}
+
+// Slot Degree labels for the current scale.
+// Degrees past its size wrap to the next octave.
+export function degreeLabels(s: ChordSettings): string[] {
+  const count = CHORD_SCALES[Math.max(0, Math.min(CHORD_SCALES.length - 1, s.scale))]?.length ?? 7;
+  const name = (i: number) => (count === 7 ? ROMAN[i] : String(i + 1));
+  return Array.from({ length: 12 }, (_, i) => (i < count ? name(i) : `${i + 1}=${name(i % count)}`));
 }
 
 // Clock order from Step, as clockPosition.

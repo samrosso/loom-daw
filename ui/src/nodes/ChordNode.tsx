@@ -37,6 +37,7 @@ import {
   chordName,
   clockOrder,
   deadReason,
+  degreeLabels,
   learnIntervalName,
   readSettings,
   slotLabel,
@@ -73,11 +74,13 @@ interface ChordView {
   keyRoot: number;
   learn: number;
   pitches: string;
+  clockSlot: number;
 }
 const viewOf = (s: ChordLiveState | undefined): ChordView => ({
   input: s?.input ?? -1,
   root: s?.root ?? -1,
   slot: s?.slot ?? -1,
+  clockSlot: s?.clockSlot ?? -1,
   rest: s?.rest ?? false,
   held: s?.held ?? false,
   keyRoot: s?.keyRoot ?? -1,
@@ -88,6 +91,7 @@ const sameView = (a: ChordView, b: ChordView) =>
   a.input === b.input &&
   a.root === b.root &&
   a.slot === b.slot &&
+  a.clockSlot === b.clockSlot &&
   a.rest === b.rest &&
   a.held === b.held &&
   a.keyRoot === b.keyRoot &&
@@ -380,7 +384,7 @@ function SlotStrip({
           ctx.strokeRect(x + 0.75, y + 0.75, cw - 1.5, ch - 1.5);
         }
         let t = labels[i].roman;
-        if (ctx.measureText(t).width > cw - 3) t = (t.match(/^[b#]?[ivIV]+/) ?? [t])[0];
+        if (ctx.measureText(t).width > cw - 3) t = (t.match(/^[b#]*(\d+|[ivIV]+)/) ?? [t])[0];
         ctx.fillStyle = tokenColor(lit ? "neutral-950" : off ? "neutral-600" : "neutral-300");
         ctx.fillText(t, x + cw / 2, y + ch / 2 + 0.5);
       }
@@ -417,7 +421,7 @@ function nextText(s: ChordSettings, view: ChordView): string {
   if (s.advance === ADVANCE.keys) return "Keys pick the slot";
   if (s.advance === ADVANCE.note) return "Each new note moves on";
   const order = clockOrder(s);
-  const at = order.indexOf(view.slot);
+  const at = order.indexOf(view.clockSlot >= 0 ? view.clockSlot : view.slot);
   const next = order[(at + 1) % order.length];
   const l = slotLabel(s, next, view.input >= 0 ? view.input : DEFAULT_INPUT, view.keyRoot);
   return `Next ${l.name || l.roman}, on the clock`;
@@ -438,11 +442,11 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const pitches = view.pitches ? view.pitches.split(",").map(Number) : [];
 
   const slotFields: SlotField[] = ["degree", "alter", "chord", "inversion", "beats", "mask"];
-  const slotIds = slotFields.map((f) => slotParamId(editSlot, f));
+  const allSlotIds = Array.from({ length: NUM_SLOTS }, (_, n) => slotFields.map((f) => slotParamId(n, f))).flat();
   const groups: Record<TabId, number[]> = {
     chord: [PARAM.mode, PARAM.shape, PARAM.root, PARAM.scale, PARAM.size, PARAM.stack, PARAM.learnMask],
     prog: [PARAM.prog, PARAM.length, PARAM.step, PARAM.shift, PARAM.advance, PARAM.anchor, PARAM.quantize, PARAM.clockFrom],
-    slot: slotIds,
+    slot: allSlotIds,
     voicing: [PARAM.voicing, PARAM.inversion, PARAM.center, PARAM.offset, PARAM.register, PARAM.smooth, PARAM.bass, PARAM.omit],
     play: [PARAM.strum, PARAM.direction, PARAM.tilt, PARAM.humanize, PARAM.seed, PARAM.input, PARAM.onChange],
   };
@@ -528,7 +532,7 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     ),
     slot: (
       <>
-        {choice(slotParamId(editSlot, "degree"), 1, false, "Degree")}
+        {choice(slotParamId(editSlot, "degree"), 1, false, "Degree", degreeLabels(settings))}
         {choice(slotParamId(editSlot, "alter"), 1, true, "Alter", ALTER_LABELS)}
         {choice(slotParamId(editSlot, "chord"), 2, false, "Chord")}
         {choice(slotParamId(editSlot, "inversion"), 1, false, "Inv")}
@@ -546,7 +550,11 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <LearnButton
           armed={view.learn === editSlot}
           onClick={() => arm(editSlot)}
-          title="Play a chord to fill this slot. Learn then moves to the next slot"
+          title={
+            settings.anchorInput && settings.advance !== ADVANCE.keys
+              ? "Play a chord as heard from the tonic. Anchor moves it with each note. Learn then moves to the next slot"
+              : "Play a chord to fill this slot. Learn then moves to the next slot"
+          }
         />
         {slot.chord === SLOT_CHORD_LEARNED && (
           <MaskKeys mask={slot.mask} onToggle={(bit) => void commitParam(nodeId, maskId, slot.mask ^ (1 << bit))} />
