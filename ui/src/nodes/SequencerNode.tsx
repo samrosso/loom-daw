@@ -153,19 +153,19 @@ function SequencerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       />
 
       <div className="sequencer-node__footer node-box__params" style={{ width: WINDOW_W }}>
+        <ParamCell name="Rate" title="The note value one step stands for. The pattern keeps its steps">
+          <Select
+            options={RATE_OPTIONS}
+            value={Math.round(rateParam?.value ?? DEFAULT_RATE_DIVISION_INDEX)}
+            onChange={(v) => void setSequencerRate(nodeId, Math.round(v))}
+          />
+        </ParamCell>
         <ParamCell name="Length" title="Steps past a shorter length are dropped">
           <DraftLengthField
             beats={patternLengthBeats}
             onCommit={changeLength}
             min={MIN_STEPS * stepLengthBeats}
             max={MAX_STEPS * stepLengthBeats}
-          />
-        </ParamCell>
-        <ParamCell name="Rate" title="The note value one step stands for. The pattern keeps its steps">
-          <Select
-            options={RATE_OPTIONS}
-            value={Math.round(rateParam?.value ?? DEFAULT_RATE_DIVISION_INDEX)}
-            onChange={(v) => void setSequencerRate(nodeId, Math.round(v))}
           />
         </ParamCell>
         <div className="sequencer-node__knobs">

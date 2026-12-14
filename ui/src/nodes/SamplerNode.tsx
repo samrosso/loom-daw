@@ -611,10 +611,10 @@ function SamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             {shownTab === "play" && (
               <>
                 {rootParam && <ParamKnob {...paramKnobProps(rootParam)} />}
-                {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
-                {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
                 {keyLowParam && <ParamKnob {...paramKnobProps(keyLowParam)} />}
                 {keyHighParam && <ParamKnob {...paramKnobProps(keyHighParam)} />}
+                {bendRangeParam && <ParamKnob {...paramKnobProps(bendRangeParam)} />}
+                {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
               </>
             )}
             {shownTab === "voice" && (

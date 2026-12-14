@@ -131,9 +131,9 @@ function CompressorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="compressor-node__params node-box__params">
         {thresholdParam && <ParamKnob {...paramKnobProps(thresholdParam)} />}
         {ratioParam && <ParamKnob {...paramKnobProps(ratioParam)} />}
+        {makeupGainParam && <ParamKnob {...paramKnobProps(makeupGainParam)} />}
         {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
         {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
-        {makeupGainParam && <ParamKnob {...paramKnobProps(makeupGainParam)} />}
         {detectionModeParam && (
           <ParamChips nodeId={nodeId} param={detectionModeParam} options={DETECT_OPTIONS} look="segment-fill" cell={1} />
         )}

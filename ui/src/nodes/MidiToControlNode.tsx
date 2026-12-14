@@ -114,12 +114,12 @@ function MidiToControlNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
       <ValueBars nodeId={nodeId} bars={barRefs} />
 
-      {/* CC select spans two columns for long labels. */}
+      {/* Note range and CC first, smoothing below. */}
       <div className="device-node__params node-box__params">
         {knob(byId(LOW_NOTE_PARAM_ID))}
         {knob(byId(HIGH_NOTE_PARAM_ID))}
-        {knob(byId(SMOOTH_PARAM_ID))}
         {knob(byId(CC_NUMBER_PARAM_ID))}
+        {knob(byId(SMOOTH_PARAM_ID))}
         {knob(byId(QUALITY_PARAM_ID))}
       </div>
     </div>

@@ -153,9 +153,9 @@ function VocoderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
             {tab === "bands" && (
               <>
-                {knob(byId(BANDS_PARAM_ID))}
                 {knob(byId(LOW_FREQ_PARAM_ID))}
                 {knob(byId(HIGH_FREQ_PARAM_ID))}
+                {knob(byId(BANDS_PARAM_ID))}
                 {knob(byId(WIDTH_PARAM_ID))}
               </>
             )}
