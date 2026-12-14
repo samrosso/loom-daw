@@ -1673,6 +1673,10 @@ input.device-node__depth-readout {
   grid-column: 1 / -1;
 }
 
+.clips-node__quantize--alone {
+  grid-column: 2;
+}
+
 .clips-node__list {
   display: flex;
   flex-direction: column;
