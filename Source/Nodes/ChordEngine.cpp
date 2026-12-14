@@ -168,6 +168,31 @@ namespace
         return fallback;
     }
 
+    // DESIGN NOTE: flats borrow from parallel minor, then Phrygian.
+    // So bVI and bIII get maj7, and bII is Neapolitan.
+    // Sharps are passing diminished chords.
+    Notes alteredStack (const Key& key, int root, int alter, const Settings& s) noexcept
+    {
+        const int size = std::clamp (s.size, 0, numSizes - 1);
+        Notes out;
+        if (alter > 0)
+        {
+            addShape (out, alteredSharpShape[(size_t) size]);
+            return out;
+        }
+
+        const int rel = wrap (root - key.root, 12);
+        for (const int scale : borrowedScales)
+        {
+            const auto borrowed = makeKey (key.root, scale);
+            for (int i = 0; i < borrowed.count; ++i)
+                if (borrowed.tones[(size_t) i] == rel)
+                    return stackFrom (borrowed, i, s);
+        }
+        addShape (out, alteredMajorShape[(size_t) size]);
+        return out;
+    }
+
     struct Base
     {
         int root = 0;
@@ -212,7 +237,7 @@ namespace
             else if (s.mode == Mode::Learn)
                 addMask (b.intervals, s.learnMask);
             else if (sl.alter != 0)
-                addShape (b.intervals, alteredAutoShape[(size_t) std::clamp (s.size, 0, numSizes - 1)]);
+                b.intervals = alteredStack (key, b.root, sl.alter, s);
             else
                 b.intervals = stackFrom (key, degree, s);
         }
@@ -296,7 +321,7 @@ Settings audible (const Settings& s) noexcept
         if (slot.chord != slotChordLearned)
             slot.mask = Slot {}.mask;
         if (s.advance != Advance::Clock)
-            slot.beats = Slot {}.beats;
+            slot.halves = Slot {}.halves;
     }
     return out;
 }
@@ -352,13 +377,13 @@ ClockPosition clockPosition (const Settings& s, double beats) noexcept
     const int length = std::clamp (s.length, 1, numSlots);
     double total = 0.0;
     for (int i = 0; i < length; ++i)
-        total += s.slots[(size_t) i].beats;
+        total += s.slots[(size_t) i].beats();
 
     double x = wrapBeats (beats, total);
     for (int k = 0; k < length; ++k)
     {
         const int j = wrap (s.step - 1 + k, length);
-        const double b = s.slots[(size_t) j].beats;
+        const double b = s.slots[(size_t) j].beats();
         if (x < b)
             return { j, b > 0.0 ? x / b : 0.0 };
         x -= b;
@@ -376,13 +401,13 @@ double nextClockBoundary (const Settings& s, double beats) noexcept
     const int length = std::clamp (s.length, 1, numSlots);
     double total = 0.0;
     for (int i = 0; i < length; ++i)
-        total += s.slots[(size_t) i].beats;
+        total += s.slots[(size_t) i].beats();
 
     const double cycleStart = beats - wrapBeats (beats, total);
     double edge = cycleStart;
     for (int k = 0; k <= length; ++k)
     {
-        edge += s.slots[(size_t) wrap (s.step - 1 + k, length)].beats;
+        edge += s.slots[(size_t) wrap (s.step - 1 + k, length)].beats();
         if (edge > beats + 1.0e-9)
             return edge;
     }
@@ -497,6 +522,28 @@ int learnMask (const Notes& held) noexcept
     return mask;
 }
 
+int learnedRoot (const Notes& sorted) noexcept
+{
+    if (sorted.size == 0)
+        return 0;
+    for (int c = 0; c < sorted.size; ++c)
+    {
+        const int candidate = wrap (sorted.v[(size_t) c], 12);
+        int classes = 0;
+        for (const int p : sorted)
+            classes |= 1 << wrap (p - candidate, 12);
+        for (const auto& shape : shapes)
+        {
+            int want = 0;
+            for (int i = 0; i < shape.count; ++i)
+                want |= 1 << wrap (shape.intervals[(size_t) i], 12);
+            if (want == classes)
+                return candidate;
+        }
+    }
+    return wrap (sorted.v[0], 12);
+}
+
 Slot learnSlot (const Notes& held, const Key& key) noexcept
 {
     Slot slot;
@@ -505,8 +552,17 @@ Slot learnSlot (const Notes& held, const Key& key) noexcept
     if (held.size == 0)
         return slot;
 
-    const int lowest = *std::min_element (held.begin(), held.end());
-    const int rel = wrap (lowest - key.root, 12);
+    Notes sorted = held;
+    sorted.sortUnique();
+    const int lowest = sorted.v[0];
+    const int rootClass = learnedRoot (sorted);
+    const int rootPitch = lowest - wrap (lowest - rootClass, 12);
+    slot.mask = 0;
+    for (const int p : sorted)
+        if (p - rootPitch < learnBits)
+            slot.mask |= 1 << (p - rootPitch);
+
+    const int rel = wrap (rootClass - key.root, 12);
     int best = 0;
     int bestDelta = 99;
     for (int i = 0; i < key.count; ++i)

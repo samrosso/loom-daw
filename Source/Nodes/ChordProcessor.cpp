@@ -63,6 +63,9 @@ std::vector<ParamDescriptor> ChordProcessor::makeParams()
     add (onChangeParamId, "On Change", (float) OnChange::Follow, 0.0f, 2.0f, true);
     add (quantizeParamId, "Quantize", 1.0f, 0.0f, (float) numQuantize - 1, true);
     add (shiftParamId, "Shift", 0.0f, (float) -maxShift, (float) maxShift, true);
+    add (registerParamId, "Register", (float) Register::Input, 0.0f, 1.0f, true);
+    add (offsetParamId, "Offset", 0.0f, (float) -maxCenterOffset, (float) maxCenterOffset, false);
+    add (clockFromParamId, "Clock From", (float) ClockFrom::Song, 0.0f, 1.0f, true);
 
     // Slots are edited by ChordNode, so not exposed.
     for (int n = 0; n < numSlots; ++n)
@@ -76,7 +79,7 @@ std::vector<ParamDescriptor> ChordProcessor::makeParams()
         slot (slotAlter, "Alter", 0.0f, (float) -chord::maxAlter, (float) chord::maxAlter);
         slot (slotChord, "Chord", (float) slotChordAuto, 0.0f, (float) numSlotChords - 1);
         slot (slotInversion, "Inversion", 0.0f, (float) -maxInversion, (float) maxInversion);
-        slot (slotBeats, "Beats", 4.0f, 1.0f, (float) maxSlotBeats);
+        slot (slotBeats, "Beats", 8.0f, 1.0f, (float) maxSlotHalves);
         slot (slotMask, "Shape", (float) defaultLearnMask, 0.0f, (float) maxLearnMask);
     }
     return p;
@@ -168,7 +171,7 @@ chord::Settings ChordProcessor::readSettings() noexcept
         slot.alter = stepped (slotParamId (n, slotAlter), -chord::maxAlter, chord::maxAlter);
         slot.chord = stepped (slotParamId (n, slotChord), 0, numSlotChords - 1);
         slot.inversion = stepped (slotParamId (n, slotInversion), -maxInversion, maxInversion);
-        slot.beats = stepped (slotParamId (n, slotBeats), 1, maxSlotBeats);
+        slot.halves = stepped (slotParamId (n, slotBeats), 1, maxSlotHalves);
         slot.mask = stepped (slotParamId (n, slotMask), 0, maxLearnMask);
     }
     return s;
@@ -179,6 +182,9 @@ ChordProcessor::Feel ChordProcessor::readFeel() const noexcept
     const auto f = [this] (uint32_t id) { return values[(size_t) id].load (std::memory_order_relaxed); };
     Feel out;
     out.center = stepped (centerParamId, 36, 84);
+    out.reg = static_cast<chord::Register> (stepped (registerParamId, 0, 1));
+    out.offset = stepped (offsetParamId, -chord::maxCenterOffset, chord::maxCenterOffset);
+    out.clockFrom = static_cast<chord::ClockFrom> (stepped (clockFromParamId, 0, 1));
     out.strumMs = juce::jlimit (0.0f, maxStrumMs, f (strumParamId));
     out.direction = static_cast<chord::Direction> (stepped (directionParamId, 0, 3));
     out.tilt = juce::jlimit (-100.0f, 100.0f, f (tiltParamId));
@@ -222,6 +228,18 @@ void ChordProcessor::readClock (int numSamples) noexcept
 double ChordProcessor::beatAt (int sample) const noexcept
 {
     return clock.beat0 + sample * clock.beatsPerSample;
+}
+
+double ChordProcessor::slotOrigin() const noexcept
+{
+    return feel.clockFrom == chord::ClockFrom::Play ? playOrigin : 0.0;
+}
+
+int ChordProcessor::centerFor (int pitch) const noexcept
+{
+    if (feel.reg == chord::Register::Fixed)
+        return feel.center;
+    return juce::jlimit (0, 127, pitch + feel.offset);
 }
 
 int ChordProcessor::heldKeyRoot() const noexcept
@@ -389,7 +407,7 @@ void ChordProcessor::publishBlockEnd() noexcept
     displayHeld.store (orderCount > 0 ? 1 : 0, std::memory_order_relaxed);
     displayKeyRoot.store (heldKeyRoot(), std::memory_order_relaxed);
     const bool clocked = applied.prog && applied.advance == chord::Advance::Clock && clock.playing;
-    const auto position = clocked ? chord::clockPosition (applied, beatAt (blockLength)) : chord::ClockPosition {};
+    const auto position = clocked ? chord::clockPosition (applied, slotBeatAt (blockLength)) : chord::ClockPosition {};
     displayClockSlot.store (clocked ? position.slot : -1, std::memory_order_relaxed);
     displayClockFraction.store ((float) position.fraction, std::memory_order_relaxed);
 }
@@ -572,12 +590,12 @@ int ChordProcessor::nextApplySample (int from, int to, const chord::Settings& de
         changePending = false;
         if (desired.prog && desired.advance == chord::Advance::Clock && orderCount > 0)
         {
-            const double beat = beatAt (from);
+            const double beat = slotBeatAt (from);
             if (chord::clockSlot (desired, beat) != appliedClockSlot)
                 changeAt = from;
             else if (clock.beatsPerSample > 0.0)
             {
-                const double edge = std::ceil ((chord::nextClockBoundary (desired, beat) - clock.beat0) / clock.beatsPerSample);
+                const double edge = std::ceil ((chord::nextClockBoundary (desired, beat) + slotOrigin() - clock.beat0) / clock.beatsPerSample);
                 if (edge > from && edge < to)
                     changeAt = (int) edge;
             }
@@ -610,7 +628,7 @@ int ChordProcessor::nextApplySample (int from, int to, const chord::Settings& de
 void ChordProcessor::applyChange (int sample, const chord::Settings& desired)
 {
     const auto key = chord::makeKey (desired.root, desired.scale);
-    const double beat = beatAt (sample);
+    const double beat = slotBeatAt (sample);
 
     if (feel.onChange != chord::OnChange::Hold)
     {
@@ -630,7 +648,7 @@ void ChordProcessor::applyChange (int sample, const chord::Settings& desired)
                 previous.add (voice.pitches[(size_t) k]);
 
             const int slot = slotFor (desired, key, owner & 127, voice.noteIndex, beat);
-            const auto next = chord::buildChord (owner & 127, desired, key, slot, feel.center, previous);
+            const auto next = chord::buildChord (owner & 127, desired, key, slot, centerFor (owner & 127), previous);
             if (next.pitches == previous)
                 continue;
 
@@ -770,8 +788,8 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
     }
 
     const auto key = chord::makeKey (desired.root, desired.scale);
-    const int slot = slotFor (desired, key, pitch, voice.noteIndex, beatAt (sample));
-    const auto built = chord::buildChord (pitch, desired, key, slot, feel.center, previous);
+    const int slot = slotFor (desired, key, pitch, voice.noteIndex, slotBeatAt (sample));
+    const auto built = chord::buildChord (pitch, desired, key, slot, centerFor (pitch), previous);
     lastChord = built.pitches;
 
     if (feel.input == chord::InputMode::Poly || previousOwner < 0)
@@ -875,6 +893,8 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         strikeCounter = 0;
         strokeCounter = 0;
         lastChord.size = 0;
+        const double sinceBar = clock.beat0 - clock.barStart;
+        playOrigin = sinceBar > -1.0e-6 && sinceBar < clock.barBeats ? clock.barStart : std::floor (clock.beat0);
     }
     scratch.clear();
     if (! clock.playing && wasPlaying)

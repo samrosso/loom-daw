@@ -566,6 +566,83 @@ private:
                     touched.push_back (m.getMessage().getNoteNumber());
             expect (touched == std::vector<int> { 60, 64, 67 }, "Poly aftertouch reaches every chord note");
         }
+
+        runChordHarmonyTest();
+    }
+
+    static chord::Notes notesOf (std::initializer_list<int> pitches)
+    {
+        chord::Notes out;
+        for (const int p : pitches)
+            out.add (p);
+        return out;
+    }
+
+    void runChordHarmonyTest()
+    {
+        using namespace chord;
+        const auto cMajor = makeKey (0, 0);
+        {
+            const auto inverted = learnSlot (notesOf ({ 64, 67, 72 }), cMajor);
+            expect (inverted.degree == 1 && inverted.alter == 0 && inverted.mask == ((1 << 4) | (1 << 7) | (1 << 12)),
+                    "C/E learns as I, keeping E G C above the root");
+            expect (learnSlot (notesOf ({ 57, 60, 64, 67 }), cMajor).degree == 6, "A C E G over A learns as vi");
+            expect (learnSlot (notesOf ({ 60, 64, 67, 69 }), cMajor).degree == 1, "C E G A over C learns as I");
+        }
+
+        {
+            Settings s;
+            s.prog = true;
+            s.length = 1;
+            s.smooth = false;
+            const auto altered = [&] (int degree, int alter, int size)
+            {
+                s.size = size;
+                s.slots[0].degree = degree;
+                s.slots[0].alter = alter;
+                return pitchClassesFromRoot (buildChord (60, s, cMajor, 0, 60, {}));
+            };
+            expect (altered (6, -1, 1) == std::vector<int> { 0, 4, 7, 11 }, "bVI borrows Abmaj7");
+            expect (altered (3, -1, 1) == std::vector<int> { 0, 4, 7, 11 }, "bIII borrows Ebmaj7");
+            expect (altered (7, -1, 1) == std::vector<int> { 0, 4, 7, 10 }, "bVII borrows Bb7");
+            expect (altered (2, -1, 1) == std::vector<int> { 0, 4, 7, 11 }, "bII is Neapolitan Dbmaj7");
+            expect (altered (4, 1, 1) == std::vector<int> { 0, 3, 6, 9 }, "#IV is a passing dim7");
+            expect (altered (4, 1, 0) == std::vector<int> { 0, 3, 6 }, "#IV triad is dim");
+
+            s.slots[0] = {};
+            s.length = 2;
+            s.slots[0].halves = 1;
+            expect (clockSlot (s, 0.25) == 0 && clockSlot (s, 0.75) == 1, "Half-beat slots");
+        }
+
+        {
+            ChordHarness h;
+            juce::MidiBuffer both;
+            both.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100), 0);
+            both.addEvent (juce::MidiMessage::noteOn (1, 84, (juce::uint8) 100), 1);
+            h.run (both);
+            const auto sounding = h.notes();
+            expect (! sounding.empty() && sounding.front() <= 43 && sounding.back() >= 84,
+                    "Register Input voices each chord at its own octave");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::advanceParamId, (float) Advance::Clock);
+            h.set (ChordProcessor::clockFromParamId, (float) ClockFrom::Play);
+            h.set (ChordProcessor::sizeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (9.5);
+            h.head.info.setPpqPositionOfLastBarStart (8.0);
+            h.note (true, 48);
+            std::vector<int> classes;
+            for (const int p : h.notes())
+                classes.push_back (p % 12);
+            std::sort (classes.begin(), classes.end());
+            expect (classes == std::vector<int> { 0, 4, 7 }, "Clock From Play starts slot 1 at the play bar");
+        }
     }
 
     void runLatencyReserveTest()

@@ -39,10 +39,6 @@ inline constexpr std::array<Shape, 21> shapes { {
 inline constexpr int numShapes = (int) shapes.size();
 inline constexpr int defaultShape = 10;   // Maj7
 
-// Altered slots have no scale stack. Auto uses these.
-// Major, 7 or 9, indexed by Size.
-inline constexpr std::array<int, 5> alteredAutoShape { 0, 9, 15, 15, 15 };
-
 // Scale degree offsets stacked from a root. Size takes
 // the first Size + 3. Order matches the Stack labels.
 inline constexpr std::array<std::array<int, 7>, 4> stacks { {
@@ -62,6 +58,16 @@ enum class Advance { Step = 0, Note, Clock, Keys };
 enum class OnChange { Hold = 0, Follow, Retrig };
 enum class InputMode { Poly = 0, Mono, Legato };
 enum class Direction { Up = 0, Down, Alternate, Random };
+enum class Register { Input = 0, Fixed };
+enum class ClockFrom { Song = 0, Play };
+
+// Altered Auto slots outside the borrowed scales.
+// Indexed by Size, as shapes indices.
+inline constexpr std::array<int, 5> alteredMajorShape { 0, 10, 16, 16, 16 };
+inline constexpr std::array<int, 5> alteredSharpShape { 5, 13, 13, 13, 13 };
+// Flat degrees borrow, in order: Natural Minor, Phrygian.
+inline constexpr std::array<int, 2> borrowedScales { 5, 2 };
+inline constexpr int maxCenterOffset = 24;
 
 // Slot Chord: Auto, the shapes, Learned, then Rest.
 inline constexpr int slotChordAuto = 0;
@@ -70,7 +76,7 @@ inline constexpr int slotChordRest = numShapes + 2;
 inline constexpr int numSlotChords = numShapes + 3;
 
 inline constexpr int numSlots = 8;
-inline constexpr int maxSlotBeats = 16;
+inline constexpr int maxSlotHalves = 32;
 inline constexpr int maxInversion = 3;
 // Pentatonic gaps of 4 need a double alter.
 inline constexpr int maxAlter = 2;

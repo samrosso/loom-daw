@@ -34,9 +34,10 @@ struct Slot
     int alter = 0;     // semitones, -2 to +2
     int chord = slotChordAuto;
     int inversion = 0;
-    int beats = 4;
+    int halves = 8;    // length in half beats
     int mask = defaultLearnMask;
 
+    [[nodiscard]] double beats() const noexcept { return halves * 0.5; }
     bool operator== (const Slot&) const = default;
 };
 
@@ -129,7 +130,12 @@ struct Chord
 // A held chord as a mask above its lowest note.
 [[nodiscard]] int learnMask (const Notes& held) noexcept;
 
+// Pitch class of the root a chord shape names.
+// The bass wins ties: Am7, not C6, over A.
+[[nodiscard]] int learnedRoot (const Notes& sorted) noexcept;
+
 // A held chord as a slot: nearest degree, alter, mask.
+// The mask keeps the voicing above the found root.
 [[nodiscard]] Slot learnSlot (const Notes& held, const Key& key) noexcept;
 
 } // namespace loom::chord

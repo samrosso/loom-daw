@@ -126,7 +126,13 @@ std::map<juce::String, Labels> chordLabels()
         { "Inversion", signedNumbers (-3, 3) },
         { "Step", numbered (1, 8) },
         { "Shift", signedNumbers (-7, 7) },
+        { "Register", { "Input", "Fixed" } },
+        { "Clock From", { "Song", "Play" } },
     };
+
+    Labels halfBeats;
+    for (int h = 1; h <= 32; ++h)
+        halfBeats.add (h % 2 == 0 ? juce::String (h / 2) : juce::String (h * 0.5, 1));
 
     Labels slotChords { "Auto" };
     slotChords.addArray (chordShapes);
@@ -139,7 +145,7 @@ std::map<juce::String, Labels> chordLabels()
         out[slot + "Alter"] = { "Double Flat", "Flat", "Natural", "Sharp", "Double Sharp" };
         out[slot + "Chord"] = slotChords;
         out[slot + "Inversion"] = signedNumbers (-3, 3);
-        out[slot + "Beats"] = numbered (1, 16);
+        out[slot + "Beats"] = halfBeats;
     }
     return out;
 }

@@ -59,8 +59,12 @@ public:
     static constexpr uint32_t onChangeParamId = 25;
     static constexpr uint32_t quantizeParamId = 26;
     static constexpr uint32_t shiftParamId = 27;
+    static constexpr uint32_t registerParamId = 28;
+    static constexpr uint32_t offsetParamId = 29;
+    static constexpr uint32_t clockFromParamId = 30;
 
     // Slot n field f is 40 + 8n + f. Fields append only.
+    // slotBeats counts half beats.
     enum SlotField { slotDegree = 0, slotAlter, slotChord, slotInversion, slotBeats, slotMask };
     static constexpr int numSlotFields = 6;
     static constexpr uint32_t firstSlotParamId = 40;
@@ -151,6 +155,9 @@ private:
     struct Feel
     {
         int center = 60;
+        chord::Register reg = chord::Register::Input;
+        int offset = 0;
+        chord::ClockFrom clockFrom = chord::ClockFrom::Song;
         float strumMs = 0.0f;
         chord::Direction direction = chord::Direction::Up;
         float tilt = 0.0f;
@@ -195,6 +202,7 @@ private:
     Clock clock;
     Feel feel;
     bool wasPlaying = false;
+    double playOrigin = 0.0;   // bar line at or before play start
 
     chord::Settings applied, blockTarget;
     int appliedClockSlot = -1;
@@ -236,6 +244,10 @@ private:
     [[nodiscard]] int stepped (uint32_t id, int lo, int hi) const noexcept;
     void readClock (int numSamples) noexcept;
     [[nodiscard]] double beatAt (int sample) const noexcept;
+    // Beats the Clock advance counts, from song or play start.
+    [[nodiscard]] double slotBeatAt (int sample) const noexcept { return beatAt (sample) - slotOrigin(); }
+    [[nodiscard]] double slotOrigin() const noexcept;
+    [[nodiscard]] int centerFor (int pitch) const noexcept;
     [[nodiscard]] int heldKeyRoot() const noexcept;
 
     [[nodiscard]] int nextApplySample (int from, int to, const chord::Settings& desired) noexcept;
