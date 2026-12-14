@@ -33,6 +33,9 @@ export const PARAM = {
   onChange: 25,
   quantize: 26,
   shift: 27,
+  register: 28,
+  offset: 29,
+  clockFrom: 30,
 } as const;
 
 export const SLOT = { degree: 0, alter: 1, chord: 2, inversion: 3, beats: 4, mask: 5 } as const;
@@ -42,6 +45,12 @@ export const slotParamId = (slot: number, field: SlotField) => 40 + 8 * slot + S
 
 export const MODE = { shape: 0, scale: 1, learn: 2 } as const;
 export const ADVANCE = { step: 0, note: 1, clock: 2, keys: 3 } as const;
+export const REGISTER = { input: 0, fixed: 1 } as const;
+const DIRECTION_RANDOM = 3;
+
+export const LEARN_OFF = -2;
+export const LEARN_MAIN = -1;
+export const DEFAULT_LEARN_MASK = (1 << 0) | (1 << 4) | (1 << 7);
 
 const SHAPES: readonly (readonly number[])[] = [
   [0, 4, 7], [0, 3, 7], [0, 7, 12], [0, 2, 7], [0, 5, 7], [0, 3, 6], [0, 4, 8],
@@ -49,7 +58,10 @@ const SHAPES: readonly (readonly number[])[] = [
   [0, 4, 7, 14], [0, 4, 7, 10, 14], [0, 4, 7, 11, 14], [0, 3, 7, 10, 14], [0, 3, 7, 10, 14, 17],
   [0, 4, 10, 14, 21], [0, 4, 7, 10, 15],
 ];
-const ALTERED_AUTO = [0, 9, 15, 15, 15];
+const ALTERED_MAJOR = [0, 10, 16, 16, 16];
+const ALTERED_SHARP = [5, 13, 13, 13, 13];
+// Natural Minor, then Phrygian.
+const BORROWED_SCALES = [5, 2];
 const STACKS = [
   [0, 2, 4, 6, 8, 10, 12],
   [0, 1, 4, 6, 8, 10, 12],
@@ -73,7 +85,7 @@ export interface ChordSlot {
   alter: number;
   chord: number;
   inversion: number;
-  beats: number;
+  halves: number;
   mask: number;
 }
 
@@ -104,7 +116,7 @@ export function readSettings(params: readonly { id: number; value: number }[]): 
     scale: v(PARAM.scale),
     size: v(PARAM.size, 1),
     stack: v(PARAM.stack),
-    learnMask: v(PARAM.learnMask, 145),
+    learnMask: v(PARAM.learnMask, DEFAULT_LEARN_MASK),
     prog: v(PARAM.prog) !== 0,
     length: Math.max(1, Math.min(NUM_SLOTS, v(PARAM.length, 4))),
     step: v(PARAM.step, 1),
@@ -116,8 +128,8 @@ export function readSettings(params: readonly { id: number; value: number }[]): 
       alter: v(slotParamId(n, "alter")),
       chord: v(slotParamId(n, "chord")),
       inversion: v(slotParamId(n, "inversion")),
-      beats: v(slotParamId(n, "beats"), 4),
-      mask: v(slotParamId(n, "mask"), 145),
+      halves: v(slotParamId(n, "beats"), 8),
+      mask: v(slotParamId(n, "mask"), DEFAULT_LEARN_MASK),
     })),
   };
 }
@@ -151,6 +163,18 @@ function stackFrom(key: Key, degree: number, s: ChordSettings): number[] {
   const st = STACKS[Math.max(0, Math.min(3, s.stack))];
   const base = degreeOffset(key, degree);
   return st.slice(0, Math.max(0, Math.min(4, s.size)) + 3).map((k) => degreeOffset(key, degree + k) - base);
+}
+
+function alteredStack(key: Key, root: number, alter: number, s: ChordSettings): readonly number[] {
+  const size = Math.max(0, Math.min(4, s.size));
+  if (alter > 0) return SHAPES[ALTERED_SHARP[size]];
+  const rel = mod(root - key.root, 12);
+  for (const scale of BORROWED_SCALES) {
+    const tones = CHORD_SCALES[scale];
+    const i = tones.indexOf(rel);
+    if (i >= 0) return stackFrom({ tones, root: key.root }, i, s);
+  }
+  return SHAPES[ALTERED_MAJOR[size]];
 }
 
 // Named by pitch classes, like most chord charts.
@@ -226,7 +250,7 @@ export function slotLabel(s: ChordSettings, n: number, input: number, keyRoot = 
   else if (sl.chord !== SLOT_CHORD_AUTO) intervals = SHAPES[sl.chord - 1] ?? [0];
   else if (s.mode === MODE.shape) intervals = SHAPES[s.shape] ?? [0];
   else if (s.mode === MODE.learn) intervals = maskIntervals(s.learnMask);
-  else if (sl.alter !== 0) intervals = SHAPES[ALTERED_AUTO[Math.max(0, Math.min(4, s.size))]];
+  else if (sl.alter !== 0) intervals = alteredStack(key, root, sl.alter, s);
   else intervals = stackFrom(key, degree, s);
 
   const quality = qualityName(intervals.length ? intervals : [0]);
@@ -254,3 +278,41 @@ export function clockOrder(s: ChordSettings): number[] {
 
 export const learnIntervalName = (bit: number) =>
   ["1", "b2", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7", "8", "b9", "9", "#9", "10", "11", "#11", "12", "b13", "13", "b14", "14"][bit];
+
+const PROG_OFF = "Unused while Prog is off";
+
+// Why a control cannot sound now, or undefined.
+// Mirrors ChordEngine.cpp audible().
+export function deadReason(id: number, s: ChordSettings, value: (id: number) => number): string | undefined {
+  switch (id) {
+    case PARAM.root:
+    case PARAM.scale:
+    case PARAM.shift:
+      return s.mode !== MODE.scale && !s.prog ? "Unused: Shape and Learn need no key without Prog" : undefined;
+    case PARAM.length:
+    case PARAM.step:
+    case PARAM.advance:
+      return s.prog ? undefined : PROG_OFF;
+    case PARAM.anchor:
+      if (!s.prog) return PROG_OFF;
+      return s.advance === ADVANCE.keys ? "Unused: Keys always anchors to the key" : undefined;
+    case PARAM.clockFrom:
+      if (!s.prog) return PROG_OFF;
+      return s.advance === ADVANCE.clock ? undefined : "Unused: only Clock advance counts beats";
+    case PARAM.register:
+    case PARAM.center:
+    case PARAM.offset:
+      return value(PARAM.smooth) < 0.5 ? "Unused while Smooth is off" : undefined;
+    case PARAM.direction:
+      return value(PARAM.strum) > 0 ? undefined : "Unused while Strum is 0 ms";
+    case PARAM.seed:
+      return value(PARAM.humanize) > 0 || Math.round(value(PARAM.direction)) === DIRECTION_RANDOM
+        ? undefined
+        : "Unused: Humanize is 0 and Direction is not Random";
+  }
+  if (id < slotParamId(0, "degree")) return undefined;
+  if (!s.prog) return PROG_OFF;
+  if ((id - slotParamId(0, "degree")) % 8 === SLOT.beats && s.advance !== ADVANCE.clock)
+    return "Unused: only Clock advance uses Beats";
+  return undefined;
+}

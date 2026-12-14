@@ -26,11 +26,17 @@ import { PORT_COLORS } from "@/lib/portColors";
 import { portsByDirection } from "@/lib/ports";
 import {
   ADVANCE,
+  DEFAULT_LEARN_MASK,
+  LEARN_MAIN,
+  LEARN_OFF,
   MODE,
   NUM_SLOTS,
   PARAM,
+  REGISTER,
+  SLOT_CHORD_LEARNED,
   chordName,
   clockOrder,
+  deadReason,
   learnIntervalName,
   readSettings,
   slotLabel,
@@ -46,9 +52,6 @@ const KEY_LOW = 36;
 const KEY_HIGH = 83;
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const DEFAULT_INPUT = 48;
-const LEARN_OFF = -2;
-const LEARN_MAIN = -1;
-const DEFAULT_LEARN_MASK = 145;
 const SLOT_GAP = 2;
 const CLOCK_BAR = 2;
 const ALTER_LABELS = ["bb", "b", "Nat", "#", "x"];
@@ -170,6 +173,16 @@ function Knob({ nodeId, param, canExposeToGroup }: { nodeId: number; param: Para
       exposedToGroup={param.exposedToGroup}
       canExposeToGroup={canExposeToGroup}
     />
+  );
+}
+
+// Dims a control that cannot sound. It stays editable.
+function Dead({ reason, children }: { reason: string | undefined; children: ReactNode }) {
+  if (!reason) return children;
+  return (
+    <div className="param-dead" title={reason}>
+      {children}
+    </div>
   );
 }
 
@@ -428,21 +441,33 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const slotIds = slotFields.map((f) => slotParamId(editSlot, f));
   const groups: Record<TabId, number[]> = {
     chord: [PARAM.mode, PARAM.shape, PARAM.root, PARAM.scale, PARAM.size, PARAM.stack, PARAM.learnMask],
-    prog: [PARAM.prog, PARAM.length, PARAM.step, PARAM.shift, PARAM.advance, PARAM.anchor, PARAM.quantize],
+    prog: [PARAM.prog, PARAM.length, PARAM.step, PARAM.shift, PARAM.advance, PARAM.anchor, PARAM.quantize, PARAM.clockFrom],
     slot: slotIds,
-    voicing: [PARAM.voicing, PARAM.inversion, PARAM.center, PARAM.smooth, PARAM.bass, PARAM.omit],
+    voicing: [PARAM.voicing, PARAM.inversion, PARAM.center, PARAM.offset, PARAM.register, PARAM.smooth, PARAM.bass, PARAM.omit],
     play: [PARAM.strum, PARAM.direction, PARAM.tilt, PARAM.humanize, PARAM.seed, PARAM.input, PARAM.onChange],
   };
   const order: TabId[] = ["chord", "prog", "slot", "voicing", "play"];
   const marks = useTabMarks(nodeId, data.params, order.map((t) => groups[t]));
 
-  const choice = (paramId: number, span: CellSpan = 1, chips = false, name?: string) => (
-    <Choice nodeId={nodeId} param={byId(paramId)} span={span} chips={chips} name={name} canExposeToGroup={canExposeToGroup} />
-  );
-  const knob = (paramId: number) => <Knob nodeId={nodeId} param={byId(paramId)} canExposeToGroup={canExposeToGroup} />;
+  const valueOf = (paramId: number) => byId(paramId)?.value ?? 0;
+  const dead = (paramId: number, node: ReactNode) => <Dead reason={deadReason(paramId, settings, valueOf)}>{node}</Dead>;
+  const choice = (paramId: number, span: CellSpan = 1, chips = false, name?: string, labels?: readonly string[]) =>
+    dead(
+      paramId,
+      <Choice
+        nodeId={nodeId}
+        param={byId(paramId)}
+        span={span}
+        chips={chips}
+        name={name}
+        labels={labels}
+        canExposeToGroup={canExposeToGroup}
+      />
+    );
+  const knob = (paramId: number) => dead(paramId, <Knob nodeId={nodeId} param={byId(paramId)} canExposeToGroup={canExposeToGroup} />);
   const toggle = (paramId: number) => {
     const p = byId(paramId);
-    return p && <ParamSwitch nodeId={nodeId} param={p} />;
+    return p && dead(paramId, <ParamSwitch nodeId={nodeId} param={p} />);
   };
   const arm = (target: number) => void bridge.armChordLearn(nodeId, target);
 
@@ -451,25 +476,31 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     chooseTab("slot");
   };
 
+  const keyCells = (
+    <>
+      {choice(PARAM.root)}
+      {choice(PARAM.scale, 2)}
+    </>
+  );
+  const learnReset = byId(PARAM.learnMask)?.resetValue ?? DEFAULT_LEARN_MASK;
   const chordPanel =
     settings.mode === MODE.shape ? (
-      choice(PARAM.shape, 2)
+      <>
+        {choice(PARAM.shape)}
+        {keyCells}
+      </>
     ) : settings.mode === MODE.scale ? (
       <>
-        {choice(PARAM.root)}
-        {choice(PARAM.scale, 2)}
+        {keyCells}
         {choice(PARAM.size, 2, true)}
         {choice(PARAM.stack, 2, true)}
       </>
     ) : (
       <>
+        {keyCells}
         <LearnButton armed={view.learn === LEARN_MAIN} onClick={() => arm(LEARN_MAIN)} title="Play a chord, then let go" />
         <ParamCell name="Shape">
-          <button
-            type="button"
-            className={chipButtonClass("neutral")}
-            onClick={() => void commitParam(nodeId, PARAM.learnMask, DEFAULT_LEARN_MASK)}
-          >
+          <button type="button" className={chipButtonClass("neutral")} onClick={() => void commitParam(nodeId, PARAM.learnMask, learnReset)}>
             Reset
           </button>
         </ParamCell>
@@ -479,6 +510,8 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
   const slot = settings.slots[editSlot];
   const beatsId = slotParamId(editSlot, "beats");
+  const maskId = slotParamId(editSlot, "mask");
+  const maxHalves = byId(beatsId)?.rangeEnd ?? 32;
   const panels: Record<TabId, ReactNode> = {
     chord: chordPanel,
     prog: (
@@ -490,41 +523,42 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {choice(PARAM.advance, 2, true)}
         {choice(PARAM.anchor)}
         {choice(PARAM.quantize)}
+        {choice(PARAM.clockFrom)}
       </>
     ),
     slot: (
       <>
         {choice(slotParamId(editSlot, "degree"), 1, false, "Degree")}
-        <Choice
-          nodeId={nodeId}
-          param={byId(slotParamId(editSlot, "alter"))}
-          chips
-          name="Alter"
-          labels={ALTER_LABELS}
-          canExposeToGroup={canExposeToGroup}
-        />
+        {choice(slotParamId(editSlot, "alter"), 1, true, "Alter", ALTER_LABELS)}
         {choice(slotParamId(editSlot, "chord"), 2, false, "Chord")}
         {choice(slotParamId(editSlot, "inversion"), 1, false, "Inv")}
-        <ParamCell name="Beats" span={2}>
-          <DraftLengthField
-            beats={slot.beats}
-            min={1}
-            max={16}
-            onCommit={(b) => void commitParam(nodeId, beatsId, Math.max(1, Math.min(16, Math.round(b))))}
-          />
-        </ParamCell>
+        {dead(
+          beatsId,
+          <ParamCell name="Beats" span={2}>
+            <DraftLengthField
+              beats={slot.halves / 2}
+              min={0.5}
+              max={maxHalves / 2}
+              onCommit={(b) => void commitParam(nodeId, beatsId, Math.max(1, Math.min(maxHalves, Math.round(b * 2))))}
+            />
+          </ParamCell>
+        )}
         <LearnButton
           armed={view.learn === editSlot}
           onClick={() => arm(editSlot)}
-          title="Play a chord to fill this slot and step to the next"
+          title="Play a chord to fill this slot. Learn then moves to the next slot"
         />
+        {slot.chord === SLOT_CHORD_LEARNED && (
+          <MaskKeys mask={slot.mask} onToggle={(bit) => void commitParam(nodeId, maskId, slot.mask ^ (1 << bit))} />
+        )}
       </>
     ),
     voicing: (
       <>
         {choice(PARAM.voicing, 2)}
         {knob(PARAM.inversion)}
-        {knob(PARAM.center)}
+        {Math.round(valueOf(PARAM.register)) === REGISTER.fixed ? knob(PARAM.center) : knob(PARAM.offset)}
+        {choice(PARAM.register)}
         {toggle(PARAM.smooth)}
         {choice(PARAM.bass)}
         {choice(PARAM.omit, 2, true)}
@@ -594,7 +628,7 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             onChange={chooseTab}
           />
           {/* Keyed so knob state never leaks between tabs or slots. */}
-          <div key={`${tab}:${editSlot}:${settings.mode}`} className="tabbed-node__panel param-grid" role="tabpanel">
+          <div key={`${tab}:${editSlot}:${settings.mode}:${Math.round(valueOf(PARAM.register))}`} className="tabbed-node__panel param-grid" role="tabpanel">
             {panels[tab]}
           </div>
         </div>

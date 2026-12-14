@@ -97,6 +97,15 @@
   grid-column: 1 / -1;
 }
 
+/* A control that cannot sound now. Still editable. */
+.param-dead {
+  display: contents;
+}
+
+.param-dead > * {
+  opacity: var(--loom-disabled-opacity);
+}
+
 .device-node__param--span2 {
   grid-column: span 2;
 }
@@ -358,6 +367,7 @@
 /* Names are never cut: they wrap, borrowing the column gap.
    Subgrid rows keep dials level across a wrapped row. */
 .param-grid > .device-node__param:not(.device-node__param--row),
+.param-grid > .param-dead > .device-node__param:not(.device-node__param--row),
 .node-box__params > .device-node__param:not(.device-node__param--row) {
   display: grid;
   grid-row: span 3;
@@ -368,11 +378,13 @@
 }
 
 .param-grid > .device-node__param:not(.device-node__param--row) > .device-node__param-name,
+.param-grid > .param-dead > .device-node__param:not(.device-node__param--row) > .device-node__param-name,
 .node-box__params > .device-node__param:not(.device-node__param--row) > .device-node__param-name {
   align-self: end;
 }
 
 .param-grid > .device-node__param:not(.device-node__param--row) > .device-node__param-corner,
+.param-grid > .param-dead > .device-node__param:not(.device-node__param--row) > .device-node__param-corner,
 .node-box__params > .device-node__param:not(.device-node__param--row) > .device-node__param-corner {
   top: 0;
   grid-row: 2;
@@ -4995,6 +5007,7 @@ button.sequencer-editor__label--target:hover {
 .chord-node__mask .scale-fit-node__keys {
   margin-top: var(--loom-space-2xs);
 }
+
 
 /* === SaturationNode.tsx ===
    The overlay paints meters, peak dot and gain digits. */
