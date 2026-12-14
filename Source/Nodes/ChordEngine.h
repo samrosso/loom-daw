@@ -68,6 +68,10 @@ struct Settings
     bool operator== (const Settings&) const = default;
 };
 
+// Fields that cannot sound reset to defaults.
+// Compare these to tell a real change.
+[[nodiscard]] Settings audible (const Settings& s) noexcept;
+
 struct Key
 {
     std::array<int, 12> tones {};

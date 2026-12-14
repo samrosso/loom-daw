@@ -257,6 +257,50 @@ bool Notes::operator== (const Notes& other) const noexcept
     return size == other.size && std::equal (begin(), end(), other.begin());
 }
 
+Settings audible (const Settings& s) noexcept
+{
+    const Settings d;
+    Settings out = s;
+    if (s.mode != Mode::Shape)
+        out.shape = d.shape;
+    if (s.mode != Mode::Learn)
+        out.learnMask = d.learnMask;
+    if (s.mode != Mode::Scale)
+    {
+        out.size = d.size;
+        out.stack = d.stack;
+    }
+    if (! s.prog)
+    {
+        out.length = d.length;
+        out.step = d.step;
+        out.advance = d.advance;
+        out.anchorInput = d.anchorInput;
+        out.slots = d.slots;
+        if (s.mode != Mode::Scale)
+        {
+            out.root = d.root;
+            out.scale = d.scale;
+            out.shift = d.shift;
+        }
+        return out;
+    }
+
+    if (s.advance == Advance::Keys)
+        out.anchorInput = d.anchorInput;
+    for (int i = 0; i < numSlots; ++i)
+    {
+        auto& slot = out.slots[(size_t) i];
+        if (i >= std::clamp (s.length, 1, numSlots))
+            slot = Slot {};
+        if (slot.chord != slotChordLearned)
+            slot.mask = Slot {}.mask;
+        if (s.advance != Advance::Clock)
+            slot.beats = Slot {}.beats;
+    }
+    return out;
+}
+
 Key makeKey (int root, int chordScale) noexcept
 {
     Key key;

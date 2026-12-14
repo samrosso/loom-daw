@@ -256,6 +256,7 @@ void ChordProcessor::resetAll() noexcept
     keyHeld.fill (0);
     noteCounter = -1;
     strikeCounter = 0;
+    strokeCounter = 0;
     capture.size = 0;
     captureHeld = 0;
     lastChord.size = 0;
@@ -327,7 +328,7 @@ void ChordProcessor::computeVelocities (const Voice& voice, std::array<int, chor
 
     auto direction = feel.direction;
     if (direction == chord::Direction::Alternate)
-        direction = (strikeCounter % 2) != 0 ? chord::Direction::Down : chord::Direction::Up;
+        direction = (strokeCounter % 2) == 0 ? chord::Direction::Down : chord::Direction::Up;
     if (direction == chord::Direction::Down)
         std::reverse (sequence.begin(), sequence.begin() + n);
     else if (direction == chord::Direction::Random)
@@ -347,17 +348,21 @@ void ChordProcessor::computeVelocities (const Voice& voice, std::array<int, chor
         const float jitter = 1.0f + (rng.next() - 0.5f) * 0.4f * h;
         velocity[(size_t) i] = juce::jlimit (1, 127, (int) std::lround ((float) voice.velocity * f * jitter));
     }
+    std::array<float, chord::maxOutputNotes> ms {};
+    float earliest = 0.0f;
     for (int i = 0; i < n; ++i)
     {
-        float ms = 0.0f;
         if (strummed)
         {
-            ms = (float) position[(size_t) i] * feel.strumMs;
+            ms[(size_t) i] = (float) position[(size_t) i] * feel.strumMs;
             if (h > 0.0f)
-                ms += (rng.next() - 0.5f) * 16.0f * h;
+                ms[(size_t) i] += (rng.next() - 0.5f) * 16.0f * h;
         }
-        delay[(size_t) i] = (int) std::lround (std::max (0.0f, ms) * sampleRate / 1000.0);
+        earliest = i == 0 ? ms[0] : std::min (earliest, ms[(size_t) i]);
     }
+    // Shifted, not clamped: clamping bunches early notes at 0.
+    for (int i = 0; i < n; ++i)
+        delay[(size_t) i] = (int) std::lround ((ms[(size_t) i] - earliest) * sampleRate / 1000.0);
     lastVelocity = velocity;
     lastDelay = delay;
 }
@@ -556,7 +561,7 @@ int ChordProcessor::nextApplySample (int from, int to, const chord::Settings& de
 
     int changeAt = -1;
     bool fresh = false;
-    if (! (desired == applied))
+    if (! (chord::audible (desired) == chord::audible (applied)))
     {
         changeAt = from;
         fresh = ! changePending;
@@ -609,6 +614,8 @@ void ChordProcessor::applyChange (int sample, const chord::Settings& desired)
 
     if (feel.onChange != chord::OnChange::Hold)
     {
+        if (feel.onChange == chord::OnChange::Retrig)
+            ++strokeCounter;
         const auto owners = order;
         const int count = orderCount;
         for (int i = 0; i < count; ++i)
@@ -704,7 +711,7 @@ void ChordProcessor::handleLearn (bool on, int pitch)
     capture.size = 0;
 
     int expected = target;
-    const int next = target == learnMain ? learnOff : (target + 1) % std::max (1, applied.length);
+    const int next = target == learnMain || target + 1 >= chord::numSlots ? learnOff : target + 1;
     learnArmed.compare_exchange_strong (expected, next, std::memory_order_acq_rel);
     learnSeen = learnArmed.load (std::memory_order_acquire);
 }
@@ -734,19 +741,26 @@ void ChordProcessor::handleNoteOn (int channel, int pitch, int velocity, int sam
     if (const int keyRoot = heldKeyRoot(); keyRoot >= 0)
         desired.root = keyRoot;
 
+    bool groupStart = returning;
     if (! returning)
     {
         const int64_t now = blockStart + sample;
-        if (noteCounter < 0 || now - lastNoteOnAt > (int64_t) (noteGroupSeconds * sampleRate))
+        groupStart = noteCounter < 0 || now - lastNoteOnAt > (int64_t) (noteGroupSeconds * sampleRate);
+        if (groupStart)
             ++noteCounter;
         lastNoteOnAt = now;
         voice.noteIndex = noteCounter;
         listAdd (heldKeys, heldCount, owner);
     }
+    if (groupStart)
+        ++strokeCounter;
     voice.raw = false;
 
     const int previousOwner = orderCount > 0 ? order[(size_t) orderCount - 1] : -1;
     chord::Notes previous = lastChord;
+    // Later group notes voice alone. Shared leading collapses them.
+    if (feel.input == chord::InputMode::Poly && ! groupStart)
+        previous.size = 0;
     if (feel.input == chord::InputMode::Legato && previousOwner >= 0)
     {
         previous.size = 0;
@@ -833,6 +847,16 @@ void ChordProcessor::handleNoteOff (int channel, int pitch, int sample)
     release (owner, sample);
 }
 
+void ChordProcessor::forwardAftertouch (int channel, int pitch, int value, int sample)
+{
+    const auto& voice = voiceOf (channel * 128 + pitch);
+    if (! voice.active)
+        return;
+    for (int i = 0; i < voice.count; ++i)
+        if ((voice.sentMask & (1u << i)) != 0)
+            scratch.addEvent (juce::MidiMessage::aftertouchChange (channel + 1, voice.pitches[(size_t) i], value), sample);
+}
+
 void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     buffer.clear();
@@ -844,11 +868,13 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     auto& target = blockTarget;
     readClock (numSamples);
 
-    // Each playback restarts Seed's sequence.
+    // Each playback restarts Seed and Smooth, so runs repeat.
     if (clock.playing && ! wasPlaying)
     {
         noteCounter = -1;
         strikeCounter = 0;
+        strokeCounter = 0;
+        lastChord.size = 0;
     }
     scratch.clear();
     if (! clock.playing && wasPlaying)
@@ -894,6 +920,8 @@ void ChordProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             handleNoteOn (channel, msg.getNoteNumber(), msg.getVelocity(), pos);
         else if (msg.isNoteOff())
             handleNoteOff (channel, msg.getNoteNumber(), pos);
+        else if (msg.isAftertouch())
+            forwardAftertouch (channel, msg.getNoteNumber(), msg.getAfterTouchValue(), pos);
         else
         {
             if (msg.isAllNotesOff() || msg.isAllSoundOff())

@@ -53,6 +53,10 @@ void pollChord (const NodePollContext& ctx)
     set (ChordProcessor::slotParamId (n, ChordProcessor::slotAlter), slot.alter);
     set (ChordProcessor::slotParamId (n, ChordProcessor::slotChord), slot.chord);
     set (ChordProcessor::slotParamId (n, ChordProcessor::slotMask), slot.mask);
+
+    for (const auto& p : ctx.descriptor.params)
+        if (p.id == ChordProcessor::lengthParamId && (int) std::lround (p.defaultValue) < n + 1)
+            set (ChordProcessor::lengthParamId, n + 1);
 }
 } // namespace
 

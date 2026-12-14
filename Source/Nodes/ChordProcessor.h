@@ -213,6 +213,8 @@ private:
     int noteCounter = -1;
     int64_t lastNoteOnAt = 0;
     uint32_t strikeCounter = 0;
+    // Alternate strum flips per note group or Retrig.
+    uint32_t strokeCounter = 0;
 
     juce::MidiBuffer scratch;
 
@@ -245,6 +247,8 @@ private:
     void handleNoteOn (int channel, int pitch, int velocity, int sample, bool returning = false);
     void handleNoteOff (int channel, int pitch, int sample);
     void handleLearn (bool on, int pitch);
+    // Poly aftertouch on an input key reaches its chord.
+    void forwardAftertouch (int channel, int pitch, int value, int sample);
 
     void strike (int owner, const chord::Notes& pitches, int sample, bool strummed);
     void follow (int owner, const chord::Notes& pitches, int sample);

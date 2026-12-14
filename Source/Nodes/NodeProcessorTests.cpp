@@ -236,6 +236,9 @@ private:
         std::array<int, 16 * 128> sounding {};
         int errors = 0;
         static constexpr int block = 256;
+        int64_t now = 0;
+        std::vector<std::pair<int64_t, int>> onsets;
+        juce::MidiBuffer output;
 
         ChordHarness()
         {
@@ -255,10 +258,15 @@ private:
                 const auto msg = m.getMessage();
                 auto& n = sounding[(size_t) ((msg.getChannel() - 1) * 128 + msg.getNoteNumber())];
                 if (msg.isNoteOn())
+                {
                     errors += n++ > 0 ? 1 : 0;
+                    onsets.emplace_back (now + m.samplePosition, msg.getNoteNumber());
+                }
                 else if (msg.isNoteOff())
                     errors += n-- <= 0 ? 1 : 0;
             }
+            output = in;
+            now += block;
             if (head.info.getIsPlaying())
                 head.info.setPpqPosition (*head.info.getPpqPosition() + block * 2.0 / 48000.0);
         }
@@ -415,6 +423,8 @@ private:
             expect (h.notes().empty() && h.errors == 0, "Mono return leaves no stuck note");
         }
 
+        runChordPlayTest();
+
         {
             ChordHarness h;
             juce::Random random (7);
@@ -445,6 +455,116 @@ private:
                 h.run();
             expect (h.errors == 0, "Ref counts never double a Note On or Off");
             expect (h.notes().empty(), "1000 random Step changes and retriggers leave no stuck note");
+        }
+    }
+
+    // Pitches in the order they first sounded.
+    static std::vector<int> onsetOrder (const ChordHarness& h, int64_t from, int low, int high)
+    {
+        auto events = h.onsets;
+        std::stable_sort (events.begin(), events.end());
+        std::vector<int> out;
+        for (const auto& [time, pitch] : events)
+            if (time >= from && pitch >= low && pitch <= high)
+                out.push_back (pitch);
+        return out;
+    }
+
+    void runChordPlayTest()
+    {
+        using namespace chord;
+        {
+            ChordHarness h;
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            h.note (true, 60);
+            const auto first = h.notes();
+            h.note (false, 60);
+            h.head.info.setIsPlaying (false);
+            h.run();
+            h.note (true, 79);
+            h.note (false, 79);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            h.note (true, 60);
+            expect (h.notes() == first, "Each playback voices the first chord the same");
+        }
+
+        {
+            ChordHarness h;
+            h.node.armLearn (6);
+            h.run();
+            const auto learnChord = [&h]
+            {
+                for (const int p : { 60, 64, 67 })
+                    h.note (true, p);
+                for (const int p : { 60, 64, 67 })
+                    h.note (false, p);
+            };
+            learnChord();
+            ChordProcessor::LearnResult result;
+            expect (h.node.takeLearnResult (result) && result.target == 6 && h.node.learnTarget() == 7,
+                    "Slot Learn moves past Length to the next slot");
+            learnChord();
+            expect (h.node.learnTarget() == ChordProcessor::learnOff, "Slot Learn disarms after slot 8");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::shapeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.set (ChordProcessor::strumParamId, 20.0f);
+            h.set (ChordProcessor::directionParamId, (float) Direction::Alternate);
+            juce::MidiBuffer both;
+            both.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);
+            both.addEvent (juce::MidiMessage::noteOn (1, 72, (juce::uint8) 100), 10);
+            h.run (both);
+            for (int b = 0; b < 10; ++b)
+                h.run();
+            expect (onsetOrder (h, 0, 0, 60).front() == 48 && onsetOrder (h, 0, 61, 127).front() == 72,
+                    "Alternate strums a note group one way");
+
+            const auto later = h.now;
+            h.note (false, 48);
+            h.note (true, 48);
+            for (int b = 0; b < 10; ++b)
+                h.run();
+            expect (onsetOrder (h, later, 0, 60).front() == 55, "The next group strums the other way");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.set (ChordProcessor::humanizeParamId, 100.0f);
+            int zeros = 0;
+            constexpr int strikes = 200;
+            for (int i = 0; i < strikes; ++i)
+            {
+                h.note (true, 60);
+                const auto display = h.node.getDisplayState();
+                for (int k = 0; k < display.count; ++k)
+                    zeros += display.delayMs[(size_t) k] == 0 ? 1 : 0;
+                h.note (false, 60);
+            }
+            expect (zeros < strikes * 13 / 10, "Humanize spreads notes instead of bunching them at 0 ms");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::shapeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.note (true, 60);
+            juce::MidiBuffer pressure;
+            pressure.addEvent (juce::MidiMessage::aftertouchChange (1, 60, 50), 0);
+            h.run (pressure);
+            std::vector<int> touched;
+            for (const auto m : h.output)
+                if (m.getMessage().isAftertouch())
+                    touched.push_back (m.getMessage().getNoteNumber());
+            expect (touched == std::vector<int> { 60, 64, 67 }, "Poly aftertouch reaches every chord note");
         }
     }
 
