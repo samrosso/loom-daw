@@ -215,8 +215,8 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     morph: (
       <>
         {knob(PARAM.modeB)}
-        {knob(PARAM.morph)}
         {knob(PARAM.shapeB, customB)}
+        {knob(PARAM.morph)}
       </>
     ),
     tone: (

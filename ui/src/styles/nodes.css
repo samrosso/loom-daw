@@ -135,7 +135,6 @@
 .granular-node,
 .resampler-node,
 .sampler-node,
-.parametric-eq-node,
 .saturation-node,
 .drum-synth-node,
 .drum-kit-node {
@@ -1499,7 +1498,9 @@ input.device-node__depth-readout {
 
 /* === ParametricEqNode.tsx === */
 
+/* Three columns put a band's shape knobs on one row. */
 .parametric-eq-node {
+  --param-cols: 3;
   width: var(--loom-node-width-lg);
 }
 
@@ -3931,6 +3932,7 @@ button.sequencer-editor__label--target:hover {
 /* === MidiOutputNode.tsx === */
 
 .midi-output-node {
+  --param-cols: 2;
   width: var(--loom-node-width-md);
 }
 

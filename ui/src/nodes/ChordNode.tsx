@@ -565,10 +565,10 @@ function ChordNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <>
         {choice(PARAM.voicing, 2)}
         {knob(PARAM.inversion)}
-        {Math.round(valueOf(PARAM.register)) === REGISTER.fixed ? knob(PARAM.center) : knob(PARAM.offset)}
-        {choice(PARAM.register)}
-        {toggle(PARAM.smooth)}
         {choice(PARAM.bass)}
+        {choice(PARAM.register)}
+        {Math.round(valueOf(PARAM.register)) === REGISTER.fixed ? knob(PARAM.center) : knob(PARAM.offset)}
+        {toggle(PARAM.smooth)}
         {choice(PARAM.omit, 2, true)}
       </>
     ),

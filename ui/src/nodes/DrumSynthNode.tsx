@@ -197,10 +197,10 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     play: (
       <>
         {knob(PARAM.root)}
+        {listen && <ParamChips nodeId={nodeId} param={listen} options={["Any", "Root"]} cell={2} />}
         {knob(PARAM.keyTrack)}
         {knob(PARAM.tune)}
         {knob(PARAM.bendRange)}
-        {listen && <ParamChips nodeId={nodeId} param={listen} options={["Any", "Root"]} cell={2} />}
         {knob(PARAM.voices)}
         {knob(PARAM.chokeNote)}
       </>

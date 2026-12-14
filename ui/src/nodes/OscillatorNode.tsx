@@ -244,20 +244,20 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               <>
                 {knob(UNISON_VOICES_PARAM_ID)}
                 {knob(UNISON_DETUNE_PARAM_ID, isUnisonSingle)}
-                {knob(UNISON_SPREAD_PARAM_ID, isUnisonSingle)}
-                {knob(UNISON_BLEND_PARAM_ID, isUnisonSingle)}
                 {knob(DETUNE_CURVE_PARAM_ID, isUnisonSingle)}
                 {knob(DRIFT_PARAM_ID)}
+                {knob(UNISON_SPREAD_PARAM_ID, isUnisonSingle)}
+                {knob(UNISON_BLEND_PARAM_ID, isUnisonSingle)}
               </>
             )}
             {tab === "b" && (
               <>
                 {knob(B_WAVEFORM_PARAM_ID)}
-                {knob(AB_MIX_PARAM_ID)}
-                {knob(RING_PARAM_ID)}
                 {knob(B_COARSE_PARAM_ID, isBSilent)}
                 {knob(B_FINE_PARAM_ID, isBSilent)}
                 {knob(B_SYNC_PARAM_ID, isBSilent)}
+                {knob(AB_MIX_PARAM_ID)}
+                {knob(RING_PARAM_ID)}
               </>
             )}
             {tab === "sub" && (
@@ -272,9 +272,9 @@ function OscillatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 {knob(VOICE_MODE_PARAM_ID)}
                 {knob(POLYPHONY_PARAM_ID, !isPoly)}
                 {knob(VELOCITY_AMOUNT_PARAM_ID)}
+                {knob(BEND_RANGE_PARAM_ID)}
                 {knob(GLIDE_PARAM_ID)}
                 {knob(GLIDE_MODE_PARAM_ID, isGlideOff)}
-                {knob(BEND_RANGE_PARAM_ID)}
               </>
             )}
           </div>
