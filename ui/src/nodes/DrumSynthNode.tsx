@@ -3,7 +3,7 @@
  * The first tab is the current Type's knobs.
  * The waveform comes from renderDrumSynthPreview.
  */
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
 import * as bridge from "@/bridge";
 import { useGraphStore, type LoomNode } from "@/store";
@@ -193,7 +193,7 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const listen = byId(PARAM.listen);
 
   const panels: Record<TabId, ReactNode> = {
-    sound: soundIds.map(knob),
+    sound: spec.order.map((local) => knob(soundParamId(type, local))),
     play: (
       <>
         {knob(PARAM.root)}
@@ -246,7 +246,12 @@ function DrumSynthNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             onChange={chooseTab}
           />
           {/* Keyed so knob state never leaks between tabs or Types. */}
-          <div key={`${tab}:${type}`} className="tabbed-node__panel param-grid" role="tabpanel">
+          <div
+            key={`${tab}:${type}`}
+            className="tabbed-node__panel param-grid"
+            role="tabpanel"
+            style={tab === "sound" ? ({ "--param-cols": spec.cols } as CSSProperties) : undefined}
+          >
             {panels[tab]}
           </div>
         </div>
