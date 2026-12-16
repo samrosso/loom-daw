@@ -19,7 +19,7 @@ namespace
     {
         auto* current = deviceManager.getCurrentDeviceTypeObject();
         if (typeName.isNotEmpty() && (current == nullptr || current->getTypeName() != typeName))
-            deviceManager.setCurrentAudioDeviceType (typeName, false);
+            deviceManager.setCurrentAudioDeviceType (typeName, true);
     }
 
     bool openDefaultOutput (juce::AudioDeviceManager& deviceManager, const juce::AudioDeviceManager::AudioDeviceSetup& base)
@@ -42,9 +42,29 @@ namespace
         setup.outputChannels.setRange (0, 2, true);
         setup.useDefaultOutputChannels = false;
 
-        return deviceManager.setAudioDeviceSetup (setup, false).isEmpty()
+        return deviceManager.setAudioDeviceSetup (setup, true).isEmpty()
                && deviceManager.getCurrentAudioDevice() != nullptr;
     }
+}
+
+juce::String openSaved (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
+                        const juce::AudioDeviceManager::AudioDeviceSetup& setup)
+{
+    // Only this sets a type without opening its default.
+    juce::XmlElement xml ("DEVICESETUP");
+    xml.setAttribute ("deviceType", typeName);
+    xml.setAttribute ("audioOutputDeviceName", setup.outputDeviceName);
+    xml.setAttribute ("audioInputDeviceName", setup.inputDeviceName);
+    xml.setAttribute ("audioDeviceRate", setup.sampleRate);
+    xml.setAttribute ("audioDeviceBufferSize", setup.bufferSize);
+    xml.setAttribute ("audioDeviceOutChans", setup.outputChannels.toString (2));
+    if (! setup.inputChannels.isZero())
+        xml.setAttribute ("audioDeviceInChans", setup.inputChannels.toString (2));
+
+    auto error = deviceManager.initialise (0, 2, &xml, false);
+    if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr)
+        error = "Could not open the audio device.";
+    return error;
 }
 
 Snapshot capture (juce::AudioDeviceManager& deviceManager)
@@ -66,7 +86,7 @@ juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const 
     {
         switchType (deviceManager, previous.typeName);
         if (deviceManager.getCurrentAudioDevice() == nullptr)
-            deviceManager.setAudioDeviceSetup (previous.setup, false);
+            deviceManager.setAudioDeviceSetup (previous.setup, true);
         if (deviceManager.getCurrentAudioDevice() != nullptr)
             return openOutputName (deviceManager);
     }

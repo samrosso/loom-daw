@@ -44,16 +44,14 @@ private:
     // Returns { ok, error? } so Settings can show why.
     juce::var handleSetAudioDeviceSettings (const juce::Array<juce::var>& args);
 
-    // Shared by startup restore and the Settings panel.
     struct AudioDeviceApplyResult
     {
         bool ok = false;
         juce::String error;
-        juce::String fallbackDevice;   // on failure: the device reopened instead, empty if none
     };
-    AudioDeviceApplyResult applyAudioDeviceSettings (const juce::var& request, bool persistOnSuccess);
+    AudioDeviceApplyResult applyAudioDeviceSettings (const juce::var& request);
 
-    // Restores the persisted device over the open fallback.
+    // Opens the persisted device, else a default one.
     void initialiseAudioDeviceFromSettings();
 
     // High Performance plan and overlay while Loom is open.

@@ -17,12 +17,23 @@ struct Snapshot
 Snapshot capture (juce::AudioDeviceManager& deviceManager);
 
 /**
+    Message thread, at startup, with nothing open.
+    Opens only the saved device. Returns an error, or empty.
+
+    DESIGN NOTE: a type switch first opens that type's default.
+    For ASIO, an unrelated driver. JUCE also sleeps 1.5 s.
+*/
+juce::String openSaved (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
+                        const juce::AudioDeviceManager::AudioDeviceSetup& setup);
+
+/**
     Message thread. Call after a failed device change.
     Tries the previous device, then default outputs.
     Returns the opened output name, or empty.
 
-    DESIGN NOTE: never counts as the user's choice.
-    Nothing is persisted, so unplugged devices get retried.
+    DESIGN NOTE: Loom's settings never record the fallback.
+    So unplugged devices get retried next launch. JUCE's
+    own unplug recovery does follow it, as it must.
 */
 juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const Snapshot& previous);
 

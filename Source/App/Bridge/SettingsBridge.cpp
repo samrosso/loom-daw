@@ -16,9 +16,7 @@ using namespace bridge;
 
 void SettingsBridge::start()
 {
-    // Open JUCE's default device first as a fallback.
-    // Then restore the user's choice on top.
-    deviceManager.initialiseWithDefaultDevices (0, 2);
+    initialiseAudioDeviceFromSettings();
 
     // Before the callback registers, so block one is sub-blocked.
     ctx.audioEngine.setModulationBlockSize (appSettings.getModulationBlockSize());
@@ -30,7 +28,6 @@ void SettingsBridge::start()
     applyGraphRendererEngine();
 
     deviceManager.addAudioCallback (&ctx.audioEngine);
-    initialiseAudioDeviceFromSettings();
     applyPowerPlanSetting();
     applyFileAssociationSetting();
 }
@@ -211,7 +208,7 @@ juce::var SettingsBridge::handleSetAudioDeviceSettings (const juce::Array<juce::
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    const auto result = applyAudioDeviceSettings (args[0], true);
+    const auto result = applyAudioDeviceSettings (args[0]);
 
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("ok", result.ok);
@@ -220,23 +217,20 @@ juce::var SettingsBridge::handleSetAudioDeviceSettings (const juce::Array<juce::
     return juce::var (obj);
 }
 
-SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings (const juce::var& request, bool persistOnSuccess)
+SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings (const juce::var& request)
 {
     // Block size applies live, with no device restart.
     // Handle it first. setAudioDeviceSetup always causes a gap.
     if (request.hasProperty ("modulationBlockSize"))
     {
-        const int value = static_cast<int> (request.getProperty ("modulationBlockSize", 128));
-        if (persistOnSuccess)
-            appSettings.setModulationBlockSize (value);
+        appSettings.setModulationBlockSize (static_cast<int> (request.getProperty ("modulationBlockSize", 128)));
         ctx.audioEngine.setModulationBlockSize (appSettings.getModulationBlockSize());
     }
 
     // Audio threads also apply live.
     if (request.hasProperty ("audioThreads"))
     {
-        if (persistOnSuccess)
-            appSettings.setAudioThreadCount (static_cast<int> (request.getProperty ("audioThreads", 0)));
+        appSettings.setAudioThreadCount (static_cast<int> (request.getProperty ("audioThreads", 0)));
         controller.getAudioProcessorGraph().getRenderer().setThreadCount (
             AppSettings::resolveAudioThreadCount (appSettings.getAudioThreadCount()));
     }
@@ -286,9 +280,9 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
 
     auto error = deviceManager.setAudioDeviceSetup (setup, true);
 
-    // A failed type switch leaves nothing open without erroring.
-    if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr
-        && (setup.outputDeviceName.isNotEmpty() || setup.inputDeviceName.isNotEmpty()))
+    // A failed type switch clears the names and errors nowhere.
+    // No device is never a valid result here.
+    if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr)
         error = "Could not open the audio device.";
 
     if (error.isNotEmpty())
@@ -306,20 +300,17 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
             juce::Logger::writeToLog ("MainComponent: no fallback audio device could be opened");
         }
 
-        return { false, error, reopened };
+        return { false, error };
     }
 
-    if (persistOnSuccess)
-    {
-        // Persist what the device accepted, not the request.
-        const auto applied = deviceManager.getAudioDeviceSetup();
-        if (auto* currentType = deviceManager.getCurrentDeviceTypeObject())
-            appSettings.setAudioDeviceType (currentType->getTypeName());
-        appSettings.setAudioOutputDeviceName (applied.outputDeviceName);
-        appSettings.setAudioInputDeviceName (applied.inputDeviceName);
-        appSettings.setAudioSampleRate (applied.sampleRate);
-        appSettings.setAudioBufferSize (applied.bufferSize);
-    }
+    // Persist what the device accepted, not the request.
+    const auto applied = deviceManager.getAudioDeviceSetup();
+    if (auto* currentType = deviceManager.getCurrentDeviceTypeObject())
+        appSettings.setAudioDeviceType (currentType->getTypeName());
+    appSettings.setAudioOutputDeviceName (applied.outputDeviceName);
+    appSettings.setAudioInputDeviceName (applied.inputDeviceName);
+    appSettings.setAudioSampleRate (applied.sampleRate);
+    appSettings.setAudioBufferSize (applied.bufferSize);
 
     return { true, {} };
 }
@@ -328,25 +319,28 @@ void SettingsBridge::initialiseAudioDeviceFromSettings()
 {
     const auto outputDeviceName = appSettings.getAudioOutputDeviceName();
     if (outputDeviceName.isEmpty())
-        return;   // Nothing configured: keep the default device already open.
+    {
+        deviceManager.initialiseWithDefaultDevices (0, 2);
+        return;
+    }
 
-    auto* request = new juce::DynamicObject();
-    const auto deviceType = appSettings.getAudioDeviceType();
-    if (deviceType.isNotEmpty())
-        request->setProperty ("deviceType", deviceType);
-    request->setProperty ("outputDeviceName", outputDeviceName);
-    request->setProperty ("inputDeviceName", appSettings.getAudioInputDeviceName());
-    if (appSettings.getAudioSampleRate() > 0.0)
-        request->setProperty ("sampleRate", appSettings.getAudioSampleRate());
-    if (appSettings.getAudioBufferSize() > 0)
-        request->setProperty ("bufferSize", appSettings.getAudioBufferSize());
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    setup.outputDeviceName = outputDeviceName;
+    setup.inputDeviceName = appSettings.getAudioInputDeviceName();
+    setup.sampleRate = appSettings.getAudioSampleRate();
+    setup.bufferSize = appSettings.getAudioBufferSize();
+    setup.outputChannels.setRange (0, 2, true);
+    if (setup.inputDeviceName.isNotEmpty())
+        setup.inputChannels.setRange (0, HardwareInputBus::maxChannels, true);
 
-    // Don't re-persist on load.
-    // A fallback would overwrite the unplugged device's name.
-    const auto result = applyAudioDeviceSettings (juce::var (request), false);
-    if (! result.ok)
-        juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
-                                  + "\" - " + result.error + " - using \"" + result.fallbackDevice + "\".");
+    const auto error = audiodevice::openSaved (deviceManager, appSettings.getAudioDeviceType(), setup);
+    if (error.isEmpty())
+        return;
+
+    // Settings keep the saved name, so a replug restores it.
+    const auto fallback = audiodevice::reopenAfterFailure (deviceManager, {});
+    juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
+                              + "\" - " + error + " - using \"" + fallback + "\".");
 }
 
 void SettingsBridge::applyPowerPlanSetting()
