@@ -58,6 +58,16 @@ private:
     // Opens the persisted device, else a default one.
     void initialiseAudioDeviceFromSettings();
 
+    // JUCE misses failed ASIO resets and dead WASAPI threads.
+    // WASAPI rate restarts send no change message either.
+    // Polled ~1 Hz. One reopen per loss, so no retry loop.
+    void watchAudioDevice();
+    int deviceCheckCountdown = 0;
+    int deadDeviceChecks = 0;
+    bool deviceWasAlive = false;
+    double lastDeviceRate = 0.0;
+    int lastDeviceBufferSize = 0;
+
     // High Performance plan and overlay while Loom is open.
     // Each keeps its own restore record.
     void applyPowerPlanSetting();

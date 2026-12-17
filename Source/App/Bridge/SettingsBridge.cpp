@@ -70,6 +70,50 @@ void SettingsBridge::tick (BridgeTick& tick)
     watchForDropouts();
     logRenderCostsIfOverloaded();
     tick.mark ("renderCosts");
+    watchAudioDevice();
+    tick.mark ("audioDevice");
+}
+
+void SettingsBridge::watchAudioDevice()
+{
+    if (--deviceCheckCountdown > 0)
+        return;
+    deviceCheckCountdown = 30;
+
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device != nullptr && device->isOpen())
+    {
+        deadDeviceChecks = 0;
+        deviceWasAlive = true;
+
+        const auto rate = device->getCurrentSampleRate();
+        const auto bufferSize = device->getCurrentBufferSizeSamples();
+        if (rate != lastDeviceRate || bufferSize != lastDeviceBufferSize)
+        {
+            lastDeviceRate = rate;
+            lastDeviceBufferSize = bufferSize;
+            emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
+        }
+        return;
+    }
+
+    // A WASAPI rate restart is briefly closed. Wait one more check.
+    if (! deviceWasAlive || ++deadDeviceChecks < 2)
+        return;
+
+    deviceWasAlive = false;
+    deadDeviceChecks = 0;
+    lastDeviceRate = 0.0;
+    lastDeviceBufferSize = 0;
+
+    const auto lost = device != nullptr ? device->getName() : juce::String ("none");
+    const auto previous = audiodevice::capture (deviceManager);
+    deviceManager.closeAudioDevice();
+
+    const auto reopened = audiodevice::reopenAfterFailure (deviceManager, previous);
+    writeToLogAlways ("Audio device lost (" + lost + "). "
+                      + (reopened.isNotEmpty() ? "Reopened \"" + reopened + "\"." : juce::String ("Nothing could be opened.")));
+    emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
 }
 
 void SettingsBridge::registerFunctions (NativeFunctionRegistrar& r)
@@ -357,6 +401,12 @@ void SettingsBridge::initialiseAudioDeviceFromSettings()
     setup.outputChannels.setRange (0, 2, true);
     if (setup.inputDeviceName.isNotEmpty())
         setup.inputChannels.setRange (0, HardwareInputBus::maxChannels, true);
+
+    // Older builds saved unequal ASIO names. ASIO opens by output.
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        if (type->getTypeName() == appSettings.getAudioDeviceType() && ! type->hasSeparateInputsAndOutputs()
+            && setup.inputDeviceName.isNotEmpty())
+            setup.inputDeviceName = setup.outputDeviceName;
 
     const auto error = audiodevice::openSaved (deviceManager, appSettings.getAudioDeviceType(), setup);
     if (error.isEmpty())
