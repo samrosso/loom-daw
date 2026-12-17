@@ -251,7 +251,13 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
     {
         auto* currentType = deviceManager.getCurrentDeviceTypeObject();
         if (currentType == nullptr || currentType->getTypeName() != requestedType)
+        {
             deviceManager.setCurrentAudioDeviceType (requestedType, true);
+
+            // A stale ASIO driver is often first. Skip past it.
+            if (deviceManager.getCurrentAudioDevice() == nullptr && ! request.hasProperty ("outputDeviceName"))
+                audiodevice::openAnyOutput (deviceManager, deviceManager.getAudioDeviceSetup());
+        }
     }
 
     auto setup = deviceManager.getAudioDeviceSetup();
@@ -273,6 +279,17 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
         if (setup.inputDeviceName.isNotEmpty())
             setup.inputChannels.setRange (0, HardwareInputBus::maxChannels, true);
     }
+    // ASIO opens one driver for both, by output name.
+    // Keep the names equal, the newer pick winning.
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject();
+        type != nullptr && ! type->hasSeparateInputsAndOutputs() && setup.inputDeviceName.isNotEmpty())
+    {
+        if (request.hasProperty ("outputDeviceName"))
+            setup.inputDeviceName = setup.outputDeviceName;
+        else if (request.hasProperty ("inputDeviceName"))
+            setup.outputDeviceName = setup.inputDeviceName;
+    }
+
     if (request.hasProperty ("sampleRate"))
         setup.sampleRate = static_cast<double> (request.getProperty ("sampleRate", 0.0));
     if (request.hasProperty ("bufferSize"))
@@ -352,12 +369,15 @@ void SettingsBridge::applyPowerPlanSetting()
 
 void SettingsBridge::applyFileAssociationSetting()
 {
-    // Selftest launches must not re-point the file association.
-    if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty())
+    // Script runs and zip previews run temp copies.
+    // Registering one leaves .loomproj pointing at nothing.
+    const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty()
+        || exe.isAChildOf (juce::File::getSpecialLocation (juce::File::tempDirectory)))
         return;
 
     if (appSettings.isFileAssociationEnabled())
-        fileassoc::registerAssociation (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+        fileassoc::registerAssociation (exe);
     else
         fileassoc::unregisterAssociation();
 }

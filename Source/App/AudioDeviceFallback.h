@@ -26,9 +26,13 @@ Snapshot capture (juce::AudioDeviceManager& deviceManager);
 juce::String openSaved (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
                         const juce::AudioDeviceManager::AudioDeviceSetup& setup);
 
+/** Message thread. Opens the current type's default output.
+    Failing that, the first one that opens. No input. */
+bool openAnyOutput (juce::AudioDeviceManager& deviceManager, const juce::AudioDeviceManager::AudioDeviceSetup& base);
+
 /**
     Message thread. Call after a failed device change.
-    Tries the previous device, then default outputs.
+    Tries the previous device, then any output per type.
     Returns the opened output name, or empty.
 
     DESIGN NOTE: Loom's settings never record the fallback.
