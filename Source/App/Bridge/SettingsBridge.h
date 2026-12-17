@@ -10,7 +10,8 @@ namespace loom
 
 /*  Machine-level settings, audio device and Windows integration.
     Also debug stats and the PERF logs. */
-class SettingsBridge final : public BridgeModule
+class SettingsBridge final : public BridgeModule,
+                             private juce::ChangeListener
 {
 public:
     explicit SettingsBridge (BridgeContext& context) : BridgeModule (context) {}
@@ -23,6 +24,9 @@ public:
     void start();
 
 private:
+    // Unplug, replug, restarts. Settings refetches on the push.
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
     // Wire visualizer intensity, from AppSettings.
     juce::var handleGetMeterIntensity() const;
     juce::var handleSetMeterIntensity (const juce::Array<juce::var>& args);

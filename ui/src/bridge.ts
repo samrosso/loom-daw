@@ -1535,6 +1535,11 @@ export function onControlApiState(handler: (e: ControlApiState) => void): () => 
   return onEvent("control-api-state", handler);
 }
 
+/** The audio device, its setup or the device list changed. See SettingsBridge::changeListenerCallback. */
+export function onAudioDeviceChanged(handler: () => void): () => void {
+  return onEvent("audio-device-changed", handler);
+}
+
 /** Once per tick in which API calls changed the project. */
 export function onExternalChange(handler: (e: ExternalChangeEvent) => void): () => void {
   return onEvent("external-change", handler);

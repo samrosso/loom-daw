@@ -28,12 +28,20 @@ void SettingsBridge::start()
     applyGraphRendererEngine();
 
     deviceManager.addAudioCallback (&ctx.audioEngine);
+    deviceManager.addChangeListener (this);
     applyPowerPlanSetting();
     applyFileAssociationSetting();
 }
 
+void SettingsBridge::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
+}
+
 SettingsBridge::~SettingsBridge()
 {
+    deviceManager.removeChangeListener (this);
+
     if (const auto restore = appSettings.getPowerSchemeToRestore(); restore.isNotEmpty())
     {
         // A changed plan means the user chose. Leave it.

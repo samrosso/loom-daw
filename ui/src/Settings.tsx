@@ -15,6 +15,7 @@ import { Switch } from "@/lib/Switch";
 import { ACCENT_PRESETS } from "@/lib/theme";
 import { SyncTab } from "@/sync/SyncTab";
 import { TabStrip, type TabItem } from "@/lib/TabStrip";
+import { onAudioDeviceChanged } from "@/bridge";
 
 type SettingsTab = "general" | "visual" | "audio" | "midi" | "sync" | "plugins" | "files";
 const SETTINGS_TABS: TabItem<SettingsTab>[] = [
@@ -446,8 +447,12 @@ function AudioTab() {
   const [audioDeviceError, setAudioDeviceError] = useState<string | null>(null);
 
   useEffect(() => {
-    void fetchAudioDeviceOptions();
-    void fetchAudioDeviceSettings();
+    const refresh = () => {
+      void fetchAudioDeviceOptions();
+      void fetchAudioDeviceSettings();
+    };
+    refresh();
+    return onAudioDeviceChanged(refresh);
   }, [fetchAudioDeviceOptions, fetchAudioDeviceSettings]);
 
   async function applyAudioDeviceChange(
