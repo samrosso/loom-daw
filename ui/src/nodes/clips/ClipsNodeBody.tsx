@@ -230,6 +230,7 @@ function InputRow({
   index,
   state,
   upcoming,
+  counting,
   canRemove,
   weight,
 }: {
@@ -239,6 +240,7 @@ function InputRow({
   index: number;
   state: "on" | "next" | "idle";
   upcoming: Upcoming | null;
+  counting: boolean;
   canRemove: boolean;
   weight?: { value: number; share: number; onChange: (w: number) => void; onCommit: () => void };
 }) {
@@ -247,7 +249,6 @@ function InputRow({
   const [renaming, setRenaming] = useState(false);
   const hover = useShiftDeletePreview(nodeId, port.id);
   const learn = useMidiLearn(nodeId, port.id);
-  const timed = state === "next" && upcoming !== null && upcoming.timing !== "none";
   const tag = state !== "next" || upcoming === null ? null : upcoming.timing === "step" ? "next" : "queued";
   const title =
     state === "on"
@@ -261,7 +262,7 @@ function InputRow({
       <Menu.Trigger asChild>
         <div
           {...hover}
-          className={`nodrag clips-node__row clips-node__row--${state}${timed ? " clips-node__row--count" : ""}`}
+          className={`nodrag clips-node__row clips-node__row--${state}${counting ? " clips-node__row--count" : ""}`}
           onClick={(e) => {
             // Port handle clicks start wires, not picks.
             if (renaming || (e.target as HTMLElement).closest(".react-flow__handle")) return;
@@ -333,7 +334,7 @@ function StopRow({ kind, nodeId, stopped, queued }: { kind: ClipsKind; nodeId: n
     <Menu.Root>
       <Menu.Trigger asChild>
         <div
-          className={`nodrag clips-node__row clips-node__row--stop clips-node__row--${state}${queued ? " clips-node__row--count" : ""}`}
+          className={`nodrag clips-node__row clips-node__row--stop clips-node__row--${state}`}
           onClick={() => void queue(nodeId, SWITCH_STOP_PORT_ID)}
           title={
             stopped
@@ -635,6 +636,8 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
     const next = steps[(playingIndex + 1) % steps.length].inputPort;
     if (next !== active) upcoming = { port: next, timing: "step" };
   }
+  // Countdown sits on the playing clip, else the queued one.
+  const countPort = upcoming === null || upcoming.timing === "none" ? 0 : active !== 0 ? active : upcoming.port;
 
   // The countdown and the playhead, written straight to the DOM.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -723,6 +726,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
               index={i}
               state={state}
               upcoming={upcoming}
+              counting={countPort === port.id}
               canRemove={canRemove}
               weight={
                 mode === MODE_RANDOM && w
