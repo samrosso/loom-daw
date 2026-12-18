@@ -620,13 +620,11 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             return;
 
         const float w = juce::jlimit (0.0f, 1.0f, (float) ((position - fadeStart) / fadeLength));
-        const float fadeOutGain = std::cos (w * juce::MathConstants<float>::halfPi);
-        const float fadeInGain = std::sin (w * juce::MathConstants<float>::halfPi);
 
         float inL = 0.0f, inR = 0.0f;
         readRaw (level, position - crossfadeOffset, false, inL, inR);
-        outL = outL * fadeOutGain + inL * fadeInGain;
-        outR = outR * fadeOutGain + inR * fadeInGain;
+        outL += (inL - outL) * w;
+        outR += (inR - outR) * w;
     };
 
     // `octaves` is log2 of the step in source samples.

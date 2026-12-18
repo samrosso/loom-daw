@@ -20,7 +20,7 @@ namespace loom
     Pitch follows Root; Tune and wheel add.
     Steals oldest releasing voice, then oldest.
     Classic is ADSR; One-Shot uses fades and Gate.
-    Loop Fade crossfades into Loop End, equal power.
+    Loop Fade is equal gain: correlated seams don't swell.
 
     DESIGN NOTE: pitching up reads half-band mip levels.
     Two adjacent levels blend by fractional octave.
