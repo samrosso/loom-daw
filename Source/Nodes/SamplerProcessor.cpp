@@ -503,14 +503,16 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                        ? juce::jlimit (0.0, endSample - 1.0, (double) start * sampleLength)
                                        : 0.0;
 
-    // Sustain loop, at least one sample long.
+    // Sustain loop in whole samples, at least one long.
+    // Whole samples keep the wrap period exact at level 0.
     const double loopStartSample = sampleLength > 0
-                                       ? juce::jlimit (playStartSample, endSample - 1.0,
-                                                       (double) loopStartFraction.load (std::memory_order_relaxed) * sampleLength)
+                                       ? std::round (juce::jlimit (playStartSample, endSample - 1.0,
+                                                                   (double) loopStartFraction.load (std::memory_order_relaxed) * sampleLength))
                                        : 0.0;
     const double loopEndSample = sampleLength > 0
-                                     ? juce::jlimit (loopStartSample + 1.0, endSample,
-                                                     (double) loopEndFraction.load (std::memory_order_relaxed) * sampleLength)
+                                     ? juce::jmax (loopStartSample + 1.0,
+                                                   std::round (juce::jlimit (loopStartSample + 1.0, endSample,
+                                                                             (double) loopEndFraction.load (std::memory_order_relaxed) * sampleLength)))
                                      : 0.0;
     const double loopSpan = loopEndSample - loopStartSample;
 
@@ -532,9 +534,9 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     // Loop Fade in source samples, capped at half the loop.
     const double fadeLength = loop && loopFadeEnabled.load (std::memory_order_relaxed)
-                                  ? juce::jmin ((double) loopFadeMs.load (std::memory_order_relaxed) / 1000.0
-                                                    * slot.sourceSampleRate,
-                                                loopSpan * 0.5)
+                                  ? std::floor (juce::jmin ((double) loopFadeMs.load (std::memory_order_relaxed) / 1000.0
+                                                                * slot.sourceSampleRate,
+                                                            loopSpan * 0.5))
                                   : 0.0;
     const bool crossfading = fadeLength >= 1.0;
     const double fadeStart = loopEndSample - fadeLength;
@@ -549,9 +551,6 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         return wrapStart + std::fmod (position - wrapStart, wrapPeriod);
     };
 
-    // First whole index at or past Loop End.
-    const int firstPastLoop = (int) std::ceil (loopEndSample);
-    const int wrapIndex = (int) wrapStart;
     const int lastIndex = sampleLength - 1;
     const bool monoSource = sampleChannels == 1;
 
@@ -578,26 +577,38 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const double phys = std::ldexp (forward, -level);
         const int p0 = juce::jlimit (0, lv.last, (int) phys);
         const float frac = juce::jlimit (0.0f, 1.0f, (float) (phys - (double) p0));
-        const int half = (1 << level) >> 1;
 
-        const auto at = [&] (int j)
+        const auto plainAt = [&lv] (const float* d, int j) { return d[juce::jlimit (0, lv.last, j)]; };
+        const auto interpolateAt = [&] (const float* d, double x)
         {
-            if (wraps)
-            {
-                const int s = j << level;
-                int virt = reverse ? lastIndex - s : s;
-                if (virt >= firstPastLoop)
-                {
-                    virt = wrapIndex + (virt - firstPastLoop);
-                    j = (juce::jmax (0, reverse ? lastIndex - virt : virt) + half) >> level;
-                }
-            }
-            return juce::jlimit (0, lv.last, j);
+            const int i0 = juce::jlimit (0, lv.last, (int) std::floor (x));
+            const float f = juce::jlimit (0.0f, 1.0f, (float) (x - (double) i0));
+            return hermite (plainAt (d, i0 - 1), plainAt (d, i0), plainAt (d, i0 + 1), plainAt (d, i0 + 2), f);
         };
 
-        const int im1 = at (p0 - 1), i0 = at (p0), i1 = at (p0 + 1), i2 = at (p0 + 2);
-        outL = hermite (lv.l[im1], lv.l[i0], lv.l[i1], lv.l[i2], frac);
-        outR = lv.r != nullptr ? hermite (lv.r[im1], lv.r[i0], lv.r[i1], lv.r[i2], frac) : outL;
+        // Wrapped taps fall off this level's grid: interpolate.
+        std::array<float, 4> tapL {}, tapR {};
+        for (int k = 0; k < 4; ++k)
+        {
+            const int j = p0 - 1 + k;
+            const double s = std::ldexp ((double) j, level);
+            const double virt = reverse ? (double) lastIndex - s : s;
+            if (wraps && virt >= loopEndSample)
+            {
+                const double wrapped = wrapIntoLoop (virt);
+                const double x = std::ldexp (reverse ? (double) lastIndex - wrapped : wrapped, -level);
+                tapL[(size_t) k] = interpolateAt (lv.l, x);
+                tapR[(size_t) k] = lv.r != nullptr ? interpolateAt (lv.r, x) : tapL[(size_t) k];
+            }
+            else
+            {
+                tapL[(size_t) k] = plainAt (lv.l, j);
+                tapR[(size_t) k] = lv.r != nullptr ? plainAt (lv.r, j) : tapL[(size_t) k];
+            }
+        }
+
+        outL = hermite (tapL[0], tapL[1], tapL[2], tapL[3], frac);
+        outR = lv.r != nullptr ? hermite (tapR[0], tapR[1], tapR[2], tapR[3], frac) : outL;
     };
 
     // readRaw plus the loop crossfade.
@@ -729,7 +740,12 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
         const auto leftGain = g * (monoSource ? monoPanLeft : 1.0f - juce::jmax (0.0f, p));
         const auto rightGain = g * (monoSource ? monoPanRight : 1.0f + juce::jmin (0.0f, p));
-        const double rateRatio = std::pow (2.0, (double) t / 12.0) * (slot.sourceSampleRate / currentSampleRate);
+        if (t != lastTuneSemitones)
+        {
+            lastTuneSemitones = t;
+            tuneRatio = std::exp2 ((double) t / 12.0);
+        }
+        const double rateRatio = tuneRatio * (slot.sourceSampleRate / currentSampleRate);
         const double rateOctaves = (double) t / 12.0 + sourceOctaves;
 
         float mixL = 0.0f;
@@ -737,6 +753,25 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
         for (auto& v : voices)
         {
+            // One-Shot never loops.
+            const bool voiceLoops = loop && ! v.oneShot;
+            const double voiceEnd = voiceLoops ? loopEndSample : endSample;
+
+            // Knob drags may strand voices past the window.
+            // Before the tail, so the tail sounds this sample.
+            if (v.active && v.position >= voiceEnd)
+            {
+                if (voiceLoops)
+                {
+                    v.position = wrapIntoLoop (v.position);
+                }
+                else
+                {
+                    startTail (v);
+                    v.active = false;
+                }
+            }
+
             if (v.tailActive)
             {
                 const bool tailLoops = loop && ! v.tailOneShot;
@@ -746,8 +781,9 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 mixL += sL * tailGain;
                 mixR += sR * tailGain;
 
+                // Past End too, so a dragged End fades, not cuts.
                 v.tailPosition += rateRatio * v.tailNoteRatio;
-                if (v.tailPosition >= (tailLoops ? loopEndSample : endSample))
+                if (v.tailPosition >= (tailLoops ? loopEndSample : (double) sampleLength))
                 {
                     if (tailLoops)
                         v.tailPosition = wrapIntoLoop (v.tailPosition);
@@ -760,25 +796,6 @@ void SamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
             if (! v.active)
                 continue;
-
-            // One-Shot never loops.
-            const bool voiceLoops = loop && ! v.oneShot;
-            const double voiceEnd = voiceLoops ? loopEndSample : endSample;
-
-            // Knob drags may strand voices past the window.
-            if (v.position >= voiceEnd)
-            {
-                if (voiceLoops)
-                {
-                    v.position = wrapIntoLoop (v.position);
-                }
-                else
-                {
-                    startTail (v);
-                    v.active = false;
-                    continue;
-                }
-            }
 
             if (v.phase == EnvelopePhase::Attack)
             {

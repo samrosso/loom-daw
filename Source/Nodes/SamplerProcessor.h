@@ -184,6 +184,10 @@ private:
     int appliedRoot = rootNote;
     bool appliedReverse = false;
 
+    // Tune plus bend as a rate, redone when it moves.
+    float lastTuneSemitones = 0.0f;
+    double tuneRatio = 1.0;
+
     // Mono-source pan gains, redone when Pan moves.
     float lastMonoPan = 2.0f;
     float monoPanLeft = 1.0f;
