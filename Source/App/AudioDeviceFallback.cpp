@@ -117,4 +117,26 @@ juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const 
     return {};
 }
 
+juce::String describeDeviceLists (juce::AudioDeviceManager& deviceManager)
+{
+    juce::String listing;
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        listing << type->getTypeName() << ": " << type->getDeviceNames (false).joinIntoString ("|")
+                << " / " << type->getDeviceNames (true).joinIntoString ("|") << "\n";
+    return listing;
+}
+
+bool isListed (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
+               const juce::AudioDeviceManager::AudioDeviceSetup& setup)
+{
+    if (setup.outputDeviceName.isEmpty())
+        return false;
+
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        if (type->getTypeName() == typeName)
+            return type->getDeviceNames (false).contains (setup.outputDeviceName)
+                && (setup.inputDeviceName.isEmpty() || type->getDeviceNames (true).contains (setup.inputDeviceName));
+    return false;
+}
+
 } // namespace loom::audiodevice

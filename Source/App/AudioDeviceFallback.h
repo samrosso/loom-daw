@@ -36,9 +36,18 @@ bool openAnyOutput (juce::AudioDeviceManager& deviceManager, const juce::AudioDe
     Returns the opened output name, or empty.
 
     DESIGN NOTE: Loom's settings never record the fallback.
-    So unplugged devices get retried next launch. JUCE's
-    own unplug recovery does follow it, as it must.
+    So unplugged devices get retried on replug or relaunch.
+    JUCE's own unplug recovery does follow it, as it must.
 */
 juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const Snapshot& previous);
+
+/** Message thread. Every type's cached device names.
+    Only JUCE's scans change it. A change means hardware moved. */
+juce::String describeDeviceLists (juce::AudioDeviceManager& deviceManager);
+
+/** Message thread. True if the type lists the setup's devices.
+    ASIO lists installed drivers, so absent hardware still counts. */
+bool isListed (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
+               const juce::AudioDeviceManager::AudioDeviceSetup& setup);
 
 } // namespace loom::audiodevice

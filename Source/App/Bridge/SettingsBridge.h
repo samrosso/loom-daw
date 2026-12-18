@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BridgeModule.h"
+#include "../AudioDeviceFallback.h"
 #include "../../Graph/Render/ParallelGraphRenderer.h"
 
 #include <array>
@@ -57,6 +58,7 @@ private:
 
     // Opens the persisted device, else a default one.
     void initialiseAudioDeviceFromSettings();
+    [[nodiscard]] juce::AudioDeviceManager::AudioDeviceSetup savedDeviceSetup() const;
 
     // JUCE misses failed ASIO resets and dead WASAPI threads.
     // WASAPI rate restarts send no change message either.
@@ -67,6 +69,19 @@ private:
     bool deviceWasAlive = false;
     double lastDeviceRate = 0.0;
     int lastDeviceBufferSize = 0;
+
+    // Closes what is left and opens the next best device.
+    // JUCE's unplug path can leave none: reuse the last live setup.
+    void recoverAudioDevice (const juce::String& lost);
+    audiodevice::Snapshot lastAliveDevice;
+
+    // Acts only when the device lists change. So no loop.
+    // Restores the saved device when it reappears after a fallback.
+    // With nothing open, any new device is worth a retry.
+    void followDeviceListChange();
+    void restoreSavedDevice();
+    juce::String lastDeviceListing;
+    bool savedDeviceWasListed = true;
 
     // High Performance plan and overlay while Loom is open.
     // Each keeps its own restore record.

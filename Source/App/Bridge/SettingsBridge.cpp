@@ -28,6 +28,10 @@ void SettingsBridge::start()
     applyGraphRendererEngine();
 
     deviceManager.addAudioCallback (&ctx.audioEngine);
+    lastDeviceListing = audiodevice::describeDeviceLists (deviceManager);
+    savedDeviceWasListed = audiodevice::isListed (deviceManager, appSettings.getAudioDeviceType(), savedDeviceSetup());
+    if (deviceManager.getCurrentAudioDevice() != nullptr)
+        lastAliveDevice = audiodevice::capture (deviceManager);
     deviceManager.addChangeListener (this);
     applyPowerPlanSetting();
     applyFileAssociationSetting();
@@ -35,7 +39,50 @@ void SettingsBridge::start()
 
 void SettingsBridge::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    followDeviceListChange();
+    if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && device->isOpen())
+        lastAliveDevice = audiodevice::capture (deviceManager);
     emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
+}
+
+void SettingsBridge::followDeviceListChange()
+{
+    auto listing = audiodevice::describeDeviceLists (deviceManager);
+    if (listing == lastDeviceListing)
+        return;
+    lastDeviceListing = std::move (listing);
+
+    const auto saved = savedDeviceSetup();
+    const bool savedListed = audiodevice::isListed (deviceManager, appSettings.getAudioDeviceType(), saved);
+    const bool savedAppeared = savedListed && ! savedDeviceWasListed;
+    savedDeviceWasListed = savedListed;
+
+    const auto current = deviceManager.getAudioDeviceSetup();
+    auto* currentType = deviceManager.getCurrentDeviceTypeObject();
+    const bool onSaved = deviceManager.getCurrentAudioDevice() != nullptr && currentType != nullptr
+                      && currentType->getTypeName() == appSettings.getAudioDeviceType()
+                      && current.outputDeviceName == saved.outputDeviceName
+                      && current.inputDeviceName == saved.inputDeviceName;
+
+    if (savedAppeared && ! onSaved)
+        restoreSavedDevice();
+    else if (deviceManager.getCurrentAudioDevice() == nullptr)
+        recoverAudioDevice ("none");
+}
+
+void SettingsBridge::restoreSavedDevice()
+{
+    const auto saved = savedDeviceSetup();
+    auto* request = new juce::DynamicObject();
+    request->setProperty ("deviceType", appSettings.getAudioDeviceType());
+    request->setProperty ("outputDeviceName", saved.outputDeviceName);
+    request->setProperty ("inputDeviceName", saved.inputDeviceName);
+    request->setProperty ("sampleRate", saved.sampleRate);
+    request->setProperty ("bufferSize", saved.bufferSize);
+
+    const auto result = applyAudioDeviceSettings (juce::var (request));
+    writeToLogAlways ("Audio device \"" + saved.outputDeviceName + "\" is back. "
+                      + (result.ok ? juce::String ("Restored it.") : "Restore failed: " + result.error));
 }
 
 SettingsBridge::~SettingsBridge()
@@ -85,6 +132,7 @@ void SettingsBridge::watchAudioDevice()
     {
         deadDeviceChecks = 0;
         deviceWasAlive = true;
+        lastAliveDevice = audiodevice::capture (deviceManager);
 
         const auto rate = device->getCurrentSampleRate();
         const auto bufferSize = device->getCurrentBufferSizeSamples();
@@ -106,8 +154,13 @@ void SettingsBridge::watchAudioDevice()
     lastDeviceRate = 0.0;
     lastDeviceBufferSize = 0;
 
-    const auto lost = device != nullptr ? device->getName() : juce::String ("none");
-    const auto previous = audiodevice::capture (deviceManager);
+    recoverAudioDevice (device != nullptr ? device->getName() : juce::String ("none"));
+}
+
+void SettingsBridge::recoverAudioDevice (const juce::String& lost)
+{
+    const auto previous = deviceManager.getCurrentAudioDevice() != nullptr ? audiodevice::capture (deviceManager)
+                                                                           : lastAliveDevice;
     deviceManager.closeAudioDevice();
 
     const auto reopened = audiodevice::reopenAfterFailure (deviceManager, previous);
@@ -386,15 +439,28 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
 
 void SettingsBridge::initialiseAudioDeviceFromSettings()
 {
-    const auto outputDeviceName = appSettings.getAudioOutputDeviceName();
+    const auto setup = savedDeviceSetup();
+    const auto& outputDeviceName = setup.outputDeviceName;
     if (outputDeviceName.isEmpty())
     {
         deviceManager.initialiseWithDefaultDevices (0, 2);
         return;
     }
 
+    const auto error = audiodevice::openSaved (deviceManager, appSettings.getAudioDeviceType(), setup);
+    if (error.isEmpty())
+        return;
+
+    // Settings keep the saved name, so a replug restores it.
+    const auto fallback = audiodevice::reopenAfterFailure (deviceManager, {});
+    juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
+                              + "\" - " + error + " - using \"" + fallback + "\".");
+}
+
+juce::AudioDeviceManager::AudioDeviceSetup SettingsBridge::savedDeviceSetup() const
+{
     juce::AudioDeviceManager::AudioDeviceSetup setup;
-    setup.outputDeviceName = outputDeviceName;
+    setup.outputDeviceName = appSettings.getAudioOutputDeviceName();
     setup.inputDeviceName = appSettings.getAudioInputDeviceName();
     setup.sampleRate = appSettings.getAudioSampleRate();
     setup.bufferSize = appSettings.getAudioBufferSize();
@@ -408,14 +474,7 @@ void SettingsBridge::initialiseAudioDeviceFromSettings()
             && setup.inputDeviceName.isNotEmpty())
             setup.inputDeviceName = setup.outputDeviceName;
 
-    const auto error = audiodevice::openSaved (deviceManager, appSettings.getAudioDeviceType(), setup);
-    if (error.isEmpty())
-        return;
-
-    // Settings keep the saved name, so a replug restores it.
-    const auto fallback = audiodevice::reopenAfterFailure (deviceManager, {});
-    juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
-                              + "\" - " + error + " - using \"" + fallback + "\".");
+    return setup;
 }
 
 void SettingsBridge::applyPowerPlanSetting()
