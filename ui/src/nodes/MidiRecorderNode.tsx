@@ -8,45 +8,19 @@
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { LiveText } from "@/live/overlay/LiveText";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
-import { LOWEST_PITCH, HIGHEST_PITCH } from "@/nodes/pianoRollShared";
-import { chipButtonClass } from "@/lib/buttonStyles";
-import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
+import { ArmRecordButton, TakeHistoryPanel } from "@/nodes/recorderShared";
 import { formatElapsed } from "@/lib/format";
-import type { MidiNoteDescriptor, MidiRecorderTake, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { MidiNoteDescriptor, MidiRecorderTake } from "@/types";
 
 const ARM_PARAM_ID = 1;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
-// ARM_PARAM_ID matching RecorderNode's is coincidence.
-function ArmRecordButton({ nodeId, armed, recording }: { nodeId: number; armed: boolean; recording: boolean }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const state = recordArmState(armed, recording);
-
-  return (
-    <RecordArmButton
-      state={state}
-      title={armed ? "Disarm" : "Arm for recording"}
-      onClick={() => {
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, ARM_PARAM_ID, v);
-        void setParamValue(nodeId, ARM_PARAM_ID, v);
-      }}
-    >
-      {state === "recording" ? "Recording" : state === "armed" ? "Armed" : "Arm"}
-    </RecordArmButton>
-  );
-}
 
 // Mounted only while recording, painted on the overlay.
 function RecorderCounter({ nodeId }: { nodeId: number }) {
@@ -68,7 +42,16 @@ function RecorderCounter({ nodeId }: { nodeId: number }) {
 function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescriptor[]; patternLengthBeats: number }) {
   if (notes.length === 0 || patternLengthBeats <= 0) return null;
 
-  const pitchSpan = Math.max(1, HIGHEST_PITCH - LOWEST_PITCH);
+  // Fits the take's pitches, padded to at least an octave.
+  let lowest = Infinity;
+  let highest = -Infinity;
+  for (const n of notes) {
+    lowest = Math.min(lowest, n.pitch);
+    highest = Math.max(highest, n.pitch);
+  }
+  const pad = Math.max(0, 12 - (highest - lowest)) / 2;
+  const top = highest + pad;
+  const pitchSpan = highest - lowest + 2 * pad;
 
   return (
     <div className="midi-recorder-node__pattern-wrap">
@@ -76,7 +59,7 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
         height={VIZ_HEIGHT.preview}
         hoverLabels={false}
         className="midi-recorder-node__pattern-preview"
-        deps={[notes, patternLengthBeats]}
+        deps={[notes, patternLengthBeats, top, pitchSpan]}
         draw={({ ctx, box }) => {
           const noteH = Math.max(2, Math.min(4, box.h / pitchSpan));
           const px = devicePx(ctx);
@@ -84,7 +67,7 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
           for (const n of notes) {
             const x = box.x + (n.startBeat / patternLengthBeats) * box.w;
             const w = Math.max(px, (n.lengthBeats / patternLengthBeats) * box.w - px);
-            const y = box.y + ((HIGHEST_PITCH - n.pitch) / pitchSpan) * (box.h - noteH);
+            const y = box.y + ((top - n.pitch) / pitchSpan) * (box.h - noteH);
             ctx.fillRect(x, y, w, noteH);
           }
         }}
@@ -93,76 +76,32 @@ function PatternPreview({ notes, patternLengthBeats }: { notes: MidiNoteDescript
   );
 }
 
-// Refetches when a take finishes.
-// Shown newest-first, exported by oldest-first index.
-function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
+function MidiRecorderTakes({ nodeId, recording }: { nodeId: number; recording: boolean }) {
   const getMidiRecorderTakeHistory = useGraphStore((s) => s.getMidiRecorderTakeHistory);
   const createPianoRollFromMidiRecorderTake = useGraphStore((s) => s.createPianoRollFromMidiRecorderTake);
   const exportMidiRecorderTake = useGraphStore((s) => s.exportMidiRecorderTake);
-  const [takes, setTakes] = useState<MidiRecorderTake[]>([]);
-  const [busyIndex, setBusyIndex] = useState<number | null>(null);
-  const wasRecordingRef = useRef(recording);
-
-  useEffect(() => {
-    void getMidiRecorderTakeHistory(nodeId).then(setTakes);
-  }, [nodeId, getMidiRecorderTakeHistory]);
-
-  useEffect(() => {
-    if (wasRecordingRef.current && !recording) {
-      void getMidiRecorderTakeHistory(nodeId).then(setTakes);
-    }
-    wasRecordingRef.current = recording;
-  }, [recording, nodeId, getMidiRecorderTakeHistory]);
-
-  if (takes.length === 0) return null;
-
   return (
-    <div className="take-history">
-      {takes
-        .map((take, index) => ({ take, index }))
-        .reverse()
-        .map(({ take, index }) => (
-          <div key={index} className="take-history__row">
-            <span className="take-history__name" title={`${take.noteCount} notes, ${take.lengthBeats.toFixed(2)} beats`}>
-              Take {index + 1} — {take.noteCount} notes
-            </span>
-            <div className="take-history__actions">
-              <button
-                type="button"
-                title={`Export Take ${index + 1} to a new Piano Roll node`}
-                disabled={busyIndex === index}
-                onClick={async () => {
-                  setBusyIndex(index);
-                  try {
-                    await createPianoRollFromMidiRecorderTake(nodeId, index);
-                  } finally {
-                    setBusyIndex(null);
-                  }
-                }}
-                className={chipButtonClass("neutral")}
-              >
-                To Piano Roll
-              </button>
-              <button
-                type="button"
-                title={`Export Take ${index + 1} as a Standard MIDI File`}
-                disabled={busyIndex === index}
-                onClick={async () => {
-                  setBusyIndex(index);
-                  try {
-                    await exportMidiRecorderTake(nodeId, index);
-                  } finally {
-                    setBusyIndex(null);
-                  }
-                }}
-                className={chipButtonClass("neutral")}
-              >
-                Export
-              </button>
-            </div>
-          </div>
-        ))}
-    </div>
+    <TakeHistoryPanel<MidiRecorderTake>
+      nodeId={nodeId}
+      recording={recording}
+      fetchTakes={getMidiRecorderTakeHistory}
+      name={(take, index) => ({
+        text: `Take ${index + 1} — ${take.noteCount} notes`,
+        title: `${take.noteCount} notes, ${take.lengthBeats.toFixed(2)} beats`,
+      })}
+      actions={(_take, index) => [
+        {
+          label: "To Piano Roll",
+          title: `Export Take ${index + 1} to a new Piano Roll node`,
+          run: () => createPianoRollFromMidiRecorderTake(nodeId, index),
+        },
+        {
+          label: "Export",
+          title: `Export Take ${index + 1} as a Standard MIDI File`,
+          run: () => exportMidiRecorderTake(nodeId, index),
+        },
+      ]}
+    />
   );
 }
 
@@ -199,7 +138,7 @@ function MidiRecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="rec-arm-row">
-        <ArmRecordButton nodeId={nodeId} armed={armed} recording={recording} />
+        <ArmRecordButton nodeId={nodeId} armParamId={ARM_PARAM_ID} armed={armed} recording={recording} />
         {recording && <RecorderCounter nodeId={nodeId} />}
       </div>
 
@@ -214,7 +153,7 @@ function MidiRecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <PatternPreview notes={notes} patternLengthBeats={patternLengthBeats} />
 
-      <TakeHistoryPanel nodeId={nodeId} recording={recording} />
+      <MidiRecorderTakes nodeId={nodeId} recording={recording} />
     </div>
   );
 }

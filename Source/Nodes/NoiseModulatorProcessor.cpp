@@ -1,4 +1,5 @@
 #include "NoiseModulatorProcessor.h"
+#include "ModRateLimits.h"
 #include "SeededHash.h"
 
 #include "../Graph/ModulationRouter.h"
@@ -326,7 +327,7 @@ NoiseModulatorProcessor::Eval NoiseModulatorProcessor::Evaluator::evaluate (int6
 // --- Processor ---------------------------------------------------------------
 
 NoiseModulatorProcessor::NoiseModulatorProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 
@@ -775,7 +776,7 @@ void NoiseModulatorProcessor::setParamValue (uint32_t paramId, float value)
 
     switch (paramId)
     {
-        case rateHzParamId:       rateHz.store (juce::jlimit (0.01f, 20.0f, value)); break;
+        case rateHzParamId:       rateHz.store (juce::jlimit (minModRateHz, 20.0f, value)); break;
         case syncEnabledParamId:  syncEnabled.store (whole (0, 1)); break;
         case syncDivisionParamId: syncLengthBeats.store (juce::jmax (0.0625f, value)); break;
         case smoothParamId:       smooth.store (juce::jlimit (0.0f, 1.0f, value)); break;

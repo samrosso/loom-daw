@@ -71,10 +71,10 @@ function GateNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         {knob(byId(MODE_PARAM_ID))}
         {knob(byId(THRESHOLD_PARAM_ID))}
         {knob(byId(RANGE_PARAM_ID))}
-        {expander && knob(byId(RATIO_PARAM_ID))}
         {knob(byId(ATTACK_PARAM_ID))}
         {knob(byId(HOLD_PARAM_ID))}
         {knob(byId(RELEASE_PARAM_ID))}
+        {expander && knob(byId(RATIO_PARAM_ID))}
         {!expander && knob(byId(HYSTERESIS_PARAM_ID))}
       </div>
     </div>

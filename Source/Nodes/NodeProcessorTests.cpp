@@ -1,6 +1,7 @@
 #include "../Graph/ModulationRouter.h"
 #include "../Graph/TransportState.h"
 #include "BandSplitterProcessor.h"
+#include "ChordProcessor.h"
 #include "ChorusProcessor.h"
 #include "CompressorProcessor.h"
 #include "DelayProcessor.h"
@@ -11,6 +12,8 @@
 #include "GainProcessor.h"
 #include "LevelTapProcessor.h"
 #include "LfoProcessor.h"
+#include "LimiterProcessor.h"
+#include "LooperProcessor.h"
 #include "MidiTransposeProcessor.h"
 #include "MidiVelocityProcessor.h"
 #include "MixerProcessor.h"
@@ -20,6 +23,8 @@
 #include "PanProcessor.h"
 #include "ParameterizedNode.h"
 #include "PassthroughProcessor.h"
+#include "PitchShifterProcessor.h"
+#include "SaturationProcessor.h"
 #include "ScaleFitProcessor.h"
 #include "SineSourceProcessor.h"
 #include "StereoMergerProcessor.h"
@@ -151,8 +156,11 @@ public:
         beginTest ("Gain at 1.0 passes the signal through unchanged");
         runGainUnityTest();
 
-        beginTest ("Mixer sums two inputs at their set levels");
+        beginTest ("Mixer sums two inputs at their set levels; automated Mute silences");
         runMixerTest();
+
+        beginTest ("Envelope: Velocity scales the peak by note velocity");
+        runEnvelopeVelocityTest();
 
         beginTest ("FeedbackDelay ping-pong: a real cycle circulates, delayed by one loop length, attenuated per pass");
         runFeedbackDelayPingPongTest();
@@ -173,9 +181,638 @@ public:
         beginTest ("Delay: exact echo timing (free + synced), feedback decay, ping-pong bounce, freeze, feedback filter shaping, dry/wet");
         runDelayTest();
 
+        beginTest ("Looper: an export at another rate plays the loop resampled, then the live take comes back");
+        runLooperExportRateTest();
+
+        beginTest ("Latency reserve: Limiter, Pitch Shifter Live and Saturation delay audio by the reported worst case");
+        runLatencyReserveTest();
+
+        beginTest ("Chord: scale stacks, Drop 2, Smooth, Clock slots, and no stuck notes under changes");
+        runChordTest();
     }
 
 private:
+    // Settles smoothing on silence, then times an impulse.
+    static int impulseDelay (juce::AudioProcessor& processor, int channels)
+    {
+        constexpr int block = 512;
+        processor.prepareToPlay (48000.0, block);
+        juce::AudioBuffer<float> buffer (channels, block);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < 20; ++b)
+        {
+            buffer.clear();
+            processor.processBlock (buffer, midi);
+        }
+
+        int peakAt = -1;
+        float peak = 0.0f;
+        for (int b = 0; b < 12; ++b)
+        {
+            buffer.clear();
+            if (b == 0)
+                buffer.setSample (0, 0, 0.25f);
+            processor.processBlock (buffer, midi);
+            for (int i = 0; i < block; ++i)
+                if (std::abs (buffer.getSample (0, i)) > peak)
+                {
+                    peak = std::abs (buffer.getSample (0, i));
+                    peakAt = b * block + i;
+                }
+        }
+        return peakAt;
+    }
+
+    struct ChordHarness
+    {
+        struct Head final : juce::AudioPlayHead
+        {
+            PositionInfo info;
+            juce::Optional<PositionInfo> getPosition() const override { return info; }
+        };
+
+        ChordProcessor node;
+        Head head;
+        std::array<int, 16 * 128> sounding {};
+        int errors = 0;
+        static constexpr int block = 256;
+        int64_t now = 0;
+        std::vector<std::pair<int64_t, int>> onsets;
+        juce::MidiBuffer output;
+
+        ChordHarness()
+        {
+            node.setPlayHead (&head);
+            node.prepareToPlay (48000.0, block);
+            head.info.setBpm (120.0);
+        }
+
+        void set (uint32_t id, float v) { node.setParamValue (id, v); }
+
+        void run (juce::MidiBuffer in = {})
+        {
+            juce::AudioBuffer<float> buffer (0, block);
+            node.processBlock (buffer, in);
+            for (const auto m : in)
+            {
+                const auto msg = m.getMessage();
+                auto& n = sounding[(size_t) ((msg.getChannel() - 1) * 128 + msg.getNoteNumber())];
+                if (msg.isNoteOn())
+                {
+                    errors += n++ > 0 ? 1 : 0;
+                    onsets.emplace_back (now + m.samplePosition, msg.getNoteNumber());
+                }
+                else if (msg.isNoteOff())
+                    errors += n-- <= 0 ? 1 : 0;
+            }
+            output = in;
+            now += block;
+            if (head.info.getIsPlaying())
+                head.info.setPpqPosition (*head.info.getPpqPosition() + block * 2.0 / 48000.0);
+        }
+
+        void note (bool on, int pitch, int offset = 0)
+        {
+            juce::MidiBuffer in;
+            in.addEvent (on ? juce::MidiMessage::noteOn (1, pitch, (juce::uint8) 100)
+                            : juce::MidiMessage::noteOff (1, pitch), offset);
+            run (in);
+        }
+
+        std::vector<int> notes() const
+        {
+            std::vector<int> out;
+            for (int i = 0; i < (int) sounding.size(); ++i)
+                if (sounding[(size_t) i] > 0)
+                    out.push_back (i % 128);
+            return out;
+        }
+    };
+
+    static std::vector<int> pitchClassesFromRoot (const chord::Chord& c)
+    {
+        std::vector<int> out;
+        for (const int p : c.pitches)
+            out.push_back (((p - c.root) % 12 + 12) % 12);
+        std::sort (out.begin(), out.end());
+        return out;
+    }
+
+    void runChordTest()
+    {
+        using namespace chord;
+        {
+            Settings s;
+            s.smooth = false;
+            const auto key = makeKey (0, 0);
+            const std::vector<std::vector<int>> expected {
+                { 0, 4, 7, 11 }, { 0, 3, 7, 10 }, { 0, 3, 7, 10 }, { 0, 4, 7, 11 },
+                { 0, 4, 7, 10 }, { 0, 3, 7, 10 }, { 0, 3, 6, 10 } };
+            const int whiteKeys[] { 60, 62, 64, 65, 67, 69, 71 };
+            for (size_t i = 0; i < expected.size(); ++i)
+                expect (pitchClassesFromRoot (buildChord (whiteKeys[i], s, key, -1, 60, {})) == expected[i],
+                        "C Major 7ths: Cmaj7 Dm7 Em7 Fmaj7 G7 Am7 Bm7b5");
+
+            s.mode = Mode::Shape;
+            s.voicing = Voicing::Drop2;
+            const auto drop2 = buildChord (60, s, key, -1, 60, {});
+            expect (std::vector<int> (drop2.pitches.begin(), drop2.pitches.end()) == std::vector<int> { 55, 60, 64, 71 },
+                    "Maj7 Drop 2 on C3 is G2 C3 E3 B3");
+
+            s.shape = 2;
+            s.voicing = Voicing::Close;
+            for (const int inversion : { -2, -1, 1, 2 })
+            {
+                s.inversion = inversion;
+                expect (buildChord (60, s, key, -1, 60, {}).pitches.size == 3, "Power inversions keep the octave");
+            }
+            s.inversion = 0;
+            s.smooth = true;
+            const auto c5 = buildChord (48, s, key, -1, 60, {});
+            expect (buildChord (55, s, key, -1, 60, c5.pitches).pitches.size == 3, "Smooth keeps all Power voices");
+
+            Notes heldB;
+            for (const int p : { 59, 62, 66 })
+                heldB.add (p);
+            const auto learned = learnSlot (heldB, makeKey (0, 8));
+            expect (learned.degree == 1 && learned.alter == -1, "B over C Major Pentatonic learns as flat I");
+            heldB = {};
+            heldB.add (65);
+            const auto gap = learnSlot (heldB, makeKey (0, 16));
+            expect (gap.degree == 4 && gap.alter == -2, "F over C Hirajoshi learns as double flat IV");
+
+            Settings wide;
+            wide.mode = Mode::Learn;
+            wide.learnMask = 0x3ff;
+            wide.smooth = false;
+            const auto capped = buildChord (60, wide, key, -1, 60, {});
+            expect (capped.pitches.size == maxOutputNotes && capped.pitches.v[0] == 60
+                        && capped.pitches.v[(size_t) maxOutputNotes - 1] == 69,
+                    "The note cap keeps the lowest and the top");
+
+            s.mode = Mode::Scale;
+            s.voicing = Voicing::Close;
+            s.smooth = true;
+            Notes previous;
+            for (const int p : { 60, 69, 65, 67, 60 })
+            {
+                const auto next = buildChord (p, s, key, -1, 60, previous);
+                if (previous.size == next.pitches.size)
+                    for (int i = 0; i < previous.size; ++i)
+                        expect (std::abs (previous.v[(size_t) i] - next.pitches.v[(size_t) i]) <= 5,
+                                "Smooth moves each voice 5 semitones or less");
+                previous = next.pitches;
+            }
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::advanceParamId, (float) Advance::Clock);
+            h.set (ChordProcessor::sizeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            h.note (true, 48);
+
+            const std::vector<std::vector<int>> bars { { 0, 4, 7 }, { 9, 0, 4 }, { 5, 9, 0 }, { 7, 11, 2 } };
+            const int blocksPerBar = (int) std::ceil (4 * 0.5 * 48000.0 / ChordHarness::block);
+            for (int bar = 0; bar < 4; ++bar)
+            {
+                for (int b = 0; b < blocksPerBar / 2; ++b)
+                    h.run();
+                std::vector<int> classes;
+                for (const int p : h.notes())
+                    classes.push_back (p % 12);
+                auto want = bars[(size_t) bar];
+                std::sort (classes.begin(), classes.end());
+                std::sort (want.begin(), want.end());
+                expect (classes == want, "Clock plays C Am F G on bar lines, bar " + juce::String (bar + 1));
+                for (int b = blocksPerBar / 2; b < blocksPerBar; ++b)
+                    h.run();
+            }
+            h.note (false, 48);
+            expect (h.notes().empty() && h.errors == 0, "Clock leaves no stuck note");
+
+            h.head.info.setPpqPosition (9.5);
+            h.note (true, 48);
+            std::vector<int> classes;
+            for (const int p : h.notes())
+                classes.push_back (p % 12);
+            std::sort (classes.begin(), classes.end());
+            expect (classes == std::vector<int> { 0, 5, 9 }, "A seek into bar 3 lands on F");
+            const auto display = h.node.getDisplayState();
+            expect (display.slot == 2 && display.clockSlot == 2 && display.held && display.count == (int) h.notes().size(),
+                    "The display shows slot 3 sounding on the clock");
+            h.head.info.setIsPlaying (false);
+            h.run();
+            expect (h.notes().empty(), "Transport stop releases the chord");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.set (ChordProcessor::inputParamId, (float) InputMode::Mono);
+            h.note (true, 48);
+            h.note (true, 50);
+            h.note (false, 50);
+            const auto back = h.notes();
+            expect (! back.empty() && back.front() == 48, "Mono returns to the key still held");
+            h.note (false, 48);
+            expect (h.notes().empty() && h.errors == 0, "Mono return leaves no stuck note");
+        }
+
+        runChordPlayTest();
+
+        {
+            ChordHarness h;
+            juce::Random random (7);
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::strumParamId, 200.0f);
+            h.set (ChordProcessor::humanizeParamId, 60.0f);
+            h.set (ChordProcessor::bassParamId, 1.0f);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            for (int i = 0; i < 1000; ++i)
+            {
+                h.set (ChordProcessor::stepParamId, 1.0f + random.nextFloat() * 7.0f);
+                h.set (ChordProcessor::onChangeParamId, (float) (i / 300));
+                h.set (ChordProcessor::inputParamId, (float) ((i / 100) % 3));
+                juce::MidiBuffer in;
+                const int pitch = 40 + random.nextInt (30);
+                in.addEvent (random.nextBool() ? juce::MidiMessage::noteOn (1 + random.nextInt (2), pitch, (juce::uint8) 90)
+                                               : juce::MidiMessage::noteOff (1 + random.nextInt (2), pitch),
+                             random.nextInt (ChordHarness::block));
+                h.run (in);
+            }
+            juce::MidiBuffer off;
+            for (int ch = 1; ch <= 2; ++ch)
+                for (int p = 40; p < 70; ++p)
+                    off.addEvent (juce::MidiMessage::noteOff (ch, p), 0);
+            h.run (off);
+            for (int b = 0; b < 100; ++b)
+                h.run();
+            expect (h.errors == 0, "Ref counts never double a Note On or Off");
+            expect (h.notes().empty(), "1000 random Step changes and retriggers leave no stuck note");
+        }
+    }
+
+    // Pitches in the order they first sounded.
+    static std::vector<int> onsetOrder (const ChordHarness& h, int64_t from, int low, int high)
+    {
+        auto events = h.onsets;
+        std::stable_sort (events.begin(), events.end());
+        std::vector<int> out;
+        for (const auto& [time, pitch] : events)
+            if (time >= from && pitch >= low && pitch <= high)
+                out.push_back (pitch);
+        return out;
+    }
+
+    void runChordPlayTest()
+    {
+        using namespace chord;
+        {
+            ChordHarness h;
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            h.note (true, 60);
+            const auto first = h.notes();
+            h.note (false, 60);
+            h.head.info.setIsPlaying (false);
+            h.run();
+            h.note (true, 79);
+            h.note (false, 79);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (0.0);
+            h.note (true, 60);
+            expect (h.notes() == first, "Each playback voices the first chord the same");
+        }
+
+        {
+            ChordHarness h;
+            h.node.armLearn (6);
+            h.run();
+            const auto learnChord = [&h]
+            {
+                for (const int p : { 60, 64, 67 })
+                    h.note (true, p);
+                for (const int p : { 60, 64, 67 })
+                    h.note (false, p);
+            };
+            learnChord();
+            ChordProcessor::LearnResult result;
+            expect (h.node.takeLearnResult (result) && result.target == 6 && h.node.learnTarget() == 7,
+                    "Slot Learn moves past Length to the next slot");
+            learnChord();
+            expect (h.node.learnTarget() == ChordProcessor::learnOff, "Slot Learn disarms after slot 8");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::shapeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.set (ChordProcessor::strumParamId, 20.0f);
+            h.set (ChordProcessor::directionParamId, (float) Direction::Alternate);
+            juce::MidiBuffer both;
+            both.addEvent (juce::MidiMessage::noteOn (1, 48, (juce::uint8) 100), 0);
+            both.addEvent (juce::MidiMessage::noteOn (1, 72, (juce::uint8) 100), 10);
+            h.run (both);
+            for (int b = 0; b < 10; ++b)
+                h.run();
+            expect (onsetOrder (h, 0, 0, 60).front() == 48 && onsetOrder (h, 0, 61, 127).front() == 72,
+                    "Alternate strums a note group one way");
+
+            const auto later = h.now;
+            h.note (false, 48);
+            h.note (true, 48);
+            for (int b = 0; b < 10; ++b)
+                h.run();
+            expect (onsetOrder (h, later, 0, 60).front() == 55, "The next group strums the other way");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.set (ChordProcessor::humanizeParamId, 100.0f);
+            int zeros = 0;
+            constexpr int strikes = 200;
+            for (int i = 0; i < strikes; ++i)
+            {
+                h.note (true, 60);
+                const auto display = h.node.getDisplayState();
+                for (int k = 0; k < display.count; ++k)
+                    zeros += display.delayMs[(size_t) k] == 0 ? 1 : 0;
+                h.note (false, 60);
+            }
+            expect (zeros < strikes * 13 / 10, "Humanize spreads notes instead of bunching them at 0 ms");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::modeParamId, (float) Mode::Shape);
+            h.set (ChordProcessor::shapeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.note (true, 60);
+            juce::MidiBuffer pressure;
+            pressure.addEvent (juce::MidiMessage::aftertouchChange (1, 60, 50), 0);
+            h.run (pressure);
+            std::vector<int> touched;
+            for (const auto m : h.output)
+                if (m.getMessage().isAftertouch())
+                    touched.push_back (m.getMessage().getNoteNumber());
+            expect (touched == std::vector<int> { 60, 64, 67 }, "Poly aftertouch reaches every chord note");
+        }
+
+        runChordHarmonyTest();
+    }
+
+    static chord::Notes notesOf (std::initializer_list<int> pitches)
+    {
+        chord::Notes out;
+        for (const int p : pitches)
+            out.add (p);
+        return out;
+    }
+
+    void runChordHarmonyTest()
+    {
+        using namespace chord;
+        const auto cMajor = makeKey (0, 0);
+        {
+            const auto inverted = learnSlot (notesOf ({ 64, 67, 72 }), cMajor);
+            expect (inverted.degree == 1 && inverted.alter == 0 && inverted.mask == ((1 << 4) | (1 << 7) | (1 << 12)),
+                    "C/E learns as I, keeping E G C above the root");
+            expect (learnSlot (notesOf ({ 57, 60, 64, 67 }), cMajor).degree == 6, "A C E G over A learns as vi");
+            expect (learnSlot (notesOf ({ 60, 64, 67, 69 }), cMajor).degree == 1, "C E G A over C learns as I");
+        }
+
+        {
+            Settings s;
+            s.prog = true;
+            s.length = 1;
+            s.smooth = false;
+            const auto altered = [&] (int degree, int alter, int size)
+            {
+                s.size = size;
+                s.slots[0].degree = degree;
+                s.slots[0].alter = alter;
+                return pitchClassesFromRoot (buildChord (60, s, cMajor, 0, 60, {}));
+            };
+            expect (altered (6, -1, 1) == std::vector<int> { 0, 4, 7, 11 }, "bVI borrows Abmaj7");
+            expect (altered (3, -1, 1) == std::vector<int> { 0, 4, 7, 11 }, "bIII borrows Ebmaj7");
+            expect (altered (7, -1, 1) == std::vector<int> { 0, 4, 7, 10 }, "bVII borrows Bb7");
+            expect (altered (2, -1, 1) == std::vector<int> { 0, 4, 7, 11 }, "bII is Neapolitan Dbmaj7");
+            expect (altered (4, 1, 1) == std::vector<int> { 0, 3, 6, 9 }, "#IV is a passing dim7");
+            expect (altered (4, 1, 0) == std::vector<int> { 0, 3, 6 }, "#IV triad is dim");
+
+            s.slots[0] = {};
+            s.length = 2;
+            s.slots[0].halves = 1;
+            expect (clockSlot (s, 0.25) == 0 && clockSlot (s, 0.75) == 1, "Half-beat slots");
+        }
+
+        {
+            ChordHarness h;
+            juce::MidiBuffer both;
+            both.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100), 0);
+            both.addEvent (juce::MidiMessage::noteOn (1, 84, (juce::uint8) 100), 1);
+            h.run (both);
+            const auto sounding = h.notes();
+            expect (! sounding.empty() && sounding.front() <= 43 && sounding.back() >= 84,
+                    "Register Input voices each chord at its own octave");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::advanceParamId, (float) Advance::Clock);
+            h.set (ChordProcessor::clockFromParamId, (float) ClockFrom::Play);
+            h.set (ChordProcessor::sizeParamId, 0.0f);
+            h.set (ChordProcessor::smoothParamId, 0.0f);
+            h.head.info.setIsPlaying (true);
+            h.head.info.setPpqPosition (9.5);
+            h.head.info.setPpqPositionOfLastBarStart (8.0);
+            h.note (true, 48);
+            std::vector<int> classes;
+            for (const int p : h.notes())
+                classes.push_back (p % 12);
+            std::sort (classes.begin(), classes.end());
+            expect (classes == std::vector<int> { 0, 4, 7 }, "Clock From Play starts slot 1 at the play bar");
+        }
+
+        runChordReviewTest();
+    }
+
+    void runChordReviewTest()
+    {
+        using namespace chord;
+        const auto cMajor = makeKey (0, 0);
+        {
+            ChordHarness h;
+            h.note (true, 36);
+            h.note (false, 36);
+            h.run();
+            h.note (true, 84);
+            const auto later = h.notes();
+            expect (! later.empty() && later.front() >= 72, "Register Input follows a later note up three octaves");
+
+            h.run();
+            h.note (true, 36);
+            const auto both = h.notes();
+            expect (both.front() <= 43 && both.back() >= 84, "A later Poly note voices at its own octave");
+        }
+
+        {
+            ChordHarness h;
+            h.note (true, 60);
+            h.set (ChordProcessor::registerParamId, (float) Register::Fixed);
+            h.set (ChordProcessor::centerParamId, 84.0f);
+            h.run();
+            const auto moved = h.notes();
+            expect (! moved.empty() && moved.front() >= 72, "Register changes re-voice held chords");
+        }
+
+        {
+            ChordHarness h;
+            h.set (ChordProcessor::progParamId, 1.0f);
+            h.set (ChordProcessor::lengthParamId, 3.0f);
+            h.set (ChordProcessor::advanceParamId, (float) Advance::Note);
+            h.set (ChordProcessor::slotParamId (1, ChordProcessor::slotChord), (float) slotChordRest);
+            h.set (ChordProcessor::slotParamId (2, ChordProcessor::slotDegree), 1.0f);
+            h.set (ChordProcessor::slotParamId (2, ChordProcessor::slotInversion), 2.0f);
+            const auto strikeAt = [&h] (int pitch)
+            {
+                h.note (true, pitch);
+                const auto out = h.notes();
+                h.note (false, pitch);
+                h.run();
+                return out;
+            };
+            const auto first = strikeAt (60);
+            const auto rest = strikeAt (60);
+            const auto after = strikeAt (60);
+            expect (rest.empty() && ! first.empty() && after == first, "Smooth leads across a Rest slot");
+        }
+
+        {
+            expect (learnSlot (notesOf ({ 57, 60, 64 }), cMajor, 2).degree == 4, "Slot Learn discounts Shift");
+            expect (learnMask (notesOf ({ 64, 67, 72 })) == ((1 << 4) | (1 << 7) | (1 << 12)),
+                    "Main Learn masks above the found root");
+        }
+
+        {
+            Settings s;
+            s.prog = true;
+            s.length = 1;
+            s.smooth = false;
+            s.slots[0].degree = 3;
+            s.slots[0].alter = -2;
+            expect (pitchClassesFromRoot (buildChord (60, s, cMajor, 0, 60, {})) == std::vector<int> { 0, 3, 7, 10 },
+                    "bbIII on D takes the key's Dm7");
+            s.size = 0;
+            s.stack = 1;
+            s.slots[0].degree = 4;
+            s.slots[0].alter = 1;
+            expect (pitchClassesFromRoot (buildChord (60, s, cMajor, 0, 60, {})) == std::vector<int> { 0, 2, 7 },
+                    "#IV with Sus2 planes IV sus2");
+        }
+    }
+
+    void runLatencyReserveTest()
+    {
+        LimiterProcessor limiter;
+        limiter.setParamValue (LimiterProcessor::lookaheadParamId, 2.0f);
+        limiter.syncLatencyToLookahead (true);
+        const auto limiterDelay = impulseDelay (limiter, 2);
+        expectEquals (limiter.getLatencySamples(), LimiterProcessor::lookaheadSamplesFor (LimiterProcessor::maxLookaheadMs, 48000.0));
+        expectEquals (limiterDelay, limiter.getLatencySamples(), "Limiter");
+
+        PitchShifterProcessor shifter;
+        shifter.setParamValue (PitchShifterProcessor::modeParamId, 0.0f);
+        shifter.setParamValue (PitchShifterProcessor::mixParamId, 0.0f);
+        shifter.syncLatencyToMode (true);
+        const auto shifterDelay = impulseDelay (shifter, 2);
+        expectEquals (shifter.getLatencySamples(), PitchShifterProcessor::fftSize);
+        expectEquals (shifterDelay, shifter.getLatencySamples(), "Pitch Shifter Live");
+
+        using S = SaturationProcessor;
+        S saturation;
+        saturation.setParamValue (S::oversamplingParamId, 1.0f);
+        saturation.setParamValue (S::osFilterParamId, (float) S::OsFilter::Iir);
+        saturation.setParamValue (S::mixParamId, 0.0f);
+        saturation.syncLatencyToSettings (true);
+        const auto saturationDelay = impulseDelay (saturation, 4);
+        expectEquals (saturation.getLatencySamples(), S::worstLatency());
+        expect (S::worstLatency() > 0);
+        expectEquals (saturationDelay, saturation.getLatencySamples(), "Saturation 2x IIR");
+    }
+
+    void runLooperExportRateTest()
+    {
+        constexpr double liveRate = 48000.0;
+        constexpr double exportRate = 96000.0;
+        constexpr double freq = 1000.0;
+        constexpr int block = 512;
+        constexpr int loopBlocks = 94;
+        constexpr int playedBlocks = 4;
+        const auto sineAt = [] (double seconds)
+        { return 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * freq * seconds); };
+
+        LooperProcessor looper;
+        looper.prepareToPlay (liveRate, block);
+        looper.setParamValue (LooperProcessor::thruParamId, 0.0f);
+
+        juce::AudioBuffer<float> buffer (2, block);
+        juce::MidiBuffer midi;
+        int recorded = 0;
+        const auto render = [&] (bool withInput)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < block; ++i)
+                    buffer.setSample (ch, i, withInput ? sineAt ((recorded + i) / liveRate) : 0.0f);
+            looper.processBlock (buffer, midi);
+        };
+
+        looper.queueAction (LooperProcessor::Action::record);
+        for (int b = 0; b < loopBlocks; ++b, recorded += block)
+            render (true);
+        looper.queueAction (LooperProcessor::Action::record);
+        for (int b = 0; b < playedBlocks; ++b)
+            render (false);
+        expect (looper.getState() == LooperProcessor::State::playing, "the take plays");
+
+        looper.setNonRealtime (true);
+        looper.prepareToPlay (exportRate, block);
+        expectWithinAbsoluteError (looper.getLengthSeconds(), (float) (recorded / liveRate), 1.0e-4f,
+                                   "the export copy keeps the take's duration");
+
+        const int playedSamples = playedBlocks * block * 2;
+        float worst = 0.0f;
+        for (int b = 0; b < 80; ++b)
+        {
+            render (false);
+            for (int i = 0; i < block; ++i)
+            {
+                const auto expected = sineAt ((playedSamples + b * block + i) / exportRate);
+                worst = juce::jmax (worst, std::abs (buffer.getSample (0, i) - expected));
+            }
+        }
+        expectLessThan (worst, 1.0e-3f, "the export plays the loop at pitch, from the live position");
+
+        looper.setNonRealtime (false);
+        looper.prepareToPlay (liveRate, block);
+        render (false);
+        float restored = 0.0f;
+        for (int i = 0; i < block; ++i)
+            restored = juce::jmax (restored, std::abs (buffer.getSample (0, i)
+                                                       - sineAt ((playedBlocks * block + i) / liveRate)));
+        expectLessThan (restored, 1.0e-5f, "the live take resumes untouched where it stood");
+    }
+
     void runGainUnityTest()
     {
         juce::AudioProcessorGraph graph;
@@ -237,6 +874,46 @@ private:
         expectWithinAbsoluteError (scaled.getRMSLevel (0, 0, blockSize),
                                    sineRms (0.4f) * juce::Decibels::decibelsToGain (-6.0f), 0.01f,
                                    "Output Level should scale the summed mix");
+
+        // The router delivers automated Mute as a ramp.
+        const auto deliverMute = [param] (float v)
+        {
+            const std::array<float, 4> ramp { v, v, v, v };
+            param->setParamValueRamp (MixerProcessor::muteParamBase + 1, ramp.data(), (int) ramp.size());
+        };
+        deliverMute (1.0f);
+        expectLessThan (runSettled (graph).getRMSLevel (0, 0, blockSize), 1.0e-3f, "an automated Mute silences");
+        deliverMute (0.0f);
+        expectWithinAbsoluteError (runSettled (graph).getRMSLevel (0, 0, blockSize),
+                                   sineRms (0.4f) * juce::Decibels::decibelsToGain (-6.0f), 0.01f,
+                                   "an automated unmute restores the level");
+    }
+
+    // Peak of an instant Attack, per Velocity amount.
+    void runEnvelopeVelocityTest()
+    {
+        const auto peakFor = [] (float amount, juce::uint8 velocity)
+        {
+            EnvelopeProcessor env;
+            SourceValueBlock cell;
+            env.setOutputCell (&cell);
+            env.prepareToPlay (sampleRate, blockSize);
+            env.setParamValue (EnvelopeProcessor::attackMsParamId, 0.0f);
+            env.setParamValue (EnvelopeProcessor::decayMsParamId, 5000.0f);
+            env.setParamValue (EnvelopeProcessor::velocityParamId, amount);
+
+            juce::AudioBuffer<float> buffer (1, blockSize);
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, velocity), 0);
+            env.processBlock (buffer, midi);
+            return cell.samples[0];
+        };
+
+        expectWithinAbsoluteError (peakFor (0.0f, 32), 1.0f, 1.0e-3f, "Velocity 0 ignores velocity");
+        expectWithinAbsoluteError (peakFor (1.0f, 127), 1.0f, 1.0e-3f, "full velocity peaks at 1");
+        expectWithinAbsoluteError (peakFor (1.0f, 32), 32.0f / 127.0f, 1.0e-3f, "Velocity 1 peaks at velocity");
+        expectWithinAbsoluteError (peakFor (0.5f, 0x40), 1.0f - 0.5f * (1.0f - 64.0f / 127.0f), 1.0e-3f,
+                                   "half amount blends");
     }
 
     /**

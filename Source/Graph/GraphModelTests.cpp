@@ -170,6 +170,43 @@ namespace
         std::vector<int> receivedNoteOffPitches;
     };
 
+    // Sends one note-on of `pitch` every block.
+    class NoteSourcePlugin final : public juce::AudioPluginInstance
+    {
+    public:
+        explicit NoteSourcePlugin (int p) : juce::AudioPluginInstance (BusesProperties()), pitch (p) {}
+
+        const juce::String getName() const override { return "NoteSourcePlugin"; }
+        void fillInPluginDescription (juce::PluginDescription&) const override {}
+        bool acceptsMidi() const override { return false; }
+        bool producesMidi() const override { return true; }
+        bool isMidiEffect() const override { return true; }
+        double getTailLengthSeconds() const override { return 0.0; }
+
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer& midi) override
+        {
+            midi.clear();
+            midi.addEvent (juce::MidiMessage::noteOn (1, pitch, (juce::uint8) 100), 0);
+        }
+        using AudioProcessor::processBlock;
+
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+
+    private:
+        int pitch;
+    };
+
     // Audio stubs proving signal crosses Group boundaries.
     class ConstantAudioSource final : public juce::AudioPluginInstance
     {
@@ -248,6 +285,37 @@ namespace
 
         std::vector<float> lastSamples;
     };
+
+    class SingleParamPlugin final : public juce::AudioPluginInstance
+    {
+    public:
+        SingleParamPlugin() : juce::AudioPluginInstance (BusesProperties())
+        {
+            addHostedParameter (std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { "level", 1 }, "Level", juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f));
+        }
+
+        const juce::String getName() const override { return "SingleParamPlugin"; }
+        void fillInPluginDescription (juce::PluginDescription&) const override {}
+        bool acceptsMidi() const override { return false; }
+        bool producesMidi() const override { return false; }
+        double getTailLengthSeconds() const override { return 0.0; }
+
+        void prepareToPlay (double, int) override {}
+        void releaseResources() override {}
+        void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+        using AudioProcessor::processBlock;
+
+        juce::AudioProcessorEditor* createEditor() override { return nullptr; }
+        bool hasEditor() const override { return false; }
+        int getNumPrograms() override { return 1; }
+        int getCurrentProgram() override { return 0; }
+        void setCurrentProgram (int) override {}
+        const juce::String getProgramName (int) override { return {}; }
+        void changeProgramName (int, const juce::String&) override {}
+        void getStateInformation (juce::MemoryBlock&) override {}
+        void setStateInformation (const void*, int) override {}
+    };
 }
 
 class GraphModelTests final : public juce::UnitTest
@@ -257,6 +325,44 @@ public:
 
     void runTest() override
     {
+        beginTest ("a MIDI route does not shorten another source's ramp");
+        {
+            struct RampSpy final : ParameterizedNode
+            {
+                void setParamValue (uint32_t, float) override {}
+                void setParamValueRamp (uint32_t, const float*, int numSamples) override { rampLength = numSamples; }
+                int rampLength = 0;
+            };
+
+            RampSpy spy;
+            ModulationRouter modRouter;
+            auto* source = modRouter.getOrCreateSourceValueCell (1, 1);
+            source->numSamples = 64;
+            for (int i = 0; i < 64; ++i)
+                source->samples[(size_t) i] = (float) i / 64.0f;
+
+            ModulationRoute cable;
+            cable.target = { &spy, 1, nullptr, true };
+            cable.sourceValue = source;
+            cable.baseValue = modRouter.getOrCreateBaseValueCell (2, 1);
+            cable.targetRange = { 0.0f, 1.0f };
+            cable.amount = 1.0f;
+
+            auto midi = cable;
+            midi.midiSourceValueBlockForRefresh = modRouter.getOrCreateMidiSourceValueBlock (1);
+            midi.sourceValue = midi.midiSourceValueBlockForRefresh;
+            midi.midiHeldValue = modRouter.getOrCreateMidiHeldValueCell (1);
+
+            ModulationSnapshot snapshot;
+            snapshot.routes[0] = cable;
+            snapshot.routes[1] = midi;
+            snapshot.count = 2;
+            modRouter.publish (std::move (snapshot));
+            modRouter.deliverBlock();
+
+            expectEquals (spy.rampLength, 64);
+        }
+
         beginTest ("removeNode drops the node and any edges touching it");
         runRemoveNodeTest();
 
@@ -305,6 +411,17 @@ public:
         beginTest ("a live cycle through a Group's boundary redirect is still rejected by the ordinary metadata-level Tarjan check");
         runGroupBoundaryCycleRejectedTest();
 
+        beginTest ("Group cycle checks follow inner paths and tunnels across the boundary");
+        runGroupInnerPathCycleTest();
+
+        beginTest ("A MIDI mapping on a Group mirror knob modulates the member param");
+        runMidiMappingOnGroupMirrorTest();
+
+        beginTest ("modulation reaches a plugin processor that arrives late or gets replaced");
+        runModulationFollowsPluginProcessorTest();
+
+        beginTest ("Each Group MIDI port carries only its own notes, in and out");
+        runGroupMidiPortsStaySeparateTest();
 
         beginTest ("An illegal cycle in a hand-corrupted project is rejected on batch restore");
         runIllegalCycleRejectedOnBatchRestoreTest();
@@ -737,6 +854,12 @@ private:
         model.addNode (stepped);
         expect (! model.setControlTarget (3, 1, true).has_value(),
                 "a stepped/discrete param must be rejected as a modulation target");
+
+        auto quantized = makeGainNode (4);
+        quantized.params[0].stepped = true;
+        quantized.params[0].quantized = true;
+        model.addNode (quantized);
+        expect (model.setControlTarget (4, 1, true).has_value(), "a quantized stepped param accepts a cable");
     }
 
     /**
@@ -967,6 +1090,249 @@ private:
                "a live cycle Tarjan's metadata-level check can't see");
     }
 
+    void runGroupInnerPathCycleTest()
+    {
+        const auto addGroup = [] (GraphModel& model, NodeId group)
+        {
+            NodeDescriptor g;
+            g.id = group;
+            g.kind = NodeKind::Group;
+            g.ports.push_back ({ 1, "In",  PortKind::Audio, PortDirection::In,  2 });
+            g.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::Out, 2 });
+            model.addNode (g);
+
+            NodeDescriptor in;
+            in.id = group + 1;
+            in.kind = NodeKind::GroupInput;
+            in.parentGroupId = group;
+            in.ports.push_back ({ 1, "In", PortKind::Audio, PortDirection::Out, 2 });
+            model.addNode (in);
+
+            NodeDescriptor out;
+            out.id = group + 2;
+            out.kind = NodeKind::GroupOutput;
+            out.parentGroupId = group;
+            out.ports.push_back ({ 1, "Out", PortKind::Audio, PortDirection::In, 2 });
+            model.addNode (out);
+        };
+
+        {
+            // No inner path, so the outer loop is not live.
+            GraphModel model;
+            addGroup (model, 1);
+            model.addNode (makeGainNode (10));
+            model.addNode (makeGainNode (11));
+
+            expect (model.connect (10, 2, 1, 1) != invalidEdgeId);
+            expect (model.connect (1, 1, 10, 1) != invalidEdgeId, "no inner path: the outer loop is open");
+            expect (model.connect (2, 1, 11, 1) != invalidEdgeId);
+            expect (model.connect (11, 2, 3, 1) == invalidEdgeId, "the inner cable closing the loop is refused");
+        }
+
+        {
+            // A Tunnel In inside, its Out outside.
+            GraphModel model;
+            addGroup (model, 1);
+
+            auto tunnelIn = NodeDescriptor {};
+            tunnelIn.id = 10;
+            tunnelIn.kind = NodeKind::TunnelIn;
+            tunnelIn.parentGroupId = 1;
+            tunnelIn.tunnelChannel = "G";
+            tunnelIn.ports.push_back (tunnelPortDescriptor (NodeKind::TunnelIn, PortKind::Audio));
+            model.addNode (tunnelIn);
+
+            auto tunnelOut = NodeDescriptor {};
+            tunnelOut.id = 11;
+            tunnelOut.kind = NodeKind::TunnelOut;
+            tunnelOut.tunnelChannel = "G";
+            tunnelOut.ports.push_back (tunnelPortDescriptor (NodeKind::TunnelOut, PortKind::Audio));
+            model.addNode (tunnelOut);
+
+            model.addNode (makeGainNode (12));
+
+            expect (model.connect (2, 1, 10, 1) != invalidEdgeId);
+            expect (model.connect (11, 1, 12, 1) != invalidEdgeId);
+            expect (model.connect (12, 2, 1, 1) == invalidEdgeId,
+                    "Gain -> Group -> Tunnel -> Gain is a live loop and must be refused");
+        }
+    }
+
+    void runGroupMidiPortsStaySeparateTest()
+    {
+        GraphModel model;
+        auto& graph = model.getAudioProcessorGraph();
+        graph.setPlayConfigDetails (0, 2, 44100.0, 64);
+        graph.prepareToPlay (44100.0, 64);
+
+        const PortDescriptor midiOut { 1, "Out", PortKind::Midi, PortDirection::Out, 0 };
+        const PortDescriptor midiIn { 1, "In", PortKind::Midi, PortDirection::In, 0 };
+
+        const auto addShell = [&] (NodeId id, PortDescriptor port, std::unique_ptr<juce::AudioPluginInstance> instance)
+        {
+            NodeDescriptor d;
+            d.id = id;
+            d.kind = NodeKind::PluginInstance;
+            d.ports.push_back (port);
+            model.addPluginNode (d, std::move (instance));
+        };
+
+        addShell (1, midiOut, std::make_unique<NoteSourcePlugin> (64));
+        addShell (2, midiOut, std::make_unique<NoteSourcePlugin> (65));
+
+        NodeDescriptor group;
+        group.id = 3;
+        group.kind = NodeKind::Group;
+        group.ports.push_back ({ 1, "A In", PortKind::Midi, PortDirection::In, 0 });
+        group.ports.push_back ({ 2, "B In", PortKind::Midi, PortDirection::In, 0 });
+        group.ports.push_back ({ 3, "A Out", PortKind::Midi, PortDirection::Out, 0 });
+        group.ports.push_back ({ 4, "B Out", PortKind::Midi, PortDirection::Out, 0 });
+        model.addNode (group);
+
+        NodeDescriptor groupInput;
+        groupInput.id = 4;
+        groupInput.kind = NodeKind::GroupInput;
+        groupInput.parentGroupId = 3;
+        groupInput.ports.push_back ({ 1, "A In", PortKind::Midi, PortDirection::Out, 0 });
+        groupInput.ports.push_back ({ 2, "B In", PortKind::Midi, PortDirection::Out, 0 });
+        model.addNode (groupInput);
+
+        NodeDescriptor groupOutput;
+        groupOutput.id = 5;
+        groupOutput.kind = NodeKind::GroupOutput;
+        groupOutput.parentGroupId = 3;
+        groupOutput.ports.push_back ({ 3, "A Out", PortKind::Midi, PortDirection::In, 0 });
+        groupOutput.ports.push_back ({ 4, "B Out", PortKind::Midi, PortDirection::In, 0 });
+        model.addNode (groupOutput);
+
+        auto sinkA = std::make_unique<MidiRecordingPlugin>();
+        auto sinkB = std::make_unique<MidiRecordingPlugin>();
+        auto* a = sinkA.get();
+        auto* b = sinkB.get();
+        addShell (6, midiIn, std::move (sinkA));
+        addShell (7, midiIn, std::move (sinkB));
+
+        expect (model.connect (1, 1, 3, 1) != invalidEdgeId);
+        expect (model.connect (2, 1, 3, 2) != invalidEdgeId);
+        expect (model.connect (4, 1, 5, 3) != invalidEdgeId);
+        expect (model.connect (4, 2, 5, 4) != invalidEdgeId);
+        expect (model.connect (3, 3, 6, 1) != invalidEdgeId);
+        expect (model.connect (3, 4, 7, 1) != invalidEdgeId);
+
+        juce::AudioBuffer<float> buffer (2, 64);
+        juce::MidiBuffer midi;
+        graph.processBlock (buffer, midi);
+
+        const auto has = [] (const std::vector<int>& v, int pitch) { return std::find (v.begin(), v.end(), pitch) != v.end(); };
+        expect (has (a->receivedPitches, 64) && ! has (a->receivedPitches, 65), "A should hear only its own source");
+        expect (has (b->receivedPitches, 65) && ! has (b->receivedPitches, 64), "B should hear only its own source");
+
+        // Dropping port B on both I/O nodes keeps A live.
+        model.setNodePorts (4, { groupInput.ports[0] }, {});
+        model.setNodePorts (5, { groupOutput.ports[0] }, {});
+        a->receivedPitches.clear();
+        b->receivedPitches.clear();
+        graph.processBlock (buffer, midi);
+        expect (has (a->receivedPitches, 64), "A should survive B's removal");
+        expect (b->receivedPitches.empty(), "B lost its path");
+
+        model.removeNode (4);
+        model.removeNode (5);
+        a->receivedPitches.clear();
+        graph.processBlock (buffer, midi);
+        expect (a->receivedPitches.empty(), "removing the I/O nodes must drop their hidden ports");
+
+        graph.releaseResources();
+    }
+
+    void runMidiMappingOnGroupMirrorTest()
+    {
+        GraphModel model;
+        auto& graph = model.getAudioProcessorGraph();
+        graph.setPlayConfigDetails (0, 2, 44100.0, 64);
+        graph.prepareToPlay (44100.0, 64);
+
+        NodeDescriptor group;
+        group.id = 10;
+        group.kind = NodeKind::Group;
+        ParamDescriptor mirror { 1, "Gain", 0.0f, { 0.0f, 1.0f }, true };
+        mirror.groupExposedFromNode = 11;
+        mirror.groupExposedFromParam = 1;
+        group.params.push_back (mirror);
+        model.addNode (group);
+
+        auto member = makeGainNode (11);
+        member.parentGroupId = 10;
+        member.params[0].defaultValue = 0.0f;
+        member.params[0].exposedToGroup = true;
+        model.addNode (member);
+
+        GraphModel::MidiModulationRoute route;
+        route.mappingId = 1;
+        route.targetNodeId = 10;
+        route.targetParamId = 1;
+        route.amount = 1.0f;
+        model.setMidiModulationRoutes ({ route });
+        model.getModulationRouter().getOrCreateMidiHeldValueCell (1)->store (1.0f);
+
+        juce::AudioBuffer<float> buffer (2, 64);
+        juce::MidiBuffer midi;
+        graph.processBlock (buffer, midi);
+        model.getModulationRouter().deliverBlock();
+
+        // Full bipolar depth sweeps half the travel.
+        const auto live = model.getModulationRouter().tryGetLiveValue (11, 1);
+        expect (live.has_value(), "the member param should be a live MIDI target");
+        if (live.has_value())
+            expectWithinAbsoluteError (*live, 0.5f, 0.02f);
+        expect (model.isMidiModulationTarget (11, 1), "setParam must keep the member's base cell in step");
+
+        graph.releaseResources();
+    }
+
+
+    void runModulationFollowsPluginProcessorTest()
+    {
+        GraphModel model;
+        auto& graph = model.getAudioProcessorGraph();
+        graph.setPlayConfigDetails (0, 2, 44100.0, 64);
+        graph.prepareToPlay (44100.0, 64);
+
+        NodeDescriptor desc;
+        desc.id = 1;
+        desc.kind = NodeKind::PluginInstance;
+        desc.params.push_back ({ 0, "Level", 0.0f, { 0.0f, 1.0f }, true });
+        model.addNode (desc);
+
+        GraphModel::MidiModulationRoute route;
+        route.mappingId = 1;
+        route.targetNodeId = 1;
+        route.targetParamId = 0;
+        route.amount = 1.0f;
+        model.setMidiModulationRoutes ({ route });
+        model.getModulationRouter().getOrCreateMidiHeldValueCell (1)->store (1.0f);
+
+        const auto renderedValue = [&] (const juce::AudioProcessor& plugin)
+        {
+            juce::AudioBuffer<float> buffer (2, 64);
+            juce::MidiBuffer midi;
+            graph.processBlock (buffer, midi);
+            model.getModulationRouter().deliverBlock();
+            return plugin.getParameters().getUnchecked (0)->getValue();
+        };
+
+        auto late = std::make_unique<SingleParamPlugin>();
+        const auto* lateRaw = late.get();
+        model.addPluginNode (desc, std::move (late));
+        expectWithinAbsoluteError (renderedValue (*lateRaw), 0.5f, 0.02f, "a late processor must be driven");
+
+        auto fresh = std::make_unique<SingleParamPlugin>();
+        const auto* freshRaw = fresh.get();
+        model.replaceLiveProcessor (1, std::move (fresh));
+        expectWithinAbsoluteError (renderedValue (*freshRaw), 0.5f, 0.02f, "a replacement must be driven");
+
+        graph.releaseResources();
+    }
 
     void runIllegalCycleRejectedOnBatchRestoreTest()
     {

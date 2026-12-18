@@ -3,6 +3,7 @@
 #include "ModFxDelayLine.h"
 #include "ModFxLfo.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -25,7 +26,7 @@ namespace loom
     New params default to legacy values. Renders are close.
 
     Rate is an atomic; others are ModulatableParams. */
-class ChorusProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class ChorusProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     // Ids 1..4 are legacy: never renumber.
@@ -38,9 +39,9 @@ public:
     static constexpr uint32_t delayParamId = 7;
     static constexpr uint32_t stereoParamId = 8;
 
-    static constexpr float minRateHz = 0.05f;
+    static constexpr float minRateHz = minModRateHz;
     static constexpr float maxRateHz = 5.0f;
-    static constexpr float maxRateBeats = 64.0f;
+    static constexpr float maxRateBeats = maxModLengthBeats;
     static constexpr float minDelayMs = 1.0f;
     static constexpr float maxDelayMs = 30.0f;
     static constexpr float sweepMs = 10.0f;
@@ -61,23 +62,13 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return const_cast<ChorusProcessor*> (this)->findSmoothed (paramId) != nullptr;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Chorus"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     ModulatableParam* findSmoothed (uint32_t paramId) noexcept;
 

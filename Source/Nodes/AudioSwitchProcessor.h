@@ -3,6 +3,7 @@
 #include "ArrangementLane.h"
 #include "ModulatableParam.h"
 #include "SwitchChangeReporter.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 #include "SwitchSequence.h"
@@ -36,7 +37,7 @@ struct SourceValueBlock;
 // ModSwitch: same scheduling, Control I/O.
 // Inputs are hidden router-fed params.
 // Rails glide linearly. Output renders while stopped.
-class AudioSwitchProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class AudioSwitchProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum class Signal { Audio, Control };
@@ -95,6 +96,7 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override { return isInputParamId (paramId); }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     [[nodiscard]] Signal getSignal() const noexcept { return signal; }
@@ -133,21 +135,9 @@ public:
     }
 
     const juce::String getName() const override { return signal == Signal::Control ? "ModSwitch" : "AudioSwitch"; }
-    double getTailLengthSeconds() const override { return 0.0; }
 
     // Real MIDI pin: Trigger In.
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     static BusesProperties busesFor (Signal signalKind);
@@ -193,7 +183,12 @@ private:
     };
 
     TripleBuffer<ScheduleSnapshot> schedules;   // message writes, audio reads.
-    ScheduleSnapshot lastSchedule;              // message thread only.
+
+    // Override the snapshot. Automation writes them on audio.
+    std::atomic<AudioSwitchMode> paramMode { AudioSwitchMode::Manual };
+    std::atomic<double> paramGridBeats { 4.0 };
+    AudioSwitchMode appliedMode = AudioSwitchMode::Manual;   // audio thread only
+    double appliedGridBeats = 4.0;                           // audio thread only
 
     void publishSchedule (const ScheduleSnapshot& next) noexcept;
 
@@ -235,6 +230,9 @@ private:
 
     // Both laws satisfy `gain(rising, p) == gain(falling, 1 - p)`.
     [[nodiscard]] float railGain (const Rail& rail) const noexcept;
+
+    // Eventless block with at most one settled rail. False if not applicable.
+    bool renderSettledBlock (juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
 
     // Next input for manual queue, Random or Manual.
     [[nodiscard]] PortId resolveNextInput (const ScheduleSnapshot& schedule) noexcept;

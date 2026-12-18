@@ -22,7 +22,7 @@ void buildMath (NodeDescriptor& d)
         in.mappedControlPort = M::portIdForInput (i);
         d.params.push_back (in);
     }
-    d.ports.push_back ({ M::outPortId, "Out", PortKind::Control, PortDirection::Out, 0 });
+    d.ports.push_back ({ M::outPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
     d.params.push_back ({ M::opParamId, "Op", 0.0f, { 0.0f, (float) M::numOps - 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ M::scaleParamId, "Scale", 1.0f, { M::scaleMin, M::scaleMax }, true });
     d.params.push_back ({ M::offsetParamId, "Offset", 0.0f, { -1.0f, 1.0f }, true });

@@ -9,6 +9,7 @@
 #include "../Midi/MidiControllerHub.h"
 #include "../PluginHosting/SandboxedPluginNode.h"
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -20,7 +21,8 @@ NodeId ProjectController::duplicateNode (NodeId id, juce::Point<float> offset,
 {
     std::unordered_map<NodeId, NodeId> idMap;
     std::unordered_map<NodeId, NodeDescriptor> finalDescriptors;
-    const NodeId newId = duplicateNodeNoTransaction (id, offset, sampleRate, blockSize, idMap, finalDescriptors);
+    const NodeId newId = duplicateNodeNoTransaction (id, offset, sampleRate, blockSize, false, idMap,
+                                                     finalDescriptors);
     if (newId == invalidNodeId)
         return invalidNodeId;
 
@@ -33,17 +35,47 @@ NodeId ProjectController::duplicateNode (NodeId id, juce::Point<float> offset,
 }
 
 std::vector<NodeId> ProjectController::duplicateNodes (const std::vector<NodeId>& ids, juce::Point<float> offset,
-                                                        double sampleRate, int blockSize)
+                                                        double sampleRate, int blockSize,
+                                                        std::optional<NodeId> targetParent)
 {
+    if (targetParent.value_or (invalidNodeId) != invalidNodeId)
+    {
+        const auto* parent = graphModel.getNodeDescriptor (*targetParent);
+        if (parent == nullptr || parent->kind != NodeKind::Group)
+            return {};
+
+        for (const auto id : ids)
+        {
+            const auto inside = collectGroupDescendants (id);
+            if (id == *targetParent || std::find (inside.begin(), inside.end(), *targetParent) != inside.end())
+                return {};
+        }
+    }
+
     std::unordered_map<NodeId, NodeId> idMap;
     std::unordered_map<NodeId, NodeDescriptor> finalDescriptors;
     std::vector<NodeId> newIds;
 
     for (const auto id : ids)
     {
-        const NodeId newId = duplicateNodeNoTransaction (id, offset, sampleRate, blockSize, idMap, finalDescriptors);
-        if (newId != invalidNodeId)
-            newIds.push_back (newId);
+        // A Group holds exactly one of each I/O node.
+        if (const auto* source = graphModel.getNodeDescriptor (id);
+            targetParent.has_value() && source != nullptr
+            && (source->kind == NodeKind::GroupInput || source->kind == NodeKind::GroupOutput))
+            continue;
+
+        const NodeId newId = duplicateNodeNoTransaction (id, offset, sampleRate, blockSize, false, idMap,
+                                                         finalDescriptors);
+        if (newId == invalidNodeId)
+            continue;
+
+        if (targetParent.has_value())
+        {
+            graphModel.setNodeParentGroup (newId, *targetParent);
+            finalDescriptors.at (newId).parentGroupId = *targetParent;
+        }
+
+        newIds.push_back (newId);
     }
 
     const auto newEdges = reconnectDuplicatedInternalEdges (idMap);
@@ -415,7 +447,8 @@ std::vector<Edge> ProjectController::reconnectDuplicatedInternalEdges (const std
 }
 
 NodeId ProjectController::duplicateNodeNoTransaction (NodeId id, juce::Point<float> offset, double sampleRate,
-                                                       int blockSize, std::unordered_map<NodeId, NodeId>& idMap,
+                                                       int blockSize, bool keepGroupExposure,
+                                                       std::unordered_map<NodeId, NodeId>& idMap,
                                                        std::unordered_map<NodeId, NodeDescriptor>& finalDescriptors)
 {
     const auto* source = graphModel.getNodeDescriptor (id);
@@ -431,6 +464,11 @@ NodeId ProjectController::duplicateNodeNoTransaction (NodeId id, juce::Point<flo
     // Duplicates start outside the Overview.
     copy.inOverview = false;
     copy.overviewPosition = {};
+
+    // Top copies get no mirror on their parent.
+    if (! keepGroupExposure)
+        for (auto& param : copy.params)
+            param.exposedToGroup = false;
 
     idMap[id] = newId;
 
@@ -471,6 +509,7 @@ NodeId ProjectController::duplicateNodeNoTransaction (NodeId id, juce::Point<flo
                     graphModel.setParam (newId, p.id, liveParam->getValue());
         }
 
+        const auto sourceParams = copy.params;
         copy = *graphModel.getNodeDescriptor (newId);   // mirror the result, not the input.
         copy.pluginState = capturedState;               // else undo reverts the patch.
                                                          // else undo or reload reverts
@@ -479,31 +518,22 @@ NodeId ProjectController::duplicateNodeNoTransaction (NodeId id, juce::Point<flo
         // loadPluginInto() reset the group; restore it.
         copy.parentGroupId = source->parentGroupId;
         graphModel.setNodeParentGroup (newId, source->parentGroupId);
+
+        // A fresh plugin load carries no exposure flags.
+        bool exposed = false;
+        for (auto& param : copy.params)
+            for (const auto& old : sourceParams)
+                if (old.id == param.id && old.exposedToGroup)
+                    param.exposedToGroup = exposed = true;
+        if (exposed)
+            graphModel.addNode (copy);
     }
     else
     {
         graphModel.addNode (copy);   // addLiveNode re-applies params and notes.
 
-
-        // newId isn't in the tree yet, so this appends.
-        // addNode/appendNode detach it first, avoiding duplicates.
-        // Duplicates once crashed the next project open.
-        if (nodeKindHoldsSample (copy.kind) && copy.samplePath.isNotEmpty()
-            && ! loadSample (newId, juce::File (copy.samplePath)))
-            juce::Logger::writeToLog ("ProjectController::duplicateNode: failed to reload sample for duplicate node "
-                                      + juce::String (newId) + ": " + lastSampleError);
-
-        // Drum pads: live only, `copy` already holds them.
-        if (copy.kind == NodeKind::DrumKit)
-            pushDrumKitLive (newId);
-
-        // Resampler audio needs re-decoding too.
-        if (copy.kind == NodeKind::Resampler && copy.resamplerSelectedSection >= 0
-            && copy.resamplerSelectedSection < (int) copy.resamplerSections.size())
-            decodeAndPublishResamplerSection (newId, copy.resamplerSelectedSection);
-
-        // Open the device; `copy` already has id/name.
-        openLiveMidiDevice (newId, copy);
+        // Live only; the caller writes the tree once.
+        rehydrateRestoredNode (copy, "node " + juce::String (id));
 
         copy = *graphModel.getNodeDescriptor (newId);
     }
@@ -521,12 +551,14 @@ NodeId ProjectController::duplicateNodeNoTransaction (NodeId id, juce::Point<flo
             if (memberDesc.parentGroupId == id)
                 memberIds.push_back (memberId);
 
+        std::unordered_map<NodeId, NodeId> memberCopies;
         for (const auto memberId : memberIds)
         {
             const NodeId newMemberId = duplicateNodeNoTransaction (memberId, {}, sampleRate, blockSize,
-                                                                    idMap, finalDescriptors);
+                                                                    true, idMap, finalDescriptors);
             if (newMemberId != invalidNodeId)
             {
+                memberCopies[memberId] = newMemberId;
                 graphModel.setNodeParentGroup (newMemberId, newId);
 
                 // Patch the parent id the recursion couldn't know.
@@ -534,6 +566,14 @@ NodeId ProjectController::duplicateNodeNoTransaction (NodeId id, juce::Point<flo
                     it->second.parentGroupId = newId;
             }
         }
+
+        // Mirrors must drive the copied members.
+        auto& group = finalDescriptors.at (newId);
+        for (auto& param : group.params)
+            if (param.groupExposedFromNode.has_value())
+                if (const auto it = memberCopies.find (*param.groupExposedFromNode); it != memberCopies.end())
+                    param.groupExposedFromNode = it->second;
+        graphModel.addNode (group);
     }
 
     return newId;

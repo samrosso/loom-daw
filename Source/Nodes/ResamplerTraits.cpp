@@ -21,8 +21,8 @@ void buildResampler (NodeDescriptor& d)
     d.params.push_back ({ ResamplerCaptureProcessor::armParamId, "Arm", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ ResamplerCaptureProcessor::inputGainParamId, "Input Gain", 0.0f, { -24.0f, 24.0f }, true });
     d.params.push_back ({ ResamplerCaptureProcessor::lengthParamId, "Length", 0.0f,
-                          { 0.0f, (float) (ResamplerCaptureProcessor::lengthChoiceCount - 1) }, true, std::nullopt, true });
-    d.params.push_back ({ ResamplerPlaybackProcessor::playGainParamId, "Play Gain", 0.0f, { -60.0f, 12.0f }, true });
+                          { 0.0f, (float) ResamplerCaptureProcessor::maxLengthBeats }, true });
+    d.params.push_back ({ ResamplerPlaybackProcessor::playGainParamId, "Output Gain", 0.0f, { -60.0f, 12.0f }, true });
     d.params.push_back ({ ResamplerPlaybackProcessor::startOffsetParamId, "Start Offset", 0.0f, { -500.0f, 500.0f }, true });
     d.params.push_back ({ ResamplerPlaybackProcessor::loopParamId, "Loop", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ ResamplerPlaybackProcessor::sectionParamId, "Section", 0.0f, { 0.0f, 0.0f }, true, std::nullopt, true });

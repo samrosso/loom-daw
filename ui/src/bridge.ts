@@ -16,6 +16,7 @@ import type {
   AudioLoopTrackDescriptor,
   AudioSwitchUpdateEvent,
   AvailablePluginDescriptor,
+  FailedPluginScan,
   CompressorGainReductionUpdateEvent,
   SaturationCurveUpdateEvent,
   SaturationStateUpdateEvent,
@@ -30,6 +31,7 @@ import type {
   EqSpectrumUpdateEvent,
   VocoderBandUpdateEvent,
   ArpeggiatorStateUpdateEvent,
+  ChordStateUpdateEvent,
   MidiClockLedEvent,
   MidiToControlUpdateEvent,
   MidiNoteActivityUpdateEvent,
@@ -98,6 +100,8 @@ import type {
   ArrangementLiveEvent,
   ArrangementRecordingEvent,
   WindowMaximizeChangedEvent,
+  ControlApiState,
+  ExternalChangeEvent,
 } from "@/types";
 
 /** True inside the JUCE WebView, not a plain browser tab. */
@@ -144,6 +148,9 @@ export const addNode = native<
 export const removeNode = native<[nodeId: number], GraphDelta | null>(
   "removeNode"
 );
+
+/** removeNode for a whole selection, as one undo step. */
+export const removeNodes = native<[nodeIds: number[]], GraphDelta | null>("removeNodes");
 
 /**
  * Dissolve: bridges the wires, then removes the node.
@@ -282,9 +289,11 @@ export const duplicateNode = native<
  * Duplicates all ids as one undo step.
  * Keeps edges between them. Groups deep-copy.
  * `newNodeIds` follows request order, omitting failures.
+ * `parentId` moves copies there, 0 is root.
+ * Omitted keeps each original's parent.
  */
 export const duplicateNodes = native<
-  [nodeIds: number[], offsetX: number, offsetY: number],
+  [nodeIds: number[], offsetX: number, offsetY: number, parentId?: number],
   DuplicateNodesResult | null
 >("duplicateNodes");
 
@@ -380,7 +389,7 @@ export const addMacroKnob = native<[nodeId: number], NodePatch | false>("addMacr
 /**
  * Removes knob `knobIndex` and its edges. Index is 1-based.
  * False for the last knob.
- * Knobs above RENUMBER: use the returned descriptor.
+ * Knobs above RENUMBER, edges too: use the returned patch.
  */
 export const removeMacroKnob = native<
   [nodeId: number, knobIndex: number],
@@ -466,6 +475,9 @@ export const mapParameter = native<[nodeId: number, paramId: number, exposed: bo
   "mapParameter"
 );
 
+/** Every param of a plugin node as [id, name]. Descriptors carry only the exposed ones. */
+export const getPluginParamList = native<[nodeId: number], [number, string][]>("getPluginParamList");
+
 /**
  * Toggles a plugin's secondary input bus.
  * False for bus 0 or a rejected layout.
@@ -509,6 +521,15 @@ export const getPluginFolders = native<[], string[]>("getPluginFolders");
 /** Persists folders and starts a sweep. See PluginDirectoryScanner. */
 export const setPluginFolders = native<[folders: string[]], boolean>("setPluginFolders");
 
+/** Existing standard plugin folders not yet listed. */
+export const getSuggestedPluginFolders = native<[], string[]>("getSuggestedPluginFolders");
+
+/** Files the last sweep could not scan. */
+export const getFailedPlugins = native<[], FailedPluginScan[]>("getFailedPlugins");
+
+/** Starts a sweep that rescans failed files too. */
+export const retryFailedPluginScans = native<[], boolean>("retryFailedPluginScans");
+
 /** Native folder chooser for "Add Folder...". Null on cancel. */
 export const browsePluginFolder = native<[], string | null>("browsePluginFolder");
 
@@ -551,6 +572,39 @@ export const getDebugStats = native<[], DebugStats>("getDebugStats");
 export const setLiveVisibility = native<[visibility: { nodes: number[]; edges: number[] } | null], boolean>(
   "setLiveVisibility"
 );
+
+/** Fields depend on kind. Audio levels are linear, 1 = 0 dBFS. */
+export type EdgeLevel =
+  | {
+      edgeId: number;
+      kind: "audio";
+      level: number;
+      rms: number;
+      peakL: number;
+      peakR: number;
+      truePeakL: number;
+      truePeakR: number;
+      clips: number;   // running count since load
+    }
+  | { edgeId: number; kind: "control"; control: number }
+  | { edgeId: number; kind: "midi"; lastNote: number };
+
+/** Every edge's meter now, ignoring canvas visibility. For the Control API. */
+export const getEdgeLevels = native<[], EdgeLevel[]>("getEdgeLevels");
+
+/** Every modulated param now, ignoring canvas visibility. Rows are [node, param, value]. */
+export const getModulatedValues = native<[], [number, number, number][]>("getModulatedValues");
+
+export interface NodePortRow {
+  id: number;
+  name: string;
+  kind: "audio" | "midi" | "control";
+  direction: "in" | "out";
+  paramId?: number;   // Control inputs: the param they modulate
+}
+
+/** One node's ports, compactly. For the Control API. False if no node. */
+export const getNodePorts = native<[nodeId: number], NodePortRow[] | false>("getNodePorts");
 
 // --- Audio output/driver settings ---
 
@@ -752,6 +806,9 @@ export const restartPlugin = native<[nodeId: number], NodePatch | false>("restar
  */
 export const saveProject = native<[saveAs?: boolean], boolean>("saveProject");
 
+/** Saves to an absolute path, no dialog. Adds .loomproj. For the Control API. */
+export const saveProjectToPath = native<[path: string], boolean>("saveProjectToPath");
+
 /**
  * Shows a chooser, then asks first if dirty.
  * The project-opened push refreshes. False if nothing was picked.
@@ -834,10 +891,10 @@ export const importPianoRollMidi = native<[nodeId: number, path?: string], NodeP
 /** Exports the pattern as MIDI. False on cancel or failure. */
 export const exportPianoRollMidi = native<[nodeId: number], boolean>("exportPianoRollMidi");
 
-/** A note's pitch is C3 plus semitones, clamped to ±36. */
+/** Pitch is absolute MIDI, clamped to C3 ±36. */
 export const setSequencerSteps = native<
   [nodeId: number, notes: MidiNoteDescriptor[], patternLengthBeats: number],
-  boolean
+  { ok: boolean; clampedPitches: number } | false
 >("setSequencerSteps");
 
 /** `rateIndex` indexes NOTE_DIVISIONS_BEATS. The pattern rescales. */
@@ -890,6 +947,26 @@ export const setDrumPadOutput = native<[nodeId: number, pad: number, port: boole
 /** Plays a pad even when stopped. Velocity 0..1. No undo. */
 export const auditionDrumPad = native<[nodeId: number, pad: number, velocity: number, on: boolean], boolean>(
   "auditionDrumPad"
+);
+
+/** Type change, one undo step. Drops the old Type's mod ports. */
+export const setDrumSynthType = native<[nodeId: number, type: number], NodePatch | false>("setDrumSynthType");
+
+/** One hit at `note`, ignoring Listen. Velocity 0..1. No undo. */
+/** Arms Chord Learn: -1 main shape, 0..7 a slot. Same target disarms. Returns the armed target, -2 off. */
+export const armChordLearn = native<[nodeId: number, target: number], number>("armChordLearn");
+
+export const auditionDrumSynth = native<[nodeId: number, note: number, velocity: number], boolean>(
+  "auditionDrumSynth"
+);
+
+/** The current Type's hit at Root: min, max, rms per column. */
+export interface DrumSynthPreview {
+  durationMs: number;
+  peaks: number[];
+}
+export const renderDrumSynthPreview = native<[nodeId: number, columns: number], DrumSynthPreview | false>(
+  "renderDrumSynthPreview"
 );
 
 /**
@@ -1029,6 +1106,9 @@ export interface SongExportResult {
  */
 export const exportSong = native<[options: SongExportOptions], SongExportResult>("exportSong");
 
+/** exportSong to an absolute path, no dialog. Overwrites. For the Control API. */
+export const exportSongToPath = native<[options: SongExportOptions, path: string], SongExportResult>("exportSongToPath");
+
 /** Stops a running export. The pending exportSong call then resolves with cancelled true. */
 export const cancelSongExport = native<[], boolean>("cancelSongExport");
 
@@ -1076,8 +1156,16 @@ export const toggleMaximizeWindow = native<[], boolean>("toggleMaximizeWindow");
 /** Initial icon state. The window starts maximised. */
 export const isWindowMaximized = native<[], boolean>("isWindowMaximized");
 
-/** The first graph fetch finished: closes the native splash. */
-export const frontendReady = native<[], boolean>("frontendReady");
+const reportFrontendReady = native<[], boolean>("frontendReady");
+
+/** The graph is fetched: closes the native splash. */
+export const frontendReady = () =>
+  new Promise<void>((resolve) => {
+    // The splash must outlast the graph's first paint.
+    // The timer covers throttled frames, which never fire.
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    setTimeout(resolve, 500);
+  }).then(() => reportFrontendReady());
 
 /** Quits like the OS close button. */
 export const closeWindow = native<[], boolean>("closeWindow");
@@ -1429,6 +1517,34 @@ function onEvent<T>(eventId: string, handler: (payload: T) => void): () => void 
   };
 }
 
+export const getControlApiState = native<[], ControlApiState>("getControlApiState");
+
+/** Persists the setting. Returns the live state. */
+export const setControlApiEnabled = native<[enabled: boolean], ControlApiState>("setControlApiEnabled");
+
+/** Answers one ui.* request from ControlApiBridge. */
+export const automationReply = native<
+  [requestId: number, response: { ok: boolean; value?: unknown; error?: string }],
+  boolean
+>("automationReply");
+
+/** Sends an event to API clients subscribed to it. */
+export const automationEvent = native<[eventId: string, payload: unknown], boolean>("automationEvent");
+
+export function onControlApiState(handler: (e: ControlApiState) => void): () => void {
+  return onEvent("control-api-state", handler);
+}
+
+/** The audio device, its setup or the device list changed. See SettingsBridge::changeListenerCallback. */
+export function onAudioDeviceChanged(handler: () => void): () => void {
+  return onEvent("audio-device-changed", handler);
+}
+
+/** Once per tick in which API calls changed the project. */
+export function onExternalChange(handler: (e: ExternalChangeEvent) => void): () => void {
+  return onEvent("external-change", handler);
+}
+
 /** Plugin editor visibility changed. See ProjectController::setPluginGuiStateCallback. */
 export function onPluginGuiState(handler: (e: PluginGuiStateEvent) => void): () => void {
   return onEvent("plugin-gui-state", handler);
@@ -1552,6 +1668,11 @@ export function onVocoderBandUpdate(handler: (e: VocoderBandUpdateEvent) => void
 /** ~30Hz Arpeggiator held notes and step. See LiveStateBridge::pushArpeggiatorStateEvent. */
 export function onArpeggiatorStateUpdate(handler: (e: ArpeggiatorStateUpdateEvent) => void): () => void {
   return onEvent("arpeggiator-state-update", handler);
+}
+
+/** ~30Hz Chord output and slot. See LiveStateBridge::pushChordStateEvent. */
+export function onChordStateUpdate(handler: (e: ChordStateUpdateEvent) => void): () => void {
+  return onEvent("chord-state-update", handler);
 }
 
 /** ~30Hz MIDI Clock pulse LEDs. See LiveStateBridge::pushMidiClockLedEvent. */

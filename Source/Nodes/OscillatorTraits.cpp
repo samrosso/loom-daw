@@ -38,9 +38,10 @@ void addOverhaulParams (NodeDescriptor& d)
     addParamIfMissing (d, O::subLevelParamId, "Sub Level", O::subLevelRange.minDb, { O::subLevelRange.minDb, O::subLevelRange.maxDb });
     addParamIfMissing (d, O::subShapeParamId, "Sub Shape", 0.0f, { 0.0f, 1.0f }, true);
     addParamIfMissing (d, O::subOctaveParamId, "Sub Octave", 0.0f, { 0.0f, 1.0f }, true);
+    addParamIfMissing (d, O::bSyncParamId, "B Sync", 0.0f, { 0.0f, 1.0f }, true);
 
-    for (const auto& [id, name] : { std::pair<PortId, const char*> { O::envOutPortId, "Env" },
-                                    std::pair<PortId, const char*> { O::gateOutPortId, "Gate" } })
+    for (const auto& [id, name] : { std::pair<PortId, const char*> { O::envOutPortId, "Env Out" },
+                                    std::pair<PortId, const char*> { O::gateOutPortId, "Gate Out" } })
     {
         if (findNodePort (d, id, PortDirection::Out) != nullptr)
             continue;
@@ -56,7 +57,7 @@ void buildOscillator (NodeDescriptor& d)
     // Ask portSumsWiderSources(), matching ProjectState::loadInto.
     d.ports.push_back ({ 3, "FM In", PortKind::Audio, PortDirection::In, 1,
                           portSumsWiderSources (d.kind, 3) });
-    d.params.push_back ({ OscillatorProcessor::gainParamId, "Gain", -2.0f, { OscillatorProcessor::gainRange.minDb, OscillatorProcessor::gainRange.maxDb }, true });
+    d.params.push_back ({ OscillatorProcessor::gainParamId, "Output Gain", -6.0f, { OscillatorProcessor::gainRange.minDb, OscillatorProcessor::gainRange.maxDb }, true });
     // Order matches Waveform and DeviceNode.tsx labels.
     d.params.push_back ({ OscillatorProcessor::waveformParamId, "Waveform", 0.0f, { 0.0f, 5.0f }, true, std::nullopt, true });
     d.params.push_back ({ OscillatorProcessor::coarseTuneParamId, "Coarse Tune", 0.0f, { -24.0f, 24.0f }, true });

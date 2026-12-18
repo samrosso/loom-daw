@@ -10,7 +10,7 @@
  */
 import { memo, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { ArrangementBadge } from "@/arrangement/ArrangementBadge";
 import { useGraphStore, type LoomNode } from "@/store";
 import { liveStore } from "@/live/liveStore";
@@ -44,8 +44,9 @@ import {
   weightsForExistingInputs as audioWeights,
 } from "@/nodes/audioSwitchShared";
 import { SwitchInputRenameField } from "@/nodes/SwitchInputRenameField";
+import { ParamChips } from "@/nodes/ParamChips";
 import { formatBbs, playedSteps, sequenceAt, snapStepBeats, totalBeats, MIN_STEP_BEATS } from "@/nodes/clips/clipsSequence";
-import type { MidiSwitchInputWeight, MidiSwitchRotationStep, ParamDescriptor, PortDescriptor } from "@/types";
+import type { MidiSwitchInputWeight, MidiSwitchRotationStep, PortDescriptor } from "@/types";
 
 export type ClipsKind = "audio" | "midi" | "mod";
 
@@ -55,11 +56,12 @@ const QUANTIZE_PARAM_ID = 2;
 const FADE_PARAM_ID = 3;
 const QUANTIZE_MAX_BEATS = 64;
 
+// Index order is MODE_MANUAL to MODE_TRIGGER.
 const MODES = [
-  { value: MODE_MANUAL, label: "Manual", title: "Click a clip to play it on the next Quantize boundary" },
-  { value: MODE_SEQUENCE, label: "Sequence", title: "Play the step list on the song timeline, from bar 1" },
-  { value: MODE_RANDOM, label: "Random", title: "Pick a clip at random on every Quantize boundary" },
-  { value: MODE_TRIGGER, label: "Trigger", title: "Each note on Trigger In moves one step" },
+  { label: "Manual", title: "Click a clip to play it on the next Quantize boundary" },
+  { label: "Sequence", title: "Play the step list on the song timeline, from bar 1" },
+  { label: "Random", title: "Pick a clip at random on every Quantize boundary" },
+  { label: "Trigger", title: "Each note on Trigger In moves one step" },
 ] as const;
 
 const KINDS = {
@@ -228,6 +230,7 @@ function InputRow({
   index,
   state,
   upcoming,
+  counting,
   canRemove,
   weight,
 }: {
@@ -237,6 +240,7 @@ function InputRow({
   index: number;
   state: "on" | "next" | "idle";
   upcoming: Upcoming | null;
+  counting: boolean;
   canRemove: boolean;
   weight?: { value: number; share: number; onChange: (w: number) => void; onCommit: () => void };
 }) {
@@ -245,7 +249,6 @@ function InputRow({
   const [renaming, setRenaming] = useState(false);
   const hover = useShiftDeletePreview(nodeId, port.id);
   const learn = useMidiLearn(nodeId, port.id);
-  const timed = state === "next" && upcoming !== null && upcoming.timing !== "none";
   const tag = state !== "next" || upcoming === null ? null : upcoming.timing === "step" ? "next" : "queued";
   const title =
     state === "on"
@@ -255,11 +258,11 @@ function InputRow({
         : `Click to play ${port.name} on the next Quantize boundary`;
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <div
           {...hover}
-          className={`nodrag clips-node__row clips-node__row--${state}${timed ? " clips-node__row--count" : ""}`}
+          className={`nodrag clips-node__row clips-node__row--${state}${counting ? " clips-node__row--count" : ""}`}
           onClick={(e) => {
             // Port handle clicks start wires, not picks.
             if (renaming || (e.target as HTMLElement).closest(".react-flow__handle")) return;
@@ -309,27 +312,17 @@ function InputRow({
             </button>
           )}
         </div>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="clips-node__menu popup-surface popup-menu" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <RadixContextMenu.Item onSelect={() => setRenaming(true)} className="popup-surface__item">
-            Rename
-          </RadixContextMenu.Item>
-          <RadixContextMenu.Item onSelect={learn.toggle} className="popup-surface__item">
-            {learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}
-          </RadixContextMenu.Item>
-          {!isOverview && (
-            <RadixContextMenu.Item
-              disabled={!canRemove}
-              onSelect={() => void remove(nodeId, port.id)}
-              className="popup-surface__item"
-            >
-              Remove
-            </RadixContextMenu.Item>
-          )}
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+      </Menu.Trigger>
+      <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+        <Menu.Item onSelect={() => setRenaming(true)}>Rename</Menu.Item>
+        <Menu.Item onSelect={learn.toggle}>{learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+        {!isOverview && (
+          <Menu.Item disabled={!canRemove} onSelect={() => void remove(nodeId, port.id)}>
+            Remove
+          </Menu.Item>
+        )}
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
@@ -338,10 +331,10 @@ function StopRow({ kind, nodeId, stopped, queued }: { kind: ClipsKind; nodeId: n
   const learn = useMidiLearn(nodeId, SWITCH_STOP_PORT_ID);
   const state = stopped ? "stopped" : queued ? "next" : "idle";
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>
+    <Menu.Root>
+      <Menu.Trigger asChild>
         <div
-          className={`nodrag clips-node__row clips-node__row--stop clips-node__row--${state}${queued ? " clips-node__row--count" : ""}`}
+          className={`nodrag clips-node__row clips-node__row--stop clips-node__row--${state}`}
           onClick={() => void queue(nodeId, SWITCH_STOP_PORT_ID)}
           title={
             stopped
@@ -358,45 +351,11 @@ function StopRow({ kind, nodeId, stopped, queued }: { kind: ClipsKind; nodeId: n
           {learn.learning && <span className="midi-learn-dot" title="Listening for MIDI…" />}
           {!learn.learning && learn.mapped && <span className="clips-node__mapped" title="Mapped to a MIDI controller" />}
         </div>
-      </RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="clips-node__menu popup-surface popup-menu" onCloseAutoFocus={(e) => e.preventDefault()}>
-          <RadixContextMenu.Item onSelect={learn.toggle} className="popup-surface__item">
-            {learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}
-          </RadixContextMenu.Item>
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
-  );
-}
-
-function ModeChips({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
-  const [local, setLocal] = useState<number | null>(null);
-  const value = local ?? Math.round(param.value);
-  const choose = async (v: number) => {
-    if (v === value) return;
-    setLocal(v);
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, param.id, v);
-    await graph.setParamValue(nodeId, param.id, v);
-    setLocal(null);
-  };
-  return (
-    <div className="param-chips clips-node__modes" role="radiogroup" aria-label="Mode">
-      {MODES.map((m) => (
-        <button
-          key={m.value}
-          type="button"
-          role="radio"
-          aria-checked={value === m.value}
-          title={m.title}
-          onClick={() => void choose(m.value)}
-          className={chipButtonClass(value === m.value ? "selected" : "neutral")}
-        >
-          {m.label}
-        </button>
-      ))}
-    </div>
+      </Menu.Trigger>
+      <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+        <Menu.Item onSelect={learn.toggle}>{learn.learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
@@ -677,6 +636,8 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
     const next = steps[(playingIndex + 1) % steps.length].inputPort;
     if (next !== active) upcoming = { port: next, timing: "step" };
   }
+  // Countdown sits on the playing clip, else the queued one.
+  const countPort = upcoming === null || upcoming.timing === "none" ? 0 : active !== 0 ? active : upcoming.port;
 
   // The countdown and the playhead, written straight to the DOM.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -721,7 +682,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
       </div>
 
       <div className="clips-node__controls node-box__params">
-        {modeParam && <ModeChips nodeId={nodeId} param={modeParam} />}
+        {modeParam && <ParamChips nodeId={nodeId} param={modeParam} options={MODES} look="segment-fill" className="clips-node__modes" />}
         {fadeParam && (
           <ParamKnob
             nodeId={nodeId}
@@ -740,7 +701,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
           />
         )}
         {quantizeParam && (
-          <ParamCell name="Quantize" span={fadeParam ? 2 : "full"}>
+          <ParamCell name="Quantize" className={fadeParam ? undefined : "clips-node__quantize--alone"}>
             <LengthField
               beats={quantizeParam.value}
               onChange={(beats) => setParamValueLive(nodeId, quantizeParam.id, beats)}
@@ -765,6 +726,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
               index={i}
               state={state}
               upcoming={upcoming}
+              counting={countPort === port.id}
               canRemove={canRemove}
               weight={
                 mode === MODE_RANDOM && w
@@ -788,7 +750,7 @@ function ClipsNodeBodyImpl({ kind, id, data, selected }: NodeProps<LoomNode> & {
             className={`${ADD_ROW_BUTTON_CLASS} clips-node__add`}
             title={inputs.length >= MAX_INPUTS ? `${cfg.article} node holds at most ${MAX_INPUTS} inputs` : "Add another input"}
           >
-            + Input{inputs.length >= MAX_INPUTS ? ` (${MAX_INPUTS} max)` : ""}
+            + Add Input{inputs.length >= MAX_INPUTS ? ` (${MAX_INPUTS} max)` : ""}
           </button>
         )}
       </div>

@@ -16,30 +16,46 @@ PluginInstantiationWorker::~PluginInstantiationWorker()
 void PluginInstantiationWorker::beginLoad (juce::String pathIn, bool sandboxedIn, double sampleRateIn, int blockSizeIn,
                                             CompletionCallback onCompleteIn)
 {
-    // Stop first: the thread reads the fields mutated below.
-    stopThread (12000);
+    {
+        const juce::ScopedLock lock (queueLock);
+        queue.push_back ({ std::move (pathIn), sandboxedIn, sampleRateIn, blockSizeIn, std::move (onCompleteIn) });
+    }
 
-    path = std::move (pathIn);
-    sandboxed = sandboxedIn;
-    sampleRate = sampleRateIn;
-    blockSize = blockSizeIn;
-    onComplete = std::move (onCompleteIn);
-
-    startThread();
+    startThread();   // no-op while running
+    notify();
 }
 
 void PluginInstantiationWorker::run()
 {
-    auto prepared = prepareLoadPlugin (path, sandboxed, sampleRate, blockSize, scanner);
-
-    // Superseded or shutting down: drop the result.
-    if (threadShouldExit())
-        return;
-
-    juce::MessageManager::callAsync ([cb = onComplete, prepared = std::move (prepared)]() mutable
+    while (! threadShouldExit())
     {
-        cb (std::move (prepared));
-    });
+        Request request;
+        {
+            const juce::ScopedLock lock (queueLock);
+            if (! queue.empty())
+            {
+                request = std::move (queue.front());
+                queue.pop_front();
+            }
+        }
+
+        if (request.onComplete == nullptr)
+        {
+            wait (-1);
+            continue;
+        }
+
+        auto prepared = prepareLoadPlugin (request.path, request.sandboxed, request.sampleRate, request.blockSize, scanner);
+
+        // Shutting down: drop the result.
+        if (threadShouldExit())
+            return;
+
+        juce::MessageManager::callAsync ([cb = request.onComplete, prepared = std::move (prepared)]() mutable
+        {
+            cb (std::move (prepared));
+        });
+    }
 }
 
 } // namespace loom

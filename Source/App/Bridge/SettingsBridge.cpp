@@ -16,9 +16,7 @@ using namespace bridge;
 
 void SettingsBridge::start()
 {
-    // Open JUCE's default device first as a fallback.
-    // Then restore the user's choice on top.
-    deviceManager.initialiseWithDefaultDevices (0, 2);
+    initialiseAudioDeviceFromSettings();
 
     // Before the callback registers, so block one is sub-blocked.
     ctx.audioEngine.setModulationBlockSize (appSettings.getModulationBlockSize());
@@ -30,13 +28,67 @@ void SettingsBridge::start()
     applyGraphRendererEngine();
 
     deviceManager.addAudioCallback (&ctx.audioEngine);
-    initialiseAudioDeviceFromSettings();
+    lastDeviceListing = audiodevice::describeDeviceLists (deviceManager);
+    savedDeviceWasListed = audiodevice::isListed (deviceManager, appSettings.getAudioDeviceType(), savedDeviceSetup());
+    if (deviceManager.getCurrentAudioDevice() != nullptr)
+        lastAliveDevice = audiodevice::capture (deviceManager);
+    deviceManager.addChangeListener (this);
     applyPowerPlanSetting();
     applyFileAssociationSetting();
 }
 
+void SettingsBridge::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    followDeviceListChange();
+    if (auto* device = deviceManager.getCurrentAudioDevice(); device != nullptr && device->isOpen())
+        lastAliveDevice = audiodevice::capture (deviceManager);
+    emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
+}
+
+void SettingsBridge::followDeviceListChange()
+{
+    auto listing = audiodevice::describeDeviceLists (deviceManager);
+    if (listing == lastDeviceListing)
+        return;
+    lastDeviceListing = std::move (listing);
+
+    const auto saved = savedDeviceSetup();
+    const bool savedListed = audiodevice::isListed (deviceManager, appSettings.getAudioDeviceType(), saved);
+    const bool savedAppeared = savedListed && ! savedDeviceWasListed;
+    savedDeviceWasListed = savedListed;
+
+    const auto current = deviceManager.getAudioDeviceSetup();
+    auto* currentType = deviceManager.getCurrentDeviceTypeObject();
+    const bool onSaved = deviceManager.getCurrentAudioDevice() != nullptr && currentType != nullptr
+                      && currentType->getTypeName() == appSettings.getAudioDeviceType()
+                      && current.outputDeviceName == saved.outputDeviceName
+                      && current.inputDeviceName == saved.inputDeviceName;
+
+    if (savedAppeared && ! onSaved)
+        restoreSavedDevice();
+    else if (deviceManager.getCurrentAudioDevice() == nullptr)
+        recoverAudioDevice ("none");
+}
+
+void SettingsBridge::restoreSavedDevice()
+{
+    const auto saved = savedDeviceSetup();
+    auto* request = new juce::DynamicObject();
+    request->setProperty ("deviceType", appSettings.getAudioDeviceType());
+    request->setProperty ("outputDeviceName", saved.outputDeviceName);
+    request->setProperty ("inputDeviceName", saved.inputDeviceName);
+    request->setProperty ("sampleRate", saved.sampleRate);
+    request->setProperty ("bufferSize", saved.bufferSize);
+
+    const auto result = applyAudioDeviceSettings (juce::var (request));
+    writeToLogAlways ("Audio device \"" + saved.outputDeviceName + "\" is back. "
+                      + (result.ok ? juce::String ("Restored it.") : "Restore failed: " + result.error));
+}
+
 SettingsBridge::~SettingsBridge()
 {
+    deviceManager.removeChangeListener (this);
+
     if (const auto restore = appSettings.getPowerSchemeToRestore(); restore.isNotEmpty())
     {
         // A changed plan means the user chose. Leave it.
@@ -65,6 +117,56 @@ void SettingsBridge::tick (BridgeTick& tick)
     watchForDropouts();
     logRenderCostsIfOverloaded();
     tick.mark ("renderCosts");
+    watchAudioDevice();
+    tick.mark ("audioDevice");
+}
+
+void SettingsBridge::watchAudioDevice()
+{
+    if (--deviceCheckCountdown > 0)
+        return;
+    deviceCheckCountdown = 30;
+
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (device != nullptr && device->isOpen())
+    {
+        deadDeviceChecks = 0;
+        deviceWasAlive = true;
+        lastAliveDevice = audiodevice::capture (deviceManager);
+
+        const auto rate = device->getCurrentSampleRate();
+        const auto bufferSize = device->getCurrentBufferSizeSamples();
+        if (rate != lastDeviceRate || bufferSize != lastDeviceBufferSize)
+        {
+            lastDeviceRate = rate;
+            lastDeviceBufferSize = bufferSize;
+            emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
+        }
+        return;
+    }
+
+    // A WASAPI rate restart is briefly closed. Wait one more check.
+    if (! deviceWasAlive || ++deadDeviceChecks < 2)
+        return;
+
+    deviceWasAlive = false;
+    deadDeviceChecks = 0;
+    lastDeviceRate = 0.0;
+    lastDeviceBufferSize = 0;
+
+    recoverAudioDevice (device != nullptr ? device->getName() : juce::String ("none"));
+}
+
+void SettingsBridge::recoverAudioDevice (const juce::String& lost)
+{
+    const auto previous = deviceManager.getCurrentAudioDevice() != nullptr ? audiodevice::capture (deviceManager)
+                                                                           : lastAliveDevice;
+    deviceManager.closeAudioDevice();
+
+    const auto reopened = audiodevice::reopenAfterFailure (deviceManager, previous);
+    writeToLogAlways ("Audio device lost (" + lost + "). "
+                      + (reopened.isNotEmpty() ? "Reopened \"" + reopened + "\"." : juce::String ("Nothing could be opened.")));
+    emitEvent ("audio-device-changed", juce::var (new juce::DynamicObject()));
 }
 
 void SettingsBridge::registerFunctions (NativeFunctionRegistrar& r)
@@ -211,7 +313,7 @@ juce::var SettingsBridge::handleSetAudioDeviceSettings (const juce::Array<juce::
     if (! hasArgs (args, 1))
         return juce::var (false);
 
-    const auto result = applyAudioDeviceSettings (args[0], true);
+    const auto result = applyAudioDeviceSettings (args[0]);
 
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("ok", result.ok);
@@ -220,23 +322,20 @@ juce::var SettingsBridge::handleSetAudioDeviceSettings (const juce::Array<juce::
     return juce::var (obj);
 }
 
-SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings (const juce::var& request, bool persistOnSuccess)
+SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings (const juce::var& request)
 {
     // Block size applies live, with no device restart.
     // Handle it first. setAudioDeviceSetup always causes a gap.
     if (request.hasProperty ("modulationBlockSize"))
     {
-        const int value = static_cast<int> (request.getProperty ("modulationBlockSize", 128));
-        if (persistOnSuccess)
-            appSettings.setModulationBlockSize (value);
+        appSettings.setModulationBlockSize (static_cast<int> (request.getProperty ("modulationBlockSize", 128)));
         ctx.audioEngine.setModulationBlockSize (appSettings.getModulationBlockSize());
     }
 
     // Audio threads also apply live.
     if (request.hasProperty ("audioThreads"))
     {
-        if (persistOnSuccess)
-            appSettings.setAudioThreadCount (static_cast<int> (request.getProperty ("audioThreads", 0)));
+        appSettings.setAudioThreadCount (static_cast<int> (request.getProperty ("audioThreads", 0)));
         controller.getAudioProcessorGraph().getRenderer().setThreadCount (
             AppSettings::resolveAudioThreadCount (appSettings.getAudioThreadCount()));
     }
@@ -257,7 +356,13 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
     {
         auto* currentType = deviceManager.getCurrentDeviceTypeObject();
         if (currentType == nullptr || currentType->getTypeName() != requestedType)
+        {
             deviceManager.setCurrentAudioDeviceType (requestedType, true);
+
+            // A stale ASIO driver is often first. Skip past it.
+            if (deviceManager.getCurrentAudioDevice() == nullptr && ! request.hasProperty ("outputDeviceName"))
+                audiodevice::openAnyOutput (deviceManager, deviceManager.getAudioDeviceSetup());
+        }
     }
 
     auto setup = deviceManager.getAudioDeviceSetup();
@@ -279,6 +384,17 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
         if (setup.inputDeviceName.isNotEmpty())
             setup.inputChannels.setRange (0, HardwareInputBus::maxChannels, true);
     }
+    // ASIO opens one driver for both, by output name.
+    // Keep the names equal, the newer pick winning.
+    if (auto* type = deviceManager.getCurrentDeviceTypeObject();
+        type != nullptr && ! type->hasSeparateInputsAndOutputs() && setup.inputDeviceName.isNotEmpty())
+    {
+        if (request.hasProperty ("outputDeviceName"))
+            setup.inputDeviceName = setup.outputDeviceName;
+        else if (request.hasProperty ("inputDeviceName"))
+            setup.outputDeviceName = setup.inputDeviceName;
+    }
+
     if (request.hasProperty ("sampleRate"))
         setup.sampleRate = static_cast<double> (request.getProperty ("sampleRate", 0.0));
     if (request.hasProperty ("bufferSize"))
@@ -286,9 +402,9 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
 
     auto error = deviceManager.setAudioDeviceSetup (setup, true);
 
-    // A failed type switch leaves nothing open without erroring.
-    if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr
-        && (setup.outputDeviceName.isNotEmpty() || setup.inputDeviceName.isNotEmpty()))
+    // A failed type switch clears the names and errors nowhere.
+    // No device is never a valid result here.
+    if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr)
         error = "Could not open the audio device.";
 
     if (error.isNotEmpty())
@@ -306,47 +422,59 @@ SettingsBridge::AudioDeviceApplyResult SettingsBridge::applyAudioDeviceSettings 
             juce::Logger::writeToLog ("MainComponent: no fallback audio device could be opened");
         }
 
-        return { false, error, reopened };
+        return { false, error };
     }
 
-    if (persistOnSuccess)
-    {
-        // Persist what the device accepted, not the request.
-        const auto applied = deviceManager.getAudioDeviceSetup();
-        if (auto* currentType = deviceManager.getCurrentDeviceTypeObject())
-            appSettings.setAudioDeviceType (currentType->getTypeName());
-        appSettings.setAudioOutputDeviceName (applied.outputDeviceName);
-        appSettings.setAudioInputDeviceName (applied.inputDeviceName);
-        appSettings.setAudioSampleRate (applied.sampleRate);
-        appSettings.setAudioBufferSize (applied.bufferSize);
-    }
+    // Persist what the device accepted, not the request.
+    const auto applied = deviceManager.getAudioDeviceSetup();
+    if (auto* currentType = deviceManager.getCurrentDeviceTypeObject())
+        appSettings.setAudioDeviceType (currentType->getTypeName());
+    appSettings.setAudioOutputDeviceName (applied.outputDeviceName);
+    appSettings.setAudioInputDeviceName (applied.inputDeviceName);
+    appSettings.setAudioSampleRate (applied.sampleRate);
+    appSettings.setAudioBufferSize (applied.bufferSize);
 
     return { true, {} };
 }
 
 void SettingsBridge::initialiseAudioDeviceFromSettings()
 {
-    const auto outputDeviceName = appSettings.getAudioOutputDeviceName();
+    const auto setup = savedDeviceSetup();
+    const auto& outputDeviceName = setup.outputDeviceName;
     if (outputDeviceName.isEmpty())
-        return;   // Nothing configured: keep the default device already open.
+    {
+        deviceManager.initialiseWithDefaultDevices (0, 2);
+        return;
+    }
 
-    auto* request = new juce::DynamicObject();
-    const auto deviceType = appSettings.getAudioDeviceType();
-    if (deviceType.isNotEmpty())
-        request->setProperty ("deviceType", deviceType);
-    request->setProperty ("outputDeviceName", outputDeviceName);
-    request->setProperty ("inputDeviceName", appSettings.getAudioInputDeviceName());
-    if (appSettings.getAudioSampleRate() > 0.0)
-        request->setProperty ("sampleRate", appSettings.getAudioSampleRate());
-    if (appSettings.getAudioBufferSize() > 0)
-        request->setProperty ("bufferSize", appSettings.getAudioBufferSize());
+    const auto error = audiodevice::openSaved (deviceManager, appSettings.getAudioDeviceType(), setup);
+    if (error.isEmpty())
+        return;
 
-    // Don't re-persist on load.
-    // A fallback would overwrite the unplugged device's name.
-    const auto result = applyAudioDeviceSettings (juce::var (request), false);
-    if (! result.ok)
-        juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
-                                  + "\" - " + result.error + " - using \"" + result.fallbackDevice + "\".");
+    // Settings keep the saved name, so a replug restores it.
+    const auto fallback = audiodevice::reopenAfterFailure (deviceManager, {});
+    juce::Logger::writeToLog ("MainComponent: could not restore saved audio device \"" + outputDeviceName
+                              + "\" - " + error + " - using \"" + fallback + "\".");
+}
+
+juce::AudioDeviceManager::AudioDeviceSetup SettingsBridge::savedDeviceSetup() const
+{
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    setup.outputDeviceName = appSettings.getAudioOutputDeviceName();
+    setup.inputDeviceName = appSettings.getAudioInputDeviceName();
+    setup.sampleRate = appSettings.getAudioSampleRate();
+    setup.bufferSize = appSettings.getAudioBufferSize();
+    setup.outputChannels.setRange (0, 2, true);
+    if (setup.inputDeviceName.isNotEmpty())
+        setup.inputChannels.setRange (0, HardwareInputBus::maxChannels, true);
+
+    // Older builds saved unequal ASIO names. ASIO opens by output.
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        if (type->getTypeName() == appSettings.getAudioDeviceType() && ! type->hasSeparateInputsAndOutputs()
+            && setup.inputDeviceName.isNotEmpty())
+            setup.inputDeviceName = setup.outputDeviceName;
+
+    return setup;
 }
 
 void SettingsBridge::applyPowerPlanSetting()
@@ -358,12 +486,15 @@ void SettingsBridge::applyPowerPlanSetting()
 
 void SettingsBridge::applyFileAssociationSetting()
 {
-    // Selftest launches must not re-point the file association.
-    if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty())
+    // Script runs and zip previews run temp copies.
+    // Registering one leaves .loomproj pointing at nothing.
+    const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    if (juce::SystemStats::getEnvironmentVariable ("LOOM_SELFTEST", {}).isNotEmpty()
+        || exe.isAChildOf (juce::File::getSpecialLocation (juce::File::tempDirectory)))
         return;
 
     if (appSettings.isFileAssociationEnabled())
-        fileassoc::registerAssociation (juce::File::getSpecialLocation (juce::File::currentExecutableFile));
+        fileassoc::registerAssociation (exe);
     else
         fileassoc::unregisterAssociation();
 }

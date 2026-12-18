@@ -12,13 +12,14 @@
  * Use useNumericValueEdit and KnobValueText below.
  */
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useLiveEffect, useLiveSelector } from "@/live/useLive";
 
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import type { ValueScale } from "@/lib/paramFormat";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
+import { clamp } from "@/lib/math";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import { useGraphStore } from "@/store";
 
@@ -44,6 +45,8 @@ const SWEEP_DEGREES = 270;
 const RING_START_ANGLE = -180;
 const RING_SWEEP_DEGREES = 360;
 const RING_STROKE = 1.5;
+// Hover plate overhang. Stays within the mod dot's bleed.
+const PLATE_BLEED = 2;
 // Pointer travel before a clickable knob starts dragging.
 const CLICK_SLOP_PX = 3;
 const DRAG_RANGE_PX = 150; // vertical pixels to sweep the full min..max range
@@ -55,10 +58,6 @@ const WHEEL_NOTCH_FRACTION = 0.02;
 const WHEEL_NOTCH_DELTA = 100;
 // The wheel has no release event: commit once it has been still this long.
 const WHEEL_COMMIT_DELAY_MS = 350;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
 
 // A `logarithmic` knob sweeps exponentially, like hearing.
 // log of 0 is undefined, so a floor stands in.
@@ -453,8 +452,8 @@ export function Knob({
   );
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild disabled={disabled}>
+    <Menu.Root>
+      <Menu.Trigger asChild disabled={disabled}>
         <svg
           ref={svgRef}
           width={size}
@@ -471,6 +470,7 @@ export function Knob({
           className={`nodrag knob${ring ? " knob--ring" : ""} ${disabled ? "knob--disabled" : dragging ? "knob--dragging" : "knob--idle"}`}
           style={{ touchAction: "none", overflow: "visible", ...(color === undefined ? null : { "--knob-color": color }) } as React.CSSProperties}
         >
+          <circle cx={cx} cy={cy} r={size / 2 + PLATE_BLEED} className="knob__plate" />
           {ring ? (
             <circle cx={cx} cy={cy} r={r} className="knob__track" strokeWidth={strokeWidth} fill="none" />
           ) : (
@@ -524,37 +524,26 @@ export function Knob({
             </g>
           )}
         </svg>
-      </RadixContextMenu.Trigger>
+      </Menu.Trigger>
       {!disabled && (
-        <RadixContextMenu.Portal>
-          {/* Otherwise Radix refocuses the SVG after close.
-              That blurs the new input, which commits and closes it. */}
-          <RadixContextMenu.Content
-            className="knob__menu popup-surface popup-menu"
-            onCloseAutoFocus={(e) => e.preventDefault()}
-          >
-            <RadixContextMenu.Item onSelect={onRequestEdit} className="knob__menu-item popup-surface__item">
-              Set Value…
-            </RadixContextMenu.Item>
-            {onRequestMidiLearn && (
-              <RadixContextMenu.Item onSelect={onRequestMidiLearn} className="knob__menu-item popup-surface__item">
-                {learning ? "Cancel MIDI Learn" : "MIDI Learn"}
-              </RadixContextMenu.Item>
-            )}
-            {onToggleArrangement && (
-              <RadixContextMenu.Item onSelect={onToggleArrangement} className="knob__menu-item popup-surface__item">
-                {inArrangement ? "Remove from Arrangement" : "Add to Arrangement"}
-              </RadixContextMenu.Item>
-            )}
-            {menuItems?.map((item) => (
-              <RadixContextMenu.Item key={item.label} onSelect={item.onSelect} className="knob__menu-item popup-surface__item">
-                {item.label}
-              </RadixContextMenu.Item>
-            ))}
-          </RadixContextMenu.Content>
-        </RadixContextMenu.Portal>
+        <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+          <Menu.Item onSelect={onRequestEdit}>Set Value…</Menu.Item>
+          {onRequestMidiLearn && (
+            <Menu.Item onSelect={onRequestMidiLearn}>{learning ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+          )}
+          {onToggleArrangement && (
+            <Menu.Item onSelect={onToggleArrangement}>
+              {inArrangement ? "Remove from Arrangement" : "Add to Arrangement"}
+            </Menu.Item>
+          )}
+          {menuItems?.map((item) => (
+            <Menu.Item key={item.label} onSelect={item.onSelect}>
+              {item.label}
+            </Menu.Item>
+          ))}
+        </Menu.Content>
       )}
-    </RadixContextMenu.Root>
+    </Menu.Root>
   );
 }
 
@@ -593,7 +582,7 @@ export function useNumericValueEdit(
 
   const commitEdit = useCallback(() => {
     const parsed = Number(editText);
-    if (Number.isFinite(parsed)) {
+    if (editText.trim() !== "" && Number.isFinite(parsed)) {
       const next = clamp(scale ? scale.fromDisplay(parsed) : parsed, min, max);
       onChange(next);
       onCommit?.(next);

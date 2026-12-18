@@ -3,6 +3,7 @@
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
 #include "PlayheadJumpDetector.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/AutomationCurve.h"
 
@@ -33,7 +34,7 @@ struct SourceValueBlock;   // ModulationRouter.h
     Captures become one undo step.
     Step input uses a second ring.
 */
-class PianoRollProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class PianoRollProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t armParamId = 1;
@@ -89,20 +90,9 @@ public:
     static constexpr int maxNotes = 4096;
 
     const juce::String getName() const override { return "Piano Roll"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct PatternSnapshot
@@ -163,7 +153,12 @@ private:
     // Audio only. Input copied before clearing.
     juce::MidiBuffer inputScratch;
 
-    void handleInput (const juce::MidiBuffer& input, bool capture, double blockStartPpq, double beatsPerSample);
+    // Audio only. Open notes end where a jump left.
+    std::array<bool, 128> captureHeld {};
+    double captureEndPpq = 0.0;
+
+    void handleInput (const juce::MidiBuffer& input, bool capture, bool jumped, double blockStartPpq,
+                      double beatsPerSample, int numSamples);
 
     /*
         DESIGN NOTE, lanes and chance:

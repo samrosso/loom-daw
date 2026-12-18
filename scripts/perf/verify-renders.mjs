@@ -12,7 +12,7 @@ import { REACT_HOOK, reactSnapshotExpr } from "./reactHook.mjs";
 // A quiet UI stays well below.
 const MAX_FIBERS_PER_SECOND = 30;
 const WINDOW_SECONDS = 3;
-const VIEWS = ["Level", "Spectrum", "Spectrogram", "Loudness", "Scope", "Correlation", "Gonio"];
+const VIEWS = ["Level", "Spectrum", "Loudness", "Stereo", "Scope"];
 
 const results = [];
 function report(name, pass, detail) {
@@ -90,7 +90,7 @@ async function main() {
   );
 
   for (const view of VIEWS) {
-    await c.evaluate(`document.querySelector('.react-flow__node[data-id="${ids.meter}"] .meter-node__view-tab[title="${view}"]')?.click()`);
+    await c.evaluate(`Array.from(document.querySelectorAll('.react-flow__node[data-id="${ids.meter}"] .meter-node__view-tabs button')).find((b) => b.textContent === "${view}")?.click()`);
     await sleep(1000);
     const r = await rate();
     report(

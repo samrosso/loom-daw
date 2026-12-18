@@ -2,6 +2,7 @@
 
 import * as bridge from "@/bridge";
 import { nodePatchState } from "./flow";
+import { flushPreviews, queuePreview } from "./previewCoalescer";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
 export interface ParamsSlice {
@@ -35,6 +36,7 @@ export const TAKE_ARM_PARAM_ID = 1;
 
 export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => ({
   setParamValue: async (nodeId, paramId, value) => {
+    flushPreviews();
     await bridge.setParam(nodeId, paramId, value);
     const kind = get().nodes.find((n) => Number(n.id) === nodeId)?.data.kind;
     if (paramId === TAKE_ARM_PARAM_ID && value < 0.5 && kind !== undefined && TAKE_ARM_KINDS.has(kind)) {
@@ -81,7 +83,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
         }),
       };
     });
-    void bridge.previewParam(nodeId, paramId, value);
+    queuePreview(`p${nodeId}:${paramId}`, () => void bridge.previewParam(nodeId, paramId, value));
   },
 
   armRecordAtNextBar: async (nodeId, paramId) => {
@@ -150,6 +152,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
   },
 
   setEdgeAmount: async (edgeId, amount) => {
+    flushPreviews();
     await bridge.setEdgeAmount(edgeId, amount);
     // Already patched by setEdgeAmountLive.
     await get().syncState();
@@ -159,7 +162,7 @@ export const createParamsSlice = (set: StoreSet, get: StoreGet): ParamsSlice => 
     set((s) => ({
       edges: s.edges.map((e) => (e.id !== String(edgeId) ? e : { ...e, data: { ...e.data!, amount } })),
     }));
-    void bridge.previewEdgeAmount(edgeId, amount);
+    queuePreview(`e${edgeId}`, () => void bridge.previewEdgeAmount(edgeId, amount));
   },
 
   setEdgeUnipolar: async (edgeId, unipolar) => {

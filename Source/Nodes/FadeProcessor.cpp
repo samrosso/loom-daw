@@ -6,10 +6,10 @@ namespace loom
 {
 
 FadeProcessor::FadeProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput  ("Audio In 1", juce::AudioChannelSet::stereo(), true)
-                           .withInput  ("Audio In 2", juce::AudioChannelSet::stereo(), true)
-                           .withOutput ("Audio Out",  juce::AudioChannelSet::stereo(), true))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput  ("Audio In 1", juce::AudioChannelSet::stereo(), true)
+                              .withInput  ("Audio In 2", juce::AudioChannelSet::stereo(), true)
+                              .withOutput ("Audio Out",  juce::AudioChannelSet::stereo(), true))
 {
 }
 

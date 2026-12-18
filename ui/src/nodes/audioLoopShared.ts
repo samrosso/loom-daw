@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useGraphStore } from "@/store";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { trackColor } from "@/lib/trackColors";
 import type { AudioLoopClipDescriptor, AudioLoopTrackDescriptor } from "@/types";
 

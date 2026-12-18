@@ -20,27 +20,25 @@ import { useGraphStore } from "@/store";
 import type { FileBrowserEntry } from "@/types";
 import { useLiveSelector } from "@/live/useLive";
 import { Chevron, SearchIcon } from "@/Palette";
-import { FileGlyph, SamplePreviewStrip, StarButton, fileColorClass, openChain, parentFolderName } from "@/FileBrowser";
-
-const MIN_SEARCH_LENGTH = 2;
-const SEARCH_DEBOUNCE_MS = 200;
+import { FileGlyph, SamplePreviewStrip, StarButton, fileColorClass, openChain } from "@/FileBrowser";
+import {
+  MIN_SEARCH_LENGTH,
+  SEARCH_DEBOUNCE_MS,
+  appendEntryRows,
+  appendFolderChildren,
+  type FileRow,
+  type FileRowSource,
+  type NoteRow,
+} from "@/lib/fileTreeRows";
 
 // Shared fold state across picker instances.
 // Undefined root opens the first.
 let rememberedExpanded: ReadonlySet<string> = new Set();
 let rememberedOpenRoot: string | null | undefined = undefined;
 
-type Row =
-  | { type: "root"; key: string; entry: FileBrowserEntry; open: boolean; count: number | null }
-  | { type: "file"; key: string; depth: number; entry: FileBrowserEntry; open: boolean; subtitle?: string }
-  | { type: "note"; key: string; depth: number; text: string };
+type Row = { type: "root"; key: string; entry: FileBrowserEntry; open: boolean; count: number | null } | FileRow | NoteRow;
 
 type NavRow = Exclude<Row, { type: "note" }>;
-
-interface RowSource {
-  folders: Readonly<Record<string, FileBrowserEntry[] | undefined>>;
-  expanded: ReadonlySet<string>;
-}
 
 function trimSeparators(path: string): string {
   return path.replace(/[\\/]+$/, "");
@@ -76,22 +74,6 @@ function folderChain(folder: string, rootPath: string): string[] | null {
     chain.push(current);
   }
   return chain;
-}
-
-function appendEntryRows(rows: Row[], source: RowSource, entries: FileBrowserEntry[], depth: number, parentKey: string, withSubtitle = false) {
-  for (const entry of entries) {
-    const key = `${parentKey}>${entry.path}`;
-    const open = entry.isDirectory && source.expanded.has(entry.path);
-    rows.push({ type: "file", key, depth, entry, open, subtitle: withSubtitle ? parentFolderName(entry.path) : undefined });
-    if (open) appendFolderChildren(rows, source, entry.path, depth + 1, key);
-  }
-}
-
-function appendFolderChildren(rows: Row[], source: RowSource, path: string, depth: number, parentKey: string) {
-  const children = source.folders[path];
-  if (children === undefined) rows.push({ type: "note", key: `${parentKey}:note`, depth, text: "Loading…" });
-  else if (children.length === 0) rows.push({ type: "note", key: `${parentKey}:note`, depth, text: "No audio here" });
-  else appendEntryRows(rows, source, children, depth, parentKey);
 }
 
 function rowDepth(row: NavRow): number {
@@ -228,10 +210,10 @@ function SamplePickerPanel({
   const allRoots = useMemo(() => (extraRoot ? [extraRoot, ...(roots ?? [])] : roots ?? []), [extraRoot, roots]);
 
   const rows = useMemo(() => {
-    const source: RowSource = { folders, expanded };
+    const source: FileRowSource<Row> = { folders, expanded, emptyText: "No audio here" };
     const next: Row[] = [];
     if (search) {
-      appendEntryRows(next, source, search.entries, 0, "search", true);
+      appendEntryRows(next, source, search.entries, 0, "search", "all");
       return next;
     }
     for (const entry of allRoots) {

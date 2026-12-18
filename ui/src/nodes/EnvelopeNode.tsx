@@ -5,13 +5,17 @@
 import { memo, useState, useEffect, useMemo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { isParamAutomated, useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
-import { NodeTitle, ParamCell, ParamKnob, PortRow, GroupExposeButton } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, ParamGroup, ParamKnob, PortRow, GroupExposeButton } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
-import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { VIZ_HEIGHT, VIZ_MARGIN as VIS_MARGIN, VIZ_VIEW_WIDTH as VIS_WIDTH } from "@/lib/viz/vizStyle";
+import { formatSignedFixed } from "@/lib/format";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SYNC_ENABLED_PARAM_ID = 1;
 const ATTACK_MS_PARAM_ID = 2;
@@ -28,12 +32,9 @@ const ATTACK_CURVE_PARAM_ID = 12;
 const DECAY_CURVE_PARAM_ID = 13;
 const RELEASE_CURVE_PARAM_ID = 14;
 const SUSTAIN_LOG_PARAM_ID = 15;
+const VELOCITY_PARAM_ID = 16;
 // GraphTypes.h kControlSourceQualityParamId.
 const QUALITY_PARAM_ID = 500;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Matches beatsPerDivision in EnvelopeProcessor.cpp.
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0];
@@ -49,9 +50,7 @@ function resolveStageMs(synced: boolean, ms: number, division: number, noteMod: 
   return BEATS_PER_DIVISION[div] * NOTE_MOD_MULTIPLIER[mod] * beatMs;
 }
 
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3;
 
 // Visual width of the Sustain plateau.
 // Duplicates kSustainPlateauFraction in EnvelopeProcessor.cpp.
@@ -204,8 +203,7 @@ function CurveKnob({ nodeId, paramId, value }: { nodeId: number; paramId: number
       />
       </div>
       <KnobValueText edit={valueEdit} className="device-node__param-value">
-        {localValue >= 0 ? "+" : ""}
-        {localValue.toFixed(2)}
+        {formatSignedFixed(localValue, 2)}
       </KnobValueText>
     </div>
   );
@@ -216,9 +214,6 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
   const tempo = useGraphStore((s) => s.tempo);
-
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const syncParam = byId(SYNC_ENABLED_PARAM_ID);
@@ -237,18 +232,13 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const decayCurveParam = byId(DECAY_CURVE_PARAM_ID);
   const releaseCurveParam = byId(RELEASE_CURVE_PARAM_ID);
   const qualityParam = byId(QUALITY_PARAM_ID);
+  const velocityParam = byId(VELOCITY_PARAM_ID);
   const synced = (syncParam?.value ?? 0) >= 0.5;
 
   // Synced stage lengths in ms, for the visualizer.
   const attackMs = resolveStageMs(synced, attackMsParam?.value ?? 10, attackDivisionParam?.value ?? 3, attackModParam?.value ?? 0, tempo);
   const decayMs = resolveStageMs(synced, decayMsParam?.value ?? 150, decayDivisionParam?.value ?? 3, decayModParam?.value ?? 0, tempo);
   const releaseMs = resolveStageMs(synced, releaseMsParam?.value ?? 300, releaseDivisionParam?.value ?? 3, releaseModParam?.value ?? 0, tempo);
-
-  // One menu drives both Division and Mod params.
-  const commitParam = async (targetParamId: number, v: number) => {
-    setParamValueLive(nodeId, targetParamId, v);
-    await setParamValue(nodeId, targetParamId, v);
-  };
 
   const paramKnobProps = (p: ParamDescriptor) => ({
     nodeId,
@@ -291,9 +281,9 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       >
         <NoteLengthMenu
           divisionIndex={Math.round(divisionParam.value)}
-          onDivisionChange={(v) => void commitParam(divisionParam.id, v)}
+          onDivisionChange={(v) => void commitParam(nodeId, divisionParam.id, v)}
           modIndex={Math.round(modParam.value)}
-          onModChange={(v) => void commitParam(modParam.id, v)}
+          onModChange={(v) => void commitParam(nodeId, modParam.id, v)}
         />
       </ParamCell>
     );
@@ -327,20 +317,24 @@ function EnvelopeNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       {/* A, D, S, R, curves beneath, then options. */}
       <div className="envelope-node__params node-box__params">
-        {stageTime("Attack", attackMsParam, attackDivisionParam, attackModParam)}
-        {stageTime("Decay", decayMsParam, decayDivisionParam, decayModParam)}
-        {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
-        {stageTime("Release", releaseMsParam, releaseDivisionParam, releaseModParam)}
+        <ParamGroup title="Stages" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+          {stageTime("Attack", attackMsParam, attackDivisionParam, attackModParam)}
+          {stageTime("Decay", decayMsParam, decayDivisionParam, decayModParam)}
+          {sustainParam && <ParamKnob {...paramKnobProps(sustainParam)} />}
+          {stageTime("Release", releaseMsParam, releaseDivisionParam, releaseModParam)}
 
-        {curve(attackCurveParam)}
-        {curve(decayCurveParam)}
-        {/* Server keeps Sustain's p.logarithmic in step. */}
-        {sustainLogParam && <ParamKnob {...paramKnobProps(sustainLogParam)} />}
-        {curve(releaseCurveParam)}
+          {curve(attackCurveParam)}
+          {curve(decayCurveParam)}
+          {/* Server keeps Sustain's p.logarithmic in step. */}
+          {sustainLogParam && <ParamKnob {...paramKnobProps(sustainLogParam)} />}
+          {curve(releaseCurveParam)}
+        </ParamGroup>
 
-        {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
-        {/* Quality: Low smooths per block, High per sample. */}
-        {qualityParam && <ParamKnob {...paramKnobProps(qualityParam)} />}
+        <ParamGroup title="Output">
+          {velocityParam && <ParamKnob {...paramKnobProps(velocityParam)} />}
+          {/* Quality: Low smooths per block, High per sample. */}
+          {qualityParam && <ParamKnob {...paramKnobProps(qualityParam)} />}
+        </ParamGroup>
       </div>
     </div>
   );

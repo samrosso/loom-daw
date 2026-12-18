@@ -61,6 +61,9 @@ struct ResolvedParamTarget
     ParameterizedNode* nativeTarget = nullptr;
     uint32_t nativeParamId = 0;
     juce::AudioProcessorParameter* pluginTarget = nullptr;
+
+    // ParameterizedNode::wantsRamp, resolved once. Plugins are false.
+    bool wantsRamp = false;
 };
 
 // Native ParameterizedNode or plugin parameter for `paramId`.
@@ -143,6 +146,9 @@ struct AutomationRoute
     std::atomic<float>* liveValue = nullptr;            // UI readout, shared with ModulationRoute.
     juce::Range<float> targetRange;
     bool logarithmic = false;
+
+    // Native stepped params snap to whole steps, once per block.
+    bool stepped = false;
 
     // False after a live knob move, until Stop/Resume.
     bool attached = true;

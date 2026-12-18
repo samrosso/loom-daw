@@ -1,6 +1,7 @@
 /**
  * Piano Roll node: a looping MIDI pattern source.
  * Click adds a note, drag sets its length.
+ * Dragging a note moves it; its right edge resizes.
  * Shift+click removes. Other edits use the docked editor.
  *
  * Resizable with its own scrollbars.
@@ -15,8 +16,8 @@ import { useGraphStore, type LoomNode } from "@/store";
 import { useIsOverview } from "@/OverviewContext";
 import { tokenColor, tokenPx } from "@/live/overlay/slotStyle";
 import { subscribeVizRescale } from "@/lib/viz/vizRescale";
-import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
-import { LengthField } from "@/lib/length/LengthField";
+import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { ArrangementBadge } from "@/arrangement/ArrangementBadge";
 import {
   STEPS_PER_BEAT,
@@ -27,15 +28,16 @@ import {
   normalizedToMidiVelocity,
   sameNote,
   notesOverlap,
-  clamp,
   isBlackKey,
   isC,
-  foldedPitches,
   PianoRollPlayhead,
   PianoRollArmButton,
   usePianoRollInArrangement,
 } from "@/nodes/pianoRollShared";
-import type { MidiNoteDescriptor, PortDescriptor } from "@/types";
+import { FULL_PITCHES, dragNotes, dropOverlaps, foldPitches, type DragMode } from "@/nodes/pianoRollEditorModel";
+import { portsByDirection } from "@/lib/ports";
+import { clamp } from "@/lib/math";
+import type { MidiNoteDescriptor } from "@/types";
 
 const CELL_PX = 12;
 const PX_PER_BEAT = CELL_PX / STEP_LENGTH_BEATS;
@@ -43,10 +45,9 @@ const PX_PER_BEAT = CELL_PX / STEP_LENGTH_BEATS;
 const LABEL_WIDTH_PX = 32;
 // Quiet time before saving scroll.
 const SCROLL_SAVE_DEBOUNCE_MS = 250;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
+// Right-edge resize zone. Narrower notes only move.
+const RESIZE_EDGE_PX = 4;
+const MIN_RESIZABLE_PX = 8;
 
 function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
@@ -65,6 +66,8 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
   // Preview of a note being drag-created.
   const [createPreview, setCreatePreview] = useState<MidiNoteDescriptor | null>(null);
+  // The pattern mid move or resize.
+  const [dragPreview, setDragPreview] = useState<MidiNoteDescriptor[] | null>(null);
   // Removes window listeners if unmounted mid-drag.
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
@@ -83,14 +86,37 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const savedScrollX = data.pianoRollScrollX ?? 0;
   const savedScrollY = data.pianoRollScrollY ?? 0;
 
+  // Fold hides empty rows. View state only.
+  const [folded, setFolded] = useState(false);
+  const pitches = useMemo(() => (folded ? foldPitches(notes) : FULL_PITCHES), [folded, notes]);
+  const rowsRef = useRef({ pitches, notes });
+  rowsRef.current = { pitches, notes };
+
+  // Programmatic scrolls fire scroll events too. Those are not saved.
+  const quietScrollRef = useRef<{ x: number; y: number } | null>(null);
+  const scrollQuietly = useCallback((el: HTMLDivElement, x: number, y: number) => {
+    el.scrollLeft = x;
+    el.scrollTop = y;
+    quietScrollRef.current = { x: el.scrollLeft, y: el.scrollTop };
+  }, []);
+
   // Covers project loads and Overview copies.
   // Layout effect, so no unscrolled frame paints.
+  // Saved Y of 0 means unscrolled: centre on notes.
   useLayoutEffect(() => {
     const el = gridScrollRef.current;
     if (!el || pendingScrollRef.current) return;
-    el.scrollLeft = savedScrollX;
-    el.scrollTop = savedScrollY;
-  }, [savedScrollX, savedScrollY]);
+    const { pitches: ps, notes: ns } = rowsRef.current;
+    scrollQuietly(el, savedScrollX, savedScrollY > 0 ? savedScrollY : centredScrollTop(ps, ns, el.clientHeight));
+  }, [savedScrollX, savedScrollY, scrollQuietly]);
+
+  const centreAfterFold = useRef(false);
+  useLayoutEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el || !centreAfterFold.current) return;
+    centreAfterFold.current = false;
+    el.scrollTop = centredScrollTop(pitches, notes, el.clientHeight);
+  }, [pitches, notes]);
 
   const flushScrollSave = useCallback(() => {
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
@@ -104,16 +130,18 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   useEffect(() => flushScrollSave, [flushScrollSave]);
 
   function handleGridScroll(e: React.UIEvent<HTMLDivElement>) {
+    const quiet = quietScrollRef.current;
+    quietScrollRef.current = null;
+    if (quiet && quiet.x === e.currentTarget.scrollLeft && quiet.y === e.currentTarget.scrollTop) {
+      repaint();
+      return;
+    }
     pendingScrollRef.current = { x: e.currentTarget.scrollLeft, y: e.currentTarget.scrollTop };
     repaint();
     if (scrollSaveTimerRef.current !== null) window.clearTimeout(scrollSaveTimerRef.current);
     scrollSaveTimerRef.current = window.setTimeout(flushScrollSave, SCROLL_SAVE_DEBOUNCE_MS);
   }
 
-  // Fold hides empty rows. View state only.
-  const [folded, setFolded] = useState(false);
-  // Unfolded range fits notes plus an octave each side.
-  const pitches = useMemo(() => (folded ? foldedPitches(notes) : fittedPitches(notes)), [folded, notes]);
   function changePatternLength(beats: number) {
     if (!Number.isFinite(beats) || beats <= 0) return;
     void setPianoRollNotes(nodeId, notes, beats);
@@ -163,17 +191,62 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     dragCleanupRef.current = cleanup;
   }
 
+  // Whole steps only, so off-grid notes keep their offset.
+  function beginNoteDrag(e: React.PointerEvent, note: MidiNoteDescriptor, mode: DragMode) {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const ids = new Set([note.id ?? 0]);
+    const rowOf = new Map<number, number>();
+    pitches.forEach((p, i) => rowOf.set(p, i));
+    const end = note.startBeat + note.lengthBeats;
+    let preview: MidiNoteDescriptor[] | null = null;
+
+    function onMove(ev: PointerEvent) {
+      const zoom = getZoom();
+      const dxBeats = (ev.clientX - startX) / (PX_PER_BEAT * zoom);
+      let beats: number;
+      if (mode === "move") {
+        beats = Math.round(dxBeats / STEP_LENGTH_BEATS) * STEP_LENGTH_BEATS;
+      } else {
+        const snappedEnd = Math.round((end + dxBeats) / STEP_LENGTH_BEATS) * STEP_LENGTH_BEATS;
+        const minEnd = note.startBeat + Math.min(note.lengthBeats, STEP_LENGTH_BEATS);
+        beats = Math.max(minEnd, snappedEnd) - end;
+      }
+      const rows = mode === "move" ? Math.round((ev.clientY - startY) / (CELL_PX * zoom)) : 0;
+      preview = beats === 0 && rows === 0 ? null : dragNotes(notes, ids, mode, { beats, rows }, pitches, rowOf, patternLengthBeats);
+      setDragPreview(preview);
+    }
+
+    function cleanup() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      dragCleanupRef.current = null;
+    }
+
+    function onUp() {
+      cleanup();
+      setDragPreview(null);
+      if (preview) void setPianoRollNotes(nodeId, dropOverlaps(preview, ids), patternLengthBeats);
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    dragCleanupRef.current = cleanup;
+  }
+
   // --- the grid: one canvas over the visible window ---
   // A long pattern costs only a node-sized bitmap.
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const paintState = useRef({ notes, pitches, numSteps, createPreview });
-  paintState.current = { notes, pitches, numSteps, createPreview };
+  paintState.current = { notes: dragPreview ?? notes, pitches, numSteps, createPreview };
   const repaint = useCallback(() => {
     const canvas = canvasRef.current;
     const scroller = gridScrollRef.current;
     if (canvas && scroller) paintNodeGrid(canvas, scroller, paintState.current);
   }, []);
-  useLayoutEffect(repaint, [repaint, notes, pitches, numSteps, createPreview]);
+  useLayoutEffect(repaint, [repaint, notes, pitches, numSteps, createPreview, dragPreview]);
   useEffect(() => {
     const scroller = gridScrollRef.current;
     if (!scroller) return;
@@ -204,6 +277,11 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     return notes.find((n) => n.pitch === pitch && beat >= n.startBeat && beat < n.startBeat + Math.max(n.lengthBeats, STEP_LENGTH_BEATS / 2));
   }
 
+  function onResizeEdge(note: MidiNoteDescriptor, beat: number): boolean {
+    const w = Math.max(2, note.lengthBeats * PX_PER_BEAT - 1);
+    return w >= MIN_RESIZABLE_PX && (beat - note.startBeat) * PX_PER_BEAT >= w - RESIZE_EDGE_PX;
+  }
+
   function onGridPointerDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     const p = gridPoint(e);
@@ -211,9 +289,12 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     const pitch = pitches[p.row];
     const hit = noteAt(pitch, p.beat);
     if (hit) {
-      // Only Shift+click removes.
-      e.stopPropagation();
-      if (e.shiftKey) removeNote(hit);
+      if (e.shiftKey) {
+        e.stopPropagation();
+        removeNote(hit);
+        return;
+      }
+      beginNoteDrag(e, hit, onResizeEdge(hit, p.beat) ? "resize-end" : "move");
       return;
     }
     beginNoteCreate(e, pitch, p.step);
@@ -225,10 +306,15 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     if (!canvas || !p || p.inLabels) return;
     const pitch = pitches[p.row];
     const hit = noteAt(pitch, p.beat);
+    const edge = hit !== undefined && onResizeEdge(hit, p.beat);
     const title = hit
-      ? `${pitchName(hit.pitch)} @ beat ${hit.startBeat.toFixed(2)}, ${hit.lengthBeats.toFixed(2)} beats long, velocity ${normalizedToMidiVelocity(hit.velocity)}. Shift+click to remove.`
+      ? `${pitchName(hit.pitch)} @ beat ${hit.startBeat.toFixed(2)}, ${hit.lengthBeats.toFixed(2)} beats long, velocity ${normalizedToMidiVelocity(hit.velocity)}. Drag to move, drag the right edge to resize, Shift+click to remove.`
       : `${pitchName(pitch)} @ beat ${(Math.max(0, p.step) * STEP_LENGTH_BEATS).toFixed(2)}: click to add a note, drag to set its length`;
     if (canvas.title !== title) canvas.title = title;
+    if (!dragCleanupRef.current) {
+      const cursor = edge ? "ew-resize" : hit ? "move" : "";
+      if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+    }
   }
   function removeNote(note: MidiNoteDescriptor) {
     const next = notes.filter((n) => !sameNote(n, note));
@@ -269,30 +355,24 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             fallback="Piano Roll"
             className="piano-roll-node__title"
           />
-          {inArrangement ? (
-            <ArrangementBadge nodeId={nodeId} />
-          ) : (
-            <LengthField
-              beats={patternLengthBeats}
-              onChange={changePatternLength}
-              min={STEP_LENGTH_BEATS}
-              className="piano-roll-node__length-field"
-            />
-          )}
+          {inArrangement && <ArrangementBadge nodeId={nodeId} />}
           <button
             type="button"
-            onClick={() => setFolded((f) => !f)}
+            onClick={() => {
+              centreAfterFold.current = true;
+              setFolded((f) => !f);
+            }}
             aria-pressed={folded}
             className={chipButtonClass(folded ? "selected" : "neutral", "piano-roll-node__fold-button")}
             title={folded ? "Show every pitch row" : "Fold: hide rows with no notes"}
           >
             Fold
           </button>
-          <PianoRollArmButton nodeId={nodeId} label={false} />
+          <PianoRollArmButton nodeId={nodeId} />
           <button
             type="button"
             onClick={() => openNodeEditor(nodeId, "pianoroll")}
-            className={chipButtonClass("neutral", "piano-roll-node__edit-button")}
+            className={chipButtonClass("action", "piano-roll-node__edit-button")}
             title="Open the advanced piano-roll editor"
           >
             Edit
@@ -326,6 +406,14 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             />
           </div>
         </div>
+
+        {!inArrangement && (
+          <div className="piano-roll-node__footer node-box__params">
+            <ParamCell name="Length">
+              <DraftLengthField beats={patternLengthBeats} onCommit={changePatternLength} min={STEP_LENGTH_BEATS} />
+            </ParamCell>
+          </div>
+        )}
       </div>
     </>
   );
@@ -333,19 +421,21 @@ function PianoRollNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
 export const PianoRollNode = memo(PianoRollNodeImpl);
 
-// Whole octaves around notes, else C2 to B4.
-function fittedPitches(notes: MidiNoteDescriptor[]): number[] {
-  let lo = 48;
-  let hi = 83;
+// Middle of the notes, else C3, at the view's middle.
+function centredScrollTop(pitches: number[], notes: MidiNoteDescriptor[], viewH: number): number {
+  let lo = 60;
+  let hi = 60;
   if (notes.length > 0) {
-    const min = Math.min(...notes.map((n) => n.pitch));
-    const max = Math.max(...notes.map((n) => n.pitch));
-    lo = Math.max(0, Math.floor(min / 12) * 12 - 12);
-    hi = Math.min(127, Math.floor(max / 12) * 12 + 23);
+    lo = Infinity;
+    hi = -Infinity;
+    for (const n of notes) {
+      lo = Math.min(lo, n.pitch);
+      hi = Math.max(hi, n.pitch);
+    }
   }
-  const out: number[] = [];
-  for (let p = hi; p >= lo; p--) out.push(p);
-  return out;
+  const mid = Math.round((lo + hi) / 2);
+  const row = Math.max(0, pitches.findIndex((p) => p <= mid));
+  return Math.max(0, row * CELL_PX + CELL_PX / 2 - viewH / 2);
 }
 
 // Editor colours: amber notes, key-shaded rows.

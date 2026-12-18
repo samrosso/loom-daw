@@ -18,7 +18,7 @@ void buildEnvelope (NodeDescriptor& d)
     // false = sumsWiderSources, spelled out positionally.
     d.ports.push_back ({ EnvelopeProcessor::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0,
                           false, modRange.getStart(), modRange.getEnd() });
-    d.ports.push_back ({ 2, "Retrigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ 2, "Retrigger In", PortKind::Midi, PortDirection::In, 0 });
     d.params.push_back ({ EnvelopeProcessor::syncEnabledParamId, "Sync", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     // Attack floor 0 allows instant-on.
     d.params.push_back ({ EnvelopeProcessor::attackMsParamId, "Attack", 10.0f, { 0.0f, 5000.0f }, true });
@@ -39,6 +39,7 @@ void buildEnvelope (NodeDescriptor& d)
     d.params.push_back ({ EnvelopeProcessor::decayCurveParamId, "Decay Curve", 0.0f, { -1.0f, 1.0f }, true });
     d.params.push_back ({ EnvelopeProcessor::releaseCurveParamId, "Release Curve", 0.0f, { -1.0f, 1.0f }, true });
     d.params.push_back (makeControlQualityParam());
+    d.params.push_back ({ EnvelopeProcessor::velocityParamId, "Velocity", 0.0f, { 0.0f, 1.0f }, true });
 }
 
 // Sustain's taper comes from the toggle, not its name.

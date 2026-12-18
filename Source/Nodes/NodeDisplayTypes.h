@@ -30,6 +30,26 @@ using SaturationTransferCurve = std::array<float, (size_t) kSaturationTransferPo
 inline constexpr int kArpeggiatorMaxDisplayNotes = 16;
 inline constexpr int kArpeggiatorDisplayChord = -2;   // every held note sounds
 
+// ChordProcessor::DisplayState. Slots are -1 when unused.
+inline constexpr int kChordMaxDisplayNotes = 8;
+
+struct ChordDisplayState
+{
+    int input = -1;
+    int root = -1;
+    int slot = -1;
+    bool rest = false;
+    bool held = false;
+    int keyRoot = -1;   // held Key In pitch class
+    int learn = -2;     // ChordProcessor::learnOff, Main or a slot
+    int clockSlot = -1;
+    float clockFraction = 0.0f;
+    int count = 0;
+    std::array<int, (size_t) kChordMaxDisplayNotes> pitches {};
+    std::array<int, (size_t) kChordMaxDisplayNotes> velocities {};
+    std::array<int, (size_t) kChordMaxDisplayNotes> delayMs {};
+};
+
 struct ArpeggiatorDisplayState
 {
     int count = 0;                                   // capped at kArpeggiatorMaxDisplayNotes

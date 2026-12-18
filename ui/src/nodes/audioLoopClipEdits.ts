@@ -2,7 +2,7 @@
  * Pure per-clip edits, shared by editor and inspector.
  * None moves a clip, so selection ids survive.
  */
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { audioLoopClipId, effectiveStretchSecondsPerBeat } from "@/nodes/audioLoopShared";
 import type { AudioLoopClipDescriptor, AudioLoopTrackDescriptor } from "@/types";
 

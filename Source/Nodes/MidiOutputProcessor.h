@@ -3,6 +3,7 @@
 #include "../Graph/GraphTypes.h"
 #include "../Graph/Render/LatencyAlignedSink.h"
 #include "MidiStateTracker.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 
@@ -30,7 +31,7 @@ namespace loom
     DESIGN NOTE: SysEx has its own ring. Offline sends nothing.
     Device lifecycle is message-thread only.
 */
-class MidiOutputProcessor final : public juce::AudioProcessor,
+class MidiOutputProcessor final : public NodeProcessorBase,
                                   public ParameterizedNode,
                                   public render::LatencyAlignedSink
 {
@@ -117,20 +118,8 @@ public:
     void setSharedForTest (bool shared) noexcept { deviceShared.store (shared, std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "MIDI Output"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     class SenderThread;
@@ -152,6 +141,7 @@ private:
     [[nodiscard]] double blockStartMs (int numSamples) noexcept;
     [[nodiscard]] double compensationMs() const noexcept;
     void resetRenderState() noexcept;
+    void releaseStrandedPedals() noexcept;
 
     std::atomic<int> channel { 0 };
     std::atomic<bool> clockEnabled { false };
@@ -184,6 +174,7 @@ private:
     std::array<std::array<juce::uint8, 128>, 16> outChannelFor {};
     // Channels sent Sustain On.
     std::array<bool, 16> sustainOut {};
+    int lastForcedChannel = 0;
 
     // --- message and sender threads ---
     std::unique_ptr<juce::MidiOutput> midiOutput;

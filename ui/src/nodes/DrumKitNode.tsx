@@ -19,22 +19,29 @@ import {
 import { type NodeProps } from "@xyflow/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { commitParam } from "@/lib/params/commitParam";
+import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamSwitch } from "@/nodes/ParamChips";
+import { useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import { pitchName } from "@/nodes/pianoRollShared";
 import { SamplePickerContent } from "@/nodes/SamplePicker";
-import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { Select, type SelectOption } from "@/lib/Select";
 import { DRAG_SAMPLE_PATH_MIME_TYPE } from "@/Palette";
-import * as Menu from "@/ContextMenu";
+import * as Menu from "@/lib/ContextMenu";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { PORT_COLORS } from "@/lib/portColors";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { vizMarker, vizShade, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
+import { pointerFraction, SampleWaveformStatus, useSampleWaveform, WaveformPlaceholder } from "@/lib/viz/SampleWaveform";
 import type { ParamFormat } from "@/lib/paramFormat";
-import type { DrumPadInfo, ParamDescriptor, PortDescriptor, SampleWaveformWindow } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { DrumPadInfo, ParamDescriptor } from "@/types";
 
 // Hand-synced with DrumKitProcessor.h, AGENTS.md gotcha 8.
 const NUM_PADS = 16;
@@ -79,19 +86,20 @@ const CHOKE_OPTIONS: SelectOption[] = [
 
 const WAVEFORM_HEIGHT = VIZ_HEIGHT.preview;
 
-const KNOBS: { local: number; label: string; format: ParamFormat }[] = [
+type KnobSpec = { local: number; label: string; format: ParamFormat };
+
+const SOUND_KNOBS: KnobSpec[] = [
   { local: PAD_LOCAL.gain, label: "Gain", format: "dbSilentAtMin" },
   { local: PAD_LOCAL.pan, label: "Pan", format: "pan" },
   { local: PAD_LOCAL.tune, label: "Tune", format: "semitones" },
   { local: PAD_LOCAL.velocity, label: "Velocity", format: "percent" },
+];
+
+const ENVELOPE_KNOBS: KnobSpec[] = [
   { local: PAD_LOCAL.attack, label: "Attack", format: "ms" },
   { local: PAD_LOCAL.decay, label: "Decay", format: "msOffAtMax" },
   { local: PAD_LOCAL.release, label: "Release", format: "ms" },
 ];
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function emptyPad(index: number): DrumPadInfo {
   return { index, name: `Pad ${index + 1}`, customName: "", path: "", fileName: "", missing: false };
@@ -291,33 +299,14 @@ function PadButtonImpl({ nodeId, pad, selected, chokeGroup, onPort, renaming, bu
 const PadButton = memo(PadButtonImpl);
 
 function PadRenameField({ nodeId, pad, onDone }: { nodeId: number; pad: DrumPadInfo; onDone: () => void }) {
-  const [text, setText] = useState(pad.customName || pad.name);
-  const done = useRef(false);
-
-  const commit = () => {
-    if (done.current) return;
-    done.current = true;
-    if (text.trim() !== pad.name) void useGraphStore.getState().renameDrumPad(nodeId, pad.index, text);
-    onDone();
-  };
-
   return (
-    <input
-      autoFocus
-      className="nodrag field-input drum-kit-node__pad-rename"
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter") commit();
-        if (e.key === "Escape") {
-          done.current = true;
-          onDone();
-        }
+    <RenameInput
+      className="field-input drum-kit-node__pad-rename"
+      initial={pad.customName || pad.name}
+      onDone={(value) => {
+        if (value !== null && value.trim() !== pad.name) void useGraphStore.getState().renameDrumPad(nodeId, pad.index, value);
+        onDone();
       }}
-      onKeyUp={(e) => e.stopPropagation()}
-      onBlur={commit}
     />
   );
 }
@@ -374,6 +363,7 @@ function usePadFlashes(nodeId: number, pads: MutableRefObject<(HTMLButtonElement
   useEffect(
     () => () => {
       if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
     },
     []
   );
@@ -396,21 +386,10 @@ function PadWaveform({
   start: ParamDescriptor | undefined;
   end: ParamDescriptor | undefined;
 }) {
-  const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
-  const [waveform, setWaveform] = useState<SampleWaveformWindow | "error" | null>(null);
+  // Start/End refer to the played buffer, so reverse.
+  const waveform = useSampleWaveform(path, reversed);
   const [dragValue, setDragValue] = useState<{ which: "start" | "end"; value: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setWaveform(null);
-    void getSampleWaveformWindow(path, 0, 0, VIZ_WAVE_BUCKETS).then((wf) => {
-      if (!cancelled) setWaveform(wf.ok ? wf : "error");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [path, getSampleWaveformWindow]);
 
   // Newest voice playhead, -1 when silent.
   useLiveSlot({
@@ -426,23 +405,14 @@ function PadWaveform({
   });
 
   if (waveform === null || waveform === "error") {
-    return (
-      <div className="waveform-placeholder drum-kit-node__waveform" style={{ height: WAVEFORM_HEIGHT + 2 }}>
-        {waveform === null ? "Loading waveform…" : "Waveform unavailable"}
-      </div>
-    );
+    return <SampleWaveformStatus state={waveform} height={WAVEFORM_HEIGHT} className="drum-kit-node__waveform" />;
   }
 
-  // Start/End refer to the played buffer, so reverse.
-  const minPeaks = reversed ? [...waveform.minPeaks].reverse() : waveform.minPeaks;
-  const maxPeaks = reversed ? [...waveform.maxPeaks].reverse() : waveform.maxPeaks;
+  const { minPeaks, maxPeaks } = waveform;
   const startValue = dragValue?.which === "start" ? dragValue.value : (start?.value ?? 0);
   const endValue = dragValue?.which === "end" ? dragValue.value : (end?.value ?? 1);
 
-  const fractionAt = (e: PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-  };
+  const fractionAt = (e: PointerEvent<HTMLCanvasElement>) => pointerFraction(e).x;
   const clampFor = (which: "start" | "end", v: number) =>
     which === "start" ? Math.min(v, endValue - 0.005) : Math.max(v, startValue + 0.005);
 
@@ -494,13 +464,51 @@ function PadWaveform({
   );
 }
 
+type PadTabId = "sound" | "env" | "play";
+
+// Per node, so switching pads keeps the tab.
+const openPadTabs = new Map<number, PadTabId>();
+
 function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; params: ParamDescriptor[] }) {
   const param = (local: number) => params.find((p) => p.id === drumPadParamId(pad.index, local));
   const gate = (param(PAD_LOCAL.mode)?.value ?? 0) >= 0.5;
-  const reversed = (param(PAD_LOCAL.reverse)?.value ?? 0) >= 0.5;
+  const reverse = param(PAD_LOCAL.reverse);
+  const reversed = (reverse?.value ?? 0) >= 0.5;
   const onPort = (param(PAD_LOCAL.output)?.value ?? 0) >= 0.5;
   const choke = param(PAD_LOCAL.choke);
   const mode = param(PAD_LOCAL.mode);
+  const [tab, setTab] = useState<PadTabId>(() => openPadTabs.get(nodeId) ?? "sound");
+  const chooseTab = (next: PadTabId) => {
+    openPadTabs.set(nodeId, next);
+    setTab(next);
+  };
+  const ids = (locals: readonly number[]) => locals.map((l) => drumPadParamId(pad.index, l));
+  const marks = useTabMarks(nodeId, params, [
+    ids(SOUND_KNOBS.map((k) => k.local)),
+    ids([PAD_LOCAL.mode, ...ENVELOPE_KNOBS.map((k) => k.local)]),
+    ids([PAD_LOCAL.reverse, PAD_LOCAL.choke, PAD_LOCAL.output]),
+  ]);
+  const knob = (k: KnobSpec) => {
+    const p = param(k.local);
+    if (!p) return null;
+    return (
+      <ParamKnob
+        key={`${pad.index}-${k.local}`}
+        nodeId={nodeId}
+        paramId={p.id}
+        name={k.label}
+        value={p.value}
+        rangeStart={p.rangeStart}
+        rangeEnd={p.rangeEnd}
+        resetValue={p.resetValue}
+        stepped={false}
+        logarithmic={p.logarithmic}
+        mappedControlPort={p.mappedControlPort}
+        format={k.format}
+        kind="drumKit"
+      />
+    );
+  };
 
   return (
     <div className="drum-kit-node__editor node-box__params">
@@ -512,13 +520,13 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
       </div>
 
       {pad.path === "" ? (
-        <div className="waveform-placeholder drum-kit-node__waveform" style={{ height: WAVEFORM_HEIGHT + 2 }}>
+        <WaveformPlaceholder height={WAVEFORM_HEIGHT} className="drum-kit-node__waveform">
           Drop a sample on the pad
-        </div>
+        </WaveformPlaceholder>
       ) : pad.missing ? (
-        <div className="waveform-placeholder drum-kit-node__waveform drum-kit-node__waveform--missing" style={{ height: WAVEFORM_HEIGHT + 2 }}>
+        <WaveformPlaceholder height={WAVEFORM_HEIGHT} className="drum-kit-node__waveform drum-kit-node__waveform--missing">
           File not found
-        </div>
+        </WaveformPlaceholder>
       ) : (
         <PadWaveform
           nodeId={nodeId}
@@ -530,75 +538,65 @@ function PadEditor({ nodeId, pad, params }: { nodeId: number; pad: DrumPadInfo; 
         />
       )}
 
-      <div className="drum-kit-node__knobs">
-        {KNOBS.filter((k) => k.local !== PAD_LOCAL.release || gate).map((k) => {
-          const p = param(k.local);
-          if (!p) return null;
-          return (
-            <ParamKnob
-              key={`${pad.index}-${k.local}`}
-              nodeId={nodeId}
-              paramId={p.id}
-              name={k.label}
-              value={p.value}
-              rangeStart={p.rangeStart}
-              rangeEnd={p.rangeEnd}
-              resetValue={p.resetValue}
-              stepped={false}
-              logarithmic={p.logarithmic}
-              mappedControlPort={p.mappedControlPort}
-              format={k.format}
-              kind="drumKit"
-            />
-          );
-        })}
-      </div>
-
-      <div className="drum-kit-node__chips">
-        {mode && (
-          <button
-            type="button"
-            className={chipButtonClass(gate ? "selected" : "neutral")}
-            title={gate ? "Gate: note-off starts the Release" : "Trigger: plays to the end, note-off ignored"}
-            onClick={() => {
-              const next = gate ? 0 : 1;
-              useGraphStore.getState().setParamValueLive(nodeId, mode.id, next);
-              void useGraphStore.getState().setParamValue(nodeId, mode.id, next);
-            }}
-          >
-            {gate ? "Gate" : "Trigger"}
-          </button>
+      <TabStrip
+        size="node"
+        tabs={[
+          { id: "sound", label: "Sound", title: "Gain, pan, tune and velocity", mark: marks[0] },
+          { id: "env", label: "Env", title: "Pad envelope", mark: marks[1] },
+          { id: "play", label: "Playback", title: "Reverse, choke and output", mark: marks[2] },
+        ]}
+        value={tab}
+        onChange={chooseTab}
+      />
+      <div key={`${tab}:${pad.index}`} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+        {tab === "sound" && SOUND_KNOBS.map(knob)}
+        {tab === "env" && (
+          <>
+            {mode && (
+              <ParamSwitch
+                nodeId={nodeId}
+                param={mode}
+                name="Gate"
+                title={gate ? "Gate: note-off starts the Release" : "Off: plays to the end, note-off ignored"}
+              />
+            )}
+            {ENVELOPE_KNOBS.map((k) => (k.local === PAD_LOCAL.release && !gate ? null : knob(k)))}
+          </>
         )}
-        <button
-          type="button"
-          className={chipButtonClass(reversed ? "selected" : "neutral")}
-          title="Play the sample backwards"
-          onClick={() => void useGraphStore.getState().setDrumPadReverse(nodeId, pad.index, !reversed)}
-        >
-          Reverse
-        </button>
-        {choke && (
-          <div className="drum-kit-node__choke" title="Choke group: a hit silences the other pads in its group">
-            <span>Choke</span>
-            <Select
-              className="drum-kit-node__choke-select"
-              options={CHOKE_OPTIONS}
-              value={Math.round(choke.value)}
-              onChange={(v) => {
-                useGraphStore.getState().setParamValueLive(nodeId, choke.id, v);
-                void useGraphStore.getState().setParamValue(nodeId, choke.id, v);
-              }}
-            />
-          </div>
+        {tab === "play" && (
+          <>
+            {reverse && (
+              <ParamSwitch
+                nodeId={nodeId}
+                param={reverse}
+                name="Reverse"
+                title="Play the sample backwards"
+                onToggle={() => void useGraphStore.getState().setDrumPadReverse(nodeId, pad.index, !reversed)}
+              />
+            )}
+            {choke && (
+              <ParamCell name="Choke" title="Choke group: a hit silences the other pads in its group">
+                <Select
+                  options={CHOKE_OPTIONS}
+                  value={Math.round(choke.value)}
+                  onChange={(v) => void commitParam(nodeId, choke.id, v)}
+                />
+              </ParamCell>
+            )}
+            <ParamCell name="Output" span={2}>
+              <ChoiceChips
+                options={[
+                  { value: 0, label: "Mix", title: "In the main mix" },
+                  { value: 1, label: "Own Port", title: "On its own output port" },
+                ]}
+                value={onPort ? 1 : 0}
+                onChange={(v) => void useGraphStore.getState().setDrumPadOutput(nodeId, pad.index, v === 1)}
+                look="segment-fill"
+                label="Output"
+              />
+            </ParamCell>
+          </>
         )}
-        <button
-          type="button"
-          className={chipButtonClass(onPort ? "selected" : "neutral")}
-          title={onPort ? "On its own output port; click to send it back to the mix" : "In the main mix; click to give it its own output port"}
-          onClick={() => void useGraphStore.getState().setDrumPadOutput(nodeId, pad.index, !onPort)}
-        >
-          {onPort ? "Port" : "Mix"}
-        </button>
       </div>
     </div>
   );
@@ -631,26 +629,28 @@ function DrumKitNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="drum-kit-node__grid">
-        {GRID_ROWS.flat().map((i) => (
-          <PadButton
-            key={i}
-            nodeId={nodeId}
-            pad={pads[i]}
-            selected={i === selectedPad}
-            chokeGroup={Math.round(paramValue(i, PAD_LOCAL.choke))}
-            onPort={paramValue(i, PAD_LOCAL.output) >= 0.5}
-            renaming={renamingPad === i}
-            buttonRef={(el) => {
-              padRefs.current[i] = el;
-            }}
-            onSelect={setSelectedPad}
-            onRename={setRenamingPad}
-          />
-        ))}
-      </div>
+      <div className="drum-kit-node__body">
+        <div className="drum-kit-node__grid">
+          {GRID_ROWS.flat().map((i) => (
+            <PadButton
+              key={i}
+              nodeId={nodeId}
+              pad={pads[i]}
+              selected={i === selectedPad}
+              chokeGroup={Math.round(paramValue(i, PAD_LOCAL.choke))}
+              onPort={paramValue(i, PAD_LOCAL.output) >= 0.5}
+              renaming={renamingPad === i}
+              buttonRef={(el) => {
+                padRefs.current[i] = el;
+              }}
+              onSelect={setSelectedPad}
+              onRename={setRenamingPad}
+            />
+          ))}
+        </div>
 
-      <PadEditor nodeId={nodeId} pad={pads[selectedPad]} params={data.params} />
+        <PadEditor nodeId={nodeId} pad={pads[selectedPad]} params={data.params} />
+      </div>
     </div>
   );
 }

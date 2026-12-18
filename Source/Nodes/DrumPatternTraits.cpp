@@ -15,7 +15,7 @@ using DP = DrumPatternProcessor;
 void buildDrumPattern (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
-    d.ports.push_back ({ 2, "Trigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ 2, "Trigger In", PortKind::Midi, PortDirection::In, 0 });
     d.patternLengthBeats = 16.0 * DP::stepBeatsForRate (DP::defaultRateDivisionIndex);
 
     // Only written via setDrumPatternRate, which rescales.

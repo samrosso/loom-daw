@@ -132,6 +132,7 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
     ProjectState::addMissingMidiOutputParams (root);
     ProjectState::addMissingPianoInputParams (root);
     ProjectState::addMissingSamplerParams (root);
+    ProjectState::repairMixerPortCollisions (root);
     ProjectState::migrateMeterParams (root);
     ProjectState::dropDeadGroupMirrors (root);
     ProjectState::addMissingScaleFitParts (root);
@@ -189,23 +190,11 @@ NodeId ProjectController::createNodeFromPreset (const juce::File& presetFile, ju
     else
     {
         graphModel.addNode (copy);   // re-applies params and notes generically.
-
-        if (nodeKindHoldsSample (copy.kind) && copy.samplePath.isNotEmpty()
-            && ! loadSample (newId, juce::File (copy.samplePath)))
-            juce::Logger::writeToLog ("ProjectController::createNodeFromPreset: failed to reload sample for preset "
-                                      + presetFile.getFullPathName() + ": " + lastSampleError);
-
-        if (copy.kind == NodeKind::DrumKit)
-            pushDrumKitLive (newId);
-
-        // Open the saved device, else it only looks selected.
-        openLiveMidiDevice (newId, copy);
-
+        rehydrateRestoredNode (copy, presetFile.getFullPathName());
         copy = *graphModel.getNodeDescriptor (newId);
     }
 
-    // One undo step. For Samplers, addNode() first
-    // detaches loadSample()'s child.
+    // One undo step.
     projectState.addNode (copy);
     return newId;
 }
@@ -233,6 +222,7 @@ bool ProjectController::applyDefaultPresetToLoadedPlugin (NodeId id, const juce:
     ProjectState::addMissingMidiOutputParams (root);
     ProjectState::addMissingPianoInputParams (root);
     ProjectState::addMissingSamplerParams (root);
+    ProjectState::repairMixerPortCollisions (root);
     ProjectState::migrateMeterParams (root);
     ProjectState::dropDeadGroupMirrors (root);
     ProjectState::addMissingScaleFitParts (root);
@@ -370,6 +360,7 @@ NodeId ProjectController::createGroupFromPreset (const juce::File& presetFile, j
     ProjectState::addMissingMidiOutputParams (root);
     ProjectState::addMissingPianoInputParams (root);
     ProjectState::addMissingSamplerParams (root);
+    ProjectState::repairMixerPortCollisions (root);
     ProjectState::migrateMeterParams (root);
     ProjectState::dropDeadGroupMirrors (root);
     ProjectState::addMissingScaleFitParts (root);

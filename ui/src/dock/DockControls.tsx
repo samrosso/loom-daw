@@ -38,11 +38,13 @@ export function DockMenu({
   disabled = false,
   className = "",
   popoverClassName = "",
+  onOpenChange,
   children,
 }: {
   label?: string;
   value: ReactNode;
   hint: string;
+  onOpenChange?: (open: boolean) => void;
   // Narrow dock: the grey label drops, the value stays.
   compact?: boolean;
   disabled?: boolean;
@@ -53,6 +55,9 @@ export function DockMenu({
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  useEffect(() => onOpenChangeRef.current?.(open), [open]);
   return (
     <>
       <button
@@ -164,7 +169,7 @@ export function DockPopAction({
     <button
       type="button"
       disabled={disabled}
-      className={chipButtonClass("neutral")}
+      className={chipButtonClass("action")}
       data-hint={hint}
       onClick={() => {
         onClick();
@@ -173,37 +178,6 @@ export function DockPopAction({
     >
       {children}
     </button>
-  );
-}
-
-/** Joined chips for one choice among several. Wraps onto a second row when long. */
-export function DockSegmented<T extends string | number>({
-  options,
-  value,
-  onChange,
-  hint,
-}: {
-  options: { value: T; label: string; hint?: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  hint?: string;
-}) {
-  return (
-    <div className="dock-segment dock-segment--wrap" role="radiogroup" data-hint={hint}>
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={chipButtonClass(o.value === value ? "selected" : "neutral")}
-          data-hint={o.hint}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

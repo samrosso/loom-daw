@@ -346,8 +346,8 @@ async function runSelfTest(
   const gateDesc = (await bridge.getGraphState()).nodes.find((n) => n.id === gateId);
   const gatePorts = gateDesc?.ports.map((p) => `${p.name}:${p.direction}`).join(",");
   report({
-    label: "addNode(gate) spawns Audio In + Sidechain + Audio Out + 8 params",
-    pass: gateId > 0 && gatePorts === "Audio In:in,Sidechain:in,Audio Out:out" && gateDesc?.params.length === 8,
+    label: "addNode(gate) spawns Audio In + Sidechain In + Audio Out + 8 params",
+    pass: gateId > 0 && gatePorts === "Audio In:in,Sidechain In:in,Audio Out:out" && gateDesc?.params.length === 8,
     detail: `id=${gateId}, ports=${gatePorts}, params=${gateDesc?.params.length}`,
   });
 
@@ -1010,8 +1010,8 @@ async function runFreezeSelfTest(report: (r: StepResult) => void, refresh: () =>
   // Play and listen on the wire the player now feeds.
   let peak = 0;
   const stopListening = bridge.onMeterUpdate((e) => {
-    const i = e.ids.indexOf(gainToSink);
-    if (i >= 0) peak = Math.max(peak, e.level[i]);
+    const i = e.a?.ids.indexOf(gainToSink) ?? -1;
+    if (i >= 0 && e.a) peak = Math.max(peak, e.a.level[i]);
   });
   await bridge.play();
   await new Promise((r) => setTimeout(r, 800));

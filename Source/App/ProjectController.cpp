@@ -233,6 +233,14 @@ void ProjectController::removeNode (NodeId id)
     removeNodeImpl (id, true);
 }
 
+void ProjectController::removeNodes (const std::vector<NodeId>& ids)
+{
+    beginUndoGroup();
+    for (const auto id : ids)
+        removeNode (id);
+    endUndoGroup();
+}
+
 EdgeId ProjectController::dissolveNode (NodeId id, NodeId from, PortId fromPort, NodeId to, PortId toPort)
 {
     if (graphModel.getNodeDescriptor (id) == nullptr || freezeLocksNodeOrContents (id))
@@ -502,14 +510,28 @@ void ProjectController::setOverviewNodePositions (const std::vector<NodeMove>& m
     }
 }
 
-std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters() const
+std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters (const std::function<bool (EdgeId)>& wanted) const
 {
     std::vector<EdgeMeterLevel> levels;
     levels.reserve (graphModel.getAllEdges().size());
 
-    for (const auto& entry : graphModel.getAllEdges())
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
     {
-        const auto edgeId = entry.first;
+        if (wanted && ! wanted (edgeId))
+            continue;
+
+        auto kind = PortKind::Audio;
+        bool touchesOutput = false;
+        if (const auto* from = graphModel.getNodeDescriptor (edge.fromNode))
+        {
+            touchesOutput = from->kind == NodeKind::Output;
+            for (const auto& port : from->ports)
+                if (port.id == edge.fromPort && port.direction == PortDirection::Out)
+                    kind = port.kind;
+        }
+        if (const auto* to = graphModel.getNodeDescriptor (edge.toNode))
+            touchesOutput = touchesOutput || to->kind == NodeKind::Output;
+
         levels.push_back ({ edgeId,
                              graphModel.getEdgeLevel (edgeId),
                              graphModel.getEdgeRmsLevel (edgeId),
@@ -522,10 +544,33 @@ std::vector<ProjectController::EdgeMeterLevel> ProjectController::pollEdgeMeters
                              graphModel.getEdgePeakRight (edgeId),
                              graphModel.getEdgeTruePeakLeft (edgeId),
                              graphModel.getEdgeTruePeakRight (edgeId),
-                             graphModel.getEdgeClipCount (edgeId) });
+                             graphModel.getEdgeClipCount (edgeId),
+                             kind,
+                             kind == PortKind::Audio && touchesOutput });
     }
 
     return levels;
+}
+
+void ProjectController::appendModulatedValues (NodeId id, const NodeDescriptor& descriptor,
+                                               std::vector<ModulatedValueChange>& out) const
+{
+    // Modulation live values apply to every kind.
+    const bool routed = graphModel.hasRouteTarget (id);
+    for (const auto& param : descriptor.params)
+        if (param.mappedControlPort.has_value()
+            || (routed && (graphModel.isMidiModulationTarget (id, param.id)
+                           || graphModel.isAutomationTarget (id, param.id))))
+            if (const auto live = graphModel.getModulationRouter().tryGetLiveValue (id, param.id))
+                out.push_back ({ id, param.id, *live });
+}
+
+std::vector<ProjectController::ModulatedValueChange> ProjectController::pollModulatedValues() const
+{
+    std::vector<ModulatedValueChange> out;
+    for (const auto& [id, descriptor] : graphModel.getAllNodes())
+        appendModulatedValues (id, descriptor, out);
+    return out;
 }
 
 ProjectController::AllNodeStateSnapshot ProjectController::pollAllNodeState()
@@ -547,12 +592,7 @@ ProjectController::AllNodeStateSnapshot ProjectController::pollAllNodeState()
 
     for (const auto& [id, descriptor] : graphModel.getAllNodes())
     {
-        // Modulation live values apply to every kind.
-        for (const auto& param : descriptor.params)
-            if (param.mappedControlPort.has_value() || graphModel.isMidiModulationTarget (id, param.id)
-                || graphModel.isAutomationTarget (id, param.id))
-                if (const auto live = graphModel.getModulationRouter().tryGetLiveValue (id, param.id))
-                    snapshot.modulatedValueChanges.push_back ({ id, param.id, *live });
+        appendModulatedValues (id, descriptor, snapshot.modulatedValueChanges);
 
         // Frozen: setParam refuses, so drift would repeat forever.
         if (descriptor.isFrozen())
@@ -572,6 +612,8 @@ juce::String ProjectController::dumpProjectXml() const
 
 bool ProjectController::saveProjectToFile (const juce::File& file)
 {
+    collectPluginStateChanges();
+
     for (const auto& [id, desc] : graphModel.getAllNodes())
     {
         if (desc.kind != NodeKind::PluginInstance)
@@ -605,6 +647,7 @@ void ProjectController::autosaveToFile (const juce::File& file)
 {
     // Reset; only a failure of THIS write sets it.
     autosaveWriteFailed = false;
+    collectPluginStateChanges();
 
     // Incremental capture, unlike saveProjectToFile().
     // See autosaveToFile() in ProjectController.h.
@@ -688,10 +731,14 @@ bool ProjectController::loadUntitledProjectFromXml (const juce::String& xml, dou
     nextNodeId = 1;
     for (const auto& [id, desc] : graphModel.getAllNodes())
         nextNodeId = juce::jmax (nextNodeId, id + 1);
+    // Deleted nodes keep MIDI mappings; never reuse their ids.
+    for (const auto& mapping : projectState.getMidiMappings())
+        nextNodeId = juce::jmax (nextNodeId, mapping.targetNodeId + 1);
 
     // loadProjectFromFile sets the file after this returns.
     currentProjectFile = juce::File{};
     dirty = false;
+    pluginStateWatcher.drain ([] (const juce::AudioProcessor*) {});
     // Freshly loaded plugin state is fully fresh.
     saveTouchedTracker.touchedNodeIds.clear();
     autosaveWriteFailed = false;
@@ -731,6 +778,7 @@ void ProjectController::newProject (double defaultTempo)
     // Not user work: reset current-project state.
     currentProjectFile = juce::File{};
     dirty = false;
+    pluginStateWatcher.drain ([] (const juce::AudioProcessor*) {});
     saveTouchedTracker.touchedNodeIds.clear();
     autosaveWriteFailed = false;
 }

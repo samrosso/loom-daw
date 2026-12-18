@@ -4,11 +4,11 @@
  * Choices are green chips. Purple is reserved.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import * as bridge from "@/bridge";
 import type { SongExportOptions, SongExportResult } from "@/bridge";
 import { useGraphStore } from "@/store";
-import { chipButtonClass } from "@/lib/buttonStyles";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import {
   barAt,
   barNumberAt,
@@ -18,6 +18,7 @@ import {
   type MeterSource,
 } from "@/arrangement/arrangementMath";
 import { Checkbox } from "@/lib/Checkbox";
+import { formatDuration } from "@/lib/format";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
 
 type RangeMode = "song" | "loop" | "custom";
@@ -26,48 +27,12 @@ type BitDepth = SongExportOptions["bitDepth"];
 
 const SAMPLE_RATES = [44100, 48000, 88200, 96000];
 
-function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
-  const whole = Math.round(seconds);
-  const m = Math.floor(whole / 60);
-  const s = whole % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
 // Fractional 1-based bar to beats via the meter map.
 function beatsOfBarNumber(a: MeterSource, barNumber: number): number {
   const b = Math.max(0, barNumber - 1);
   const whole = Math.floor(b);
   const start = beatOfBar(a, whole);
   return start + (b - whole) * barAt(a, start).beats;
-}
-
-function Chips<T extends string | number>({
-  options,
-  value,
-  onChange,
-  disabled,
-}: {
-  options: { value: T; label: string; disabled?: boolean }[];
-  value: T;
-  onChange: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="song-export__chips">
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          disabled={disabled || o.disabled}
-          className={chipButtonClass(o.value === value ? "selected" : "neutral", "song-export__chip")}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -178,23 +143,40 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
   const clipped = result?.ok && !normalize && effectiveBitDepth !== 32 && result.peakDb > 0.0;
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => !running && onOpenChange(next)}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content
-          className="panel-dialog__content song-export__content"
-          onEscapeKeyDown={(e) => running && e.preventDefault()}
-          onPointerDownOutside={(e) => running && e.preventDefault()}
-          onInteractOutside={(e) => running && e.preventDefault()}
-        >
-          <Dialog.Title className="panel-dialog__title">Export Song</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            Renders the master output offline, faster than real time. Audio stops while it runs.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      locked={running}
+      title="Export Song"
+      description="Renders the master output offline, faster than real time. Audio stops while it runs."
+      className="song-export__content"
+      footerClassName="song-export__footer"
+      footer={
+        running ? (
+          <button type="button" className="panel-button" onClick={() => void bridge.cancelSongExport()}>
+            Cancel
+          </button>
+        ) : (
+          <>
+            <PanelDialogClose />
+            <button
+              type="button"
+              className="panel-button panel-button--primary"
+              disabled={!rangeValid}
+              onClick={() => void startExport()}
+            >
+              Export…
+            </button>
+          </>
+        )
+      }
+    >
 
           <div className="song-export__body">
             <Field label="Range">
-              <Chips<RangeMode>
+              <ChoiceChips<RangeMode>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={effectiveMode}
                 onChange={setRangeMode}
@@ -234,13 +216,15 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
               {rangeValid
                 ? `Bar ${barNumberAt(arrangement, range.start)} to bar ${barNumberAt(arrangement, range.end)}, ${formatDuration(rangeSeconds)} ${
                     tempoMap.constant ? `at ${tempo.toFixed(1)} BPM` : "with tempo changes"
-                  }`
+                  }.`
                 : "The end must come after the start."}
               {songEnd <= 0 && " No song end is set, so only a custom range is available."}
             </p>
 
             <Field label="Format">
-              <Chips<Format>
+              <ChoiceChips<Format>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={format}
                 onChange={setFormat}
@@ -252,7 +236,9 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             </Field>
 
             <Field label="Bit depth">
-              <Chips<BitDepth>
+              <ChoiceChips<BitDepth>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={effectiveBitDepth}
                 onChange={setBitDepth}
@@ -265,7 +251,9 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             </Field>
 
             <Field label="Sample rate">
-              <Chips<number>
+              <ChoiceChips<number>
+                look="row"
+                className="song-export__chips"
                 disabled={running}
                 value={sampleRate}
                 onChange={setSampleRate}
@@ -337,31 +325,6 @@ export function ExportSongDialog({ open, onOpenChange }: { open: boolean; onOpen
             )}
           </div>
 
-          <div className="panel-dialog__footer song-export__footer">
-            {running ? (
-              <button type="button" className="panel-button" onClick={() => void bridge.cancelSongExport()}>
-                Cancel
-              </button>
-            ) : (
-              <>
-                <Dialog.Close asChild>
-                  <button type="button" className="panel-button">
-                    Close
-                  </button>
-                </Dialog.Close>
-                <button
-                  type="button"
-                  className="panel-button panel-button--primary"
-                  disabled={!rangeValid}
-                  onClick={() => void startExport()}
-                >
-                  Export…
-                </button>
-              </>
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </PanelDialog>
   );
 }

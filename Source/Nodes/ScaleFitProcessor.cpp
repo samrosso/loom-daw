@@ -143,7 +143,7 @@ int ScaleFitProcessor::fitPitch (int pitch, int root, int mask, SnapMode snap, i
 
 ScaleFitSideInputProcessor::ScaleFitSideInputProcessor (std::shared_ptr<ScaleFitSideInputs> sharedState,
                                                         ScaleFitSideInputs::Input which)
-    : juce::AudioProcessor (BusesProperties()),
+    : NodeProcessorBase (BusesProperties()),
       state (std::move (sharedState)),
       input (which)
 {
@@ -176,7 +176,7 @@ void ScaleFitSideInputProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 }
 
 ScaleFitProcessor::ScaleFitProcessor()
-    : juce::AudioProcessor (BusesProperties()),   // no audio buses: pure MIDI effect
+    : NodeProcessorBase (BusesProperties()),   // no audio buses: pure MIDI effect
       sideInputs (std::make_shared<ScaleFitSideInputs>())
 {
     resetNoteState();

@@ -4,6 +4,7 @@
 #include "Analysis/SpectrumAnalyzer.h"
 #include "ModulatableParam.h"
 #include "NodeDisplayTypes.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -27,7 +28,7 @@ namespace loom
     DESIGN NOTE: post-EQ analyzer, preallocated.
     DESIGN NOTE: Auto Gain is throttled, off by default.
     It never compensates Output Gain. */
-class ParametricEqProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class ParametricEqProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numBands = 8;
@@ -93,6 +94,20 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        if (paramId == outputGainParamId)
+            return true;
+        if (paramId < firstBandParamId)
+            return false;
+
+        const auto rel = paramId - firstBandParamId;
+        if ((int) (rel / bandParamStride) >= numBands)
+            return false;
+
+        const auto field = (BandField) (rel % bandParamStride);
+        return field == BandField::Freq || field == BandField::Gain || field == BandField::Q;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. spectrumBandCount values in [0, 1].
@@ -102,20 +117,6 @@ public:
     float getAutoGainDb() const noexcept { return autoGainTargetDb.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Parametric EQ"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
     // For tests. Normalised sections; returns their count.
     struct Section { double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
     static constexpr int maxSections = 4;

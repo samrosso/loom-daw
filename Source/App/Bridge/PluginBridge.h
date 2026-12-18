@@ -24,10 +24,19 @@ private:
     juce::var handleShowPluginGui (const juce::Array<juce::var>& args);
     juce::var handleHidePluginGui (const juce::Array<juce::var>& args);
     juce::var handleMapParameter (const juce::Array<juce::var>& args);
+
+    // Every param as [[id, name]]. Descriptors carry only exposed ones.
+    juce::var handleGetPluginParamList (const juce::Array<juce::var>& args);
     juce::var handleSetPluginBusEnabled (const juce::Array<juce::var>& args);   // M11
 
     juce::var handleGetPluginFolders() const;
     juce::var handleSetPluginFolders (const juce::Array<juce::var>& args);
+
+    // Standard folders that exist and are not listed yet.
+    juce::var handleGetSuggestedPluginFolders() const;
+
+    juce::var handleGetFailedPlugins() const;
+    juce::var handleRetryFailedPluginScans();
 
     // Native folder chooser, async.
     void handleBrowsePluginFolder (std::function<void (juce::var)> complete);
@@ -40,7 +49,7 @@ private:
     // Stars a plugin for favorites-first ordering.
     juce::var handleSetPluginFavorite (const juce::Array<juce::var>& args);
     void pushPluginScanProgressEvent (bool scanning, size_t foundCount);
-    void startPluginScan();
+    void startPluginScan (bool retryFailed = false);
 
     juce::var handleSimulatePluginCrash (const juce::Array<juce::var>& args);
     juce::var handleRestartPlugin (const juce::Array<juce::var>& args);
@@ -58,6 +67,7 @@ private:
     // Backs handleInstantiatePlugin.
     PluginInstantiationWorker pluginInstantiationWorker;
     std::vector<AvailablePluginInfo> availablePlugins;
+    std::vector<FailedPluginInfo> failedPlugins;
 
     // Shared with scanners, so vetted plugins skip the child.
     // Created in start(), never in tests.

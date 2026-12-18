@@ -12,7 +12,9 @@ import { markerAlpha, useNoteActivitySlot, type NoteMarker } from "@/nodes/midiN
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, linePaths, vizDot, vizHLine, vizLabel, vizShape, vizVLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import { clamp } from "@/lib/math";
+import type { ParamDescriptor } from "@/types";
 
 const SCALE_PARAM_ID = 1;
 const OFFSET_PARAM_ID = 2;
@@ -35,7 +37,6 @@ interface VelocityParams {
   max: number;
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 // std::round / std::lround: half away from zero.
 const roundHalfAway = (v: number) => Math.sign(v) * Math.round(Math.abs(v));
 
@@ -138,10 +139,6 @@ function VelocityCurve({ nodeId, params }: { nodeId: number; params: VelocityPar
       }}
     />
   );
-}
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
 }
 
 function MidiVelocityNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {

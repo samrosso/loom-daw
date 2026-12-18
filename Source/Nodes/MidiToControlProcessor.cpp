@@ -28,7 +28,7 @@ float MidiToControlProcessor::smoothingCoefficient (float ms, double sampleRate)
 }
 
 MidiToControlProcessor::MidiToControlProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

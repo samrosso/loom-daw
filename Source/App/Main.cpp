@@ -37,7 +37,7 @@ class LoomApplication final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override    { return "Loom"; }
-    const juce::String getApplicationVersion() override { return "0.1.0"; }
+    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
 
     // Scan, sandbox and headless launches must not forward.
     // Forwarded tests falsely passed.
@@ -500,7 +500,7 @@ private:
             centreWithSize (1280, 720);
             windowedBounds = getBounds();
             // Off screen until reveal(). A hidden WebView2 loads 3x slower.
-            moveOffScreen();
+            parkOffScreen();
             setVisible (true);
            #if JUCE_WINDOWS
             installSessionEndHook();
@@ -509,6 +509,10 @@ private:
 
         void reveal()
         {
+            // The page must only ever see its final size.
+            // Else maximising shows a half-painted window.
+            setCloaked (true);
+            holdWebViewBounds (true);
             setBounds (windowedBounds);
 
             if (restoreFullScreen)
@@ -518,6 +522,8 @@ private:
                 fixMaximizedWindowBoundsForTaskbar (*this);
             }
 
+            holdWebViewBounds (false);
+            setCloaked (false);
             toFront (true);
         }
 
@@ -526,13 +532,15 @@ private:
         {
             // Cloaked, so the un-maximise is never seen.
             setCloaked (true);
+            holdWebViewBounds (true);
             restoreFullScreen = isFullScreen();
 
             if (restoreFullScreen)
                 setFullScreen (false);
 
             windowedBounds = getBounds();
-            moveOffScreen();
+            parkOffScreen();
+            holdWebViewBounds (false);
             setCloaked (false);
         }
 
@@ -664,9 +672,23 @@ private:
         juce::Rectangle<int> windowedBounds;
         bool restoreFullScreen = true;
 
-        void moveOffScreen()
+        // Already at the size reveal() will give it.
+        void parkOffScreen()
         {
-            setTopLeftPosition (juce::Desktop::getInstance().getDisplays().getTotalBounds (true).getRight() + 100, 0);
+            const auto& displays = juce::Desktop::getInstance().getDisplays();
+            auto size = windowedBounds;
+
+            if (restoreFullScreen)
+                if (const auto* display = displays.getDisplayForRect (windowedBounds))
+                    size = display->userBounds.toNearestInt();
+
+            setBounds (size.withPosition (displays.getTotalBounds (true).getRight() + 100, 0));
+        }
+
+        void holdWebViewBounds (bool held)
+        {
+            if (auto* content = getMainComponent())
+                content->holdWebViewBounds (held);
         }
 
         void setCloaked (bool cloaked)

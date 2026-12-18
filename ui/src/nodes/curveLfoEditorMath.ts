@@ -3,6 +3,8 @@
  */
 import { evaluateCurve, locateSegment, MAX_POINTS } from "@/nodes/curveLfoShared";
 import type { CurveLfoPoint } from "@/types";
+import { formatSignedFixed } from "@/lib/format";
+import { clamp } from "@/lib/math";
 
 export const WIDTH = 640;
 export const HEIGHT = 280;
@@ -41,9 +43,10 @@ export function divisionsForGrid(label: string): number {
 
 export const POINT_X_EPSILON = 0.004; // dragged points never share a neighbour's x
 
-export function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
-}
+// Vertical grab range around the line.
+export const SEGMENT_HIT_TOLERANCE_PX = 16;
+// Drag versus click.
+export const MOVE_THRESHOLD_PX = 3;
 
 export function yToPixel(y: number): number {
   return MID - y * AMP;
@@ -219,7 +222,7 @@ export const SCALE_Y_PRESETS = [
 ];
 
 export function signed(v: number): string {
-  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
+  return formatSignedFixed(v, 2);
 }
 // "25.0% · +0.50".
 export function formatPointReadout(p: CurveLfoPoint): string {

@@ -8,7 +8,8 @@
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
-import { NodeTitle, ParamGroup, ParamGroupToggle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { DETECT_OPTIONS, ParamChips } from "@/nodes/ParamChips";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
@@ -16,7 +17,8 @@ import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { linePaths, vizHLine, vizLabel, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
 import { formatDb } from "@/lib/format";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const RMS_PARAM_ID = 1;
 const GAIN_PARAM_ID = 2;
@@ -43,10 +45,6 @@ const INPUT_FILL_ALPHA = 0.2;
 // The margin shows input dropping out of range.
 function axisBottomDb(floorDb: number): number {
   return floorDb - Math.max(6, -floorDb * 0.2);
-}
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
 }
 
 interface History {
@@ -223,9 +221,10 @@ function EnvelopeFollowerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
       <div className="envelope-follower-node__params node-box__params">
         {/* Detector: Peak or RMS, then Attack and Release. */}
-        <ParamGroup title="Detector" extra={rmsParam && <ParamGroupToggle nodeId={nodeId} param={rmsParam} label="RMS" />}>
+        <ParamGroup title="Detector">
           {knob(byId(ATTACK_PARAM_ID))}
           {knob(byId(RELEASE_PARAM_ID))}
+          {rmsParam && <ParamChips nodeId={nodeId} param={rmsParam} options={DETECT_OPTIONS} look="segment-fill" cell={1} name="Detect" />}
         </ParamGroup>
 
         {/* Output: Gain, Floor..0 dBFS to 0..1, Quality. */}

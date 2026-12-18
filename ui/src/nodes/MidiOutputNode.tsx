@@ -98,9 +98,9 @@ function MidiOutputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         </ParamCell>
 
         {knob(byId(CHANNEL_PARAM_ID))}
+        {knob(byId(OFFSET_PARAM_ID))}
         {knob(byId(CLOCK_PARAM_ID))}
         {knob(byId(PANIC_PARAM_ID))}
-        {knob(byId(OFFSET_PARAM_ID))}
 
         {opening !== null && (
           <div className="midi-output-node__hint">

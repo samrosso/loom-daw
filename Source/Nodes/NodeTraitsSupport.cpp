@@ -509,16 +509,29 @@ void addParamIfMissing (NodeDescriptor& d, uint32_t id, const juce::String& name
     d.params.push_back (param);
 }
 
-void reconcileBeatLengthParam (NodeDescriptor& d, uint32_t paramId)
+void reconcileBeatLengthParam (NodeDescriptor& d, uint32_t paramId, float maxBeats)
 {
     for (auto& p : d.params)
     {
         if (p.id == paramId)
         {
-            p.range = { 0.25f, 64.0f };
+            p.range = { 0.25f, maxBeats };
             p.stepped = false;
         }
     }
+}
+
+void widenParamRange (NodeDescriptor& d, uint32_t paramId, juce::Range<float> range)
+{
+    for (auto& p : d.params)
+        if (p.id == paramId)
+            p.range = p.range.getUnionWith (range);
+}
+
+void widenModRateParams (NodeDescriptor& d, uint32_t rateHzParamId, uint32_t lengthBeatsParamId)
+{
+    widenParamRange (d, rateHzParamId, { minModRateHz, minModRateHz });
+    widenParamRange (d, lengthBeatsParamId, { maxModLengthBeats, maxModLengthBeats });
 }
 
 const PortDescriptor* findNodePort (const NodeDescriptor& d, PortId portId, PortDirection direction)

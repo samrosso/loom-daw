@@ -141,11 +141,19 @@ struct ParamDescriptor
                                                // these: modulating discrete
                                                // choices is DSP-unstable.
 
+    // Stepped, yet cables may drive it. The node rounds.
+    // Derived by traits, saved only for Group mirrors.
+    bool quantized = false;
+
     // Logarithmic taper, e.g. frequency or sustain.
     // Derived from name and range, never saved.
     // Never set for plugin params: they may already curve.
     // ModulationRouter and Knob.tsx both read it.
     bool logarithmic = false;
+
+    // Stepped choice names, see ParamOptionLabels.h.
+    // Derived like logarithmic, never saved.
+    juce::StringArray optionLabels;
 
     // Double-click reset value, fixed at creation.
     // defaultValue is actually the live current value.
@@ -367,11 +375,17 @@ enum class NodeKind
 
     // UI "Mod Clips": AudioSwitch engine on Control signals.
     // See nodeKindUsesAudioSwitchEngine.
-    ModSwitch
+    ModSwitch,
+
+    // One synthesized drum per node, see DrumSynthProcessor.h.
+    DrumSynth,
+
+    // Notes to chords and progressions, see ChordProcessor.h.
+    Chord
 };
 
 // Keep at the last entry. Sizes the node-kind registry.
-inline constexpr int nodeKindCount = static_cast<int> (NodeKind::ModSwitch) + 1;
+inline constexpr int nodeKindCount = static_cast<int> (NodeKind::Chord) + 1;
 
 // Meter/Output display params: saved, never undo steps.
 [[nodiscard]] inline constexpr bool isViewStateParam (NodeKind kind, uint32_t paramId) noexcept
@@ -744,7 +758,8 @@ struct NodeDescriptor
 
     // populated only when kind == PluginInstance
     juce::String pluginIdentifier;
-    enum class Format { VST3, AU, CLAP } pluginFormat {};
+    // Saved as int. 1 was AU, never written.
+    enum class Format { VST3 = 0, CLAP = 2 } pluginFormat {};
 
     // DESIGN NOTE: captured at load for the device header.
     juce::String pluginName;

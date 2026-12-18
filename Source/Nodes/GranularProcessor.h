@@ -3,6 +3,7 @@
 #include "../Graph/TripleBuffer.h"
 #include "ModulatableParam.h"
 #include "NodeDisplayTypes.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -23,7 +24,7 @@ namespace loom
 
     Display atomics may tear for one frame.
 */
-class GranularProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class GranularProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numVoices = 8;
@@ -91,6 +92,22 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        switch (paramId)
+        {
+            case gainParamId:
+            case positionParamId:
+            case sprayParamId:
+            case grainSizeParamId:
+            case densityParamId:
+            case pitchParamId:
+            case pitchSpreadParamId:
+            case panSpreadParamId:
+            case reverseParamId: return true;
+            default:             return false;
+        }
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread, like SamplerProcessor::setSample.
@@ -106,19 +123,7 @@ public:
     void getLivePeaks (std::array<float, (size_t) livePeakBuckets>& out) const noexcept;
 
     const juce::String getName() const override { return "Granular"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct SampleSlot

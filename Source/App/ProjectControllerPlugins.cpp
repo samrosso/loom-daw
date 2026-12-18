@@ -130,6 +130,8 @@ ProjectController::PluginLoadResult ProjectController::finishLoadPluginInto (
         result.id = id;
 
         graphModel.addPluginNode (result.descriptor, std::move (prepared.sandboxedNode));
+        if (auto* live = graphModel.getLiveProcessor (id))
+            live->addListener (&pluginStateWatcher);
         return result;
     }
 
@@ -155,6 +157,8 @@ ProjectController::PluginLoadResult ProjectController::finishLoadPluginInto (
     result.id = id;
 
     graphModel.addPluginNode (result.descriptor, std::move (loaded.instance));
+    if (auto* live = graphModel.getLiveProcessor (id))
+        live->addListener (&pluginStateWatcher);
     return result;
 }
 
@@ -216,9 +220,9 @@ ProjectController::PluginLoadResult ProjectController::finishInstantiatePlugin (
 {
     PluginLoadResult result;
 
-    // Re-check: the node may be gone by now.
+    // Re-check: the node may be gone or filled by now.
     const auto* existing = graphModel.getNodeDescriptor (id);
-    if (existing == nullptr || existing->kind != NodeKind::PluginInstance)
+    if (existing == nullptr || existing->kind != NodeKind::PluginInstance || existing->pluginIdentifier.isNotEmpty())
     {
         result.error = "not an empty plugin node: " + juce::String (id);
         return result;
@@ -297,7 +301,15 @@ bool ProjectController::restartPlugin (NodeId id, double sampleRate, int blockSi
 
     fresh->applyCachedParamValues (cachedValues);
 
+    // Same buses, so ports and cables still match.
+    for (int i = 1; i < fresh->getBusCount (true); ++i)
+        if (auto* oldBus = old->getBus (true, i))
+            if (auto* bus = fresh->getBus (true, i))
+                bus->enable (oldBus->isEnabled());
+
     graphModel.replaceLiveProcessor (id, std::move (fresh));
+    if (auto* live = graphModel.getLiveProcessor (id))
+        live->addListener (&pluginStateWatcher);
     return true;
 }
 
@@ -332,8 +344,44 @@ bool ProjectController::setPluginBusEnabled (NodeId id, int busIndex, bool enabl
     if (processor->producesMidi())
         rebuilt.ports.push_back ({ nextPortId++, "MIDI Out", PortKind::Midi, PortDirection::Out, 0 });
 
-    graphModel.setNodePorts (id, rebuilt.ports, rebuilt.pluginInputBuses);
-    projectState.setNodePorts (id, rebuilt.ports, rebuilt.pluginInputBuses);
+    // Unchanged ports keep their ids, so their cables survive.
+    // Fresh numbering shifted Audio Out onto a new input.
+    PortId nextFreeId = 1;
+    for (const auto& p : desc->ports)
+        nextFreeId = juce::jmax (nextFreeId, (PortId) (p.id + 1));
+
+    std::vector<PortDescriptor> ports;
+    std::unordered_set<PortId> claimed;
+    for (auto port : rebuilt.ports)
+    {
+        const auto old = std::find_if (desc->ports.begin(), desc->ports.end(), [&] (const PortDescriptor& p)
+        {
+            return p.kind == port.kind && p.direction == port.direction && p.name == port.name
+                   && claimed.count (p.id) == 0;
+        });
+
+        port.id = old != desc->ports.end() ? old->id : nextFreeId++;
+        claimed.insert (port.id);
+        ports.push_back (port);
+    }
+
+    // Mapped param mod ports don't come from the buses.
+    for (const auto& p : desc->ports)
+        if (p.kind == PortKind::Control)
+            ports.push_back (p);
+
+    std::vector<EdgeId> touching;
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
+        if (edge.fromNode == id || edge.toNode == id)
+            touching.push_back (edgeId);
+
+    graphModel.setNodePorts (id, ports, rebuilt.pluginInputBuses);
+    projectState.setNodePorts (id, ports, rebuilt.pluginInputBuses);
+
+    for (const auto edgeId : touching)
+        if (! graphModel.containsEdge (edgeId))
+            projectState.disconnectNoTransaction (edgeId);
+
     return true;
 }
 
@@ -356,77 +404,131 @@ void ProjectController::reloadLivePluginNodes (double sampleRate, int blockSize,
         const auto capturedIt = capturedLiveStates.find (desc.id);
         const bool nodeUntouched = touchedNodeIds.count (desc.id) == 0
                                    && capturedIt != capturedLiveStates.end();
-        const juce::MemoryBlock& stateToApply = nodeUntouched ? capturedIt->second : desc.pluginState;
+        reloadPluginNode (desc, sampleRate, blockSize, nodeUntouched ? capturedIt->second : desc.pluginState);
+    }
+}
 
-        const auto format = PluginHost::formatNameForPath (desc.pluginIdentifier);
-        if (format.isEmpty())
+bool ProjectController::reloadPluginNode (const NodeDescriptor& desc, double sampleRate, int blockSize,
+                                          const juce::MemoryBlock& stateToApply)
+{
+    const auto format = PluginHost::formatNameForPath (desc.pluginIdentifier);
+    if (format.isEmpty())
+    {
+        juce::Logger::writeToLog ("ProjectController::reloadPluginNode: unrecognized plugin file type, "
+                                  "leaving node " + juce::String (desc.id) + " metadata-only: " + desc.pluginIdentifier);
+        return false;
+    }
+
+    // Sandboxed nodes stay sandboxed; no pre-scan needed.
+    if (desc.sandboxed)
+    {
+        juce::String error;
+        auto node = SandboxedPluginNode::create (desc.pluginIdentifier, format, sampleRate, blockSize, error);
+
+        if (node == nullptr)
         {
-            juce::Logger::writeToLog ("ProjectController::reloadLivePluginNodes: unrecognized plugin file type, "
-                                      "leaving node " + juce::String (desc.id) + " metadata-only: " + desc.pluginIdentifier);
-            continue;
+            juce::Logger::writeToLog ("ProjectController::reloadPluginNode: sandboxed node "
+                                      + juce::String (desc.id) + " failed to reload, leaving it metadata-only: " + error);
+            return false;
         }
 
-        // Sandboxed nodes stay sandboxed; no pre-scan needed.
-        if (desc.sandboxed)
-        {
-            juce::String error;
-            auto node = SandboxedPluginNode::create (desc.pluginIdentifier, format, sampleRate, blockSize, error);
-
-            if (node == nullptr)
-            {
-                juce::Logger::writeToLog ("ProjectController::reloadLivePluginNodes: sandboxed node "
-                                          + juce::String (desc.id) + " failed to reload, leaving it metadata-only: " + error);
-                continue;
-            }
-
-            // Applied after the add, via the raw pointer.
-            auto* rawNode = node.get();
-            graphModel.addPluginNode (desc, std::move (node));
-
-            if (stateToApply.getSize() > 0)
-                rawNode->setStateInformation (stateToApply.getData(), (int) stateToApply.getSize());
-
-            continue;
-        }
-
-        juce::String scanError;
-        std::optional<juce::PluginDescription> scannedDescription;
-        if (! pluginScanner.scanIsolated (desc.pluginIdentifier, format, scanError, 10000, &scannedDescription))
-        {
-            juce::Logger::writeToLog ("ProjectController::reloadLivePluginNodes: node " + juce::String (desc.id)
-                                      + " failed an isolated scan, leaving it metadata-only: " + scanError);
-            continue;
-        }
-
-        auto loaded = pluginHost.loadPlugin (desc.pluginIdentifier, format, sampleRate, blockSize,
-                                             scannedDescription ? &*scannedDescription : nullptr);
-        if (loaded.instance == nullptr)
-        {
-            juce::Logger::writeToLog ("ProjectController::reloadLivePluginNodes: node " + juce::String (desc.id)
-                                      + " failed to reload, leaving it metadata-only: " + loaded.error);
-            continue;
-        }
-
-        // Re-enable buses before going live, so ports match.
-        // Not live yet, so no audio thread to guard.
         for (const auto& bus : desc.pluginInputBuses)
             if (bus.enabled)
-                if (auto* liveBus = loaded.instance->getBus (true, bus.busIndex))
+                if (auto* liveBus = node->getBus (true, bus.busIndex))
                     liveBus->enable (true);
 
-        // setStateInformation() must run AFTER addPluginNode's
-        // prepareToPlay(). Before it, CLAP silently loses state.
-        auto* rawInstance = loaded.instance.get();
-        graphModel.addPluginNode (desc, std::move (loaded.instance));
+        // Applied after the add, via the raw pointer.
+        auto* rawNode = node.get();
+        graphModel.addPluginNode (desc, std::move (node));
 
         if (stateToApply.getSize() > 0)
-            rawInstance->setStateInformation (stateToApply.getData(), (int) stateToApply.getSize());
+            rawNode->setStateInformation (stateToApply.getData(), (int) stateToApply.getSize());
+
+        rawNode->addListener (&pluginStateWatcher);
+        return true;
     }
+
+    juce::String scanError;
+    std::optional<juce::PluginDescription> scannedDescription;
+    if (! pluginScanner.scanIsolated (desc.pluginIdentifier, format, scanError, 10000, &scannedDescription))
+    {
+        juce::Logger::writeToLog ("ProjectController::reloadPluginNode: node " + juce::String (desc.id)
+                                  + " failed an isolated scan, leaving it metadata-only: " + scanError);
+        return false;
+    }
+
+    auto loaded = pluginHost.loadPlugin (desc.pluginIdentifier, format, sampleRate, blockSize,
+                                         scannedDescription ? &*scannedDescription : nullptr);
+    if (loaded.instance == nullptr)
+    {
+        juce::Logger::writeToLog ("ProjectController::reloadPluginNode: node " + juce::String (desc.id)
+                                  + " failed to reload, leaving it metadata-only: " + loaded.error);
+        return false;
+    }
+
+    // Re-enable buses before going live, so ports match.
+    // Not live yet, so no audio thread to guard.
+    for (const auto& bus : desc.pluginInputBuses)
+        if (bus.enabled)
+            if (auto* liveBus = loaded.instance->getBus (true, bus.busIndex))
+                liveBus->enable (true);
+
+    // setStateInformation() must run AFTER addPluginNode's
+    // prepareToPlay(). Before it, CLAP silently loses state.
+    auto* rawInstance = loaded.instance.get();
+    graphModel.addPluginNode (desc, std::move (loaded.instance));
+
+    if (stateToApply.getSize() > 0)
+        rawInstance->setStateInformation (stateToApply.getData(), (int) stateToApply.getSize());
+
+    // Attached last, so this restore never reads as an edit.
+    rawInstance->addListener (&pluginStateWatcher);
+
+    return true;
+}
+
+bool ProjectController::reloadMetadataOnlyPlugin (NodeId id, double sampleRate, int blockSize)
+{
+    const auto* desc = graphModel.getNodeDescriptor (id);
+    if (desc == nullptr || desc->kind != NodeKind::PluginInstance || desc->pluginIdentifier.isEmpty()
+        || graphModel.getLiveProcessor (id) != nullptr || isNodeFrozen (id))
+        return false;
+
+    // addPluginNode overwrites the descriptor map entry.
+    const NodeDescriptor snapshot = *desc;
+    return reloadPluginNode (snapshot, sampleRate, blockSize, snapshot.pluginState);
 }
 
 void ProjectController::setPluginGuiStateCallback (std::function<void (NodeId, bool)> cb)
 {
-    pluginGuiManager.setStateChangedCallback (std::move (cb));
+    pluginGuiManager.setStateChangedCallback ([this, cb = std::move (cb)] (NodeId id, bool visible)
+    {
+        // Autosave must still capture edits made in that window.
+        if (! visible)
+            saveTouchedTracker.touchedNodeIds.insert (id);
+
+        if (cb)
+            cb (id, visible);
+    });
+}
+
+void ProjectController::collectPluginStateChanges()
+{
+    pluginStateWatcher.drain ([this] (const juce::AudioProcessor* changed)
+    {
+        for (const auto& [id, desc] : graphModel.getAllNodes())
+        {
+            if (desc.kind != NodeKind::PluginInstance)
+                continue;
+
+            auto* live = graphModel.getLiveProcessor (id);
+            if (live != nullptr && (changed == nullptr || live == changed))
+            {
+                saveTouchedTracker.touchedNodeIds.insert (id);
+                dirty = true;
+            }
+        }
+    });
 }
 
 bool ProjectController::showPluginGui (NodeId id)

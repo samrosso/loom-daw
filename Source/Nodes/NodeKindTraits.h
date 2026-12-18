@@ -68,7 +68,9 @@ struct NodeKindTraits
     bool (*paramAffectsLatency) (uint32_t paramId) = nullptr;
 
     // Message thread. True if latency moved: rebuild.
-    bool (*syncLatency) (juce::AudioProcessor&) = nullptr;
+    // `reserve`: report the worst case, pad internally.
+    // Set while an automation lane drives a latency param.
+    bool (*syncLatency) (juce::AudioProcessor&, bool reserve) = nullptr;
 
     // --- Polling ----------------------------------------------------------
 
@@ -112,9 +114,10 @@ struct NodeKindTraits
 // Kinds without entries get a default one.
 [[nodiscard]] const NodeKindTraits& nodeKindTraits (NodeKind kind) noexcept;
 
-// Only creatableByName kinds are returned.
+// Only creatableByName kinds are returned. Lookup ignores case.
 [[nodiscard]] juce::String nodeKindWireName (NodeKind kind);
 [[nodiscard]] std::optional<NodeKind> nodeKindFromWireName (const juce::String& name);
+[[nodiscard]] juce::StringArray creatableWireNames();
 
 // --- Flag accessors ---
 
@@ -126,6 +129,13 @@ struct NodeKindTraits
 [[nodiscard]] inline bool nodeKindBreaksFeedbackCycle (NodeKind kind) noexcept
 {
     return nodeKindTraits (kind).breaksFeedbackCycle;
+}
+
+// Automating one makes the node reserve worst-case latency.
+[[nodiscard]] inline bool nodeKindParamAffectsLatency (NodeKind kind, uint32_t paramId) noexcept
+{
+    const auto* hook = nodeKindTraits (kind).paramAffectsLatency;
+    return hook != nullptr && hook (paramId);
 }
 
 // Derived from kind, not persisted.

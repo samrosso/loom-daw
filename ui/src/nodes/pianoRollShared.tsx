@@ -9,12 +9,11 @@ import { tokenColor } from "@/live/overlay/slotStyle";
 import type { MidiNoteDescriptor } from "@/types";
 import { formatPitch } from "@/lib/format";
 import { useGraphStore } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 
 export const STEPS_PER_BEAT = 4; // sixteenth notes at 4/4
 export const STEP_LENGTH_BEATS = 1 / STEPS_PER_BEAT;
-export const LOWEST_PITCH = 12; // C-1.
-export const HIGHEST_PITCH = 84; // C5, six octaves.
 export const MIN_NOTE_LENGTH_BEATS = 0.0625; // 64th, matches the backend floor.
 export const DEFAULT_VELOCITY_MIDI = 100; // out of 127.
 // PianoRollProcessor::maxNotes: the backend drops any note past it.
@@ -31,18 +30,12 @@ export function PianoRollArmButton({ nodeId, label = true }: { nodeId: number; l
     (s) => (s.nodes.find((n) => Number(n.id) === nodeId)?.data.params.find((p) => p.id === PIANO_ROLL_ARM_PARAM_ID)?.value ?? 0) >= 0.5
   );
   const playing = useGraphStore((s) => s.isPlaying);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const state = recordArmState(armed, armed && playing);
   return (
     <RecordArmButton
       state={state}
       title={armed ? "Disarm. What was played is merged into the pattern" : "Arm: record what reaches MIDI In while the transport plays"}
-      onClick={() => {
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, PIANO_ROLL_ARM_PARAM_ID, v);
-        void setParamValue(nodeId, PIANO_ROLL_ARM_PARAM_ID, v);
-      }}
+      onClick={() => void commitParam(nodeId, PIANO_ROLL_ARM_PARAM_ID, armed ? 0 : 1)}
     >
       {label ? (state === "recording" ? "Recording" : state === "armed" ? "Armed" : "Arm") : null}
     </RecordArmButton>
@@ -97,10 +90,6 @@ export function normalizedToMidiVelocity(velocity: number): number {
   return Math.round(velocity * 127);
 }
 
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 export interface NoteKey {
   pitch: number;
   startBeat: number;
@@ -117,20 +106,6 @@ export function notesOverlap(a: MidiNoteDescriptor, b: MidiNoteDescriptor): bool
     a.startBeat < b.startBeat + b.lengthBeats &&
     b.startBeat < a.startBeat + a.lengthBeats
   );
-}
-
-// Every pitch row, top to bottom.
-export const ALL_PITCHES: number[] = (() => {
-  const result: number[] = [];
-  for (let p = HIGHEST_PITCH; p >= LOWEST_PITCH; p--) result.push(p);
-  return result;
-})();
-
-// Empty pattern keeps full range, so clicks work.
-export function foldedPitches(notes: MidiNoteDescriptor[]): number[] {
-  if (notes.length === 0) return ALL_PITCHES;
-  const used = new Set(notes.map((n) => n.pitch));
-  return ALL_PITCHES.filter((p) => used.has(p));
 }
 
 /**

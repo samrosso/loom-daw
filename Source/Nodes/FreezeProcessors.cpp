@@ -175,8 +175,8 @@ void FreezeLoopStretcher::render (const juce::AudioBuffer<float>& source, double
 
 //==
 FreezePlayerProcessor::FreezePlayerProcessor (FreezeLoop loopIn)
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (
-                                                               juce::jmax (1, loopIn.audio.getNumChannels())))),
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (
+                                                                  juce::jmax (1, loopIn.audio.getNumChannels())))),
       loop (std::move (loopIn)),
       audioRate (loop.sampleRate > 0.0 ? loop.sampleRate : 44100.0)
 {
@@ -451,7 +451,7 @@ void FreezePlayerProcessor::renderControl (bool playing, double loopBeat, double
 //==
 FreezeCaptureProcessor::FreezeCaptureProcessor (int numChannels, int64_t skipSamples, int lengthSamples,
                                                 int64_t midiSkipSamples, int midiLengthSamples)
-    : AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::discreteChannels (juce::jmax (1, numChannels)))),
+    : NodeProcessorBase (BusesProperties().withInput ("In", juce::AudioChannelSet::discreteChannels (juce::jmax (1, numChannels)))),
       captured (juce::jmax (1, numChannels), juce::jmax (0, lengthSamples)),
       skip (juce::jmax<int64_t> (0, skipSamples)),
       midiSkip (juce::jmax<int64_t> (0, midiSkipSamples)),

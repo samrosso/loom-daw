@@ -7,10 +7,19 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <unordered_set>
 
 namespace loom
 {
+
+namespace
+{
+    PortDirection groupMirrorDirection (const NodeDescriptor& ioNode)
+    {
+        return ioNode.kind == NodeKind::GroupInput ? PortDirection::In : PortDirection::Out;
+    }
+}
 
 std::vector<NodeId> ProjectController::collectGroupDescendants (NodeId groupId) const
 {
@@ -65,20 +74,11 @@ NodeId ProjectController::createEmptyGroup (juce::Point<float> canvasPosition, N
     return group.id;
 }
 
-NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::String name)
+NodeId ProjectController::createGroup (std::vector<NodeId> requestedIds, juce::String name)
 {
-    if (memberIds.empty())
-        return invalidNodeId;
-
-    // Grouping reroutes a member's wires through the group boundary.
-    for (const auto memberId : memberIds)
-        if (freezeLocksNodeOrContents (memberId))
-            return invalidNodeId;
-
-    juce::Point<float> topLeft { std::numeric_limits<float>::max(), std::numeric_limits<float>::max() };
-    float maxMemberX = std::numeric_limits<float>::lowest();
-
-    for (const auto memberId : memberIds)
+    // I/O nodes stay put. Select All inside a Group includes them.
+    std::vector<NodeId> memberIds;
+    for (const auto memberId : requestedIds)
     {
         const auto* member = graphModel.getNodeDescriptor (memberId);
         if (member == nullptr)
@@ -87,6 +87,35 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
             return invalidNodeId;
         }
 
+        const bool isGroupIO = member->kind == NodeKind::GroupInput || member->kind == NodeKind::GroupOutput;
+        if (! isGroupIO && std::find (memberIds.begin(), memberIds.end(), memberId) == memberIds.end())
+            memberIds.push_back (memberId);
+    }
+
+    if (memberIds.empty())
+        return invalidNodeId;
+
+    const NodeId parentGroupId = graphModel.getNodeDescriptor (memberIds.front())->parentGroupId;
+
+    // Grouping reroutes a member's wires through the group boundary.
+    for (const auto memberId : memberIds)
+    {
+        if (freezeLocksNodeOrContents (memberId))
+            return invalidNodeId;
+
+        if (graphModel.getNodeDescriptor (memberId)->parentGroupId != parentGroupId)
+        {
+            juce::Logger::writeToLog ("ProjectController::createGroup: members span more than one Group");
+            return invalidNodeId;
+        }
+    }
+
+    juce::Point<float> topLeft { std::numeric_limits<float>::max(), std::numeric_limits<float>::max() };
+    float maxMemberX = std::numeric_limits<float>::lowest();
+
+    for (const auto memberId : memberIds)
+    {
+        const auto* member = graphModel.getNodeDescriptor (memberId);
         topLeft.x = juce::jmin (topLeft.x, member->canvasPosition.x);
         topLeft.y = juce::jmin (topLeft.y, member->canvasPosition.y);
         maxMemberX = juce::jmax (maxMemberX, member->canvasPosition.x);
@@ -96,6 +125,7 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
     group.id = nextNodeId++;
     group.kind = NodeKind::Group;
     group.canvasPosition = topLeft;
+    group.parentGroupId = parentGroupId;
     group.name = name.isEmpty() ? "Group" : name;
 
     // Exactly one of each, portless until added.
@@ -112,6 +142,21 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
     // Past the RIGHTMOST member, not topLeft.
     output.canvasPosition = { maxMemberX + 320.0f, topLeft.y };
 
+    // A mirror only reaches direct members, so drop them.
+    // Must precede reparenting, while the old parent resolves.
+    std::vector<GroupUnexpose> exposedMirrorsToRemove;
+    for (const auto memberId : memberIds)
+    {
+        std::vector<uint32_t> exposedParamIds;
+        for (const auto& p : graphModel.getNodeDescriptor (memberId)->params)
+            if (p.exposedToGroup)
+                exposedParamIds.push_back (p.id);
+
+        for (const auto paramId : exposedParamIds)
+            for (auto& removal : unexposeGroupParamChain (memberId, paramId))
+                exposedMirrorsToRemove.push_back (std::move (removal));
+    }
+
     graphModel.addNode (group);
     graphModel.addNode (input);
     graphModel.addNode (output);
@@ -127,6 +172,8 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
     for (const auto memberId : memberIds)
         projectState.setNodeParentGroup (memberId, group.id);
 
+    persistGroupUnexposes (exposedMirrorsToRemove, false);
+
     // Rewrite crossing edges, else live but invisible.
     // Collected first: connect() mutates getAllEdges().
     const std::unordered_set<NodeId> memberSet (memberIds.begin(), memberIds.end());
@@ -139,6 +186,8 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
         if (fromIsMember != toIsMember)
             crossingEdges.push_back (edge);
     }
+
+    std::map<std::pair<NodeId, PortId>, PortId> inputPortsBySource, outputPortsBySource;
 
     for (const auto& edge : crossingEdges)
     {
@@ -165,10 +214,20 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
         if (memberPortDesc == nullptr || memberPortDesc->kind == PortKind::Control)
             continue;
 
+        // One port per source: a fan-out shares its port.
+        const auto sourceKey = toIsMember ? std::pair { edge.fromNode, edge.fromPort }
+                                          : std::pair { memberNode, memberPort };
+        auto& portsBySource = toIsMember ? inputPortsBySource : outputPortsBySource;
+        const auto existing = portsBySource.find (sourceKey);
+        const bool reusesPort = existing != portsBySource.end();
+
         const NodeId ioNodeId = toIsMember ? input.id : output.id;
-        const PortId newPortId = addGroupPortToTree (ioNodeId, memberPortDesc->kind, memberPortDesc->name, false);
+        const PortId newPortId = reusesPort ? existing->second
+                                            : addGroupPortToTree (ioNodeId, memberPortDesc->kind, memberPortDesc->name, false);
         if (newPortId == 0)
             continue;
+
+        portsBySource[sourceKey] = newPortId;
 
         graphModel.disconnect (edge.id);
         projectState.disconnectNoTransaction (edge.id);
@@ -176,9 +235,12 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
         if (toIsMember)
         {
             // external -> Group, then GroupInput -> member.
-            const auto boundaryEdgeId = graphModel.connect (edge.fromNode, edge.fromPort, group.id, newPortId);
-            if (boundaryEdgeId != invalidEdgeId)
-                projectState.connectNoTransaction (boundaryEdgeId, edge.fromNode, edge.fromPort, group.id, newPortId);
+            if (! reusesPort)
+            {
+                const auto boundaryEdgeId = graphModel.connect (edge.fromNode, edge.fromPort, group.id, newPortId);
+                if (boundaryEdgeId != invalidEdgeId)
+                    projectState.connectNoTransaction (boundaryEdgeId, edge.fromNode, edge.fromPort, group.id, newPortId);
+            }
 
             const auto innerEdgeId = graphModel.connect (input.id, newPortId, memberNode, memberPort);
             if (innerEdgeId != invalidEdgeId)
@@ -187,9 +249,12 @@ NodeId ProjectController::createGroup (std::vector<NodeId> memberIds, juce::Stri
         else
         {
             // member -> GroupOutput, then Group -> external.
-            const auto innerEdgeId = graphModel.connect (memberNode, memberPort, output.id, newPortId);
-            if (innerEdgeId != invalidEdgeId)
-                projectState.connectNoTransaction (innerEdgeId, memberNode, memberPort, output.id, newPortId);
+            if (! reusesPort)
+            {
+                const auto innerEdgeId = graphModel.connect (memberNode, memberPort, output.id, newPortId);
+                if (innerEdgeId != invalidEdgeId)
+                    projectState.connectNoTransaction (innerEdgeId, memberNode, memberPort, output.id, newPortId);
+            }
 
             const auto boundaryEdgeId = graphModel.connect (group.id, newPortId, edge.toNode, edge.toPort);
             if (boundaryEdgeId != invalidEdgeId)
@@ -221,6 +286,46 @@ bool ProjectController::ungroupNode (NodeId groupId)
             toRemove.push_back (memberId);
         else
             toPromote.push_back (memberId);
+    }
+
+    // The inverse of createGroup: join each outer wire to its inner wire.
+    NodeId inputId = invalidNodeId, outputId = invalidNodeId;
+    for (const auto ioId : toRemove)
+        (graphModel.getNodeDescriptor (ioId)->kind == NodeKind::GroupInput ? inputId : outputId) = ioId;
+
+    struct Endpoint { NodeId node; PortId port; };
+    struct Rewire { Endpoint from, to; float amount; bool unipolar; };
+
+    const auto& allEdges = graphModel.getAllEdges();
+    const auto boundaryEnds = [&allEdges, groupId] (PortId port, bool intoGroup)
+    {
+        std::vector<Endpoint> ends;
+        for (const auto& [edgeId, e] : allEdges)
+        {
+            if (intoGroup && e.toNode == groupId && e.toPort == port)
+                ends.push_back ({ e.fromNode, e.fromPort });
+            else if (! intoGroup && e.fromNode == groupId && e.fromPort == port)
+                ends.push_back ({ e.toNode, e.toPort });
+        }
+        return ends;
+    };
+
+    std::vector<Rewire> rewires;
+    for (const auto& [edgeId, e] : allEdges)
+    {
+        const bool fromInput = inputId != invalidNodeId && e.fromNode == inputId;
+        const bool toOutput = outputId != invalidNodeId && e.toNode == outputId;
+        if (! fromInput && ! toOutput)
+            continue;
+
+        const auto sources = fromInput ? boundaryEnds (e.fromPort, true)
+                                       : std::vector<Endpoint> { { e.fromNode, e.fromPort } };
+        const auto targets = toOutput ? boundaryEnds (e.toPort, false)
+                                      : std::vector<Endpoint> { { e.toNode, e.toPort } };
+
+        for (const auto& from : sources)
+            for (const auto& to : targets)
+                rewires.push_back ({ from, to, e.amount, e.unipolar });
     }
 
     // Clear members' mirrors while `groupId` still resolves,
@@ -258,6 +363,22 @@ bool ProjectController::ungroupNode (NodeId groupId)
     {
         graphModel.setNodeParentGroup (memberId, promotionTarget);
         projectState.setNodeParentGroup (memberId, promotionTarget);
+    }
+
+    for (const auto& r : rewires)
+    {
+        const auto edgeId = graphModel.connect (r.from.node, r.from.port, r.to.node, r.to.port);
+        if (edgeId == invalidEdgeId)
+            continue;
+
+        if (r.amount != 0.0f || r.unipolar)
+        {
+            graphModel.setEdgeAmount (edgeId, r.amount);
+            graphModel.setEdgeUnipolar (edgeId, r.unipolar);
+        }
+
+        projectState.connectNoTransaction (edgeId, r.from.node, r.from.port, r.to.node, r.to.port,
+                                           r.amount, r.unipolar);
     }
 
     persistGroupUnexposes (exposedMirrorsToRemove, false);
@@ -341,6 +462,14 @@ bool ProjectController::removeGroupPort (NodeId ioNodeId, PortId portId)
     if (! exists)
         return false;
 
+    const NodeId groupId = ioDesc->parentGroupId;
+    const auto mirrorDirection = groupMirrorDirection (*ioDesc);
+
+    std::vector<EdgeId> affected;
+    for (const auto& [edgeId, edge] : graphModel.getAllEdges())
+        if (edge.fromNode == ioNodeId || edge.toNode == ioNodeId || edge.fromNode == groupId || edge.toNode == groupId)
+            affected.push_back (edgeId);
+
     std::vector<PortDescriptor> ioPorts;
     for (const auto& p : ioDesc->ports)
         if (p.id != portId)
@@ -349,17 +478,22 @@ bool ProjectController::removeGroupPort (NodeId ioNodeId, PortId portId)
     graphModel.setNodePorts (ioNodeId, ioPorts, {});
     projectState.setNodePorts (ioNodeId, ioPorts, {});   // opens the ONE transaction for this operation.
 
-    const auto* groupDesc = graphModel.getNodeDescriptor (ioDesc->parentGroupId);
+    const auto* groupDesc = graphModel.getNodeDescriptor (groupId);
     if (groupDesc != nullptr && groupDesc->kind == NodeKind::Group)
     {
+        // Input and Output number ports separately, so ids repeat.
         std::vector<PortDescriptor> groupPorts;
         for (const auto& p : groupDesc->ports)
-            if (p.id != portId)
+            if (p.id != portId || p.direction != mirrorDirection)
                 groupPorts.push_back (p);
 
-        graphModel.setNodePorts (ioDesc->parentGroupId, groupPorts, {});
-        projectState.setNodePortsNoTransaction (ioDesc->parentGroupId, groupPorts, {});
+        graphModel.setNodePorts (groupId, groupPorts, {});
+        projectState.setNodePortsNoTransaction (groupId, groupPorts, {});
     }
+
+    for (const auto edgeId : affected)
+        if (! graphModel.containsEdge (edgeId))
+            projectState.disconnectNoTransaction (edgeId);
 
     return true;
 }
@@ -392,10 +526,11 @@ bool ProjectController::renameGroupPort (NodeId ioNodeId, PortId portId, juce::S
     const auto* groupDesc = graphModel.getNodeDescriptor (ioDesc->parentGroupId);
     if (groupDesc != nullptr && groupDesc->kind == NodeKind::Group)
     {
+        const auto mirrorDirection = groupMirrorDirection (*ioDesc);
         auto groupPorts = groupDesc->ports;
         for (auto& p : groupPorts)
         {
-            if (p.id == portId)
+            if (p.id == portId && p.direction == mirrorDirection)
             {
                 p.name = name;
                 break;

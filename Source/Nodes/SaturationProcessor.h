@@ -5,6 +5,7 @@
 #include "KeyInputNode.h"
 #include "ModulatableParam.h"
 #include "NodeDisplayTypes.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -23,12 +24,13 @@ namespace loom
     DESIGN NOTE, dry reference: taken after Input Gain.
     DESIGN NOTE, shaper: pure, bounded modes. NaN maps to 0.
     DESIGN NOTE, oversampling: engines prebuilt. Swaps fade out.
+    DESIGN NOTE, reserve: worst FIR latency; input pads the rest.
     DESIGN NOTE, block-rate filters: coefficients per chunk.
     DESIGN NOTE, detectors: Key In while wired, else input.
     DESIGN NOTE, feedback: internal one-sample loop, always bounded.
     DESIGN NOTE, custom curve: message thread publishes via
     TripleBuffer, and never reads its slots. */
-class SaturationProcessor final : public juce::AudioProcessor, public ParameterizedNode, public KeyInputNode
+class SaturationProcessor final : public NodeProcessorBase, public ParameterizedNode, public KeyInputNode
 {
 public:
     // Persisted value; order matches DeviceNode.tsx labels.
@@ -157,11 +159,19 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        const auto* spec = findParamSpec (paramId);
+        return spec != nullptr && ! spec->stepped;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread only. True when latency changed,
     // so the caller must rebuild compensation.
-    bool syncLatencyToSettings();
+    bool syncLatencyToSettings (bool reserve);
+
+    // The largest latencyFor over all settings.
+    [[nodiscard]] static int worstLatency();
 
     // Message thread only. `points` sorted by x.
     // An empty list keeps the current curve.
@@ -185,20 +195,6 @@ public:
     [[nodiscard]] std::vector<float> sampleModeA (int count) const;
 
     const juce::String getName() const override { return "Saturation"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     static constexpr int numChannels = 2;
     static constexpr int engineCount = maxOversamplingIndex * 2;   // 2x..16x, IIR and FIR
@@ -222,19 +218,30 @@ private:
         void reset() noexcept { z1.fill (0.0f); z2.fill (0.0f); }
     };
 
+    using ShapeFn = float (*) (float, float, const float*) noexcept;
+    [[nodiscard]] static ShapeFn shapeFnFor (Mode mode) noexcept;
+
     // A shaper slot with its switch crossfade.
     struct ModeSlot
     {
         Mode current = Mode::Soft;
         Mode previous = Mode::Soft;
         float fade = 1.0f;   // 1 = settled on `current`
+        ShapeFn currentFn = nullptr;
+        ShapeFn previousFn = nullptr;
+
+        void bindShapers() noexcept
+        {
+            currentFn = shapeFnFor (current);
+            previousFn = shapeFnFor (previous);
+        }
 
         float evaluate (float x, float shapeAmount, const float* table) const noexcept
         {
-            const auto now = shape (current, x, shapeAmount, table);
+            const auto now = currentFn (x, shapeAmount, table);
             if (fade >= 1.0f)
                 return now;
-            return now * fade + shape (previous, x, shapeAmount, table) * (1.0f - fade);
+            return now * fade + previousFn (x, shapeAmount, table) * (1.0f - fade);
         }
     };
 
@@ -242,8 +249,10 @@ private:
                        float* const* out, int numSamples) noexcept;
     void runShaper (float* const* data, int numBaseSamples, int factor) noexcept;
     void updateBlockFilters (int numSamples) noexcept;
-    void swapEngine (int newEngine) noexcept;
+    void swapEngine (int newEngine, bool reserve) noexcept;
+    void padInput (float* const* data, int numSamples) noexcept;
     void resetDspState() noexcept;
+    [[nodiscard]] int reportedLatency() const;
 
     // Continuous params, indexed by param id. Stepped ids unused.
     std::array<ModulatableParam, (size_t) paramCount + 1> params;
@@ -254,6 +263,7 @@ private:
     std::atomic<int> stereoMode { 0 };
     std::atomic<int> oversamplingIndex { 2 };
     std::atomic<int> osFilter { 0 };
+    std::atomic<bool> reserveLatency { false };
 
     // Last used values, for the transfer display. Relaxed.
     std::atomic<float> liveDriveDb { 12.0f }, liveBias { 0.0f }, liveShapeA { 0.5f },
@@ -284,6 +294,14 @@ private:
     int pendingEngine = -1;
     // Silence after a swap, hiding startup transients.
     int engineHold = 0;
+
+    // Reserve pad, ahead of everything. Changes only at a swap.
+    std::array<std::vector<float>, (size_t) numChannels> padRing;
+    int padCapacity = 1;
+    int padWrite = 0;
+    int inputPad = 0;
+    int reservedSamples = 0;
+    bool activeReserve = false;
 
     ModeSlot slotA, slotB;
     float modeFadeStep = 1.0f;
@@ -316,6 +334,17 @@ private:
     float sagEnv = 0.0f, sagAttack = 1.0f, sagRelease = 1.0f;
     float gateEnv = 0.0f, gateGainState = 1.0f, gateEnvRelease = 1.0f;
     float gateAttack = 1.0f, gateRelease = 1.0f;
+    float cachedGateDb = 1.0e9f, cachedGateLinear = 0.0f;
+
+    float gateThresholdFor (float db) noexcept
+    {
+        if (db != cachedGateDb)
+        {
+            cachedGateDb = db;
+            cachedGateLinear = juce::Decibels::decibelsToGain (db);
+        }
+        return cachedGateLinear;
+    }
     int gateHoldSamples = 0, gateHoldCounter = 0;
     bool gateActive = false;
 

@@ -245,6 +245,16 @@ export class LiveOverlay {
     this.drawNow();
   }
 
+  private soloId: string | null = null;
+
+  /** Draws one node's slots only, for framed screenshots. Null draws all. */
+  setSolo(nodeId: string | null): void {
+    if (nodeId === this.soloId) return;
+    this.soloId = nodeId;
+    this.needFull = true;
+    this.drawNow();
+  }
+
   tune(opts: { clipUncovered?: boolean; skip?: string[]; stillZoom?: number }): void {
     if (opts.clipUncovered !== undefined) this.clipUncovered = opts.clipUncovered;
     if (opts.skip !== undefined) this.skipKinds = opts.skip;
@@ -523,7 +533,7 @@ export class LiveOverlay {
     let order = 0;
     for (const [id, node] of st.nodeLookup) {
       order++;
-      if (node.hidden) continue;
+      if (node.hidden || (this.soloId !== null && id !== this.soloId)) continue;
       const p = node.internals.positionAbsolute;
       const w = (node.measured.width ?? node.width ?? 0) * zoom;
       const h = (node.measured.height ?? node.height ?? 0) * zoom;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -24,7 +25,7 @@ struct SourceValueBlock;
     DESIGN NOTE: heldPitches is a set, not a count:
     repeated Note Ons would otherwise strand the gate open.
 */
-class EnvelopeProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class EnvelopeProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     // Named for ModulationRouter cell lookup.
@@ -51,6 +52,10 @@ public:
     // It drives ParamDescriptor::logarithmic on Sustain.
     static constexpr uint32_t sustainLogParamId = 15;
 
+    // [0, 1]. At 1 the peak equals note velocity.
+    // Default 0 keeps older projects sounding the same.
+    static constexpr uint32_t velocityParamId = 16;
+
     // Matches DelayProcessor::NoteMod.
     enum class NoteMod { Straight = 0, Dotted = 1, Triplet = 2 };
 
@@ -70,19 +75,7 @@ public:
     float getCurrentPhase() const noexcept { return currentPhase.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Envelope"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::atomic<int> syncEnabled { 0 };    // 0/1, stepped
@@ -104,6 +97,7 @@ private:
     std::atomic<float> attackCurve { 0.0f };    // [-1, 1], 0 = linear
     std::atomic<float> decayCurve { 0.0f };
     std::atomic<float> releaseCurve { 0.0f };
+    std::atomic<float> velocityAmount { 0.0f };
 
     SourceValueBlock* outputCell = nullptr;   // not owned
     std::atomic<float> currentPhase { 0.0f };   // [0, 1] layout position
@@ -114,6 +108,7 @@ private:
     double stagePhase = 0.0;          // [0, 1].
     float envelopeLevel = 0.0f;       // output, [0, 1].
     float releaseStartLevel = 0.0f;   // level at Release.
+    float notePeak = 1.0f;            // last Note On's peak.
     std::bitset<128> heldPitches;     // open Note Ons.
     double currentSampleRate = 44100.0;
 

@@ -5,6 +5,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -91,14 +92,122 @@ public:
         beginTest ("frame buffering: getLatencySamples() includes frameSize, and audio comes back delayed by exactly one frame");
         runFrameBufferingLatencyTest();
 
+        beginTest ("the attach message carries the sample rate to the worker");
+        {
+            const auto attach = sandbox::decodeAttachSharedMemory (
+                sandbox::encodeAttachSharedMemory ("region", 1, 256, 2, 48000.0, 0b101u));
+            expectEquals (attach.sampleRate, 48000.0);
+            expectEquals ((int) attach.enabledInputBuses, 0b101);
+        }
+
+        beginTest ("the load result carries every input bus");
+        {
+            sandbox::PluginShape shape;
+            shape.inputBuses = { { "Main", 2, true }, { "Sidechain", 1, false } };
+            const auto decoded = sandbox::decodeLoadResult (sandbox::encodeLoadResult (true, {}, "P", "V", {}, shape));
+            expectEquals ((int) decoded.shape.inputBuses.size(), 2);
+            if (decoded.shape.inputBuses.size() == 2)
+            {
+                expectEquals (decoded.shape.inputBuses[1].name, juce::String ("Sidechain"));
+                expectEquals (decoded.shape.inputBuses[1].channels, 1);
+                expect (decoded.shape.inputBuses[0].enabled && ! decoded.shape.inputBuses[1].enabled);
+            }
+            expectEquals (decoded.shape.numOutputChannels, 2);
+        }
+
+        beginTest ("a sandboxed plugin's sidechain bus toggles, and survives a restart");
+        runSidechainBusTest();
+
         beginTest ("a second prepareToPlay (device change) re-attaches and keeps processing");
         runReprepareTest();
 
         beginTest ("state round-trips before the shared-memory attach, and a crashed node still saves its last state");
         runStateWithoutAttachTest();
+
+        beginTest ("a state change inside the sandboxed plugin marks the project unsaved");
+        runStateChangeMarksDirtyTest();
     }
 
 private:
+    // The VST3 fixture: stereo main plus a disabled stereo sidechain.
+    void runSidechainBusTest()
+    {
+        ProjectController controller;
+        const auto plugin = controller.loadPluginSandboxed (LOOM_TEST_PLUGIN_VST3_PATH, testSampleRate, testBlockSize, {});
+        expect (plugin.id != invalidNodeId, "loadPluginSandboxed should succeed: " + plugin.error);
+        if (plugin.id == invalidNodeId)
+            return;
+
+        const auto& buses = plugin.descriptor.pluginInputBuses;
+        expectEquals ((int) buses.size(), 1, "the Sidechain bus is offered as a toggle");
+        if (buses.size() != 1)
+            return;
+        expectEquals (buses[0].name, juce::String ("Sidechain"));
+        expect (! buses[0].enabled);
+
+        expect (controller.setPluginBusEnabled (plugin.id, 1, true));
+
+        const auto* desc = controller.getGraphModel().getNodeDescriptor (plugin.id);
+        expect (desc != nullptr && std::any_of (desc->ports.begin(), desc->ports.end(), [] (const PortDescriptor& p)
+                                                { return p.name == "Sidechain" && p.direction == PortDirection::In
+                                                         && p.channels == 2; }),
+                "an enabled sidechain gets its own input port");
+
+        auto* processor = controller.getGraphModel().getLiveProcessor (plugin.id);
+        expect (processor != nullptr && processor->getTotalNumInputChannels() == 4);
+        if (processor == nullptr)
+            return;
+
+        // The attach fails unless the child enabled it too.
+        expectWithinAbsoluteError (renderUntilGainApplied (*processor, 0.5f), 0.5f, 1.0e-2f,
+                                   "the node attaches with the sidechain on in the child");
+
+        controller.simulatePluginCrash (plugin.id);
+        expect (waitUntil ([&] { return controller.hasPluginCrashed (plugin.id); }, 8000));
+        expect (controller.restartPlugin (plugin.id, testSampleRate, testBlockSize));
+
+        auto* restarted = controller.getGraphModel().getLiveProcessor (plugin.id);
+        expect (restarted != nullptr && restarted->getTotalNumInputChannels() == 4,
+                "restartPlugin keeps the sidechain enabled");
+        if (restarted == nullptr)
+            return;
+
+        restarted->prepareToPlay (testSampleRate, testBlockSize);
+        expectWithinAbsoluteError (renderUntilGainApplied (*restarted, 0.5f), 0.5f, 1.0e-2f);
+        restarted->releaseResources();
+    }
+
+    void runStateChangeMarksDirtyTest()
+    {
+        ProjectController controller;
+        const auto result = controller.loadPluginSandboxed (testPluginPath(), testSampleRate, testBlockSize, {});
+        expect (result.id != invalidNodeId, "loadPluginSandboxed should succeed: " + result.error);
+        if (result.id == invalidNodeId)
+            return;
+
+        auto* node = dynamic_cast<SandboxedPluginNode*> (controller.getGraphModel().getLiveProcessor (result.id));
+        expect (node != nullptr);
+        if (node == nullptr)
+            return;
+
+        const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getNonexistentChildFile ("LoomSandboxDirty", ".loomproj");
+        expect (controller.saveProjectToFile (file));
+        expect (! controller.isDirty(), "a fresh save is clean");
+
+        juce::MemoryBlock state;
+        node->getStateInformation (state);
+        node->setStateInformation (state.getData(), (int) state.getSize());
+        waitUntil ([] { return false; }, 400);
+        expect (! controller.isDirty(), "restoring state is not an edit");
+
+        node->simulateStateChange();
+        expect (waitUntil ([&] { return controller.isDirty(); }, 3000),
+                "the child's state change reaches the dirty flag");
+
+        file.deleteFile();
+    }
+
     void runLoadTest()
     {
         ProjectController controller;

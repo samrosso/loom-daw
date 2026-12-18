@@ -18,7 +18,6 @@ import {
   chanceOf,
   chanceToPercent,
   percentToChance,
-  clamp,
   decayFractionOf,
   decayFractionToPercent,
   percentToDecayFraction,
@@ -33,6 +32,7 @@ import {
   LINK_TIE,
   isTied,
 } from "@/nodes/sequencerShared";
+import { clamp } from "@/lib/math";
 
 export type ValueRow = "velocity" | "decay" | "pitch" | "chance" | "ratchet" | "condition";
 export type SequencerRow = "gate" | ValueRow;
@@ -140,6 +140,27 @@ export const ROW_SPECS: Record<ValueRow, ValueRowSpec> = {
     format: (v) => CONDITION_LABELS[clamp(Math.round(v), 0, CONDITION_LABELS.length - 1)],
   },
 };
+
+export interface ViewRange {
+  min: number;
+  max: number;
+}
+
+// Full spec range everywhere, so a drag reaches every value.
+export function viewRangeFor(row: ValueRow): ViewRange {
+  return { min: ROW_SPECS[row].min, max: ROW_SPECS[row].max };
+}
+
+export function fractionOf(value: number, view: ViewRange): number {
+  return view.max > view.min ? clamp((value - view.min) / (view.max - view.min), 0, 1) : 0;
+}
+
+/** Value at a 0..1 height. Segments light by pointer height. */
+export function valueAtFraction(row: ValueRow, f: number, view: ViewRange): number {
+  const t = clamp(f, 0, 1);
+  if (ROW_SPECS[row].display === "segments") return clamp(Math.ceil(t * view.max), view.min, view.max);
+  return Math.round(view.min + t * (view.max - view.min));
+}
 
 // Dropped at default, keeping old steps byte-identical.
 function withField(
@@ -421,8 +442,39 @@ export function copyRange(notes: MidiNoteDescriptor[], range: StepRange, stepLen
 }
 
 /**
- * Pastes at `at`, wrapping.
+ * Copies the range to just after itself, never wrapping.
+ * The copy is clipped at the last step.
+ * Null when the range already ends on the last step.
+ */
+export function duplicateRange(
+  notes: MidiNoteDescriptor[],
+  range: StepRange,
+  numSteps: number,
+  stepLengthBeats: number
+): { notes: MidiNoteDescriptor[]; numSteps: number; copied: StepRange } | null {
+  const at = range.to + 1;
+  if (at >= numSteps) return null;
+  const copied: StepRange = { from: at, to: Math.min(numSteps - 1, at + range.to - range.from) };
+  const clip = copyRange(notes, range, stepLengthBeats);
+  const next = notes.filter((n) => !inRange(stepIndexOf(n, stepLengthBeats), copied));
+  for (const s of clip.steps) {
+    const step = at + s.offset;
+    if (step > copied.to) continue;
+    next.push({ ...s.note, startBeat: step * stepLengthBeats, lengthBeats: Math.max(0.01, s.decayFraction) * stepLengthBeats });
+  }
+  return { notes: next, numSteps, copied };
+}
+
+/** Next or previous condition, wrapping. */
+export function cycleCondition(note: MidiNoteDescriptor, dir: 1 | -1): number {
+  const count = CONDITION_LABELS.length;
+  return (conditionOf(note) + dir + count) % count;
+}
+
+/**
+ * Pastes at `at`, cut off at the last step.
  * Covered steps are replaced, so empty slots clear.
+ * Null when `at` is past the end.
  */
 export function pasteClip(
   notes: MidiNoteDescriptor[],
@@ -430,15 +482,14 @@ export function pasteClip(
   at: number,
   numSteps: number,
   stepLengthBeats: number
-): MidiNoteDescriptor[] {
-  if (numSteps <= 0 || clip.length <= 0) return notes;
-  const covered = new Set<number>();
-  for (let k = 0; k < Math.min(clip.length, numSteps); k++) covered.add((at + k) % numSteps);
-  const next = notes.filter((n) => !covered.has(stepIndexOf(n, stepLengthBeats)));
+): { notes: MidiNoteDescriptor[]; pasted: StepRange } | null {
+  if (at < 0 || at >= numSteps || clip.length <= 0) return null;
+  const pasted: StepRange = { from: at, to: Math.min(numSteps - 1, at + clip.length - 1) };
+  const next = notes.filter((n) => !inRange(stepIndexOf(n, stepLengthBeats), pasted));
   for (const s of clip.steps) {
-    if (s.offset >= numSteps) continue;
-    const step = (at + s.offset) % numSteps;
+    const step = at + s.offset;
+    if (step > pasted.to) continue;
     next.push({ ...s.note, startBeat: step * stepLengthBeats, lengthBeats: Math.max(0.01, s.decayFraction) * stepLengthBeats });
   }
-  return next;
+  return { notes: next, pasted };
 }

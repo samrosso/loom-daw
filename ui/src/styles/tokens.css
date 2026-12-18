@@ -155,6 +155,7 @@
   --loom-node-width-sm: 12rem;
   --loom-node-width-md: 14rem;
   --loom-node-width-lg: 16rem;
+  --loom-node-width-xl: 32rem;
 
   /* Shared spacing and rules for node body zones.
      Full rules separate zones, soft rules separate rows. */

@@ -3,6 +3,7 @@
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -25,11 +26,12 @@ namespace loom
     DESIGN NOTE: pedal and panic are honoured.
     DESIGN NOTE: latency reports 0 despite FM lag.
     DESIGN NOTE: FM In is phase modulation, 4x.
+    DESIGN NOTE: B Sync resets B per unison sub.
     DESIGN NOTE: additions default to old sound.
 */
 struct SourceValueBlock;
 
-class OscillatorProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class OscillatorProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int numVoices = 16;
@@ -74,6 +76,7 @@ public:
     static constexpr uint32_t subLevelParamId = 32;
     static constexpr uint32_t subShapeParamId = 33;
     static constexpr uint32_t subOctaveParamId = 34;
+    static constexpr uint32_t bSyncParamId = 35;
 
     // Bottom stop is silence, the default.
     static constexpr DecibelRange subLevelRange { -60.0f, 0.0f, true };
@@ -110,6 +113,27 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        switch (paramId)
+        {
+            case gainParamId:
+            case panParamId:
+            case coarseTuneParamId:
+            case fineTuneParamId:
+            case pulseWidthParamId:
+            case unisonDetuneParamId:
+            case fmAmountParamId:
+            case unisonSpreadParamId:
+            case unisonBlendParamId:
+            case bCoarseParamId:
+            case bFineParamId:
+            case abMixParamId:
+            case ringParamId:
+            case subLevelParamId: return true;
+            default:              return false;
+        }
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. Publishes via TripleBuffer.
@@ -161,19 +185,7 @@ public:
     }
 
     const juce::String getName() const override { return "Oscillator"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     enum class EnvelopePhase { Attack, Decay, Sustain, Release };
@@ -204,6 +216,9 @@ private:
         std::array<double, (size_t) maxUnisonVoices> bPhase {};
         double subPhase = 0.0;
 
+        // B Sync step correction owed to the next sample.
+        std::array<float, (size_t) maxUnisonVoices> bSyncBlep {};
+
         // Per-sub wander in [-1, 1].
         std::array<float, (size_t) maxUnisonVoices> drift {};
         std::array<float, (size_t) maxUnisonVoices> driftTarget {};
@@ -229,6 +244,14 @@ private:
 
     // Longer than the decimator's group delay.
     static constexpr int fmCrossfadeSamples = 64;
+
+    // FM carriers retune once per chunk of output samples.
+    static constexpr int fmChunkSamples = 32;
+
+    // Carrier increments per voice, sub and chunk.
+    // Sized in prepareToPlay.
+    std::vector<double> fmChunkIncrement;
+    int fmMaxChunks = 1;
 
     std::unique_ptr<juce::dsp::Oversampling<float>> fmInUpsampler;
 
@@ -280,6 +303,7 @@ private:
     std::atomic<int> bWaveform { 3 };   // Saw
     std::atomic<int> subShape { 0 };
     std::atomic<int> subOctave { 0 };   // 0 = one octave down, 1 = two
+    std::atomic<int> bSync { 0 };
     std::atomic<float> glideMs { 0.0f };
     std::atomic<float> velocityAmount { 1.0f };
     std::atomic<float> bendRange { 2.0f };

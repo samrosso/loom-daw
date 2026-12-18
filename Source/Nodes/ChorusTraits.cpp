@@ -1,4 +1,5 @@
 #include "NodeKindTraits.h"
+#include "NodeTraitsSupport.h"
 #include "ChorusProcessor.h"
 
 namespace loom
@@ -16,6 +17,11 @@ void buildChorus (NodeDescriptor& d)
     for (auto& p : ChorusProcessor::makeParams())
         d.params.push_back (p);
 }
+
+void loadChorus (NodeDescriptor& d, const juce::ValueTree&)
+{
+    widenModRateParams (d, ChorusProcessor::rateParamId, ChorusProcessor::rateBeatsParamId);
+}
 } // namespace
 
 const NodeKindTraits& chorusTraits()
@@ -25,6 +31,7 @@ const NodeKindTraits& chorusTraits()
         .wireName = "chorus",
         .buildDescriptor = &buildChorus,
         .createProcessor = &makeNodeProcessor<ChorusProcessor>,
+        .loadState = &loadChorus,
     };
     return traits;
 }

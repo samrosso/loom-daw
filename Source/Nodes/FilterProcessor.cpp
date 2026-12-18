@@ -18,9 +18,9 @@ namespace
 }
 
 FilterProcessor::FilterProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 

@@ -1,5 +1,8 @@
 #include "VocoderProcessor.h"
 
+#include "DspCoefficients.h"
+#include "NonFiniteGuard.h"
+
 #include <cmath>
 
 namespace loom
@@ -7,14 +10,7 @@ namespace loom
 
 namespace
 {
-    // Reaches ~0.1% of the error after `seconds`.
-    float onePoleCoeff (double sampleRate, float seconds) noexcept
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return 1.0f;
-
-        return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
-    }
+    using dspcoeff::onePoleCoeff;
 
     // Scales each Q so cascaded pairs keep bandwidth.
     constexpr float cascadeQScale = 0.6426f;
@@ -35,10 +31,10 @@ void VocoderProcessor::SvfCoeffs::set (double sampleRate, float hz, float q) noe
 }
 
 VocoderProcessor::VocoderProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("Carrier", juce::AudioChannelSet::stereo())
-                           .withInput ("Modulator", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("Carrier", juce::AudioChannelSet::stereo())
+                              .withInput ("Modulator", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 
@@ -235,6 +231,16 @@ void VocoderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // Anything past the stereo pair the bank handles stays silent.
     for (int ch = outChannels; ch < outBlock.getNumChannels(); ++ch)
         outBlock.clear (ch, 0, numSamples);
+
+    if (! bufferIsFinite (buffer))
+    {
+        // Frozen envelopes never saw the bad input.
+        const auto held = envelopes;
+        resetFilters();
+        if (frozen)
+            envelopes = held;
+        buffer.clear();
+    }
 
     for (int b = 0; b < maxBands; ++b)
     {

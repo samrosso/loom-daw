@@ -5,11 +5,14 @@
 #include "../Nodes/MidiReleaseProcessor.h"
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/ScaleFitProcessor.h"
+#include "../Nodes/DrumSynthLayout.h"
 #include "../Nodes/MathProcessor.h"
 #include "../Nodes/MidiSplitterProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
+#include "../Nodes/PassthroughProcessor.h"
 
 #include <algorithm>
+#include <array>
 #include <unordered_set>
 
 namespace loom
@@ -110,11 +113,54 @@ juce::AudioProcessorGraph::NodeID GraphModel::toButtonMacroButtonGraphNodeId (No
                                                | (buttonId & 0x1Fu) };
 }
 
+juce::AudioProcessorGraph::NodeID GraphModel::toGroupMidiPortGraphNodeId (NodeId id, PortId portId) noexcept
+{
+    return juce::AudioProcessorGraph::NodeID { 0x30000000u
+                                               | ((static_cast<uint32_t> (id) & 0xFFFFFu) << 8)
+                                               | (static_cast<uint32_t> (portId) & 0xFFu) };
+}
+
+bool GraphModel::hasGroupMidiPortNode (const NodeDescriptor& desc, const PortDescriptor& port) noexcept
+{
+    // Ids past 8 bits collide. They keep the merged pin.
+    return (desc.kind == NodeKind::GroupInput || desc.kind == NodeKind::GroupOutput)
+           && port.kind == PortKind::Midi && port.id <= 0xFFu;
+}
+
+void GraphModel::syncGroupMidiPortNodes (NodeId id, const std::vector<PortDescriptor>& oldPorts)
+{
+    const auto it = descriptors.find (id);
+    if (it == descriptors.end()
+        || (it->second.kind != NodeKind::GroupInput && it->second.kind != NodeKind::GroupOutput))
+        return;
+
+    const auto renderBatch = batchLiveGraphChanges();
+
+    for (const auto& old : oldPorts)
+    {
+        const auto* kept = findPort (it->second, old.id, old.direction);
+        if (kept == nullptr || kept->kind != PortKind::Midi)
+            graph.removeNode (toGroupMidiPortGraphNodeId (id, old.id));
+    }
+
+    for (const auto& port : it->second.ports)
+    {
+        const auto hiddenId = toGroupMidiPortGraphNodeId (id, port.id);
+        if (! hasGroupMidiPortNode (it->second, port) || graph.getNodeForId (hiddenId) != nullptr)
+            continue;
+
+        if (auto node = graph.addNode (std::make_unique<MidiPassthroughProcessor>(), hiddenId))
+            if (it->second.isFrozen())
+                node->getProcessor()->suspendProcessing (true);
+    }
+}
+
 std::uint32_t GraphModel::familyOfGraphUid (std::uint32_t uid) noexcept
 {
     if ((uid & 0x80000000u) != 0) return uid & 0x7FFFFFFFu;            // FeedbackDelay capture.
+    if ((uid & 0xF0000000u) == 0x30000000u) return (uid >> 8) & 0xFFFFFu; // Group I/O MIDI port.
     if ((uid & 0x40000000u) != 0) return 0;                            // edge tap.
-    if ((uid & 0x20000000u) != 0) return (uid >> 4) & 0x1FFFFFFu;      // MIDI Clips / ScaleFit / Splitter port.
+    if ((uid & 0x20000000u) != 0) return (uid >> 4) & 0x1FFFFFFu;      // MIDI Clips / ScaleFit / Splitter / Choke port.
     if ((uid & 0x10000000u) != 0) return (uid >> 5) & 0x7FFFFFu;       // ButtonMacro button.
     if ((uid & 0x08000000u) != 0) return uid & 0x07FFFFFFu;            // Resampler playback.
     if ((uid & 0x04000000u) != 0) return uid & 0x03FFFFFFu;            // freeze player, 0 is capture.
@@ -140,7 +186,9 @@ NodeId GraphModel::addNode (NodeDescriptor descriptor)
     const auto replaced = descriptors.find (id);
     const bool touchesFeedbackDelay = descriptor.kind == NodeKind::FeedbackDelay
                                       || (replaced != descriptors.end() && replaced->second.kind == NodeKind::FeedbackDelay);
+    auto replacedPorts = replaced != descriptors.end() ? replaced->second.ports : std::vector<PortDescriptor> {};
     descriptors[id] = std::move (descriptor);
+    syncGroupMidiPortNodes (id, replacedPorts);
     applyFrozenSuspension (id);
 
     if (touchesFeedbackDelay)
@@ -175,6 +223,7 @@ NodeId GraphModel::addPluginNode (NodeDescriptor descriptor, std::unique_ptr<juc
                 wireLiveConnection (edge);
 
         applyFrozenSuspension (id);
+        republishModulationRoutes();   // routes bind to the processor.
     }
 
     return id;
@@ -206,6 +255,8 @@ void GraphModel::replaceLiveProcessor (NodeId id, std::unique_ptr<juce::AudioPlu
         // Fresh instances run; frozen members must stay suspended.
         applyFrozenSuspension (id);
     }
+
+    republishModulationRoutes();   // old routes hold the old processor.
 }
 
 void GraphModel::removeNode (NodeId id)
@@ -258,10 +309,14 @@ void GraphModel::removeNode (NodeId id)
                 graph.removeNode (toMidiSwitchInputGraphNodeId (id, port.id));
 
     // ScaleFit's hidden Key/Chord nodes, same leak.
-    if (desc != nullptr && desc->kind == NodeKind::ScaleFit)
+    if (desc != nullptr && (desc->kind == NodeKind::ScaleFit || desc->kind == NodeKind::Chord))
         for (const auto& port : desc->ports)
             if (port.direction == PortDirection::In && ScaleFitProcessor::sideInputForPort (port.id) >= 0)
                 graph.removeNode (toScaleFitSideInputGraphNodeId (id, port.id));
+
+    // Drum Synth's hidden Choke In node, same leak.
+    if (desc != nullptr && desc->kind == NodeKind::DrumSynth)
+        graph.removeNode (toScaleFitSideInputGraphNodeId (id, drumsynth::chokeInPortId));
 
     // MIDI Splitter's hidden output nodes, same leak.
     if (desc != nullptr && desc->kind == NodeKind::MidiSplitter)
@@ -274,6 +329,11 @@ void GraphModel::removeNode (NodeId id)
     if (desc != nullptr && desc->kind == NodeKind::ButtonMacro)
         for (const auto& button : desc->buttonMacroButtons)
             graph.removeNode (toButtonMacroButtonGraphNodeId (id, button.id));
+
+    if (desc != nullptr)
+        for (const auto& port : desc->ports)
+            if (hasGroupMidiPortNode (*desc, port))
+                graph.removeNode (toGroupMidiPortGraphNodeId (id, port.id));
 
     const bool wasTunnel = desc != nullptr && nodeKindIsTunnel (desc->kind);
     const bool wasFeedbackDelay = desc != nullptr && desc->kind == NodeKind::FeedbackDelay;
@@ -312,7 +372,7 @@ bool GraphModel::wouldCreateInvalidCycle (NodeId from, NodeId to, PortId toPort)
 
     // The finder omits breakers, so any new component is illegal.
     const SccFinder finder (descriptors, edges, from, to);
-    return finder.sccContaining (to).size() > 1;
+    return finder.extraEdgeInCycle();
 }
 
 EdgeId GraphModel::connect (NodeId from, PortId fromPort, NodeId to, PortId toPort)
@@ -488,7 +548,10 @@ void GraphModel::rejectIllegalCyclesAfterBatchRestore()
             std::optional<EdgeId> last;
 
             for (const auto& [edgeId, edge] : edges)
-                if (members.count (edge.fromNode) != 0 && members.count (edge.toNode) != 0 && ! isControlEdgeSource (edge)
+                if (members.count (finder.vertexFor (edge.fromNode, PortDirection::Out)) != 0
+                    && members.count (finder.vertexFor (edge.toNode, PortDirection::In)) != 0
+                    && ! isControlEdgeSource (edge)
+                    && ! edgeCutByCycleBreaker (descriptors, edge.fromNode, edge.toNode, edge.toPort)
                     && (! last.has_value() || edgeId > *last))
                     last = edgeId;
 
@@ -521,6 +584,8 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
     if (it == descriptors.end())
         return;
 
+    const auto renderBatch = batchLiveGraphChanges();
+
     // Unwire edges the new ports orphan, before the swap.
     // Channel ranges come from the old port list.
     auto portExists = [&ports] (PortId portId, PortDirection direction)
@@ -531,7 +596,39 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
         return false;
     };
 
+    // Audio channel ranges per end; -1 for other kinds.
+    const auto channelWiring = [this] (const Edge& edge)
+    {
+        std::array<int, 4> wiring { -1, -1, -1, -1 };
+        const auto from = resolveLiveEndpoint (edge.fromNode, edge.fromPort, PortDirection::Out);
+        const auto to = resolveLiveEndpoint (edge.toNode, edge.toPort, PortDirection::In);
+
+        if (from.has_value())
+        {
+            if (const auto range = audioChannelRangeForPort (*from->descriptor, from->portId, from->direction))
+            {
+                wiring[0] = range->offset;
+                wiring[1] = range->count;
+            }
+        }
+
+        if (to.has_value())
+        {
+            if (const auto range = audioChannelRangeForPort (*to->descriptor, to->portId, to->direction))
+            {
+                wiring[2] = range->offset;
+                wiring[3] = range->count;
+            }
+        }
+
+        return wiring;
+    };
+
     std::vector<EdgeId> orphaned;
+    std::vector<std::pair<EdgeId, std::array<int, 4>>> survivors;
+    std::vector<NodeId> fedNodes;
+    bool orphanedControlEdge = false;
+
     for (const auto& [edgeId, edge] : edges)
     {
         if (edge.fromNode != id && edge.toNode != id)
@@ -541,19 +638,47 @@ void GraphModel::setNodePorts (NodeId id, std::vector<PortDescriptor> ports, std
             (edge.fromNode != id || portExists (edge.fromPort, PortDirection::Out))
             && (edge.toNode != id || portExists (edge.toPort, PortDirection::In));
 
-        if (! stillValid)
+        if (stillValid)
         {
-            unwireLiveConnection (edge);
-            orphaned.push_back (edgeId);
+            survivors.emplace_back (edgeId, channelWiring (edge));
+            continue;
         }
+
+        const auto* fromDesc = getNodeDescriptor (edge.fromNode);
+        const auto* outPort = fromDesc != nullptr ? findPort (*fromDesc, edge.fromPort, PortDirection::Out) : nullptr;
+        orphanedControlEdge = orphanedControlEdge || (outPort != nullptr && outPort->kind == PortKind::Control);
+
+        unwireLiveConnection (edge);
+        orphaned.push_back (edgeId);
+        fedNodes.push_back (edge.toNode);
     }
 
+    auto oldPorts = std::move (it->second.ports);
     it->second.ports = std::move (ports);
     it->second.pluginInputBuses = std::move (buses);
+    syncGroupMidiPortNodes (id, oldPorts);
 
     // Don't leave dangling metadata, as removeNode() does.
     for (const auto edgeId : orphaned)
         edges.erase (edgeId);
+
+    // Bus changes shift channel offsets of surviving ports.
+    for (const auto& [edgeId, oldWiring] : survivors)
+    {
+        const auto& edge = edges.at (edgeId);
+        if (channelWiring (edge) == oldWiring)
+            continue;
+
+        unwireLiveConnection (edge);
+        wireLiveConnection (edge);
+    }
+
+    // unwire ignored one edge each; siblings may also be gone.
+    for (const auto fed : fedNodes)
+        refreshKeyInputWired (fed);
+
+    if (orphanedControlEdge)
+        republishModulationRoutes();
 }
 
 void GraphModel::setNodePosition (NodeId id, juce::Point<float> position)

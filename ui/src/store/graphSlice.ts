@@ -11,6 +11,7 @@ import * as bridge from "@/bridge";
 import type { NodeDescriptor, PaletteNodeKind } from "@/types";
 import type { DragKind } from "@/Palette";
 import { portKindOfPortMap } from "@/lib/edgeSplice";
+import { deepEqual } from "@/lib/deepEqual";
 import { snapCoord } from "./constants";
 import type { LoomNode, LoomEdge, StoreSet, StoreGet } from "./storeTypes";
 import {
@@ -60,6 +61,7 @@ export interface GraphSlice {
   renameNode: (nodeId: number, name: string) => Promise<void>;
   // `color` is hex. Null restores the default.
   setNodeColor: (nodeIds: number[], color: string | null) => Promise<void>;
+  previewNodeColor: (nodeIds: number[], color: string | null) => void;
   onNodesChange: (changes: NodeChange<LoomNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<LoomEdge>[]) => void;
   // `hotSwap` first removes wires on the target input.
@@ -139,7 +141,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
         const prev = prevById.get(idStr);
         // Reuse identical nodes, or React.memo is defeated.
         // That froze the UI on every edit.
-        if (prev && JSON.stringify(prev.data) === JSON.stringify(d)) return prev;
+        if (prev && deepEqual(prev.data, d)) return prev;
 
         const flowNode = toFlowNode(d);
         if (prev) {
@@ -154,7 +156,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
       const nextEdges = state.edges.map((e) => {
         const idStr = String(e.id);
         const prev = prevEdgeById.get(idStr);
-        if (prev && JSON.stringify(prev.data) === JSON.stringify(e)) return prev;
+        if (prev && deepEqual(prev.data, e)) return prev;
         return toFlowEdge(e, nodesById);
       });
 
@@ -246,7 +248,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
     await get().syncState();
   },
 
-  setNodeColor: async (nodeIds, color) => {
+  // Local only: no bridge call, so no undo step.
+  previewNodeColor: (nodeIds, color) => {
     set((s) => ({
       nodes: nodeIds.reduce(
         (nodes, id) =>
@@ -258,6 +261,10 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
         s.nodes
       ),
     }));
+  },
+
+  setNodeColor: async (nodeIds, color) => {
+    get().previewNodeColor(nodeIds, color);
     await Promise.all(nodeIds.map((id) => bridge.setNodeColor(id, color ?? "")));
     await get().syncState();
   },
@@ -283,15 +290,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
     )
       return;
 
+    const removedIds = new Set<string>();
     if (hotSwap) {
       const existing = get().edges.filter(
         (e) => e.target === connection.target && e.targetHandle === connection.targetHandle
       );
-      for (const e of existing) await bridge.disconnectEdge(Number(e.id));
-      if (existing.length > 0) {
-        const removedIds = new Set(existing.map((e) => e.id));
-        set((s) => ({ edges: s.edges.filter((e) => !removedIds.has(e.id)) }));
-      }
+      for (const e of existing) if (await bridge.disconnectEdge(Number(e.id))) removedIds.add(e.id);
+      if (removedIds.size > 0) set((s) => ({ edges: s.edges.filter((e) => !removedIds.has(e.id)) }));
     }
 
     const edgeId = await bridge.connectEdge(
@@ -302,6 +307,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
     );
 
     if (!bridge.edgeConnectSucceeded(edgeId)) {
+      // Each removal was one undo step.
+      for (let i = 0; i < removedIds.size; ++i) await get().applyUndoRedoReply(await bridge.undo());
       set({ lastError: "Connection rejected — incompatible ports." });
       return;
     }
@@ -420,10 +427,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet): GraphSlice => ({
   },
 
   onNodesDelete: async (deleted) => {
-    // Sequential: group removal cascades, so deltas build up.
-    for (const node of deleted) {
-      const delta = await bridge.removeNode(Number(node.id));
-      if (!delta) continue;
+    const delta = await bridge.removeNodes(deleted.map((n) => Number(n.id)));
+    if (delta) {
       const { nodes, edges } = get();
       const patched = applyGraphDelta(delta, nodes, edges);
       set({

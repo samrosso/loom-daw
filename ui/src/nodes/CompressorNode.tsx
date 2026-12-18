@@ -10,7 +10,9 @@ import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn, tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { DETECT_OPTIONS, ParamChips } from "@/nodes/ParamChips";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const THRESHOLD_PARAM_ID = 1;
 const RATIO_PARAM_ID = 2;
@@ -18,10 +20,6 @@ const ATTACK_PARAM_ID = 3;
 const RELEASE_PARAM_ID = 4;
 const MAKEUP_GAIN_PARAM_ID = 5;
 const DETECTION_MODE_PARAM_ID = 6;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Own gauge: reduction scale, not a level meter.
 const GR_RANGE_DB = 24;   // 0 down to -24dB drawn.
@@ -60,7 +58,8 @@ export function GainReductionMeter({
         ctx.fillStyle = tokenColor("amber-400");
         ctx.fillRect(track.x, track.y, track.w, track.h * grToPct(gainReductionDb, rangeDb));
       }
-      drawTextIn(ctx, value, `-${gainReductionDb.toFixed(1)} dB`);
+      const digits = gainReductionDb.toFixed(1);
+      drawTextIn(ctx, value, digits === "0.0" ? "0.0 dB" : `-${digits} dB`);
     },
     debug: () => lastDb.current,
   });
@@ -132,10 +131,12 @@ function CompressorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="compressor-node__params node-box__params">
         {thresholdParam && <ParamKnob {...paramKnobProps(thresholdParam)} />}
         {ratioParam && <ParamKnob {...paramKnobProps(ratioParam)} />}
+        {makeupGainParam && <ParamKnob {...paramKnobProps(makeupGainParam)} />}
         {attackParam && <ParamKnob {...paramKnobProps(attackParam)} />}
         {releaseParam && <ParamKnob {...paramKnobProps(releaseParam)} />}
-        {makeupGainParam && <ParamKnob {...paramKnobProps(makeupGainParam)} />}
-        {detectionModeParam && <ParamKnob {...paramKnobProps(detectionModeParam)} />}
+        {detectionModeParam && (
+          <ParamChips nodeId={nodeId} param={detectionModeParam} options={DETECT_OPTIONS} look="segment-fill" cell={1} />
+        )}
       </div>
     </div>
   );

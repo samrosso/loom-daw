@@ -5,11 +5,12 @@
  */
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { useGraphStore, type LoomNode } from "@/store";
+import { type LoomNode } from "@/store";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
+import { commitParam } from "@/lib/params/commitParam";
+import { Select } from "@/lib/Select";
 import { pitchName } from "@/nodes/pianoRollShared";
-import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder, textStyleOf, tokenColor } from "@/live/overlay/slotStyle";
@@ -30,52 +31,11 @@ import {
   RATE_PARAM_ID,
   SWING_PARAM_ID,
 } from "@/nodes/arpeggiatorShared";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
-function commitParam(nodeId: number, paramId: number, v: number) {
-  const graph = useGraphStore.getState();
-  graph.setParamValueLive(nodeId, paramId, v);
-  void graph.setParamValue(nodeId, paramId, v);
-}
-
-// Option i writes value `offset + i`.
-function ChipChoice({
-  nodeId,
-  param,
-  labels,
-  titles,
-  offset = 0,
-  className,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  labels: readonly string[];
-  titles?: readonly string[];
-  offset?: number;
-  className?: string;
-}) {
-  const current = Math.round(param.value) - offset;
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className={`param-chips${className ? ` ${className}` : ""}`}>
-      {labels.map((label, i) => (
-        <button
-          key={label}
-          type="button"
-          title={titles?.[i] ?? label}
-          aria-pressed={current === i}
-          onClick={() => current !== i && commitParam(nodeId, param.id, i + offset)}
-          className={chipButtonClass(current === i ? "selected" : "neutral")}
-        >
-          {label}
-        </button>
-      ))}
-    </MidiLearnMenu>
-  );
-}
+const MODE_OPTIONS = MODE_SHORT_LABELS.map((label, i) => ({ label, title: MODE_LABELS[i] }));
+const RATE_OPTIONS = RATE_LABELS.map((label, i) => ({ value: i, label }));
 
 const CELL_MAX_WIDTH = 30;
 const CELL_GAP = 2;
@@ -164,7 +124,6 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const knobs = [byId(GATE_PARAM_ID), byId(SWING_PARAM_ID)].filter((p): p is ParamDescriptor => p !== undefined);
 
   const octaveCount = Math.round(octaves?.value ?? MIN_OCTAVES);
-  const latched = (latch?.value ?? 0) >= 0.5;
 
   return (
     <div className={`arpeggiator-node node-box ${selected ? "node-box--selected" : ""}`}>
@@ -181,38 +140,31 @@ function ArpeggiatorNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <StepStrip nodeId={nodeId} octaves={octaveCount} />
 
         {mode && (
-          <ChipChoice
+          <ParamChips
             nodeId={nodeId}
             param={mode}
-            labels={MODE_SHORT_LABELS}
-            titles={MODE_LABELS}
+            options={MODE_OPTIONS}
+            look="segment-wrap"
             className="arpeggiator-node__chips--mode"
           />
         )}
 
-        {rate && <ChipChoice nodeId={nodeId} param={rate} labels={RATE_LABELS} />}
-
-        <div className="arpeggiator-node__row">
-          {feel && <ChipChoice nodeId={nodeId} param={feel} labels={FEEL_LABELS} />}
-          {latch && (
-            <MidiLearnMenu nodeId={nodeId} paramId={latch.id} className="arpeggiator-node__latch">
-              <button
-                type="button"
-                title="Keep playing after the keys are released. A new press starts a new set."
-                aria-pressed={latched}
-                onClick={() => commitParam(nodeId, latch.id, latched ? 0 : 1)}
-                className={chipButtonClass(latched ? "selected" : "neutral")}
-              >
-                Latch
-              </button>
-            </MidiLearnMenu>
-          )}
-        </div>
+        {rate && (
+          <ParamCell name="Rate">
+            <Select options={RATE_OPTIONS} value={Math.round(rate.value)} onChange={(v) => void commitParam(nodeId, rate.id, v)} />
+          </ParamCell>
+        )}
+        {feel && <ParamChips nodeId={nodeId} param={feel} options={FEEL_LABELS} look="segment-fill" cell={2} />}
 
         {octaves && (
-          <ParamCell name="Octaves" span="full">
-            <ChipChoice nodeId={nodeId} param={octaves} labels={OCTAVE_LABELS} offset={MIN_OCTAVES} />
-          </ParamCell>
+          <ParamChips nodeId={nodeId} param={octaves} options={OCTAVE_LABELS} offset={MIN_OCTAVES} look="segment-fill" cell={2} />
+        )}
+        {latch && (
+          <ParamSwitch
+            nodeId={nodeId}
+            param={latch}
+            title="Keep playing after the keys are released. A new press starts a new set."
+          />
         )}
 
         <div className="arpeggiator-node__knobs param-grid">

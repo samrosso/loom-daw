@@ -45,9 +45,13 @@ public:
         juce::String identifier, name, vendor;
     };
 
+    // launchFailed is the host's fault, so never record it.
+    enum class ScanFailure { none, launchFailed, timedOut, rejected };
+
     [[nodiscard]] bool scanIsolatedAndDescribe (const juce::String& pluginPath, const juce::String& formatName,
                                                 std::vector<DescribedPlugin>& outPlugins,
-                                                juce::String& errorMessage, int timeoutMs = 10000);
+                                                juce::String& errorMessage, int timeoutMs = 10000,
+                                                ScanFailure* failure = nullptr);
 
     // Null keeps the session-only memo. Shared between scanners.
     void setPersistentVetting (std::shared_ptr<PluginVettingCache> cache)

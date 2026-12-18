@@ -4,10 +4,10 @@ namespace loom
 {
 
 StereoMergerProcessor::StereoMergerProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("Left In", juce::AudioChannelSet::mono())
-                           .withInput ("Right In", juce::AudioChannelSet::mono())
-                           .withOutput ("Audio Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("Left In", juce::AudioChannelSet::mono())
+                              .withInput ("Right In", juce::AudioChannelSet::mono())
+                              .withOutput ("Audio Out", juce::AudioChannelSet::stereo()))
 {
 }
 

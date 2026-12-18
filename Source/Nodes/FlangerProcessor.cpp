@@ -1,4 +1,5 @@
 #include "FlangerProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <cmath>
 
@@ -6,9 +7,9 @@ namespace loom
 {
 
 FlangerProcessor::FlangerProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 
@@ -70,6 +71,12 @@ void FlangerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
         line.advance();
     }
+
+    if (! bufferIsFinite (buffer))
+    {
+        line.clear();
+        buffer.clear();
+    }
 }
 
 ModulatableParam* FlangerProcessor::findSmoothed (uint32_t paramId) noexcept
@@ -90,8 +97,8 @@ void FlangerProcessor::setParamValue (uint32_t paramId, float value)
     switch (paramId)
     {
         case syncParamId:      syncEnabled.store (value >= 0.5f ? 1 : 0); break;
-        case rateHzParamId:    rateHz.store (juce::jlimit (0.01f, 10.0f, value)); break;
-        case rateBeatsParamId: rateBeats.store (juce::jlimit ((float) ModFxLfo::minLengthBeats, 64.0f, value)); break;
+        case rateHzParamId:    rateHz.store (juce::jlimit (minModRateHz, 10.0f, value)); break;
+        case rateBeatsParamId: rateBeats.store (juce::jlimit ((float) ModFxLfo::minLengthBeats, maxModLengthBeats, value)); break;
         case depthParamId:     depth.setTargetValue (juce::jlimit (0.0f, 1.0f, value)); break;
         case delayParamId:     delayMs.setTargetValue (juce::jlimit (minDelayMs, maxDelayMs, value)); break;
         case feedbackParamId:  feedback.setTargetValue (juce::jlimit (-maxFeedback, maxFeedback, value)); break;

@@ -8,8 +8,9 @@ import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { useVisualizerPlayhead } from "@/nodes/visualizerPlayhead";
 import { VizCurvePreview } from "@/lib/viz/VizCurvePreview";
-import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { VIZ_HEIGHT, VIZ_MARGIN as VIS_MARGIN, VIZ_VIEW_WIDTH as VIS_WIDTH } from "@/lib/viz/vizStyle";
+import { NodeTitle, ParamGroup, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import {
   curvePathD,
   DEFAULT_CURVE,
@@ -33,17 +34,12 @@ import {
   SYNC_ENABLED_PARAM_ID,
   UNIPOLAR_PARAM_ID,
 } from "@/nodes/curveLfoParams";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 // GraphTypes.h kControlSourceQualityParamId, Low or High delivery.
 const QUALITY_PARAM_ID = 500;
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.preview;
-const VIS_MARGIN = 3; // matches LfoNode.tsx
 
 function CurveLfoVisualizer({
   nodeId,
@@ -131,7 +127,7 @@ function CurveLfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <button
           type="button"
           onClick={() => openNodeEditor(nodeId, "curveLfo")}
-          className={chipButtonClass("neutral", "curve-lfo-node__edit-button")}
+          className={chipButtonClass("action", "curve-lfo-node__edit-button")}
           title="Open the curve editor"
         >
           Edit
@@ -148,22 +144,24 @@ function CurveLfoNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="curve-lfo-node__params node-box__params">
-        {knob(syncParam)}
-        {timed(RATE_HZ_PARAM_ID, SYNC_DIVISION_PARAM_ID)}
-        {knob(byId(PHASE_OFFSET_PARAM_ID))}
-        {/* One Shot holds the last point after each trigger. */}
-        {knob(oneShotParam)}
-        {timed(DELAY_MS_PARAM_ID, DELAY_BEATS_PARAM_ID, 0)}
-        {timed(RISE_MS_PARAM_ID, RISE_BEATS_PARAM_ID, 0)}
+        <ParamGroup title="Timing" extra={syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
+          {timed(RATE_HZ_PARAM_ID, SYNC_DIVISION_PARAM_ID)}
+          {knob(byId(PHASE_OFFSET_PARAM_ID))}
+          {/* One Shot holds the last point after each trigger. */}
+          {knob(oneShotParam)}
+          {timed(DELAY_MS_PARAM_ID, DELAY_BEATS_PARAM_ID, 0)}
+          {timed(RISE_MS_PARAM_ID, RISE_BEATS_PARAM_ID, 0)}
+        </ParamGroup>
 
         {/* Output stage, see CurveLfoProcessor.h. */}
-        {knob(byId(UNIPOLAR_PARAM_ID))}
-        {knob(byId(AMOUNT_PARAM_ID))}
-        {knob(byId(OFFSET_PARAM_ID))}
-        {knob(byId(SLEW_MS_PARAM_ID))}
-
-        {/* Quality: Low smooths per block, High per sample. */}
-        {knob(byId(QUALITY_PARAM_ID))}
+        <ParamGroup title="Output">
+          {knob(byId(UNIPOLAR_PARAM_ID))}
+          {knob(byId(AMOUNT_PARAM_ID))}
+          {knob(byId(OFFSET_PARAM_ID))}
+          {knob(byId(SLEW_MS_PARAM_ID))}
+          {/* Quality: Low smooths per block, High per sample. */}
+          {knob(byId(QUALITY_PARAM_ID))}
+        </ParamGroup>
       </div>
     </div>
   );

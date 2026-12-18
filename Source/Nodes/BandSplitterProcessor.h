@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -20,7 +21,7 @@ namespace loom
     DESIGN NOTE: Low is phase-matched, avoiding dips.
     DESIGN NOTE: coefficients update in place, no allocation.
     DESIGN NOTE: Low's output aliases the input. */
-class BandSplitterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class BandSplitterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t lowMidFreqParamId = 1;
@@ -41,22 +42,13 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return paramId == lowGainParamId || paramId == midGainParamId || paramId == highGainParamId;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Band Splitter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     static constexpr int numChannels = 2;

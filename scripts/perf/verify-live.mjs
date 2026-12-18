@@ -27,6 +27,13 @@ async function main() {
   const { evaluate, call } = c;
   await waitForApp(c);
 
+  // The field is a persisted user setting. Force it on, restore it after.
+  const visual = await call("getVisualSettings");
+  if (visual.signalFieldEnabled === false) {
+    await call("setVisualSettings", { signalFieldEnabled: true });
+    restoreField = () => call("setVisualSettings", { signalFieldEnabled: false });
+  }
+
   // Assumes the blank project's graph.
   // Builds a signal chain plus modulation and playhead sources.
   const ids = {};
@@ -204,15 +211,14 @@ async function main() {
   // Click each Meter tab, wait for data, sample.
   const meterSel = `.react-flow__node[data-id="${ids.meter}"]`;
   const probeView = async (tab, kind, name, opts) => {
-    await evaluate(`document.querySelector(${JSON.stringify(meterSel + ' .meter-node__view-tab[title="' + tab + '"]')})?.click()`);
+    await evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(meterSel + ' .meter-node__view-tabs button')})).find((b) => b.textContent === ${JSON.stringify(tab)})?.click()`);
     await sleep(1500);
     checkKind(await collect(), kind, name, opts);
   };
   await probeView("Spectrum", "meter.spectrum", "Meter view: Spectrum");
   await probeView("Scope", "meter.scope", "Meter view: Scope");
-  await probeView("Gonio", "meter.goniometer", "Meter view: Goniometer");
+  await probeView("Stereo", "meter.stereo", "Meter view: Stereo (goniometer and correlation)");
   await probeView("Loudness", "meter.loudness", "Meter view: Loudness (history and digits)");
-  await probeView("Correlation", "meter.correlation", "Meter view: Correlation (bar and digits)");
   await probeView("Level", "meter.advanced", "Meter view: back to Level");
 
   // DOM stillness: nothing under .react-flow__nodes may mutate during steady playback.
@@ -242,7 +248,7 @@ async function main() {
   const f1 = await fieldStats();
   if (f0 === null) report("Signal field: draws while playing", false, "window.__loomSignalField is missing");
   else {
-    report("Signal field: draws while playing", f1.draws - f0.draws >= 10, `${f1.draws - f0.draws} draws in 1s, idle ${f1.idle}`);
+    report("Signal field: draws while playing", f1.draws - f0.draws >= 10, `${f1.draws - f0.draws} draws in 1s, ${f1.frames - f0.frames} frames, ${f1.segments} segments, idle ${f1.idle}`);
     report("Signal field: tile bins non-empty while playing", f1.lastEntries > 0 && f1.lastNonEmptyTiles > 0, `${f1.lastEntries} entries in ${f1.lastNonEmptyTiles} of ${f1.tiles} tiles, max ${f1.lastMaxPerTile} per tile, overflow ${f1.overflow}`);
   }
   await call("stop");
@@ -252,13 +258,17 @@ async function main() {
   await sleep(1000);
   const f3 = await fieldStats();
   if (f2 !== null && f3 !== null) report("Signal field: no draws after stop once emission decays", f3.draws === f2.draws && f3.idle, `${f3.draws - f2.draws} draws in 1s, idle ${f3.idle}`);
+  await restoreField?.();
+  restoreField = null;
   c.ws.close();
 }
 
+let restoreField = null;
 try {
   await main();
 } catch (e) {
   console.log("HARNESS ERROR:", e.message);
+  try { await restoreField?.(); } catch {}
   process.exit(2);
 }
 const failed = results.filter((r) => !r.pass).length;

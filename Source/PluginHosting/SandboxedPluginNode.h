@@ -42,6 +42,7 @@ public:
     bool acceptsMidi() const override  { return shape.acceptsMidi; }
     bool producesMidi() const override { return shape.producesMidi; }
     double getTailLengthSeconds() const override { return 0.0; }
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
 
     // Message thread only. Blocks and redoes the attach handshake.
     // Safe to call repeatedly. Takes latency from attachAck.
@@ -75,6 +76,9 @@ public:
     // No-op if crashed or never attached.
     void simulateCrash();
 
+    // Tests: the child plugin reports a non-parameter change.
+    void simulateStateChange();
+
     [[nodiscard]] const juce::String& getPluginPath() const noexcept { return pluginPath; }
     [[nodiscard]] const juce::String& getPluginFormatName() const noexcept { return formatName; }
 
@@ -97,6 +101,7 @@ private:
                          const sandbox::PluginShape& shapeIn);
 
     static BusesProperties busesFor (const sandbox::PluginShape&);
+    uint32_t enabledInputBusMask() const;
 
     void setupParameters (const std::vector<sandbox::ParamInfo>& params);
 
@@ -115,6 +120,15 @@ private:
     juce::String pluginName, manufacturerName;
 
     std::unique_ptr<Coordinator> coordinator;   // owns the crashed flag
+
+    // Relays the child's stateChanged to the message thread.
+    // There it becomes an AudioProcessorListener change.
+    struct StateChangeNotifier final : juce::AsyncUpdater
+    {
+        std::function<void()> onUpdate;
+        void handleAsyncUpdate() override { if (onUpdate) onUpdate(); }
+    };
+    StateChangeNotifier stateChangeNotifier;
     sandbox::PluginShape shape;
     std::atomic<bool> attached { false };
 
@@ -156,6 +170,9 @@ private:
     // It is then marked crashed so the UI offers restart.
     double stallStartMs = 0.0;
     static constexpr double hungWorkerMs = 3000.0;
+
+    // State calls lock the worker's pump, so slots stall.
+    std::atomic<bool> stateRequestInFlight { false };
 
     // Starts silent, matching the unattached state.
     juce::SmoothedValue<float> outputGain { 0.0f };

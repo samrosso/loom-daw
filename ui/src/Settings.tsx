@@ -4,7 +4,7 @@
  * Machine-level, except General's time signature.
  */
 import { useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useGraphStore } from "@/store";
 import { SearchableSelect } from "@/lib/SearchableSelect";
@@ -14,8 +14,19 @@ import { ARRANGEMENT_LIMITS, PAGE_ZOOM_STEPS } from "@/types";
 import { Switch } from "@/lib/Switch";
 import { ACCENT_PRESETS } from "@/lib/theme";
 import { SyncTab } from "@/sync/SyncTab";
+import { TabStrip, type TabItem } from "@/lib/TabStrip";
+import { onAudioDeviceChanged } from "@/bridge";
 
-const tabTriggerClass = "tab settings-dialog__tab-trigger";
+type SettingsTab = "general" | "visual" | "audio" | "midi" | "sync" | "plugins" | "files";
+const SETTINGS_TABS: TabItem<SettingsTab>[] = [
+  { id: "general", label: "General" },
+  { id: "visual", label: "Visual" },
+  { id: "audio", label: "Audio" },
+  { id: "midi", label: "MIDI" },
+  { id: "sync", label: "Sync" },
+  { id: "plugins", label: "Plugins" },
+  { id: "files", label: "Files" },
+];
 
 function FolderList({
   folders,
@@ -253,6 +264,34 @@ function GeneralTab() {
           you move it.
         </p>
       </div>
+
+      <ControlApiSetting />
+    </div>
+  );
+}
+
+function ControlApiSetting() {
+  const controlApi = useGraphStore((s) => s.controlApi);
+  const setControlApiEnabled = useGraphStore((s) => s.setControlApiEnabled);
+  if (!controlApi) return null;
+
+  return (
+    <div className="settings-dialog__divider-block">
+      <label className="settings-dialog__field-label">
+        <span>Control API for scripts and agents</span>
+        <Switch
+          checked={controlApi.enabled}
+          disabled={controlApi.forced}
+          onChange={(v) => void setControlApiEnabled(v)}
+        />
+      </label>
+      <p className="settings-dialog__hint">
+        Lets programs on this computer drive Loom over a local connection. Only this machine can connect, and only
+        with the key Loom writes to {controlApi.discoveryFile}.
+        {controlApi.enabled &&
+          ` Listening on port ${controlApi.port}, ${controlApi.clients} client${controlApi.clients === 1 ? "" : "s"} connected.`}
+        {controlApi.forced && " Kept on by LOOM_CONTROL_API=1."}
+      </p>
     </div>
   );
 }
@@ -408,8 +447,12 @@ function AudioTab() {
   const [audioDeviceError, setAudioDeviceError] = useState<string | null>(null);
 
   useEffect(() => {
-    void fetchAudioDeviceOptions();
-    void fetchAudioDeviceSettings();
+    const refresh = () => {
+      void fetchAudioDeviceOptions();
+      void fetchAudioDeviceSettings();
+    };
+    refresh();
+    return onAudioDeviceChanged(refresh);
   }, [fetchAudioDeviceOptions, fetchAudioDeviceSettings]);
 
   async function applyAudioDeviceChange(
@@ -432,8 +475,9 @@ function AudioTab() {
       {audioDeviceOptions && audioDeviceSettings ? (
         <div className="settings-dialog__stack--tight">
           <div>
-            <label className="settings-dialog__label">Driver type</label>
+            <label htmlFor="audio-driver-type" className="settings-dialog__label">Driver type</label>
             <SearchableSelect
+              id="audio-driver-type"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.deviceType}
               options={audioDeviceOptions.deviceTypes.map((t) => ({ value: t, label: t }))}
@@ -442,8 +486,9 @@ function AudioTab() {
           </div>
 
           <div>
-            <label className="settings-dialog__label">Output device</label>
+            <label htmlFor="audio-output-device" className="settings-dialog__label">Output device</label>
             <SearchableSelect
+              id="audio-output-device"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.outputDeviceName}
               options={audioDeviceOptions.outputDeviceNames.map((n) => ({ value: n, label: n }))}
@@ -452,8 +497,9 @@ function AudioTab() {
           </div>
 
           <div>
-            <label className="settings-dialog__label">Input device</label>
+            <label htmlFor="audio-input-device" className="settings-dialog__label">Input device</label>
             <SearchableSelect
+              id="audio-input-device"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.inputDeviceName}
               options={[
@@ -466,8 +512,9 @@ function AudioTab() {
 
           <div className="settings-dialog__row">
             <div className="settings-dialog__row-item">
-              <label className="settings-dialog__label">Sample rate</label>
+              <label htmlFor="audio-sample-rate" className="settings-dialog__label">Sample rate</label>
               <SearchableSelect
+                id="audio-sample-rate"
                 className="settings-dialog__field-control"
                 value={audioDeviceSettings.sampleRate}
                 options={audioDeviceOptions.sampleRates.map((r) => ({ value: r, label: `${r} Hz` }))}
@@ -475,8 +522,9 @@ function AudioTab() {
               />
             </div>
             <div className="settings-dialog__row-item">
-              <label className="settings-dialog__label">Buffer size</label>
+              <label htmlFor="audio-buffer-size" className="settings-dialog__label">Buffer size</label>
               <SearchableSelect
+                id="audio-buffer-size"
                 className="settings-dialog__field-control"
                 value={audioDeviceSettings.bufferSize}
                 options={audioDeviceOptions.bufferSizes.map((b) => ({ value: b, label: `${b} samples` }))}
@@ -484,8 +532,9 @@ function AudioTab() {
               />
             </div>
             <div className="settings-dialog__row-item">
-              <label className="settings-dialog__label">Modulation block</label>
+              <label htmlFor="audio-modulation-block" className="settings-dialog__label">Modulation block</label>
               <SearchableSelect
+                id="audio-modulation-block"
                 className="settings-dialog__field-control"
                 value={audioDeviceSettings.modulationBlockSize}
                 options={audioDeviceOptions.modulationBlockSizes.map((n) => ({
@@ -505,8 +554,9 @@ function AudioTab() {
           </div>
 
           <div>
-            <label className="settings-dialog__label">Audio threads</label>
+            <label htmlFor="audio-threads" className="settings-dialog__label">Audio threads</label>
             <SearchableSelect
+              id="audio-threads"
               className="settings-dialog__field-control"
               value={audioDeviceSettings.audioThreads}
               options={[
@@ -578,8 +628,9 @@ function MidiTab() {
   return (
     <div className="settings-dialog__stack--tight">
       <div>
-        <label className="settings-dialog__label">Input device</label>
+        <label htmlFor="midi-input-device" className="settings-dialog__label">Input device</label>
         <SearchableSelect
+          id="midi-input-device"
           className="settings-dialog__field-control"
           value={midiDeviceOptions.openIdentifier}
           options={[
@@ -622,11 +673,16 @@ function PluginsTab() {
   const setPluginFolders = useGraphStore((s) => s.setPluginFolders);
   const browsePluginFolder = useGraphStore((s) => s.browsePluginFolder);
   const fetchAvailablePlugins = useGraphStore((s) => s.fetchAvailablePlugins);
+  const suggestedFolders = useGraphStore((s) => s.suggestedPluginFolders);
+  const failedScans = useGraphStore((s) => s.failedPluginScans);
+  const fetchPluginScanIssues = useGraphStore((s) => s.fetchPluginScanIssues);
+  const retryFailedPluginScans = useGraphStore((s) => s.retryFailedPluginScans);
 
   useEffect(() => {
     void fetchPluginFolders();
     void fetchAvailablePlugins();
-  }, [fetchPluginFolders, fetchAvailablePlugins]);
+    void fetchPluginScanIssues();
+  }, [fetchPluginFolders, fetchAvailablePlugins, fetchPluginScanIssues]);
 
   async function addFolder() {
     const folder = await browsePluginFolder();
@@ -640,11 +696,43 @@ function PluginsTab() {
   return (
     <div>
       <FolderList folders={pluginFolders} onRemove={(f) => void removeFolder(f)} onAdd={() => void addFolder()} />
+      {suggestedFolders.length > 0 && (
+        <div className="plugins-tab__suggestions">
+          <div className="plugins-tab__label">Standard folders</div>
+          {suggestedFolders.map((folder) => (
+            <div key={folder} className="settings-folder-list__row">
+              <span className="truncate-fill settings-folder-list__name" title={folder}>
+                {folder}
+              </span>
+              <button
+                type="button"
+                className="panel-button"
+                onClick={() => void setPluginFolders([...pluginFolders, folder])}
+              >
+                Add
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="plugins-tab__status">
         {scanning
           ? `Scanning… ${availablePlugins.length} found so far`
           : `${availablePlugins.length} plugin${availablePlugins.length === 1 ? "" : "s"} available`}
       </div>
+      {!scanning && failedScans.length > 0 && (
+        <div className="plugins-tab__failed">
+          <span
+            className="truncate-fill"
+            title={failedScans.map((f) => `${f.path}\n  ${f.reason}`).join("\n")}
+          >
+            {failedScans.length} file{failedScans.length === 1 ? "" : "s"} failed to scan
+          </span>
+          <button type="button" className="panel-button" onClick={() => void retryFailedPluginScans()}>
+            Retry
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -678,41 +766,24 @@ function FilesTab() {
 }
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [tab, setTab] = useState<SettingsTab>("general");
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content className="panel-dialog__content settings-dialog__content">
-          <Dialog.Title className="panel-dialog__title">Settings</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            Machine-level preferences — not part of any one project.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Settings"
+      description="Machine-level preferences — not part of any one project."
+      className="settings-dialog__content"
+      footer={<PanelDialogClose />}
+    >
 
-          <Tabs.Root defaultValue="general" className="settings-dialog__tabs-root">
-            <Tabs.List className="settings-dialog__tabs-list">
-              <Tabs.Trigger value="general" className={tabTriggerClass}>
-                General
-              </Tabs.Trigger>
-              <Tabs.Trigger value="visual" className={tabTriggerClass}>
-                Visual
-              </Tabs.Trigger>
-              <Tabs.Trigger value="audio" className={tabTriggerClass}>
-                Audio
-              </Tabs.Trigger>
-              <Tabs.Trigger value="midi" className={tabTriggerClass}>
-                MIDI
-              </Tabs.Trigger>
-              <Tabs.Trigger value="sync" className={tabTriggerClass}>
-                Sync
-              </Tabs.Trigger>
-              <Tabs.Trigger value="plugins" className={tabTriggerClass}>
-                Plugins
-              </Tabs.Trigger>
-              <Tabs.Trigger value="files" className={tabTriggerClass}>
-                Files
-              </Tabs.Trigger>
-            </Tabs.List>
-
+          <TabStrip
+            rootClassName="settings-dialog__tabs-root"
+            className="settings-dialog__tabs-list"
+            tabs={SETTINGS_TABS}
+            value={tab}
+            onChange={setTab}
+          >
             <Tabs.Content value="general" className="settings-dialog__tab-content">
               <GeneralTab />
             </Tabs.Content>
@@ -734,20 +805,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <Tabs.Content value="files" className="settings-dialog__tab-content">
               <FilesTab />
             </Tabs.Content>
-          </Tabs.Root>
-
-          <div className="panel-dialog__footer">
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                className="panel-button"
-              >
-                Close
-              </button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          </TabStrip>
+    </PanelDialog>
   );
 }

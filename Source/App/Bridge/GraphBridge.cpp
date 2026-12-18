@@ -11,6 +11,7 @@ void GraphBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
     r.add ("addNode", this, &GraphBridge::handleAddNode);
     r.add ("removeNode", this, &GraphBridge::handleRemoveNode);
+    r.add ("removeNodes", this, &GraphBridge::handleRemoveNodes);
     r.add ("dissolveNode", this, &GraphBridge::handleDissolveNode);
     r.add ("renameNode", this, &GraphBridge::handleRenameNode);
     r.add ("setNodeColor", this, &GraphBridge::handleSetNodeColor);
@@ -41,6 +42,7 @@ void GraphBridge::registerFunctions (NativeFunctionRegistrar& r)
     r.add ("getSyncState", this, &GraphBridge::handleGetSyncState);
     r.add ("getEdgeState", this, &GraphBridge::handleGetEdgeState);
     r.add ("getNodePatch", this, &GraphBridge::handleGetNodePatch);
+    r.add ("getNodePorts", this, &GraphBridge::handleGetNodePorts);
     r.add ("dumpProjectXml", this, &GraphBridge::handleDumpProjectXml);
     // Lets the frontend write to loom.log.
     r.add ("logMessage", this, &GraphBridge::handleLogMessage);
@@ -91,6 +93,20 @@ juce::var GraphBridge::handleRemoveNode (const juce::Array<juce::var>& args)
 
     const auto before = snapshotGraphTopology();
     controller.removeNode (static_cast<NodeId> (static_cast<int64_t> (args[0])));
+    return graphDeltaToVar (before);
+}
+
+juce::var GraphBridge::handleRemoveNodes (const juce::Array<juce::var>& args)
+{
+    if (! hasArgs (args, 1) || ! args[0].isArray())
+        return juce::var();
+
+    std::vector<NodeId> ids;
+    for (const auto& idVar : *args[0].getArray())
+        ids.push_back (static_cast<NodeId> (static_cast<int64_t> (idVar)));
+
+    const auto before = snapshotGraphTopology();
+    controller.removeNodes (ids);
     return graphDeltaToVar (before);
 }
 
@@ -298,9 +314,14 @@ juce::var GraphBridge::handleDuplicateNodes (const juce::Array<juce::var>& args)
     const juce::Point<float> offset { static_cast<float> (static_cast<double> (args[1])),
                                       static_cast<float> (static_cast<double> (args[2])) };
 
+    // Omitted keeps each parent; 0 is the root.
+    std::optional<NodeId> targetParent;
+    if (args.size() > 3 && ! args[3].isVoid() && ! args[3].isUndefined())
+        targetParent = static_cast<NodeId> (static_cast<int64_t> (args[3]));
+
     const auto [sampleRate, blockSize] = currentDeviceRateAndBlockSize (deviceManager);
     const auto before = snapshotGraphTopology();
-    const auto newIds = controller.duplicateNodes (ids, offset, sampleRate, blockSize);
+    const auto newIds = controller.duplicateNodes (ids, offset, sampleRate, blockSize, targetParent);
 
     auto delta = graphDeltaToVar (before);
     if (auto* obj = delta.getDynamicObject())
@@ -326,12 +347,15 @@ juce::var GraphBridge::handleCreateGroup (const juce::Array<juce::var>& args)
         for (const auto& idVar : *idsArray)
             memberIds.push_back (static_cast<NodeId> (static_cast<int64_t> (idVar)));
 
+    // Outer groups may lose mirror knobs.
+    const auto ancestors = memberIds.empty() ? std::vector<NodeId> {}
+                                             : graphwire::ancestorGroupIds (controller, memberIds.front());
     const auto before = snapshotGraphTopology();
     const auto groupId = controller.createGroup (memberIds, args[1].toString());
     if (groupId == invalidNodeId)
         return juce::var();
 
-    auto delta = graphDeltaToVar (before);
+    auto delta = graphDeltaToVar (before, ancestors);
     if (auto* obj = delta.getDynamicObject())
         obj->setProperty ("groupId", static_cast<int64_t> (groupId));
     return delta;
@@ -465,9 +489,13 @@ juce::var GraphBridge::handleSetControlTarget (const juce::Array<juce::var>& arg
     const bool enabled = static_cast<bool> (args[2]);
 
     const auto before = snapshotGraphTopology();
-    if (! controller.setControlTarget (nodeId, paramId, enabled).has_value())
+    const auto port = controller.setControlTarget (nodeId, paramId, enabled);
+    if (! port.has_value())
         return juce::var (false);
-    return graphwire::nodePatchToVar (controller, nodeId, before);
+    auto patch = graphwire::nodePatchToVar (controller, nodeId, before);
+    if (auto* obj = patch.getDynamicObject(); obj != nullptr && enabled)
+        obj->setProperty ("newPortId", static_cast<int> (port->id));
+    return patch;
 }
 
 juce::var GraphBridge::handleSetEdgeAmount (const juce::Array<juce::var>& args)
@@ -590,6 +618,33 @@ juce::var GraphBridge::handleGetNodePatch (const juce::Array<juce::var>& args) c
 
     const auto nodeId = static_cast<NodeId> (static_cast<int64_t> (args[0]));
     return graphwire::nodePatchToVar (controller, nodeId, snapshotGraphTopology());
+}
+
+// A compact port table for Control API clients.
+// Control inputs name the param they modulate.
+juce::var GraphBridge::handleGetNodePorts (const juce::Array<juce::var>& args) const
+{
+    if (! hasArgs (args, 1))
+        return juce::var (false);
+
+    const auto* desc = controller.getGraphModel().getNodeDescriptor (static_cast<NodeId> (static_cast<int64_t> (args[0])));
+    if (desc == nullptr)
+        return juce::var (false);
+
+    juce::Array<juce::var> ports;
+    for (const auto& port : desc->ports)
+    {
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("id", static_cast<int> (port.id));
+        obj->setProperty ("name", port.name);
+        obj->setProperty ("kind", graphwire::portKindToString (port.kind));
+        obj->setProperty ("direction", port.direction == PortDirection::In ? "in" : "out");
+        for (const auto& param : desc->params)
+            if (port.direction == PortDirection::In && param.mappedControlPort == port.id)
+                obj->setProperty ("paramId", static_cast<int> (param.id));
+        ports.add (juce::var (obj));
+    }
+    return juce::var (ports);
 }
 
 juce::var GraphBridge::handleDumpProjectXml() const

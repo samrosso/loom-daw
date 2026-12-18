@@ -1,25 +1,17 @@
 #include "DrumKitProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 #include <limits>
 
 namespace loom
 {
 
-namespace
-{
-    // Copy of SamplerProcessor.cpp's Decay/Release shape.
-    constexpr float fallCurvature = 3.0f;
-    constexpr float fallFloor = 0.049787068f;   // `std::exp (-fallCurvature)`
-
-    inline float exponentialFall (float x) noexcept
-    {
-        return (std::exp (-fallCurvature * x) - fallFloor) / (1.0f - fallFloor);
-    }
-}
+using dspcoeff::exponentialFall;
 
 DrumKitProcessor::DrumKitProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (numOutputChannels)))
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::discreteChannels (numOutputChannels)))
 {
 }
 

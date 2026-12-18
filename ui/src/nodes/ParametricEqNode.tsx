@@ -16,17 +16,20 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { useGraphStore } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder, tokenColor } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
-import { devicePx, linePaths, screenPx, vizFreqGrid, vizFreqLabels, vizHLine, vizLabel, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
+import { linePaths, screenPx, vizFreqGrid, vizHLine, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
+import { dbPlot } from "@/lib/viz/vizDbPlot";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { autoGainCompensationDb } from "@/lib/autoGain";
 import type { ParamFormat } from "@/lib/paramFormat";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const OUTPUT_GAIN_PARAM_ID = 1;
 const AUTO_GAIN_PARAM_ID = 2;
@@ -57,8 +60,6 @@ const TYPE_HIGH_CUT = 4;
 const SLOPE_24 = 1;
 const SLOPE_48 = 2;
 
-const FREQ_MIN = 20;
-const FREQ_MAX = 20000;
 const Q_MIN = 0.1;
 const Q_MAX = 18;
 const GAIN_MIN = -24;
@@ -67,8 +68,6 @@ const GAIN_MAX = 24;
 // About one viewBox unit per CSS px.
 const VIS_WIDTH = 236;
 const VIS_HEIGHT = VIZ_HEIGHT.meter;
-const VIS_MARGIN = 3;
-const DB_RANGE = 24;
 const CURVE_POINTS = 128;
 const HANDLE_RADIUS = 3.5;
 const HIT_RADIUS = 8;
@@ -82,26 +81,7 @@ function isCutType(type: number): boolean {
   return type === TYPE_LOW_CUT || type === TYPE_HIGH_CUT;
 }
 
-const LOG_SPAN = Math.log(FREQ_MAX / FREQ_MIN);
-
-function hzToX(hz: number): number {
-  return (Math.log(Math.max(FREQ_MIN, Math.min(FREQ_MAX, hz)) / FREQ_MIN) / LOG_SPAN) * VIS_WIDTH;
-}
-
-function xToHz(x: number): number {
-  return FREQ_MIN * Math.exp((Math.max(0, Math.min(VIS_WIDTH, x)) / VIS_WIDTH) * LOG_SPAN);
-}
-
-function dbToY(db: number): number {
-  const clamped = Math.max(-DB_RANGE, Math.min(DB_RANGE, db));
-  const t = (clamped + DB_RANGE) / (2 * DB_RANGE);
-  return VIS_HEIGHT - VIS_MARGIN - t * (VIS_HEIGHT - 2 * VIS_MARGIN);
-}
-
-function yToDb(y: number): number {
-  const t = (VIS_HEIGHT - VIS_MARGIN - y) / (VIS_HEIGHT - 2 * VIS_MARGIN);
-  return t * 2 * DB_RANGE - DB_RANGE;
-}
+const { hzToX, xToHz, dbToY, yToDb, boxY, fillBands, labels: eqLabels } = dbPlot(VIS_WIDTH, VIS_HEIGHT);
 
 // --- designBand mirror ---
 
@@ -257,29 +237,7 @@ function handlePos(b: BandState): { x: number; y: number } {
   return { x: hzToX(b.freq), y: dbToY(isGainType(b.type) ? b.gain : 0) };
 }
 
-// Same bar drawing as FilterNode.tsx.
-function fillBands(ctx: CanvasRenderingContext2D, box: VizBox, bands: number[] | undefined): void {
-  if (!bands || bands.length === 0) return;
-  const bandW = box.w / bands.length;
-  const gap = devicePx(ctx);
-  const sy = box.h / VIS_HEIGHT;
-  const usableH = (VIS_HEIGHT - 2 * VIS_MARGIN) * sy;
-  const baseY = box.y + (VIS_HEIGHT - VIS_MARGIN) * sy;
-  for (let i = 0; i < bands.length; i++) {
-    const barH = Math.max(0, Math.min(1, bands[i])) * usableH;
-    if (barH > 0) ctx.fillRect(box.x + i * bandW, baseY - barH, Math.max(gap, bandW - gap), barH);
-  }
-}
-
 // Curve and handles in layout px.
-function eqLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
-  const y = (db: number) => box.y + (dbToY(db) / VIS_HEIGHT) * box.h;
-  vizFreqLabels(ctx, box);
-  vizLabel(ctx, "+12", box.x + 3, y(12) - 2, "left", "bottom");
-  vizLabel(ctx, "0 dB", box.x + 3, y(0) - 2, "left", "bottom");
-  vizLabel(ctx, "-12", box.x + 3, y(-12) - 2, "left", "bottom");
-}
-
 function paintResponse(
   ctx: CanvasRenderingContext2D,
   box: VizBox,
@@ -444,7 +402,7 @@ function EqGraph({
       return;
     }
     const b = bands[d.band];
-    const freq = Math.max(FREQ_MIN, Math.min(FREQ_MAX, xToHz(x)));
+    const freq = xToHz(x);
     if (freq !== d.freq) {
       d.freq = freq;
       d.moved = true;
@@ -475,9 +433,7 @@ function EqGraph({
     const { x, y } = toView(e);
     const hit = hitTest(x, y);
     if (hit === null) return;
-    const next = bands[hit].on ? 0 : 1;
-    graph().setParamValueLive(nodeId, bandParamId(hit, FIELD_ON), next);
-    void graph().setParamValue(nodeId, bandParamId(hit, FIELD_ON), next);
+    void commitParam(nodeId, bandParamId(hit, FIELD_ON), bands[hit].on ? 0 : 1);
   };
 
   // Live per tick, one commit after the wheel stops.
@@ -513,9 +469,8 @@ function EqGraph({
       }}
       draw={({ ctx, box, hover: over }) => {
         vizFreqGrid(ctx, box);
-        const y = (db: number) => box.y + (dbToY(db) / VIS_HEIGHT) * box.h;
-        vizHLine(ctx, box, y(12));
-        vizHLine(ctx, box, y(-12));
+        vizHLine(ctx, box, boxY(box, 12));
+        vizHLine(ctx, box, boxY(box, -12));
         // Outside an overlay, the canvas draws the graph.
         if (active) return;
         if (over) eqLabels(ctx, box);
@@ -532,10 +487,6 @@ function EqGraph({
       onWheel={onWheel}
     />
   );
-}
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
 }
 
 function ParametricEqNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {

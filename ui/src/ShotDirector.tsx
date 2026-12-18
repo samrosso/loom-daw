@@ -9,6 +9,7 @@
 import { useEffect } from "react";
 import * as bridge from "@/bridge";
 import { useGraphStore, type DockTab, type EditorPanelKind } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { PALETTE_KINDS } from "@/types";
 import { confirmDialog } from "@/ConfirmDialog";
 import { openFreezeDialog } from "@/FreezeDialog";
@@ -114,8 +115,7 @@ async function runMeterScenes() {
   await wait(SETTLE_MS);
   const el = () => document.querySelector(`.react-flow__node[data-id="${id}"]`);
   for (const [i, view] of METER_VIEWS.entries()) {
-    store().setParamValueLive(id, METER_VIEW_PARAM, i);
-    await store().setParamValue(id, METER_VIEW_PARAM, i);
+    await commitParam(id, METER_VIEW_PARAM, i);
     await feedMeter(id, 3000);
     const feeding = feedMeter(id, HOLD_MS + 600);
     await cue(`meter-${view.toLowerCase()}`, el());
@@ -124,19 +124,15 @@ async function runMeterScenes() {
   // The Spectrum view's Sono shape, the old Spectrogram view.
   const SHAPE_PARAM = 613;
   const spectrum = METER_VIEWS.indexOf("Spectrum");
-  store().setParamValueLive(id, METER_VIEW_PARAM, spectrum);
-  await store().setParamValue(id, METER_VIEW_PARAM, spectrum);
-  store().setParamValueLive(id, SHAPE_PARAM, 2);
-  await store().setParamValue(id, SHAPE_PARAM, 2);
+  await commitParam(id, METER_VIEW_PARAM, spectrum);
+  await commitParam(id, SHAPE_PARAM, 2);
   await feedMeter(id, 4000);
   const feeding = feedMeter(id, HOLD_MS + 600);
   await cue("meter-spectrum-sono", el());
   await feeding;
   // Mid/Side: two curves.
-  store().setParamValueLive(id, SHAPE_PARAM, 0);
-  await store().setParamValue(id, SHAPE_PARAM, 0);
-  store().setParamValueLive(id, 615, 1);
-  await store().setParamValue(id, 615, 1);
+  await commitParam(id, SHAPE_PARAM, 0);
+  await commitParam(id, 615, 1);
   await feedMeter(id, 2000, true);
   const feedingMs = feedMeter(id, HOLD_MS + 600, true);
   await cue("meter-spectrum-midside", el());
@@ -246,7 +242,7 @@ async function run() {
 
   key(",", true);
   await wait(SETTLE_MS);
-  for (const trigger of Array.from(document.querySelectorAll<HTMLElement>(".settings-dialog__tab-trigger"))) {
+  for (const trigger of Array.from(document.querySelectorAll<HTMLElement>(".settings-dialog__tabs-list > .tab"))) {
     trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     trigger.focus();
     await wait(SETTLE_MS);

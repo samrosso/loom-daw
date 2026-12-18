@@ -95,6 +95,88 @@ struct AutomationCurve
         const auto& c = clips[(size_t) index];
         return evaluateAutomationPoints (points.data() + c.firstPoint, c.numPoints, ppq);
     }
+
+    // Per-block state for valueAtWalked. Start default-constructed.
+    struct Cursor
+    {
+        int lastStarted = -2;   // last clip with startPpq <= ppq; -2 unset.
+        int segment = 0;
+        int loadedSegment = -1;
+        int loadedClip = -1;
+        double aPpq = 0.0;
+        double span = 0.0;
+        float aValue = 0.0f;
+        float delta = 0.0f;
+        float k = 0.0f;
+        float denom = 1.0f;
+        bool straight = true;
+    };
+
+    // Equals valueAt for non-decreasing ppq.
+    [[nodiscard]] float valueAtWalked (double ppq, Cursor& cur) const noexcept
+    {
+        const int clipCount = (int) clips.size();
+        if (cur.lastStarted == -2 || (cur.lastStarted >= 0 && ppq < clips[(size_t) cur.lastStarted].startPpq))
+        {
+            const auto it = std::upper_bound (clips.begin(), clips.end(), ppq,
+                                              [] (double p, const AutomationCurveClip& c) { return p < c.startPpq; });
+            cur.lastStarted = (int) std::distance (clips.begin(), it) - 1;
+        }
+        else
+        {
+            while (cur.lastStarted + 1 < clipCount && clips[(size_t) (cur.lastStarted + 1)].startPpq <= ppq)
+                ++cur.lastStarted;
+        }
+
+        const int index = cur.lastStarted;
+        if (index < 0 || ! (ppq < clips[(size_t) index].endPpq))
+            return -1.0f;
+
+        const auto& c = clips[(size_t) index];
+        const auto* pts = points.data() + c.firstPoint;
+        const int count = c.numPoints;
+        if (count <= 0)
+            return 0.0f;
+        if (ppq <= pts[0].ppq)
+            return pts[0].value;
+        if (ppq >= pts[count - 1].ppq)
+            return pts[count - 1].value;
+
+        if (cur.loadedClip != index || cur.segment > count - 2 || ppq < pts[cur.segment].ppq)
+        {
+            const auto* after = std::upper_bound (pts, pts + count, ppq,
+                                                  [] (double p, const AutomationCurvePoint& pt) { return p < pt.ppq; });
+            cur.segment = std::clamp (static_cast<int> (after - pts) - 1, 0, count - 2);
+            cur.loadedClip = index;
+            cur.loadedSegment = -1;
+        }
+        else
+        {
+            while (cur.segment < count - 2 && pts[cur.segment + 1].ppq <= ppq)
+                ++cur.segment;
+        }
+
+        const auto& a = pts[cur.segment];
+        const auto& b = pts[cur.segment + 1];
+        if (cur.loadedSegment != cur.segment)
+        {
+            cur.loadedSegment = cur.segment;
+            cur.aPpq = a.ppq;
+            cur.span = b.ppq - a.ppq;
+            cur.aValue = a.value;
+            cur.delta = b.value - a.value;
+            cur.k = 6.0f * std::clamp (a.tension, -1.0f, 1.0f);
+            cur.straight = std::abs (cur.k) < 1.0e-3f;
+            cur.denom = cur.straight ? 1.0f : 1.0f - std::exp (-cur.k);
+        }
+
+        if (cur.span <= 0.0)
+            return b.value;
+
+        const float t = static_cast<float> ((ppq - cur.aPpq) / cur.span);
+        const float shape = cur.straight ? t : (1.0f - std::exp (-cur.k * t)) / cur.denom;
+        return cur.aValue + cur.delta * shape;
+    }
 };
 
 } // namespace loom

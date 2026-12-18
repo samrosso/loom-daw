@@ -15,6 +15,7 @@ namespace loom
     The sweep still runs and rewrites it.
 
     Stored size and mtime feed the sweep's skip-cache.
+    Failed scans are kept too, so they are not retried.
 */
 class PluginCache
 {
@@ -25,7 +26,8 @@ public:
     explicit PluginCache (juce::File customCacheFile);
 
     [[nodiscard]] std::vector<AvailablePluginInfo> load() const;
-    void save (const std::vector<AvailablePluginInfo>& plugins) const;
+    [[nodiscard]] std::vector<FailedPluginInfo> loadFailed() const;
+    void save (const std::vector<AvailablePluginInfo>& plugins, const std::vector<FailedPluginInfo>& failed) const;
 
 private:
     const juce::File file;

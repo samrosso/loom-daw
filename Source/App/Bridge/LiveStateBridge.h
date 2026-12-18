@@ -2,7 +2,9 @@
 
 #include "BridgeModule.h"
 
+#include <array>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace loom
@@ -23,6 +25,12 @@ private:
     // setLiveVisibility({ nodes, edges }). Limits the bulky pushes.
     // null or anything else means send everything.
     juce::var handleSetLiveVisibility (const juce::Array<juce::var>& args);
+
+    // Every edge's meter now, ignoring visibility. For the Control API.
+    juce::var handleGetEdgeLevels();
+
+    // Every modulated value now, ignoring visibility. [[node, param, value]].
+    juce::var handleGetModulatedValues();
 
     // Empty means unknown, so everything is sent.
     // Filters only the bulky per-edge and per-node pushes.
@@ -49,9 +57,29 @@ private:
     }
 
     // The "meter-update" push for wire level visualizers.
-    void pushMeterUpdateEvent();
+    // Sends only changed rows.
+    // A full tick resends all and the page replaces.
+    void pushMeterUpdateEvent (bool resyncTick);
 
-    // Live values of modulated knobs.
+    // Last sent row. raw skips the quantiser.
+    template <size_t N>
+    struct SentRow
+    {
+        std::array<double, N> raw {};
+        std::array<double, N> q {};
+        bool seen = false;
+    };
+    struct SentEdge
+    {
+        SentRow<5> audio;
+        SentRow<5> peak;
+        SentRow<2> midi;
+        SentRow<1> control;
+    };
+    std::unordered_map<EdgeId, SentEdge> sentMeters;
+    bool forceFullMeters = true;
+
+    // Live values of modulated knobs on live nodes.
     void pushModulationUpdateEvent (const std::vector<ProjectController::ModulatedValueChange>& changes);
 
     // Lfo cycle positions.
@@ -111,6 +139,9 @@ private:
 
     // Arpeggiator held notes and step. Full rate.
     void pushArpeggiatorStateEvent (const std::vector<ProjectController::ArpeggiatorChange>& changes);
+
+    // Chord out, slot and clock position. Full rate.
+    void pushChordStateEvent (const std::vector<ProjectController::ChordChange>& changes);
 
     // Granular grains, plus ring peaks in Live mode.
     void pushGranularStateEvent (const std::vector<ProjectController::GranularChange>& changes);

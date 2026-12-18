@@ -3,6 +3,7 @@
 #include "../Graph/GraphTypes.h"
 #include "../Graph/TripleBuffer.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -19,18 +20,26 @@ namespace loom
     Pitch follows Root; Tune and wheel add.
     Steals oldest releasing voice, then oldest.
     Classic is ADSR; One-Shot uses fades and Gate.
-    Loop Fade crossfades into Loop End, equal power.
+    Loop Fade is equal gain: correlated seams don't swell.
 
-    DESIGN NOTE: Hermite reads still alias far above Root.
-    Reverse uses mirrored coordinates everywhere.
+    DESIGN NOTE: pitching up reads half-band mip levels.
+    Two adjacent levels blend by fractional octave.
+    Level reads align on source sample j * 2^level.
 
     DESIGN NOTE: samples cross via TripleBuffer.
-    Slots reallocate on the message thread only.
+    Slots and mips allocate on the message thread only.
 */
-class SamplerProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class SamplerProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
-    static constexpr int numVoices = 8;
+    static constexpr int maxVoices = 32;
+    static constexpr int defaultVoices = 8;
+    static constexpr int maxMipLevels = 7;   // level 0 is the source
+    static constexpr float maxGlideMs = 2000.0f;
+    static constexpr int maxHeldNotes = 16;
+
+    enum class VoiceMode { Poly = 0, Mono = 1, Legato = 2 };
+    enum class GlideMode { Always = 0, Legato = 1 };
 
     // Root's default, "C3" here.
     static constexpr int rootNote = 60;
@@ -60,6 +69,12 @@ public:
     static constexpr uint32_t loopStartParamId = 18;
     static constexpr uint32_t loopEndParamId = 19;
     static constexpr uint32_t reverseParamId = 20;
+    static constexpr uint32_t voicesParamId = 21;
+    static constexpr uint32_t voiceModeParamId = 22;
+    static constexpr uint32_t glideParamId = 23;
+    static constexpr uint32_t glideModeParamId = 24;
+    static constexpr uint32_t keyLowParamId = 25;
+    static constexpr uint32_t keyHighParamId = 26;
 
     // Added params, for traits and backfill.
     static std::vector<ParamDescriptor> makeAddedParams();
@@ -78,6 +93,10 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return paramId == gainParamId || paramId == panParamId || paramId == tuneParamId;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. Takes ownership.
@@ -91,25 +110,17 @@ public:
     }
 
     const juce::String getName() const override { return "Sampler"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct SampleSlot
     {
         juce::AudioBuffer<float> buffer;   // 0 samples = "nothing loaded"
         double sourceSampleRate = 44100.0;
+
+        // mips[k] is level k + 1, each half the last.
+        std::array<juce::AudioBuffer<float>, maxMipLevels - 1> mips;
+        int numLevels = 1;
     };
 
     TripleBuffer<SampleSlot> samples;   // message writes, audio reads
@@ -136,20 +147,34 @@ private:
         // Note-off arrived while the sustain pedal was down.
         bool heldByPedal = false;
 
-        // Keytracking ratio, cached to avoid per-sample pow.
+        // MIDI note units; differs from `note` mid-glide.
+        double pitch = 60.0;
+        double glideStep = 0.0;
+        int glideSamplesLeft = 0;
+
+        // Octaves above Root, and its ratio.
+        // Cached to avoid per-sample pow.
+        double noteOctaves = 0.0;
         double noteRatio = 1.0;
 
         // Fades a stolen voice's sound over stealFadeSamples.
         bool tailActive = false;
         bool tailOneShot = false;       // keeps the stolen loop wrap right
         double tailPosition = 0.0;
+        double tailNoteOctaves = 0.0;
         double tailNoteRatio = 1.0;
         float tailGain = 0.0f;
         int tailSamplesLeft = 0;
     };
 
-    std::array<Voice, numVoices> voices;
+    std::array<Voice, maxVoices> voices;
     uint64_t nextVoiceOrder = 0;   // audio-thread only
+
+    // Audio-thread only. Mono and Legato key stack.
+    std::array<int, (size_t) maxHeldNotes> heldNotes {};
+    int numHeldNotes = 0;
+    int lastNoteOn = -1;
+    const Voice* newestVoice = nullptr;
     bool sustainPedalDown = false; // audio-thread only
     int stealFadeSamples = 1;      // set in prepareToPlay
 
@@ -158,6 +183,15 @@ private:
     juce::SmoothedValue<float> bendSemitones;
     int appliedRoot = rootNote;
     bool appliedReverse = false;
+
+    // Tune plus bend as a rate, redone when it moves.
+    float lastTuneSemitones = 0.0f;
+    double tuneRatio = 1.0;
+
+    // Mono-source pan gains, redone when Pan moves.
+    float lastMonoPan = 2.0f;
+    float monoPanLeft = 1.0f;
+    float monoPanRight = 1.0f;
 
     ModulatableParam gain { 0.794f };   // -2 dB, the descriptor default
     ModulatableParam pan { 0.0f };
@@ -186,6 +220,12 @@ private:
     std::atomic<float> velocityAmount { 1.0f };
     std::atomic<float> bendRange { 2.0f };
     std::atomic<bool> reverseEnabled { false };
+    std::atomic<int> voiceLimit { defaultVoices };
+    std::atomic<int> voiceMode { 0 };
+    std::atomic<int> glideMode { 0 };
+    std::atomic<float> glideMs { 0.0f };
+    std::atomic<int> keyLow { 0 };
+    std::atomic<int> keyHigh { 127 };
 
     // UI playhead readout.
     std::atomic<float> currentPlaybackFraction { -1.0f };
@@ -193,9 +233,14 @@ private:
     double currentSampleRate = 44100.0;
 
     void handleNoteOn (int note, float velocityGain, double startSample, bool oneShot, bool gate);
-    void handleNoteOff (int note);
+    bool handleMonoNoteOn (int note, float velocityGain, double startSample);
+    void handleNoteOff (int note, double startSample);
     void handleSustainPedal (bool down);
-    [[nodiscard]] double noteRatioFor (int note) const noexcept;
+    void setVoicePitch (Voice& v, double pitch) const noexcept;
+    void glideVoiceTo (Voice& v, int note, double fromPitch) noexcept;
+    void restartVoice (Voice& v, double startSample) noexcept;
+    void pushHeldNote (int note) noexcept;
+    void removeHeldNote (int note) noexcept;
     void startRelease (Voice& v);
     void startTail (Voice& v);
 

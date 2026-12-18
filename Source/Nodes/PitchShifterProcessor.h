@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -19,8 +20,9 @@ namespace loom
     DESIGN NOTE: Live mode crossfades two delay taps; zero latency.
     DESIGN NOTE: HQ is a phase vocoder, latency fftSize.
     DESIGN NOTE: Mode switches report latency and fade in.
+    DESIGN NOTE: a reserve reports fftSize; Live reads the dry ring.
     DESIGN NOTE: feedback reshifts; stable below maxFeedback. */
-class PitchShifterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class PitchShifterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     enum class Mode { Live = 0, HighQuality = 1 };
@@ -55,29 +57,19 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return const_cast<PitchShifterProcessor*> (this)->findSmoothed (paramId) != nullptr;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // 0 for Live, fftSize for HQ.
     static int latencyForMode (int mode) noexcept;
 
     // Message thread. True if latency moved.
-    bool syncLatencyToMode();
+    bool syncLatencyToMode (bool reserve);
 
     const juce::String getName() const override { return "Pitch Shifter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     struct VocoderChannel
     {
@@ -92,8 +84,10 @@ private:
     float readDelayed (int channel, float delaySamples) const noexcept;
     void resetEngines() noexcept;
     void processVocoderFrame (VocoderChannel& ch, float ratio) noexcept;
+    int reportedLatency() const noexcept;
 
     std::atomic<int> mode { (int) Mode::HighQuality };
+    std::atomic<bool> reserveLatency { false };
 
     ModulatableParam semitones { 0.0f };
     ModulatableParam fineCents { 0.0f };
@@ -104,6 +98,7 @@ private:
     // Audio only after prepareToPlay.
     double currentSampleRate = 44100.0;
     int activeMode = -1;
+    bool activeReserve = false;
     int fadeRemaining = 0;
 
     // Live rings share index and phase, for coherence.

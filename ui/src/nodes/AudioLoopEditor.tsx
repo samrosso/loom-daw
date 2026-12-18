@@ -13,7 +13,8 @@ import { useGraphStore } from "@/store";
 import { liveStore } from "@/live/liveStore";
 import { useLiveFrame } from "@/live/useLive";
 import { DRAG_SAMPLE_PATH_MIME_TYPE } from "@/Palette";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
+import { isTextEntry } from "@/lib/textEntry";
 import {
   AUDIO_LOOP_SONG_MAX_BEATS,
   audioLoopClipColour,
@@ -50,7 +51,7 @@ import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
 import { AUDIO_LOOP_STRETCH_MODES, type AudioLoopClipDescriptor, type AudioLoopTrackDescriptor } from "@/types";
 // Arrangement pieces, so both views match.
 import { ArrangementMenu, type ArrangementMenuItem } from "@/arrangement/ArrangementMenu";
-import { RenameInput } from "@/arrangement/RenameInput";
+import { RenameInput } from "@/lib/RenameInput";
 import { RulerTicks, TimeGrid } from "@/arrangement/ArrangementRuler";
 import { beginGesture } from "@/arrangement/gesture";
 import {
@@ -66,13 +67,11 @@ import {
   snapGrid,
   tempoPointsInEffect,
 } from "@/arrangement/arrangementMath";
+import { CLIP_LABEL_MIN_PX, LABEL_WIDTH, RULER_ROW_PX, ZOOM_STEP } from "@/arrangement/timelineLayout";
 
 const BASE_PX_PER_BEAT = 28;
-const LABEL_WIDTH = 150;   // .arrangement-timeline__label.
-const RULER_ROW_PX = 30;   // .arrangement-timeline__row--ruler.
 const TAIL_BEATS = 16;     // keeps the End flag grabbable.
 const EDGE_GRAB_PX = 5;    // .arrangement-clip__edge.
-const CLIP_LABEL_MIN_PX = 24;   // narrower clips drop their label.
 const DEFAULT_NEW_CLIP_LENGTH_BEATS = 4.0; // matches AudioLoopClipDescriptor::lengthBeats in C++.
 const CLIP_WAVEFORM_VIEWBOX = 100; // arbitrary, preserveAspectRatio="none" stretches it.
 // Drag pixels for a full fade curve sweep, as Knob.tsx.
@@ -80,7 +79,6 @@ const FADE_CURVE_DRAG_RANGE_PX = 150;
 
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 32; // like the Arrangement's deepest zoom
-const ZOOM_STEP = 1.25;
 
 // "fade-*" drags set lengths, "fade-*-curve" bend curves.
 type DragMode = "move" | "resize-start" | "resize-end" | "fade-in" | "fade-out" | "fade-in-curve" | "fade-out-curve";
@@ -110,10 +108,6 @@ type ClipDragPreview = { key: ClipKey; clip: AudioLoopClipDescriptor; mode: Drag
 // Whole-file duration, or null while unresolved.
 function resolvedDuration(wf: WaveformState | undefined): number | null {
   return wf && wf !== "loading" && wf !== "error" ? wf.durationSeconds : null;
-}
-
-function isTypingInField(target: EventTarget | null): boolean {
-  return target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 }
 
 // Mirrors fadeShape() in AudioLoopProcessor.cpp.
@@ -353,7 +347,7 @@ const ClipBody = memo(function ClipBody({
       )}
       {renaming ? (
         <span className="arrangement-clip__name--overlay audio-loop-editor__clip-rename">
-          <RenameInput initial={rendered.name ?? ""} onDone={(value) => onRename(trackIndex, original, value)} />
+          <RenameInput className="field-input arrangement-rename" initial={rendered.name ?? ""} onDone={(value) => onRename(trackIndex, original, value)} />
         </span>
       ) : (
         !narrow && (
@@ -738,10 +732,16 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   function nudgeSelected(direction: number, fine: boolean) {
     // Fine nudge steps by the minimum clip length.
     const amount = (fine ? MIN_CLIP_LENGTH_BEATS : gridBeats) * direction;
+    const items = clipsForIds(tracks, selectedIds);
+    if (items.length === 0) return;
+    // One shared delta, or clips stack at the ends.
+    const minStart = Math.min(...items.map(({ clip }) => clip.startBeat));
+    const maxEnd = Math.max(...items.map(({ clip }) => clip.startBeat + clip.lengthBeats));
+    const delta = clamp(amount, -minStart, Math.max(0, boundBeats - maxEnd));
+    if (delta === 0) return;
     const nextIds = new Set<string>();
-    const landing = clipsForIds(tracks, selectedIds).map(({ trackIndex, clip: c }) => {
-      const maxStart = Math.max(0, boundBeats - c.lengthBeats);
-      const moved = { ...c, startBeat: clamp(c.startBeat + amount, 0, maxStart) };
+    const landing = items.map(({ trackIndex, clip: c }) => {
+      const moved = { ...c, startBeat: c.startBeat + delta };
       nextIds.add(clipKeyId(clipKey(trackIndex, moved)));
       return { trackIndex, clip: moved };
     });
@@ -756,10 +756,13 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
     const minStart = Math.min(...items.map(({ clip }) => clip.startBeat));
     const maxEnd = Math.max(...items.map(({ clip }) => clip.startBeat + clip.lengthBeats));
     const offset = maxEnd - minStart;
+    if (maxEnd + offset > boundBeats + 1e-9) {
+      reportStatus("Duplicate refused: no room before the end.");
+      return;
+    }
     const nextIds = new Set<string>();
     const landing = items.map(({ trackIndex, clip: c }) => {
-      const maxStart = Math.max(0, boundBeats - c.lengthBeats);
-      const dupe = { ...c, startBeat: clamp(c.startBeat + offset, 0, maxStart) };
+      const dupe = { ...c, startBeat: c.startBeat + offset };
       nextIds.add(clipKeyId(clipKey(trackIndex, dupe)));
       return { trackIndex, clip: dupe };
     });
@@ -799,7 +802,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (isTypingInField(e.target)) return; // fields keep normal keys
+    if (isTextEntry(e.target)) return; // fields keep normal keys
 
     if (e.key === "Delete" || e.key === "Backspace") {
       if (selectedIds.size === 0) return;
@@ -1515,6 +1518,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
                 <span className="arrangement-lane__name">
                   {renaming?.type === "track" && renaming.trackIndex === i ? (
                     <RenameInput
+                      className="field-input arrangement-rename"
                       initial={track.name ?? ""}
                       onDone={(value) => {
                         setRenaming(null);
@@ -1698,7 +1702,7 @@ export function AudioLoopEditorPanel({ nodeId, embed }: { nodeId: number; embed?
             )}
             <button
               type="button"
-              className={chipButtonClass("neutral")}
+              className={chipButtonClass("action")}
               onClick={() => void addAudioLoopTrack(nodeId)}
               title="Add a track to this Audio Loop"
             >

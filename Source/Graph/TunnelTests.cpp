@@ -234,6 +234,9 @@ public:
 
         beginTest ("A tunnel's channel and kind survive save and load, link included");
         runPersistenceTest();
+
+        beginTest ("The freeze set follows only real tunnel links");
+        runFreezeSetTest();
     }
 
 private:
@@ -242,6 +245,41 @@ private:
         model.getTransportState().setSampleRate (44100.0);
         model.getAudioProcessorGraph().setPlayConfigDetails (0, 2, 44100.0, 64);
         model.getAudioProcessorGraph().prepareToPlay (44100.0, 64);
+    }
+
+    void runFreezeSetTest()
+    {
+        GraphModel model;
+        prepare (model);
+
+        const auto audioPort = tunnelPortIdForKind (PortKind::Audio);
+        const auto controlPort = tunnelPortIdForKind (PortKind::Control);
+        const auto contains = [] (const std::vector<NodeId>& set, NodeId id)
+        { return std::find (set.begin(), set.end(), id) != set.end(); };
+
+        model.addNode (makeGain (1));
+        model.addNode (makeTunnel (2, NodeKind::TunnelIn, "A", PortKind::Audio));
+        model.addNode (makeTunnel (3, NodeKind::TunnelOut, "A", PortKind::Audio));
+        model.addNode (makeGain (4));
+        model.addNode (makeMacro (5));
+        model.addNode (makeTunnel (6, NodeKind::TunnelIn, "A", PortKind::Control));
+        expect (model.connect (1, 2, 2, audioPort) != invalidEdgeId);
+        expect (model.connect (3, audioPort, 4, 1) != invalidEdgeId);
+        expect (model.connect (5, MacroProcessor::portIdForKnob (1), 6, controlPort) != invalidEdgeId);
+
+        const auto set = model.computeFreezeSet (4);
+        expect (contains (set, 1) && contains (set, 2) && contains (set, 3), "the linked audio path is frozen");
+        expect (! contains (set, 5) && ! contains (set, 6), "a Control tunnel on the same name is not linked");
+
+        model.addNode (makeGain (7));
+        model.addNode (makeTunnel (8, NodeKind::TunnelIn, {}, PortKind::Audio));
+        model.addNode (makeTunnel (9, NodeKind::TunnelOut, {}, PortKind::Audio));
+        model.addNode (makeGain (10));
+        expect (model.connect (7, 2, 8, audioPort) != invalidEdgeId);
+        expect (model.connect (9, audioPort, 10, 1) != invalidEdgeId);
+
+        const auto blank = model.computeFreezeSet (10);
+        expect (! contains (blank, 7) && ! contains (blank, 8), "blank channels never link");
     }
 
     void runAudioTest()

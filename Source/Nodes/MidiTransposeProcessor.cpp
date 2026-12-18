@@ -6,7 +6,7 @@ namespace loom
 {
 
 MidiTransposeProcessor::MidiTransposeProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
+    : NodeProcessorBase (BusesProperties())   // pure MIDI effect
 {
     for (int c = 0; c < numChannels; ++c)
         resetChannel (c);

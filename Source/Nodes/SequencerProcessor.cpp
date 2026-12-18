@@ -110,7 +110,7 @@ bool SequencerProcessor::conditionPlays (int condition, int64_t pass, int64_t fi
 }
 
 SequencerProcessor::SequencerProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 
@@ -395,7 +395,8 @@ void SequencerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             if (triggerFired)
                 firstPass = 0;
             else if (restarted || leftOneShot)
-                firstPass = pass;
+                // A seek may land one sample early.
+                firstPass = static_cast<int64_t> (std::floor ((sinceAnchor + 1.0 / samplesPerBeat) / lengthBeats));
 
             if (blockStartBeat + blockSpanBeats <= lengthBeats)
             {

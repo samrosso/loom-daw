@@ -20,6 +20,14 @@ public:
 
     void handleMessageFromWorker (const juce::MemoryBlock& mb) override
     {
+        if (sandbox::peekMessageType (mb) == sandbox::MessageType::stateChanged)
+        {
+            const std::lock_guard<std::mutex> lock (notifierMutex);
+            if (stateChangeNotifier != nullptr)
+                stateChangeNotifier->triggerAsyncUpdate();
+            return;
+        }
+
         {
             const std::lock_guard<std::mutex> lock (responseMutex);
             responses.push_back (mb);
@@ -79,7 +87,18 @@ public:
         }
     }
 
+    // Set by the node's constructor, cleared by its destructor.
+    // The IPC thread only uses it under the lock.
+    void setStateChangeNotifier (juce::AsyncUpdater* notifier)
+    {
+        const std::lock_guard<std::mutex> lock (notifierMutex);
+        stateChangeNotifier = notifier;
+    }
+
 private:
+    std::mutex notifierMutex;
+    juce::AsyncUpdater* stateChangeNotifier = nullptr;
+
     juce::WaitableEvent responseEvent;
     std::mutex responseMutex;
     std::deque<juce::MemoryBlock> responses;
@@ -149,11 +168,40 @@ namespace
 juce::AudioProcessor::BusesProperties SandboxedPluginNode::busesFor (const sandbox::PluginShape& shape)
 {
     BusesProperties props;
-    if (shape.numInputChannels > 0)
-        props.addBus (true, "Input", sandboxChannelSet (shape.numInputChannels), true);
+    for (const auto& bus : shape.inputBuses)
+        props.addBus (true, bus.name, sandboxChannelSet (bus.channels), bus.enabled);
     if (shape.numOutputChannels > 0)
         props.addBus (false, "Output", sandboxChannelSet (shape.numOutputChannels), true);
     return props;
+}
+
+// Each bus is off or its declared size.
+// Asking the child would block a non-message thread.
+// The attach ack catches a toggle the plugin refuses.
+bool SandboxedPluginNode::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    if (layouts.inputBuses.size() != (int) shape.inputBuses.size())
+        return false;
+
+    int total = 0;
+    for (int i = 0; i < layouts.inputBuses.size(); ++i)
+    {
+        const auto& set = layouts.inputBuses.getReference (i);
+        if (! set.isDisabled() && set.size() != shape.inputBuses[(size_t) i].channels)
+            return false;
+        total += set.size();
+    }
+
+    return total <= sandbox::maxChannels && layouts.getMainOutputChannels() == shape.numOutputChannels;
+}
+
+uint32_t SandboxedPluginNode::enabledInputBusMask() const
+{
+    uint32_t mask = 0;
+    for (int i = 0; i < juce::jmin (getBusCount (true), sandbox::maxInputBuses); ++i)
+        if (auto* bus = getBus (true, i); bus != nullptr && bus->isEnabled())
+            mask |= 1u << i;
+    return mask;
 }
 
 SandboxedPluginNode::SandboxedPluginNode (juce::String pathIn, juce::String formatNameIn,
@@ -165,6 +213,11 @@ SandboxedPluginNode::SandboxedPluginNode (juce::String pathIn, juce::String form
     , coordinator (std::move (coordinatorIn))
     , shape (shapeIn)
 {
+    stateChangeNotifier.onUpdate = [this]
+    {
+        updateHostDisplay (ChangeDetails{}.withNonParameterStateChanged (true));
+    };
+    coordinator->setStateChangeNotifier (&stateChangeNotifier);
 }
 
 bool SandboxedPluginNode::hasCrashed() const noexcept
@@ -174,6 +227,10 @@ bool SandboxedPluginNode::hasCrashed() const noexcept
 
 SandboxedPluginNode::~SandboxedPluginNode()
 {
+    if (coordinator != nullptr)
+        coordinator->setStateChangeNotifier (nullptr);
+    stateChangeNotifier.cancelPendingUpdate();
+
     releaseResources();
 
     // Kill the worker before deleting its mapped region file.
@@ -234,8 +291,16 @@ std::unique_ptr<SandboxedPluginNode> SandboxedPluginNode::create (const juce::St
     }
 
     auto shape = result.shape;
-    shape.numInputChannels = juce::jlimit (0, sandbox::maxChannels, shape.numInputChannels);
     shape.numOutputChannels = juce::jlimit (0, sandbox::maxChannels, shape.numOutputChannels);
+
+    // The first attach turns overflow buses off in the child.
+    int enabledChannels = 0;
+    for (auto& bus : shape.inputBuses)
+    {
+        if (bus.enabled && enabledChannels + bus.channels > sandbox::maxChannels)
+            bus.enabled = false;
+        enabledChannels += bus.enabled ? bus.channels : 0;
+    }
 
     auto node = std::unique_ptr<SandboxedPluginNode> (
         new SandboxedPluginNode (path, formatNameIn, std::move (coordinator), shape));
@@ -279,7 +344,8 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
         return;   // nothing to attach to, restartPlugin() recovers
 
     const int newMaxBlockSize = juce::jmax (newBlockSize, 64);
-    regionChannels = juce::jmin (sandbox::maxChannels, juce::jmax (shape.numInputChannels, shape.numOutputChannels));
+    // Enabled buses in bus order, the layout both sides use.
+    regionChannels = juce::jmin (sandbox::maxChannels, juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()));
     const auto totalSize = sandbox::regionSizeFor (static_cast<int> (paramList.size()), newMaxBlockSize, regionChannels);
 
     if (regionFile == juce::File())
@@ -335,7 +401,7 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
 
     const auto response = coordinator->request (
         sandbox::encodeAttachSharedMemory (regionFile.getFullPathName(), static_cast<int> (paramList.size()),
-                                           newMaxBlockSize, regionChannels),
+                                           newMaxBlockSize, regionChannels, newSampleRate, enabledInputBusMask()),
         sandbox::MessageType::attachAck, attachTimeoutMs);
 
     if (response.isEmpty() || sandbox::peekMessageType (response) != sandbox::MessageType::attachAck)
@@ -348,6 +414,13 @@ void SandboxedPluginNode::prepareToPlay (double newSampleRate, int newBlockSize)
     if (! ack.success)
     {
         juce::Logger::writeToLog ("SandboxedPluginNode::prepareToPlay: worker failed to attach shared memory");
+        return;
+    }
+
+    // Mismatched channels would feed buses the wrong audio.
+    if (ack.numInputChannels != getTotalNumInputChannels())
+    {
+        juce::Logger::writeToLog ("SandboxedPluginNode::prepareToPlay: the plugin refused the input bus layout");
         return;
     }
 
@@ -475,11 +548,13 @@ void SandboxedPluginNode::runFrameRoundTrip()
             == sandbox::SlotState::processed)
         {
             // Late audio is stale. Keep Note Offs and pedals.
-            scratchMidiOut.clear();
+            // Not scratchMidiOut: it holds this block's output so far.
+            // frameMidiOut is fully consumed by now.
+            frameMidiOut.clear();
             sandbox::readMidiArea (regionView->midiOut(), header.midiOutBytes.load (std::memory_order_relaxed),
-                                   scratchMidiOut, frameSize - 1);
-            carryStateEvents (scratchMidiOut, carriedMidiOut);
-            scratchMidiOut.clear();
+                                   frameMidiOut, frameSize - 1);
+            carryStateEvents (frameMidiOut, carriedMidiOut);
+            frameMidiOut.clear();
 
             header.state.store (static_cast<uint32_t> (sandbox::SlotState::empty), std::memory_order_release);
             pendingSlotOutstanding = false;
@@ -487,8 +562,10 @@ void SandboxedPluginNode::runFrameRoundTrip()
         else
         {
             // Never returned means hung. Realtime only.
-            if (! isNonRealtime()
-                && juce::Time::getMillisecondCounterHiRes() - stallStartMs > hungWorkerMs)
+            if (stateRequestInFlight.load (std::memory_order_acquire))
+                stallStartMs = juce::Time::getMillisecondCounterHiRes();
+            else if (! isNonRealtime()
+                     && juce::Time::getMillisecondCounterHiRes() - stallStartMs > hungWorkerMs)
                 coordinator->crashedFlag.store (true, std::memory_order_release);
 
             // Not sent: carry its state events to the next frame.
@@ -575,6 +652,15 @@ void SandboxedPluginNode::rampGainTo (juce::AudioBuffer<float>& buffer, float ta
     const int numCh = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
 
+    if (! outputGain.isSmoothing())
+    {
+        const float g = outputGain.getTargetValue();
+        if (g != 1.0f)
+            for (int ch = 0; ch < numCh; ++ch)
+                juce::FloatVectorOperations::multiply (buffer.getWritePointer (ch), g, numSamples);
+        return;
+    }
+
     for (int i = 0; i < numSamples; ++i)
     {
         const float g = outputGain.getNextValue();
@@ -596,8 +682,10 @@ void SandboxedPluginNode::getStateInformation (juce::MemoryBlock& destData)
         return;
     }
 
+    stateRequestInFlight.store (true, std::memory_order_release);
     const auto response = coordinator->request (sandbox::encodeSimpleMessage (sandbox::MessageType::getState),
                                                 sandbox::MessageType::stateResult, stateTimeoutMs);
+    stateRequestInFlight.store (false, std::memory_order_release);
 
     if (response.isEmpty())
     {
@@ -621,8 +709,10 @@ void SandboxedPluginNode::setStateInformation (const void* data, int sizeInBytes
     if (hasCrashed())
         return;
 
+    stateRequestInFlight.store (true, std::memory_order_release);
     const auto response = coordinator->request (sandbox::encodeSetState (state),
                                                 sandbox::MessageType::setStateAck, stateTimeoutMs);
+    stateRequestInFlight.store (false, std::memory_order_release);
 
     if (response.isEmpty())
     {
@@ -650,6 +740,12 @@ void SandboxedPluginNode::simulateCrash()
         return;
 
     coordinator->sendMessageToWorker (sandbox::encodeSimpleMessage (sandbox::MessageType::simulateCrash));
+}
+
+void SandboxedPluginNode::simulateStateChange()
+{
+    if (! hasCrashed())
+        coordinator->sendMessageToWorker (sandbox::encodeSimpleMessage (sandbox::MessageType::simulateStateChange));
 }
 
 std::vector<float> SandboxedPluginNode::getCachedParamValues() const

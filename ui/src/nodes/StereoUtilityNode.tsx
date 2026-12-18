@@ -8,7 +8,8 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
-import { NodeTitle, ParamKnob, ParamToggleDuo, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamToggles } from "@/nodes/ParamChips";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
@@ -19,16 +20,13 @@ import { useLazyRef } from "@/nodes/meterShared";
 import { drawGonioGrid, drawGonioTrail, gonioLabels, pushGonioFrame, type GonioFrame } from "@/nodes/meter/gonioDraw";
 import { createCorrelationHold } from "@/nodes/meter/meterSession";
 import { barFill, barLabels, barTicks, corrX, regions, sideOverMid, widthX } from "@/nodes/meter/stereoDraw";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const WIDTH_PARAM_ID = 1;
 const INVERT_L_PARAM_ID = 2;
 const INVERT_R_PARAM_ID = 3;
 const TRIM_GAIN_PARAM_ID = 4;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function StereoView({ nodeId }: { nodeId: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -160,10 +158,10 @@ function StereoUtilityNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="stereo-utility-node__params node-box__params">
         {knob(byId(WIDTH_PARAM_ID))}
         {invertL && invertR && (
-          <ParamToggleDuo
+          <ParamToggles
             nodeId={nodeId}
             name="Invert"
-            params={[
+            toggles={[
               { param: invertL, label: "L" },
               { param: invertR, label: "R" },
             ]}

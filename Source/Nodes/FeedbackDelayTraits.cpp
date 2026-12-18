@@ -18,6 +18,8 @@ const NodeKindTraits& feedbackDelayTraits()
 {
     static const NodeKindTraits traits {
         .kind = NodeKind::FeedbackDelay,
+        .wireName = "feedbackDelay",
+        .creatableByName = false,
         .buildDescriptor = &buildFeedbackDelay,
         .breaksFeedbackCycle = true,
     };

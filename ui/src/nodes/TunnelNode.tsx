@@ -8,9 +8,11 @@
 import { memo, useMemo, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
 import { SearchableSelect } from "@/lib/SearchableSelect";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import type { PortKind } from "@/types";
 
 const KIND_OPTIONS: { kind: PortKind; label: string }[] = [
@@ -69,7 +71,6 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const channels = useMemo(() => (channelsKey === "" ? [] : channelsKey.split("\u0000")), [channelsKey]);
 
   const [renaming, setRenaming] = useState(false);
-  const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function moveTo(value: string) {
@@ -79,15 +80,10 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     setError(ok ? null : "That channel would close an audio or MIDI loop.");
   }
 
-  function startRename() {
-    setDraft(channel);
-    setRenaming(true);
-  }
-
-  async function finishRename(commit: boolean) {
+  async function finishRename(value: string | null) {
     setRenaming(false);
-    const trimmed = draft.trim();
-    if (!commit || trimmed === "" || trimmed === channel) return;
+    const trimmed = value?.trim();
+    if (!trimmed || trimmed === channel) return;
     const ok = await renameTunnelChannel(nodeId, trimmed);
     setError(ok ? null : `"${trimmed}" is already used by another channel.`);
   }
@@ -131,23 +127,13 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="tunnel-node__body node-box__params">
-        <div className="tunnel-node__row">
-          <span className="tunnel-node__label">Channel</span>
+        <ParamCell name="Channel" span="full">
           {renaming ? (
-            <input
-              autoFocus
-              type="text"
+            <RenameInput
+              className="field-input tunnel-node__rename"
+              initial={channel}
               maxLength={64}
-              className="nodrag nowheel field-input tunnel-node__rename"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={() => void finishRename(true)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") void finishRename(true);
-                if (e.key === "Escape") void finishRename(false);
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
+              onDone={(value) => void finishRename(value)}
             />
           ) : (
             <>
@@ -163,7 +149,7 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 className={chipButtonClass("neutral", "tunnel-node__rename-button")}
                 title="Rename this channel everywhere"
                 aria-label="Rename channel"
-                onClick={startRename}
+                onClick={() => setRenaming(true)}
               >
                 <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden fill="none">
                   <path
@@ -176,34 +162,27 @@ function TunnelNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               </button>
             </>
           )}
-        </div>
+        </ParamCell>
 
         {isIn ? (
-          <div className="tunnel-node__row">
-            <span className="tunnel-node__label">Type</span>
-            <div className="tunnel-node__kinds">
-              {KIND_OPTIONS.map((o) => (
-                <button
-                  key={o.kind}
-                  type="button"
-                  className={chipButtonClass(o.kind === kind ? "selected" : "neutral", "tunnel-node__kind")}
-                  title={
-                    o.kind === kind
-                      ? undefined
-                      : `Switch the whole channel to ${o.label}. Cables on the current type are removed.`
-                  }
-                  onClick={() => void changeKind(o.kind)}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <ParamCell name="Type" span="full">
+            <ChoiceChips
+              options={KIND_OPTIONS.map((o) => ({
+                value: o.kind,
+                label: o.label,
+                title: o.kind === kind ? undefined : `Switch the whole channel to ${o.label}. Cables on the current type are removed.`,
+              }))}
+              value={kind}
+              onChange={(k) => void changeKind(k)}
+              look="segment-fill"
+              className="tunnel-node__kinds"
+              label="Type"
+            />
+          </ParamCell>
         ) : (
-          <div className="tunnel-node__row">
-            <span className="tunnel-node__label">Type</span>
+          <ParamCell name="Type" span="full">
             <span className="tunnel-node__kind-readout">{kindLabel}</span>
-          </div>
+          </ParamCell>
         )}
 
         <div className={`tunnel-node__status ${partnerCount === 0 ? "tunnel-node__status--alone" : ""}`}>

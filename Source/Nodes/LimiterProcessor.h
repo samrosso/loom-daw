@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -16,8 +17,10 @@ namespace loom
     DESIGN NOTE: averaged window minima never overshoot.
     A final clamp catches float drift.
     DESIGN NOTE: Lookahead is stepped, never modulated.
-    Changes rebuild the graph and may glitch. */
-class LimiterProcessor final : public juce::AudioProcessor, public ParameterizedNode
+    Changes rebuild the graph and may glitch.
+    DESIGN NOTE: a reserve reports max lookahead.
+    Gains then wait in gainDelay, so audio never jumps. */
+class LimiterProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t inputGainParamId = 1;
@@ -38,10 +41,11 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override { return paramId == inputGainParamId; }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. True if latency changed: rebuild.
-    bool syncLatencyToLookahead();
+    bool syncLatencyToLookahead (bool reserve);
 
     // Public so tests and GraphModel agree.
     static int lookaheadSamplesFor (float lookaheadMs, double sampleRate) noexcept;
@@ -50,20 +54,6 @@ public:
     float getCurrentGainReductionDb() const noexcept { return currentGainReductionDb.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Limiter"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     void resetPipeline (float startGain) noexcept;
 
@@ -72,6 +62,7 @@ private:
     std::atomic<float> ceilingDb { -0.3f };
     std::atomic<float> releaseMs { 100.0f };
     std::atomic<float> lookaheadMs { 2.0f };
+    std::atomic<bool> reserveLatency { false };
 
     std::atomic<float> currentGainReductionDb { 0.0f };
 
@@ -80,7 +71,9 @@ private:
     // Audio state, sized for maximum lookahead.
     int capacity = 0;              // lookahead + 1, at max.
     int activeLookahead = -1;      // -1 forces reset.
+    bool activeReserve = false;
     std::vector<float> delayLine[2];
+    std::vector<float> gainDelay;
     int delayWritePos = 0;
 
     // Sliding window minimum: a monotonic queue in a ring.

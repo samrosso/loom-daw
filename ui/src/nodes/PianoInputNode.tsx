@@ -84,6 +84,7 @@ function PianoInputNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             kind="pianoInput"
             exposedToGroup={timing.exposedToGroup}
             canExposeToGroup={data.parentGroupId !== 0}
+            span="full"
           />
         )}
 

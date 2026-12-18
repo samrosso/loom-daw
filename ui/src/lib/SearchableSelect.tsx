@@ -16,6 +16,9 @@ interface SearchableSelectProps<T extends string | number> {
   onChange: (value: T) => void;
   placeholder?: string;
   className?: string;
+  autoFocus?: boolean;
+  id?: string;
+  onEscape?: () => void;
 }
 
 export function SearchableSelect<T extends string | number>({
@@ -24,6 +27,9 @@ export function SearchableSelect<T extends string | number>({
   onChange,
   placeholder = "Search…",
   className = "",
+  autoFocus = false,
+  id,
+  onEscape,
 }: SearchableSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -61,12 +67,16 @@ export function SearchableSelect<T extends string | number>({
     // The portaled list escapes node bounds and the live overlay.
     <div ref={rootRef} className={`nodrag nowheel searchable-select ${className}`}>
       <input
+        id={id}
         type="text"
         value={open ? query : selectedLabel}
         placeholder={placeholder}
         role="combobox"
         aria-expanded={open}
+        autoFocus={autoFocus}
         onFocus={openList}
+        // Wheel or resize closes the list but keeps focus.
+        onClick={() => !open && openList()}
         onChange={(e) => {
           setQuery(e.target.value);
           setActiveIndex(0);
@@ -76,6 +86,7 @@ export function SearchableSelect<T extends string | number>({
           if (e.key === "Escape") {
             setOpen(false);
             e.currentTarget.blur();
+            onEscape?.();
             return;
           }
           if (!open) {
@@ -106,6 +117,15 @@ export function SearchableSelect<T extends string | number>({
         }}
         className="field-input searchable-select__input"
       />
+      <svg
+        width="8"
+        height="8"
+        viewBox="0 0 8 8"
+        aria-hidden
+        className={`select__chevron searchable-select__chevron${open ? " select__chevron--open" : ""}`}
+      >
+        <path d="M1 2.5 L4 5.5 L7 2.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
       {open && (
         <AnchoredPopup anchorRef={rootRef} onClose={() => setOpen(false)} className="select__menu searchable-select__menu">
           {filtered.length === 0 && <div className="searchable-select__empty">No matches</div>}

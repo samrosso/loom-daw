@@ -1,7 +1,10 @@
 #include "RecorderProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace loom
 {
@@ -15,19 +18,8 @@ namespace
     // Live waveform bucket rate.
     constexpr double waveformTargetBucketsPerSecond = 12.0;
 
-    float decayCoeffFor (double sampleRate, int samplesPerBlock, float releaseSeconds)
-    {
-        if (sampleRate <= 0.0 || samplesPerBlock <= 0)
-            return 0.0f;
-
-        const auto blocksPerRelease = (releaseSeconds * sampleRate) / static_cast<double> (samplesPerBlock);
-        return static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, blocksPerRelease)));
-    }
-
-    float smoothingCoeffFor (double sampleRate, int samplesPerBlock, float seconds)
-    {
-        return 1.0f - decayCoeffFor (sampleRate, samplesPerBlock, seconds);
-    }
+    using dspcoeff::decayCoeffFor;
+    using dspcoeff::smoothingCoeffFor;
 
     // Scans every call, so takes never collide.
     juce::File nextTakeFile (const juce::File& folder)
@@ -46,9 +38,9 @@ namespace
 }
 
 RecorderProcessor::RecorderProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     backgroundThread.startThread();
 }
@@ -68,6 +60,20 @@ void RecorderProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
     inputGain.prepare (sampleRate, samplesPerBlock);   // 20ms ramp
+
+    // Audio is stopped here. Other-rate writers must retire.
+    if (sampleRate != currentTakeRate)
+    {
+        auto* stale = readyWriter.exchange (nullptr, std::memory_order_acq_rel);
+        if (stale == nullptr)
+            stale = std::exchange (activeWriter, nullptr);
+
+        if (stale != nullptr)
+        {
+            retiredWriter.store (stale, std::memory_order_release);
+            recording.store (false, std::memory_order_relaxed);
+        }
+    }
 
     captureScratch.setSize (2, juce::jmax (1, samplesPerBlock), false, false, true);
     captureScratch.clear();
@@ -275,6 +281,7 @@ bool RecorderProcessor::armAndPrepare (const juce::File& folder)
     const int depthChoice = juce::jlimit (0, 2, bitDepthChoice.load (std::memory_order_relaxed));
     const int bits = depthChoice == 0 ? 16 : (depthChoice == 1 ? 24 : 32);
     currentTakeBits = bits;   // read in disposeCurrentWriter()
+    currentTakeRate = currentSampleRate;
 
     juce::WavAudioFormat wavFormat;
     using Opts = juce::AudioFormatWriterOptions;
@@ -348,8 +355,8 @@ void RecorderProcessor::disposeCurrentWriter()
         TakeRecord record;
         record.file = currentTakeFile;
         record.fileName = currentTakeFile.getFileName();
-        record.durationSeconds = currentSampleRate > 0.0
-            ? static_cast<double> (recordedSamples.load (std::memory_order_relaxed)) / currentSampleRate : 0.0;
+        record.durationSeconds = currentTakeRate > 0.0
+            ? static_cast<double> (recordedSamples.load (std::memory_order_relaxed)) / currentTakeRate : 0.0;
         record.sizeBytes = currentTakeFile.getSize();
         record.recordedAt = juce::Time::getCurrentTime();
         record.bitDepth = currentTakeBits;

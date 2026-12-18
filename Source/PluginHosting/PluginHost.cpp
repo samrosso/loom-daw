@@ -35,6 +35,43 @@ juce::String PluginHost::formatNameForPath (const juce::String& path)
     return {};
 }
 
+juce::StringArray PluginHost::standardPluginFolders (const juce::String& formatName)
+{
+    juce::StringArray formats;
+    for (const auto* format : { "VST3", "CLAP" })
+        if (formatName.isEmpty() || formatName == format)
+            formats.add (format);
+
+    juce::Array<juce::File> candidates;
+
+    const auto addUnder = [&] (const juce::String& envVar, const juce::String& relative)
+    {
+        const auto base = juce::SystemStats::getEnvironmentVariable (envVar, {});
+        if (base.isNotEmpty() && juce::File::isAbsolutePath (base))
+            for (const auto& format : formats)
+                candidates.add (juce::File (base).getChildFile (relative).getChildFile (format));
+    };
+
+    addUnder ("COMMONPROGRAMFILES", {});
+    addUnder ("LOCALAPPDATA", "Programs/Common");
+
+    if (formats.contains ("CLAP"))
+        for (auto entry : juce::StringArray::fromTokens (juce::SystemStats::getEnvironmentVariable ("CLAP_PATH", {}),
+                                                         ";", {}))
+            if (entry = entry.trim(); entry.isNotEmpty() && juce::File::isAbsolutePath (entry))
+                candidates.add (juce::File (entry));
+
+    juce::Array<juce::File> unique;
+    for (const auto& folder : candidates)
+        if (folder.isDirectory() && ! unique.contains (folder))
+            unique.add (folder);
+
+    juce::StringArray result;
+    for (const auto& folder : unique)
+        result.add (folder.getFullPathName());
+    return result;
+}
+
 PluginHost::LoadResult PluginHost::loadPlugin (const juce::String& path, const juce::String& formatName,
                                                double sampleRate, int blockSize,
                                                const juce::PluginDescription* knownDescription)

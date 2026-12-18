@@ -16,7 +16,7 @@ constexpr double beatEpsilon = 1.0e-9;
 } // namespace
 
 MidiClockProcessor::MidiClockProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI source
+    : NodeProcessorBase (BusesProperties())   // pure MIDI source
 {
 }
 

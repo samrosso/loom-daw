@@ -6,7 +6,7 @@ namespace loom
 {
 
 MidiRecorderProcessor::MidiRecorderProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
+    : NodeProcessorBase (BusesProperties())   // pure MIDI effect
 {
     // Sized once, never again.
     capturedEvents.resize (maxCapturedEvents);
@@ -49,6 +49,7 @@ void MidiRecorderProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         recordedSamples.store (0, std::memory_order_relaxed);
         captureStartBeatPosition.store (*ppqOpt, std::memory_order_relaxed);
         captureGeneration.fetch_add (1, std::memory_order_release);
+        captureStarted.store (true, std::memory_order_release);
         recording.store (true, std::memory_order_relaxed);
     }
     else if (! shouldCapture && wasCapturing)
@@ -125,6 +126,13 @@ MidiRecorderProcessor::FinalizeResult MidiRecorderProcessor::finalizeActiveTake(
         juce::Logger::writeToLog ("MidiRecorderProcessor::finalizeActiveTake: timed out waiting for the audio "
                                   "thread to observe the stop (is the audio engine running?) - draining whatever "
                                   "state is currently there");
+
+    // Arm then disarm or Stop, never playing.
+    if (! captureStarted.exchange (false, std::memory_order_acq_rel))
+    {
+        takeInFlight = false;
+        return result;
+    }
 
     const auto events = drainCapturedEvents();
     const double startBeat = captureStartBeatPosition.load (std::memory_order_relaxed);

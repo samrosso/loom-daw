@@ -161,7 +161,7 @@ std::vector<ParamDescriptor> CurveLfoProcessor::makeAddedParams()
 }
 
 CurveLfoProcessor::CurveLfoProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
     // Default: a triangle, so there's something to edit.
     static constexpr std::array<CurveLfoPoint, 2> defaultPoints
@@ -400,7 +400,7 @@ void CurveLfoProcessor::setParamValue (uint32_t paramId, float value)
 {
     switch (paramId)
     {
-        case rateHzParamId:       rateHz.store (juce::jlimit (0.01f, 20.0f, value)); break;
+        case rateHzParamId:       rateHz.store (juce::jlimit (minModRateHz, 20.0f, value)); break;
         case syncEnabledParamId:  syncEnabled.store (juce::jlimit (0, 1, (int) std::round (value))); break;
         case syncDivisionParamId: syncLengthBeats.store (juce::jmax (0.0625f, value)); break;
         case phaseOffsetParamId:  phaseOffset.store (juce::jlimit (0.0f, 1.0f, value)); break;

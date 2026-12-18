@@ -20,13 +20,13 @@ import {
   pitchName,
   midiToNormalizedVelocity,
   normalizedToMidiVelocity,
-  clamp,
   isBlackKey,
   isC,
   usePianoRollInArrangement,
   usePianoRollTimelineBeats,
   PianoRollArmButton,
 } from "@/nodes/pianoRollShared";
+import { clamp, snapTo } from "@/lib/math";
 import {
   FULL_PITCHES,
   GRID_OPTIONS,
@@ -58,7 +58,6 @@ import {
   readClipboard,
   setOnSelection,
   shiftNotes,
-  snapTo,
   summarize,
   transposeNotes,
   type DragMode,
@@ -81,10 +80,10 @@ import {
   DockPopSection,
   DockRootGrid,
   DockScope,
-  DockSegmented,
   useDockMenuClose,
   useElementWidth,
 } from "@/dock/DockControls";
+import { ChoiceChips } from "@/lib/ChoiceChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { beatOfBar } from "@/arrangement/arrangementMath";
 import { findDroppedMidiFile, isExternalFileDrag, stageDroppedMidiFile } from "@/lib/externalMidiDrop";
@@ -109,8 +108,7 @@ import {
   type ShownLane,
 } from "@/nodes/pianoRollLanes";
 import { MAX_PIANO_ROLL_LANES, type PianoRollLane, type PianoRollLanePoint } from "@/types";
-
-const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+import { NOTE_NAMES } from "@/lib/format";
 
 const KEYS_W = 52; // keyboard column
 const RULER_H = 20;
@@ -472,7 +470,13 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const requestDraw = useCallback(() => {
     if (rafRef.current === 0) rafRef.current = requestAnimationFrame(paint);
   }, [paint]);
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    },
+    []
+  );
 
   // Any render repaints.
   useLayoutEffect(() => {
@@ -1301,7 +1305,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
           if (next !== s.notes) commit(dropOverlaps(next, sel));
         }
       } else if (key === "q" && !ctrl && !e.altKey) {
-        if (sel.size > 0) commit(dropOverlaps(quantizeNotes(s.notes, sel, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing), sel));
+        if (sel.size > 0) commit(dropOverlaps(quantizeNotes(s.notes, sel, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing, s.timelineBeats), sel));
       } else {
         handled = false;
       }
@@ -1394,7 +1398,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   );
 
   const quantizeScope = useCallback(
-    () => applyToScope((n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing)),
+    () => applyToScope((n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing, s.timelineBeats)),
     [applyToScope]
   );
 
@@ -1447,7 +1451,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
   const viewSettings = (
     <>
       <DockPopSection title="Rows">
-        <DockSegmented options={foldOptions} value={view.fold} onChange={(fold) => setView((cur) => ({ ...cur, fold }))} />
+        <ChoiceChips look="segment-wrap" options={foldOptions} value={view.fold} onChange={(fold) => setView((cur) => ({ ...cur, fold }))} />
       </DockPopSection>
       {ghostChoices.length > 0 && (
         <DockPopSection title="Ghost notes">
@@ -1606,7 +1610,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
                 </DockPopSection>
               )}
               <DockPopSection title="Grid">
-                <DockSegmented
+                <ChoiceChips look="segment-wrap"
                   options={GRID_OPTIONS.map((o) => ({ value: o.stepsPerBeat, label: o.label }))}
                   value={view.stepsPerBeat}
                   onChange={(v) => setView((cur) => ({ ...cur, stepsPerBeat: v }))}
@@ -1630,7 +1634,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
                 />
               </DockPopSection>
               <DockPopSection title="Draw">
-                <DockSegmented
+                <ChoiceChips look="segment-wrap"
                   options={CHORD_SHAPES.map((shape) => ({ value: shape, label: CHORD_LABELS[shape] }))}
                   value={view.chord}
                   onChange={(chord) => setView((cur) => ({ ...cur, chord }))}
@@ -1644,7 +1648,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
                 <DockMenu label="View" value={viewValue} compact={compact} hint="Which rows show, and another Piano Roll as ghost notes">
                   {viewSettings}
                 </DockMenu>
-                <button type="button" onClick={fitView} className={chipButtonClass("neutral")} data-hint={fitHint}>
+                <button type="button" onClick={fitView} className={chipButtonClass("action")} data-hint={fitHint}>
                   Fit
                 </button>
               </>
@@ -1696,7 +1700,7 @@ export function PianoRollEditorPanel({ nodeId }: { nodeId: number }) {
         <span className="dock-subbar__spacer" />
         <button
           type="button"
-          className={chipButtonClass("neutral")}
+          className={chipButtonClass("action")}
           disabled={notes.length === 0}
           onClick={quantizeScope}
           data-hint={`Snap ${summary ? "the selected" : "every"} start to the grid, at the Transform menu's strength and swing   [Q]`}
@@ -1889,7 +1893,7 @@ function TransformMenu({
           <PercentField label="Strength" value={view.quantizeStrength} onChange={(v) => onSettings({ quantizeStrength: v })} hint="How far Quantize pulls starts toward the grid" />
           <PercentField label="Swing" value={view.quantizeSwing} onChange={(v) => onSettings({ quantizeSwing: v })} hint="How late Quantize puts the off-beats" />
         </DockPopRow>
-        {item("Quantize", "Starts toward the grid by Strength, off-beats late by Swing", (n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing), "Q")}
+        {item("Quantize", "Starts toward the grid by Strength, off-beats late by Swing", (n, ids, s) => quantizeNotes(n, ids, s.stepBeats, s.view.quantizeStrength, s.view.quantizeSwing, s.timelineBeats), "Q")}
         {item("Humanize", "Small random shifts of start and velocity", (n, ids, s) => humanizeNotes(n, ids, s.stepBeats, s.timelineBeats))}
         {item("Legato", "Each note lasts until the next one starts", (n, ids) => legatoNotes(n, ids))}
       </DockPopSection>

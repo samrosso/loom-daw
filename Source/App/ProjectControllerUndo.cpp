@@ -6,14 +6,14 @@
 #include "../Nodes/NodeKindTraits.h"
 #include "../Nodes/AudioLoopProcessor.h"
 #include "../Nodes/DrumKitProcessor.h"
-#include "../Nodes/MidiRecorderProcessor.h"
-#include "../Nodes/PianoRollProcessor.h"
-#include "../Nodes/MixerProcessor.h"
+#include "../Persistence/ProjectStateIds.h"
 #include "../PluginHosting/SandboxedPluginNode.h"
 
 #include <algorithm>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace loom
 {
@@ -38,6 +38,36 @@ namespace
             }
         }
         return states;
+    }
+
+    // The tree's blob dates from the last save.
+    // Call before any processor is destroyed.
+    void keepLivePluginPatches (const GraphModel& graphModel, ProjectState& projectState, TouchedNodeTracker& touched)
+    {
+        for (const auto id : touched.touchedNodeIds)
+        {
+            const auto* desc = graphModel.getNodeDescriptor (id);
+            if (desc == nullptr || desc->kind != NodeKind::PluginInstance)
+                continue;
+
+            auto* live = graphModel.getLiveProcessor (id);
+            if (live == nullptr)
+                continue;
+
+            juce::MemoryBlock state;
+            live->getStateInformation (state);
+            if (state.isEmpty())
+                continue;
+
+            if (const auto target = projectState.getNodeDescriptorFromTree (id);
+                target.has_value() && target->pluginIdentifier == desc->pluginIdentifier)
+                projectState.setPluginState (id, state);
+
+            for (auto& removed : touched.removedNodeTrees)
+                if (static_cast<NodeId> (static_cast<int64_t> (removed.getProperty (VT::id))) == id
+                    && removed.getProperty (VT::pluginId).toString() == desc->pluginIdentifier)
+                    removed.setProperty (VT::pluginState, state, nullptr);
+        }
     }
 
     // Keep a live plugin only if all match:
@@ -173,6 +203,8 @@ void ProjectController::undoOrRedo (bool isUndo, double sampleRate, int blockSiz
             return;
         }
     }
+
+    keepLivePluginPatches (graphModel, projectState, touchedTracker);
 
     // Second path: top-level node and edge adds/removes.
     // Kinds with live side state take the full path.
@@ -415,17 +447,44 @@ namespace
                 }
     }
 
-    // Record arming opens files; undo mustn't replay that.
-    bool isRecordArmParam (NodeKind kind, uint32_t paramId)
+    bool sameSavedForm (const NodeDescriptor& a, const NodeDescriptor& b)
     {
-        if (kind == NodeKind::MidiRecorder)
-            return paramId == MidiRecorderProcessor::armParamId;
-        if (kind == NodeKind::PianoRoll)
-            return paramId == PianoRollProcessor::armParamId;
-        if (kind == NodeKind::Mixer)
-            return paramId > MixerProcessor::recordArmParamBase
-                   && paramId <= MixerProcessor::recordArmParamBase + (uint32_t) MixerProcessor::maxInputs;
-        return false;
+        return ProjectState::nodeDescriptorToValueTree (a).isEquivalentTo (ProjectState::nodeDescriptorToValueTree (b));
+    }
+
+    // Drops mapped Control In ports and the mappings.
+    NodeDescriptor withoutModPorts (NodeDescriptor d)
+    {
+        std::set<PortId> mapped;
+        for (auto& p : d.params)
+            if (p.mappedControlPort.has_value())
+                mapped.insert (*std::exchange (p.mappedControlPort, std::nullopt));
+
+        d.ports.erase (std::remove_if (d.ports.begin(), d.ports.end(), [&mapped] (const PortDescriptor& p)
+                                       { return p.kind == PortKind::Control && p.direction == PortDirection::In
+                                                && mapped.count (p.id) != 0; }),
+                       d.ports.end());
+        return d;
+    }
+
+    // Kinds whose port count changes at runtime.
+    // Others may differ only in mod ports.
+    bool canReshapeLive (const NodeDescriptor& predicted, const NodeDescriptor& target)
+    {
+        switch (target.kind)
+        {
+            case NodeKind::Mixer:
+            case NodeKind::Macro:
+            case NodeKind::Math:
+            case NodeKind::ButtonMacro:
+            case NodeKind::MidiSplitter:
+            case NodeKind::AudioLoop:
+                return true;
+            case NodeKind::PluginInstance:
+                return false;
+            default:
+                return sameSavedForm (withoutModPorts (predicted), withoutModPorts (target));
+        }
     }
 }
 
@@ -443,32 +502,49 @@ std::optional<ProjectController::NodeUndoPlan> ProjectController::planNodeUndo (
     // Compare persisted forms, catching unknown fields too.
     auto predicted = *current;
     copyNodeUndoDeltaFields (predicted, *target, structural);
-    if (! ProjectState::nodeDescriptorToValueTree (predicted)
-              .isEquivalentTo (ProjectState::nodeDescriptorToValueTree (*target)))
-        return std::nullopt;
 
+    // Shape changes need the partial rebuild's edge restore.
     NodeUndoPlan plan;
-
-    // Same ids in the same order, guaranteed above.
-    for (size_t i = 0; i < current->params.size(); ++i)
+    if (! sameSavedForm (predicted, *target))
     {
-        const auto& before = current->params[i];
-        const auto& after = target->params[i];
+        if (! structural || ! canReshapeLive (predicted, *target))
+            return std::nullopt;
 
-        if (before.defaultValue != after.defaultValue)
+        predicted.ports = target->ports;
+        predicted.params = target->params;
+        predicted.buttonMacroButtons = target->buttonMacroButtons;
+        if (! sameSavedForm (predicted, *target))
+            return std::nullopt;
+        plan.reshape = true;
+    }
+
+    for (auto& after : target->params)
+    {
+        const auto before = std::find_if (current->params.begin(), current->params.end(),
+                                          [&after] (const ParamDescriptor& p) { return p.id == after.id; });
+        const bool existed = before != current->params.end();
+
+        // Arm stays live; the tree learns the live value.
+        if (ProjectState::isRecordArmParam (kind, after.id))
         {
-            if (isRecordArmParam (kind, after.id))
-                return std::nullopt;
+            const auto live = existed ? before->defaultValue : 0.0f;
+            if (after.defaultValue != live)
+                plan.armWriteBack.emplace_back (after.id, live);
+            after.defaultValue = live;
+            continue;
+        }
 
-            // Pad Reverse swaps buffers; needs a full rebuild.
+        if (! existed || before->defaultValue != after.defaultValue)
+        {
+            plan.paramValues.emplace_back (after.id, after.defaultValue);
+
             if (kind == NodeKind::DrumKit)
                 if (const auto decoded = DrumKitProcessor::decodeParamId (after.id);
                     decoded.has_value() && decoded->local == DrumKitProcessor::reverseLocal)
-                    return std::nullopt;
-            plan.paramValues.emplace_back (after.id, after.defaultValue);
+                    plan.reversedPads.push_back (decoded->pad);
         }
 
-        if (before.exposed != after.exposed)
+        if (existed && ! plan.reshape && before->exposed != after.exposed)
             plan.paramExposed.emplace_back (after.id, after.exposed);
     }
 
@@ -535,10 +611,17 @@ void ProjectController::applyNodeUndoPlan (const NodeUndoPlan& plan)
 
     graphModel.restoreDisplayState (id, t);
 
+    if (plan.reshape)
+        graphModel.reshapeNode (id, t);
+
     for (const auto& [paramId, value] : plan.paramValues)
         graphModel.setParam (id, paramId, value);
     for (const auto& [paramId, exposed] : plan.paramExposed)
         graphModel.setParamExposed (id, paramId, exposed);
+    for (const auto pad : plan.reversedPads)
+        (void) pushDrumPadLive (id, pad);
+    for (const auto& [paramId, value] : plan.armWriteBack)
+        projectState.setParamNoTransaction (id, paramId, value);
 
     if (plan.audioThreadOnly)
         graphModel.setNodeAudioThreadOnly (id, t.audioThreadOnly);
@@ -794,6 +877,16 @@ bool ProjectController::tryApplyPartialRebuild (double sampleRate, int blockSize
 
     // Side state, only for nodes that got a new processor.
     reloadLivePluginNodes (sampleRate, blockSize, {}, touched.touchedNodeIds);
+
+    // The kept patch predates any params this step reverted.
+    for (const auto& [nodeId, paramId] : touched.changedParams)
+        if (rebuilt.count (nodeId) != 0)
+            if (const auto* desc = graphModel.getNodeDescriptor (nodeId);
+                desc != nullptr && desc->kind == NodeKind::PluginInstance)
+                for (const auto& param : desc->params)
+                    if (param.id == paramId)
+                        graphModel.setParam (nodeId, paramId, param.defaultValue);
+
     reloadLiveSamplerNodes (&fresh);
     reloadLiveDrumKitNodes (&fresh);
     reloadLiveAudioLoopNodes (&fresh);

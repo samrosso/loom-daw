@@ -97,6 +97,15 @@
   grid-column: 1 / -1;
 }
 
+/* A control that cannot sound now. Still editable. */
+.param-dead {
+  display: contents;
+}
+
+.param-dead > * {
+  opacity: var(--loom-disabled-opacity);
+}
+
 .device-node__param--span2 {
   grid-column: span 2;
 }
@@ -120,20 +129,20 @@
 
 /* Large nodes get four columns. */
 .oscillator-node,
-.noise-node,
 .envelope-node,
 .delay-node,
 .reverb-node,
 .granular-node,
 .resampler-node,
 .sampler-node,
-.parametric-eq-node,
-.saturation-node {
+.saturation-node,
+.drum-synth-node,
+.drum-kit-node {
   --param-cols: 4;
 }
 
 /* The only way to title a set of controls.
-   CollapsibleParamGroup and ParamGroupToggle put chips in titles. */
+   CollapsibleParamGroup and ParamToggle put chips in titles. */
 .param-group {
   display: flex;
   min-width: 0;
@@ -162,13 +171,8 @@
   background-color: oklch(var(--loom-surface-raised));
 }
 
-.param-group__toggle-wrap {
-  display: flex;
-}
-
-.chip-button.param-group__toggle {
+.param-group__header .chip-button {
   height: 15px;
-  font-size: var(--loom-font-size-xs);
 }
 
 .param-group--off > .param-grid {
@@ -295,6 +299,15 @@
   color: oklch(var(--loom-text-subtle));
 }
 
+.waveform-times {
+  margin-top: var(--loom-space-2xs);
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--loom-font-size-xs);
+  line-height: 1;
+  color: oklch(var(--loom-text-subtle));
+}
+
 /* === DeviceNode.tsx === */
 
 .device-node {
@@ -350,8 +363,38 @@
   color: oklch(var(--loom-text-muted));
 }
 
+/* Names are never cut: they wrap, borrowing the column gap.
+   Subgrid rows keep dials level across a wrapped row. */
+.param-grid > .device-node__param:not(.device-node__param--row),
+.param-grid > .param-dead > .device-node__param:not(.device-node__param--row),
+.node-box__params > .device-node__param:not(.device-node__param--row) {
+  display: grid;
+  grid-row: span 3;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  justify-items: center;
+  row-gap: var(--loom-space-2xs);
+}
+
+.param-grid > .device-node__param:not(.device-node__param--row) > .device-node__param-name,
+.param-grid > .param-dead > .device-node__param:not(.device-node__param--row) > .device-node__param-name,
+.node-box__params > .device-node__param:not(.device-node__param--row) > .device-node__param-name {
+  align-self: end;
+}
+
+.param-grid > .device-node__param:not(.device-node__param--row) > .device-node__param-corner,
+.param-grid > .param-dead > .device-node__param:not(.device-node__param--row) > .device-node__param-corner,
+.node-box__params > .device-node__param:not(.device-node__param--row) > .device-node__param-corner {
+  top: 0;
+  grid-row: 2;
+}
+
 .device-node__param .device-node__param-name {
-  max-width: 100%;
+  max-width: calc(100% + var(--loom-node-gap-col));
+  margin-inline: calc(var(--loom-node-gap-col) / -2);
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
   font-size: var(--loom-font-size-xs);
   font-weight: var(--loom-font-weight-medium);
   line-height: 11px;
@@ -420,6 +463,7 @@ input.device-node__param-value {
 }
 
 .device-node__param-ctl > .select,
+.device-node__param-ctl > .searchable-select,
 .device-node__param-ctl > .length-field,
 .device-node__param-ctl > .note-length-menu {
   min-width: 0;
@@ -464,41 +508,33 @@ input.device-node__param-value {
   position: static;
 }
 
-.param-duo {
-  display: inline-flex;
-}
-
-.param-duo__wrap {
+/* === ParamChips.tsx === */
+.param-toggle {
   display: flex;
+  align-items: center;
+  gap: var(--loom-space-xs);
 }
 
-.param-duo__chip {
-  min-width: 18px;
-  height: 16px;
-  border: 1px solid oklch(var(--loom-border));
-  background: transparent;
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text-subtle));
-  cursor: pointer;
-}
-
-.param-duo__wrap + .param-duo__wrap .param-duo__chip {
-  border-left-width: 0;
-}
-
-.param-duo__chip:hover {
-  color: oklch(var(--loom-text-soft));
-}
-
-.param-duo__chip--on {
-  border-color: oklch(var(--loom-color-accent-500));
-  background-color: oklch(var(--loom-color-accent-500) / .1);
-  color: oklch(var(--loom-color-accent-400));
-}
-
-.param-duo__wrap + .param-duo__wrap .param-duo__chip--on {
-  border-left-width: 1px;
+/* Each chip sits in its own learn wrapper. */
+.chip-segment--toggles > .param-toggle + .param-toggle {
   margin-left: -1px;
+}
+
+.chip-segment--toggles .chip-button {
+  border-radius: 0;
+}
+
+.chip-segment--toggles > .param-toggle:first-child .chip-button {
+  border-radius: var(--loom-radius) 0 0 var(--loom-radius);
+}
+
+.chip-segment--toggles > .param-toggle:last-child .chip-button {
+  border-radius: 0 var(--loom-radius) var(--loom-radius) 0;
+}
+
+.chip-segment--toggles .chip-button--selected {
+  position: relative;
+  z-index: 1;
 }
 
 /* Chips start level with the dial's top. */
@@ -696,8 +732,9 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-strong));
 }
 
-/* Knob left, viz panel right, on the zone tint. */
-.mixer-node__zone {
+/* LevelZone, meterShared.tsx: every gain knob with a meter.
+   Knob left, viz panel right, on the zone tint. */
+.level-zone {
   display: flex;
   align-items: center;
   gap: var(--loom-space-md);
@@ -708,12 +745,12 @@ input.device-node__depth-readout {
 }
 
 /* Fixed, so panels line up across rows. */
-.mixer-node__knob {
+.level-zone__knob {
   width: 3rem;
   flex-shrink: 0;
 }
 
-.mixer-node__panel {
+.level-zone__panel {
   display: flex;
   min-width: 0;
   flex: 1 1 0%;
@@ -725,25 +762,25 @@ input.device-node__depth-readout {
 
 /* Held peak and clip LED sit above the bar.
    Doubled class outranks .channel-db-meter, declared later. */
-.mixer-node__meter.channel-db-meter {
+.level-zone__meter.channel-db-meter {
   flex-direction: column-reverse;
   gap: var(--loom-space-2xs);
 }
 
-.mixer-node__meter .channel-db-meter__footer {
+.level-zone__meter .channel-db-meter__footer {
   justify-content: flex-end;
 }
 
-.mixer-node__meter .channel-db-meter__held-value {
+.level-zone__meter .channel-db-meter__held-value {
   width: 4.5em;
 }
 
-.mixer-node__meter .channel-db-meter__track {
+.level-zone__meter .channel-db-meter__track {
   height: 0.5rem;
   background-color: oklch(var(--loom-surface-sunken));
 }
 
-.mixer-node__scale {
+.db-scale {
   position: relative;
   height: 1lh;
   font-family: var(--loom-font-mono);
@@ -751,12 +788,12 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-faint));
 }
 
-.mixer-node__scale-mark {
+.db-scale__mark {
   position: absolute;
   transform: translateX(-50%);
 }
 
-.mixer-node__scale-mark:first-child {
+.db-scale__mark:first-child {
   transform: none;
 }
 
@@ -1320,8 +1357,9 @@ input.device-node__depth-readout {
 /* Explicit, or some footers fall back to 16px. */
 .advanced-db-meter__select-label {
   display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--loom-space-2xs);
   font-size: var(--loom-font-size-xs);
   text-transform: uppercase;
   letter-spacing: var(--loom-letter-spacing-caps);
@@ -1460,7 +1498,9 @@ input.device-node__depth-readout {
 
 /* === ParametricEqNode.tsx === */
 
+/* Three columns put a band's shape knobs on one row. */
 .parametric-eq-node {
+  --param-cols: 3;
   width: var(--loom-node-width-lg);
 }
 
@@ -1537,15 +1577,10 @@ input.device-node__depth-readout {
 
 /* === VocoderNode.tsx === */
 
+/* Tabs two knobs wide, beside the 11rem side column. */
 .vocoder-node {
-  width: var(--loom-node-width-md);
-}
-
-.vocoder-node__display {
-  padding: var(--loom-space-md);
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
+  --param-cols: 2;
+  width: 22.25rem;
 }
 
 .vocoder-node__axis {
@@ -1599,21 +1634,11 @@ input.device-node__depth-readout {
    No outline for Freeze: accent is selection. */
 
 .reverb-node {
-  width: var(--loom-node-width-lg);
-}
-
-.reverb-node__top {
-  display: flex;
-  flex-direction: column;
-  gap: var(--loom-node-gap);
-}
-
-.reverb-node__modes {
-  flex: 0 0 auto;
+  width: var(--loom-node-width-xl);
 }
 
 .reverb-node__duck-track {
-  width: 2.5rem;
+  width: 100%;
   height: 0.25rem;
   flex-shrink: 0;
   border-radius: var(--loom-radius);
@@ -1646,6 +1671,10 @@ input.device-node__depth-readout {
 
 .clips-node__modes {
   grid-column: 1 / -1;
+}
+
+.clips-node__quantize--alone {
+  grid-column: 2;
 }
 
 .clips-node__list {
@@ -2148,6 +2177,17 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-subtle));
 }
 
+.math-node__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--loom-space-sm);
+}
+
+.math-node__input-row > .device-node__param {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
 .math-node__footer {
   display: flex;
   gap: var(--loom-space-sm);
@@ -2302,12 +2342,19 @@ input.device-node__depth-readout {
 
 /* === NoiseNode.tsx === */
 
+/* Tabs three knobs wide, beside the 11rem side column. */
 .noise-node {
-  width: var(--loom-node-width-lg);
+  width: 27.25rem;
 }
 
 .noise-node__header {
   gap: var(--loom-space-sm);
+}
+
+.noise-node__scope {
+  position: relative;
+  min-height: 3rem;
+  flex: 1 1 auto;
 }
 
 .noise-node__visualizer {
@@ -2409,6 +2456,11 @@ input.device-node__depth-readout {
   width: var(--loom-node-width-md);
 }
 
+/* All four controls are selects: two equal cells a row. */
+.scale-fit-node__params {
+  --param-cols: 2;
+}
+
 .scale-fit-node__keys {
   display: flex;
   gap: var(--loom-space-2xs);
@@ -2483,22 +2535,10 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-text-soft));
 }
 
-/* Mode wraps on four columns. */
-.arpeggiator-node__chips--mode {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.arpeggiator-node__row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-sm);
-}
-
-.arpeggiator-node__latch {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
+/* Mode wraps on four columns. The 1px pays the seam overlap. */
+.arpeggiator-node__chips--mode > .chip-button {
+  flex: 0 0 calc(25% + 1px);
+  justify-content: center;
 }
 
 /* === MidiClockNode.tsx === */
@@ -3032,23 +3072,6 @@ input.device-node__depth-readout {
   border-color: oklch(var(--loom-color-red-500));
 }
 
-.recorder-node__meter {
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-}
-
-.recorder-node__meter-inner {
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-md);
-}
-
-.recorder-node__bit-depth-row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
-
 .recorder-node__waveform {
   border-top-width: 1px;
   border-top-style: solid;
@@ -3184,15 +3207,14 @@ input.device-node__depth-readout {
   color: oklch(var(--loom-color-red-400));
 }
 
-.resampler-node__meter {
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
+.resampler-node__length-row > .length-field {
+  min-width: 0;
+  align-self: stretch;
 }
 
-.resampler-node__meter-inner {
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-md);
+/* Shows the length Free off would restore. */
+.resampler-node__length-field--free {
+  opacity: 0.5;
 }
 
 .resampler-node__elapsed {
@@ -3362,23 +3384,6 @@ input.device-node__depth-readout {
   gap: var(--loom-space-md);
 }
 
-.sequencer-node__select-field {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--loom-space-xs);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
-}
-
-.sequencer-node__rate-select {
-  width: 3.25rem;
-}
-
-.sequencer-node__length-field {
-  flex-shrink: 0;
-}
-
 .sequencer-node__ports {
   flex-shrink: 0;
 }
@@ -3435,48 +3440,9 @@ input.device-node__depth-readout {
   background-color: oklch(var(--loom-surface-raised) / .5);
 }
 
-.sequencer-node__select-field input.sequencer-node__seed {
-  width: 3.25rem;
-  border-radius: var(--loom-radius);
-  border: 1px solid oklch(var(--loom-border));
-  background-color: oklch(var(--loom-surface));
-  padding: 0.0625rem var(--loom-space-xs);
-  font-family: var(--loom-font-mono);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text));
-  -moz-appearance: textfield;
-}
-
-/* Three full width rows with their own layout. */
 .sequencer-node__footer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--loom-space-md);
+  --param-cols: 5;
   box-sizing: border-box;
-}
-
-.sequencer-node__selects {
-  display: grid;
-  grid-template-columns: 3.5rem 3.5rem minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: var(--loom-space-md);
-}
-
-.sequencer-node__cell {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--loom-space-2xs);
-}
-
-.sequencer-node__cell-label {
-  font-size: var(--loom-font-size-xs);
-  letter-spacing: var(--loom-letter-spacing-caps);
-  text-transform: uppercase;
-  color: oklch(var(--loom-text-subtle));
-}
-
-.sequencer-node__cell > .select {
-  width: 100%;
 }
 
 .sequencer-node__knobs {
@@ -3485,22 +3451,6 @@ input.device-node__depth-readout {
   grid-auto-columns: minmax(0, 1fr);
   align-items: start;
   justify-items: center;
-}
-
-.sequencer-node__playback-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--loom-space-lg);
-}
-
-.sequencer-node__playback-row > .sequencer-node__select-field {
-  min-width: 0;
-}
-
-.sequencer-node__playback-row input.sequencer-node__seed {
-  min-width: 0;
-  flex: 1 1 auto;
 }
 
 /* === SequencerLane.tsx === */
@@ -3512,51 +3462,21 @@ input.device-node__depth-readout {
 }
 
 .sequencer-lane__tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--loom-space-2xs);
   padding-inline: var(--loom-space-xs);
-  border-bottom: 1px solid oklch(var(--loom-border-subtle));
 }
 
-.sequencer-lane__tab {
-  --lens: var(--loom-color-neutral-400);
-  position: relative;
-  background: transparent;
-  padding: var(--loom-space-xs) var(--loom-space-xs) var(--loom-space-xs);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-subtle));
-}
-
-.sequencer-lane__tab:hover {
-  color: oklch(var(--loom-text));
-}
-
-.sequencer-lane__tab--on {
-  color: oklch(var(--lens));
-}
-
-.sequencer-lane__tab--on:hover {
-  color: oklch(var(--lens));
-}
-
-.sequencer-lane__tab--on::after {
-  position: absolute;
-  right: 0.25rem;
-  bottom: -1px;
-  left: 0.25rem;
-  height: 2px;
-  border-radius: var(--loom-radius);
-  background-color: oklch(var(--lens));
-  content: "";
-}
-
+/* Each lens tab wears its lane color. */
 .sequencer-lane__tab--velocity { --lens: var(--loom-seq-velocity); }
 .sequencer-lane__tab--decay { --lens: var(--loom-seq-decay); }
 .sequencer-lane__tab--pitch { --lens: var(--loom-seq-pitch); }
 .sequencer-lane__tab--chance { --lens: var(--loom-seq-chance); }
 .sequencer-lane__tab--ratchet { --lens: var(--loom-seq-ratchet); }
 .sequencer-lane__tab--condition { --lens: var(--loom-seq-condition); }
+
+.sequencer-lane__tabs > .tab {
+  --tab-line: var(--lens);
+  --tab-on: var(--lens);
+}
 
 .sequencer-lane__readout {
   margin-left: auto;
@@ -3615,6 +3535,19 @@ input.device-node__depth-readout {
   opacity: 0.6;
 }
 
+/* Hovered tie target, centred on the step boundary. */
+.sequencer-lane__seam {
+  position: absolute;
+  z-index: 2;
+  top: 2px;
+  bottom: 2px;
+  left: calc(100% - 3px);
+  width: 6px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-seq-gate) / .5);
+  cursor: pointer;
+}
+
 .sequencer-lane__value-cell {
   position: relative;
   flex-shrink: 0;
@@ -3640,6 +3573,17 @@ input.device-node__depth-readout {
   outline-offset: -1px;
 }
 
+/* Live modulated value. Purple means modulation. */
+.sequencer-lane__live-tick {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-purple-400));
+  pointer-events: none;
+}
+
 /* One segment per ratchet hit. */
 .sequencer-lane__segments {
   position: absolute;
@@ -3655,7 +3599,6 @@ input.device-node__depth-readout {
 }
 
 .sequencer-lane__segment--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
-
 /* Nothing for Always. */
 .sequencer-lane__label {
   position: absolute;
@@ -3840,56 +3783,58 @@ button.sequencer-editor__label--target:hover {
   box-shadow: inset 1px 0 0 oklch(var(--loom-color-neutral-500) / .85);
 }
 
-.sequencer-editor__gate {
-  position: absolute;
-  inset: 5px 4px;
-  border-radius: var(--loom-radius);
-  border: 1px solid oklch(var(--loom-border-subtle));
-}
-
-.sequencer-editor__gate--on {
-  border-color: oklch(var(--loom-seq-gate));
-  background-color: oklch(var(--loom-seq-gate) / .7);
-}
-
-.sequencer-editor__gate--tied {
-  right: -5px;
-  z-index: 1;
-}
-
-.sequencer-editor__bar {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  border-radius: var(--loom-radius);
-  pointer-events: none;
-}
-
-.sequencer-editor__bar--velocity { background-color: oklch(var(--loom-seq-velocity) / .85); }
-.sequencer-editor__bar--decay { background-color: oklch(var(--loom-seq-decay) / .85); }
-.sequencer-editor__bar--pitch { background-color: oklch(var(--loom-seq-pitch) / .85); }
-.sequencer-editor__bar--chance { background-color: oklch(var(--loom-seq-chance) / .85); }
-.sequencer-editor__bar--ratchet { background-color: oklch(var(--loom-seq-ratchet) / .85); }
-
-.sequencer-editor__cell-label {
-  position: absolute;
-  inset: 0;
+/* Row knobs, pinned right while the grid scrolls. */
+.sequencer-editor__tail {
+  position: sticky;
+  right: 0;
+  z-index: 2;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: center;
+  overflow: hidden;
+  border-left: 1px solid oklch(var(--loom-border));
+  background-color: oklch(var(--loom-surface));
+  padding-inline: var(--loom-space-xs);
+}
+
+/* Dial left, name wrapping over two lines, never cut. */
+.sequencer-editor__tail .device-node__param--row {
+  flex-wrap: nowrap;
+  gap: var(--loom-space-xs);
+}
+
+.sequencer-editor__tail .device-node__param-text {
+  flex: 1 1 auto;
+}
+
+.sequencer-editor__tail .device-node__param-name {
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.1;
+}
+
+.sequencer-editor__idle {
+  opacity: 0.55;
+}
+
+.sequencer-editor__readout {
+  white-space: pre;
   font-family: var(--loom-font-mono);
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text));
+}
+
+/* Out of Randomize's Min..Max, while Generate is open. */
+.sequencer-editor__shade {
+  position: absolute;
+  background-color: oklch(var(--shade) / .2);
   pointer-events: none;
 }
 
-/* Randomize's Min/Max over the selected range. */
-.sequencer-editor__guide {
-  position: absolute;
-  height: 0;
-  border-top: 1px dashed oklch(var(--loom-color-amber-400) / .85);
-  pointer-events: none;
-}
+.sequencer-editor__shade--velocity { --shade: var(--loom-seq-velocity); }
+.sequencer-editor__shade--decay { --shade: var(--loom-seq-decay); }
+.sequencer-editor__shade--pitch { --shade: var(--loom-seq-pitch); }
+.sequencer-editor__shade--chance { --shade: var(--loom-seq-chance); }
+.sequencer-editor__shade--ratchet { --shade: var(--loom-seq-ratchet); }
+.sequencer-editor__shade--condition { --shade: var(--loom-seq-condition); }
 
 /* Same green as the Piano Roll's selection box. */
 .sequencer-editor__selection-band {
@@ -3916,11 +3861,8 @@ button.sequencer-editor__label--target:hover {
   gap: var(--loom-space-sm);
 }
 
-.piano-roll-node__length-field {
-  flex-shrink: 0;
-}
-
-.piano-roll-node__ports {
+.piano-roll-node__ports,
+.piano-roll-node__footer {
   flex-shrink: 0;
 }
 
@@ -3994,6 +3936,7 @@ button.sequencer-editor__label--target:hover {
 /* === MidiOutputNode.tsx === */
 
 .midi-output-node {
+  --param-cols: 2;
   width: var(--loom-node-width-md);
 }
 
@@ -4027,19 +3970,6 @@ button.sequencer-editor__label--target:hover {
   outline-offset: 3px;
 }
 
-.tunnel-node__row {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-sm);
-}
-
-.tunnel-node__label {
-  flex: none;
-  width: 3.25rem;
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
-}
-
 .tunnel-node__select {
   flex: 1 1 auto;
   min-width: 0;
@@ -4058,13 +3988,7 @@ button.sequencer-editor__label--target:hover {
 }
 
 .tunnel-node__kinds {
-  display: flex;
   flex: 1 1 auto;
-  gap: var(--loom-space-xs);
-}
-
-.tunnel-node__kind {
-  flex: 1 1 0;
 }
 
 .tunnel-node__kind-readout {
@@ -4084,7 +4008,7 @@ button.sequencer-editor__label--target:hover {
 /* === SamplerNode.tsx === */
 
 .sampler-node {
-  width: var(--loom-node-width-lg);
+  width: var(--loom-node-width-xl);
 }
 
 .sampler-node__picker-row {
@@ -4205,15 +4129,6 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-text-subtle));
 }
 
-.sampler-node__waveform-times {
-  margin-top: var(--loom-space-2xs);
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--loom-font-size-xs);
-  line-height: 1;
-  color: oklch(var(--loom-text-subtle));
-}
-
 .sampler-node__waveform-svg {
   display: block;
   touch-action: none;
@@ -4225,55 +4140,6 @@ button.sequencer-editor__label--target:hover {
   cursor: ew-resize;
 }
 
-/* Groups swap by mode instead of greying out. */
-
-/* Context menu target around a chip or row. */
-.sampler-node__learn-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
-
-/* Segmented two choice switch. */
-.sampler-node__switch {
-  display: flex;
-}
-
-.sampler-node__switch .chip-button + .chip-button {
-  margin-left: -1px;
-}
-
-.sampler-node__switch .chip-button:not(:first-child) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.sampler-node__switch .chip-button:not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-/* Its border must win the shared 1px seam. */
-.sampler-node__switch .chip-button--selected {
-  position: relative;
-  z-index: 1;
-}
-
-.sampler-node__learn-wrap:has(> .sampler-node__switch--mode) {
-  width: 100%;
-}
-
-.sampler-node__switch--mode {
-  flex: 1 1 0%;
-}
-
-.sampler-node__switch--mode .chip-button {
-  flex: 1 1 0%;
-  height: 24px;
-  font-size: var(--loom-font-size-sm);
-  letter-spacing: 0.02em;
-}
-
 /* === AudioLoopNode.tsx === */
 
 .audio-loop-node {
@@ -4282,10 +4148,6 @@ button.sequencer-editor__label--target:hover {
 
 .audio-loop-node__header {
   gap: var(--loom-space-sm);
-}
-
-.audio-loop-node__length-field {
-  flex-shrink: 0;
 }
 
 .audio-loop-node__ports {
@@ -4336,24 +4198,6 @@ button.sequencer-editor__label--target:hover {
   white-space: nowrap;
 }
 
-.audio-loop-node__modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--loom-space-xs);
-  border-top-width: 1px;
-  border-top-style: solid;
-  border-top-color: oklch(var(--loom-border-subtle));
-  padding-inline: var(--loom-space-md);
-  padding-block: var(--loom-space-sm);
-  font-size: var(--loom-font-size-sm);
-  color: oklch(var(--loom-text-muted));
-}
-
-.audio-loop-node__mode-label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--loom-space-2xs);
-}
 
 /* === Shared node-editor chrome ===
    Not .editor-panel, which is the hosting dock tab. */
@@ -4817,70 +4661,17 @@ button.sequencer-editor__label--target:hover {
    Reuses some SamplerNode components and classes. */
 
 .granular-node {
-  width: var(--loom-node-width-lg);
+  width: var(--loom-node-width-xl);
 }
 
 .granular-node__waveform-svg {
   display: block;
 }
 
-.granular-node__times {
-  margin-top: var(--loom-space-2xs);
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--loom-font-size-xs);
-  line-height: 1;
-  color: oklch(var(--loom-text-subtle));
-}
-
-.granular-node__params {
-  display: flex;
-  flex-direction: column;
-  gap: var(--loom-space-sm);
-}
-
-/* Context menu target around the Window row. */
-.granular-node__learn-wrap {
-  display: flex;
-}
-
-/* Joined chips for any number of choices. */
-.granular-node__choices {
-  display: flex;
-}
-
-.granular-node__choices .chip-button + .chip-button {
-  margin-left: -1px;
-}
-
-.granular-node__choices .chip-button:not(:first-child) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.granular-node__choices .chip-button:not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.granular-node__choices .chip-button--selected {
-  position: relative;
-  z-index: 1;
-}
-
 /* === OscillatorNode.tsx === */
 
 .oscillator-node {
-  width: var(--loom-node-width-lg);
-}
-
-/* Shown only for the "Custom" waveform. */
-.oscillator-node__custom-waveform {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--loom-space-sm);
-  margin-top: var(--loom-space-md);
+  width: var(--loom-node-width-xl);
 }
 
 /* === NoteNode.tsx ===
@@ -5025,26 +4816,216 @@ button.sequencer-editor__label--target:hover {
   min-height: 0;
 }
 
+/* === Tabbed node shell ===
+   A fixed side column, then a TabStrip over a panel.
+   Instruments and large effects and modulators use it. */
+
+/* Flex, so the base grid's full-row span is moot. */
+.tabbed-node__body {
+  display: flex;
+  gap: var(--loom-space-lg);
+}
+
+.tabbed-node__side {
+  display: flex;
+  width: 11rem;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--loom-node-gap);
+}
+
+/* Half width, so sample markers stay easy to drag. */
+.tabbed-node__body--wide > .tabbed-node__side {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 0%;
+}
+
+.tabbed-node__main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: var(--loom-space-sm);
+}
+
+/* Two rows per tab. The floor fixes node height. */
+.tabbed-node__panel {
+  min-height: 7.5rem;
+  align-content: start;
+}
+
+.tabbed-node__panel--short {
+  min-height: 3.75rem;
+}
+
+/* Output knobs pinned to the side column's foot. */
+.tabbed-node__side-knobs {
+  --param-cols: 2;
+  margin-top: auto;
+}
+
+/* === DrumSynthNode.tsx === */
+
+.drum-synth-node {
+  width: var(--loom-node-width-xl);
+}
+
+.drum-synth-node__algo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.drum-synth-node__wave {
+  position: relative;
+  min-height: 4.5rem;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.drum-synth-node__keys {
+  position: relative;
+  height: 24px;
+}
+
+.drum-synth-node__key {
+  position: absolute;
+  top: 0;
+  padding: 0;
+  border-radius: 0 0 var(--loom-radius) var(--loom-radius);
+  cursor: pointer;
+}
+
+.drum-synth-node__key--white {
+  height: 100%;
+  background-color: oklch(var(--loom-color-neutral-300));
+}
+
+/* The ring separates a black key from its white neighbours. */
+.drum-synth-node__key--black {
+  z-index: 1;
+  height: 60%;
+  background-color: oklch(var(--loom-color-neutral-800));
+  box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-950));
+}
+
+.drum-synth-node__key--root::after {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-color-accent-500));
+  content: "";
+}
+
+.drum-synth-node__key--white.drum-synth-node__key--off {
+  background-color: oklch(var(--loom-color-neutral-600));
+  cursor: default;
+}
+
+.drum-synth-node__key--black.drum-synth-node__key--off {
+  background-color: oklch(var(--loom-color-neutral-900));
+  cursor: default;
+}
+
+.drum-synth-node__key--hit {
+  background-color: oklch(var(--loom-color-cyan-400));
+}
+
+.drum-synth-node__keys-label {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--loom-font-mono);
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* === ChordNode.tsx === */
+
+.chord-node {
+  --param-cols: 4;
+  width: var(--loom-node-width-xl);
+}
+
+.chord-node__name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--loom-space-sm);
+  white-space: nowrap;
+}
+
+.chord-node__name b {
+  font-size: var(--loom-font-size-md);
+  font-weight: var(--loom-font-weight-medium);
+  color: oklch(var(--loom-text-strong));
+}
+
+.chord-node__name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--loom-font-size-xs);
+  color: oklch(var(--loom-text-subtle));
+}
+
+/* Painted on the live overlay. */
+.chord-node__view {
+  height: 72px;
+  flex-shrink: 0;
+}
+
+.chord-node__slots {
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.chord-node__keys .drum-synth-node__key {
+  cursor: default;
+}
+
+.chord-node__key--on.drum-synth-node__key--white {
+  background-color: oklch(var(--loom-color-amber-400));
+}
+
+.chord-node__key--on.drum-synth-node__key--black {
+  background-color: oklch(var(--loom-color-amber-500));
+}
+
+.chord-node__key--ghost.drum-synth-node__key--white {
+  background-color: oklch(var(--loom-color-amber-400) / 0.5);
+}
+
+.chord-node__key--ghost.drum-synth-node__key--black {
+  background-color: oklch(var(--loom-color-amber-500) / 0.5);
+}
+
+.chord-node__mask {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+}
+
+.chord-node__mask .scale-fit-node__keys {
+  margin-top: var(--loom-space-2xs);
+}
+
+
 /* === SaturationNode.tsx ===
    The overlay paints meters, peak dot and gain digits. */
 
 .saturation-node {
-  width: var(--loom-node-width-lg);
-}
-
-.saturation-node__modes {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--loom-space-sm);
-}
-
-.saturation-node__modes--single {
-  grid-template-columns: minmax(0, 1fr);
+  width: var(--loom-node-width-xl);
 }
 
 .saturation-node__transfer {
   display: flex;
+  min-height: 4.5rem;
+  flex: 1 1 auto;
   align-items: stretch;
   gap: var(--loom-space-sm);
 }
@@ -5078,8 +5059,7 @@ button.sequencer-editor__label--target:hover {
   align-self: stretch;
 }
 
-.saturation-node__latency {
-  grid-column: span 2;
+.saturation-node__latency .device-node__param-ctl {
   font-family: var(--loom-font-mono);
   font-size: var(--loom-font-size-xs);
   color: oklch(var(--loom-text-subtle));
@@ -5126,7 +5106,7 @@ button.sequencer-editor__label--target:hover {
 /* === DrumKitNode.tsx === */
 
 .drum-kit-node {
-  width: 260px;
+  width: var(--loom-node-width-xl);
 }
 
 .drum-kit-node__title {
@@ -5145,9 +5125,16 @@ button.sequencer-editor__label--target:hover {
   text-overflow: ellipsis;
 }
 
+.drum-kit-node__body {
+  display: flex;
+}
+
 .drum-kit-node__grid {
   display: grid;
+  flex: 1 1 0%;
+  min-width: 0;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
   gap: var(--loom-space-xs);
   padding: var(--loom-space-sm) var(--loom-space-md);
 }
@@ -5247,8 +5234,12 @@ button.sequencer-editor__label--target:hover {
 
 .drum-kit-node__editor {
   display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
   flex-direction: column;
   gap: var(--loom-space-sm);
+  border-top: 0;
+  border-left: 1px solid var(--loom-node-rule);
 }
 
 .drum-kit-node__editor-title {
@@ -5282,31 +5273,6 @@ button.sequencer-editor__label--target:hover {
   color: oklch(var(--loom-color-red-400));
 }
 
-.drum-kit-node__knobs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--loom-space-xs);
-}
-
-.drum-kit-node__chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--loom-space-xs);
-}
-
-.drum-kit-node__choke {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text-muted));
-}
-
-.drum-kit-node__choke-select {
-  min-width: 3.5rem;
-}
-
 /* === DrumPatternNode.tsx === */
 
 .drum-pattern-node {
@@ -5319,22 +5285,6 @@ button.sequencer-editor__label--target:hover {
 
 .drum-pattern-node__title {
   flex: 1;
-}
-
-.drum-pattern-node__field {
-  display: flex;
-  align-items: center;
-  gap: var(--loom-space-xs);
-  font-size: var(--loom-font-size-xs);
-  color: oklch(var(--loom-text-muted));
-}
-
-.drum-pattern-node__rate-select {
-  min-width: 3.5rem;
-}
-
-.drum-pattern-node__length-field {
-  width: 4.5rem;
 }
 
 .drum-pattern-node__grid-scroll {
@@ -5392,6 +5342,5 @@ button.sequencer-editor__label--target:hover {
 }
 
 .drum-pattern-node__footer {
-  display: flex;
-  gap: var(--loom-space-md);
+  --param-cols: 4;
 }

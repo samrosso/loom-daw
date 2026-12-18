@@ -101,6 +101,12 @@ struct ArpeggiatorChange
     ArpeggiatorDisplayState state;
 };
 
+struct ChordChange
+{
+    NodeId nodeId;
+    ChordDisplayState state;
+};
+
 // Grains and live ring peaks, newest first.
 struct GranularChange
 {
@@ -268,6 +274,7 @@ struct AllNodeStateSnapshot
     std::vector<ParametricEqSpectrumChange> parametricEqSpectrumChanges;
     std::vector<VocoderBandChange> vocoderBandChanges;
     std::vector<ArpeggiatorChange> arpeggiatorChanges;
+    std::vector<ChordChange> chordChanges;
     std::vector<GranularChange> granularChanges;
     std::vector<PitchTrackerChange> pitchTrackerChanges;
     std::vector<EnvelopeFollowerChange> envelopeFollowerChanges;

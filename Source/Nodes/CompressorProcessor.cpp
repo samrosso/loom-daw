@@ -1,5 +1,8 @@
 #include "CompressorProcessor.h"
 
+#include "DspCoefficients.h"
+#include "FastDsp.h"
+
 #include <cmath>
 
 namespace loom
@@ -10,14 +13,7 @@ namespace
     // ~300ms, matching LevelTapProcessor's RMS smoothing.
     constexpr float rmsSmoothingSeconds = 0.3f;
 
-    // One-pole coefficient reaching ~0.1% error after `seconds`.
-    float onePoleCoeff (double sampleRate, float seconds) noexcept
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return 1.0f;
-
-        return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
-    }
+    using dspcoeff::onePoleCoeff;
 
     // Hard-knee reduction in dB for `levelDb`.
     float staticCurveDb (float levelDb, float thresholdDbIn, float ratioIn) noexcept
@@ -31,10 +27,10 @@ namespace
 }
 
 CompressorProcessor::CompressorProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withInput ("Sidechain", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withInput ("Sidechain", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 
@@ -70,6 +66,8 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const auto detectorChannels = detectorBlock.getNumChannels();
 
     float peakGrDb = 0.0f;
+    // Under this the curve is 0 dB. Skips the log.
+    const auto skipLevel = juce::Decibels::decibelsToGain (thresh) * 0.98f;
 
     makeupGain.beginBlock();
 
@@ -94,15 +92,16 @@ void CompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             detectorLevel = detectorSample;
         }
 
-        const auto detectorDb = detectorLevel > 0.0f ? 20.0f * std::log10 (detectorLevel) : -100.0f;
-        const auto targetGrDb = staticCurveDb (detectorDb, thresh, ratioValue);
+        const auto targetGrDb = detectorLevel >= skipLevel
+                                    ? staticCurveDb (20.0f * std::log10 (detectorLevel), thresh, ratioValue)
+                                    : 0.0f;
 
         // Attack when reducing further, release when recovering.
         const auto coeff = targetGrDb > smoothedGainDb ? attackCoeff : releaseCoeff;
         smoothedGainDb += (targetGrDb - smoothedGainDb) * coeff;
         peakGrDb = juce::jmax (peakGrDb, smoothedGainDb);
 
-        const auto linearGain = juce::Decibels::decibelsToGain (-smoothedGainDb) * makeupGain.getNextValue();
+        const auto linearGain = fastdsp::fastDbToGain (-smoothedGainDb) * makeupGain.getNextValue();
         for (int ch = 0; ch < mainChannels; ++ch)
             mainBlock.setSample (ch, i, mainBlock.getSample (ch, i) * linearGain);
     }

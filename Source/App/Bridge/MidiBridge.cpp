@@ -61,6 +61,9 @@ MidiBridge::MidiBridge (BridgeContext& context)
     // Waiting for the tick would jitter pad hits.
     midiControllerHub.setMessagesArrivedCallback ([this] { drainAndProcessMidiControllerMessages(); });
 
+    controller.setMidiMappingsRewrittenCallback (
+        [this] { midiMappingManager.restoreMappings (controller.loadPersistedMidiMappings()); });
+
     // Fires when a message matches a captured mapping.
     // switchInput targets route first: they have no param.
     // stepped targets jump via applyMidiMappingValue.

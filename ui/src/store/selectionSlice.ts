@@ -9,8 +9,10 @@ export interface SelectionSlice {
   clipboard: number[]; // node ids, re-read at paste.
   pasteCount: number; // staircases pastes.
   // One undo step, keeping internal edges. Selects the copies.
-  duplicateNodes: (ids: number[], offset: { x: number; y: number }) => Promise<void>;
-  copySelection: () => void;
+  // No `parentId` keeps each original's parent.
+  duplicateNodes: (ids: number[], offset: { x: number; y: number }, parentId?: number) => Promise<void>;
+  // No `ids` copies the current scope's selection.
+  copySelection: (ids?: number[]) => void;
   pasteClipboard: (at?: { x: number; y: number }) => Promise<void>;
   selectAll: () => void;
   deselectAll: () => void;
@@ -19,11 +21,17 @@ export interface SelectionSlice {
   canDissolve: (nodeId: number) => boolean;
 }
 
+function currentScope(groupViewStack: number[]): number {
+  return groupViewStack[groupViewStack.length - 1] ?? 0;
+}
+
 export const createSelectionSlice = (set: StoreSet, get: StoreGet): SelectionSlice => ({
   clipboard: [],
   pasteCount: 0,
-  duplicateNodes: async (ids, offset) => {
-    const result = await bridge.duplicateNodes(ids, offset.x, offset.y);
+  duplicateNodes: async (ids, offset, parentId) => {
+    const result = await (parentId === undefined
+      ? bridge.duplicateNodes(ids, offset.x, offset.y)
+      : bridge.duplicateNodes(ids, offset.x, offset.y, parentId));
     if (!result || result.newNodeIds.length === 0) {
       set({ lastError: "Failed to duplicate — the source node may have been removed." });
       return;
@@ -42,9 +50,14 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet): SelectionSli
     });
   },
 
-  copySelection: () => {
-    const ids = get().nodes.filter((n) => n.selected).map((n) => Number(n.id));
-    set({ clipboard: ids, pasteCount: 0 });
+  copySelection: (ids) => {
+    const scopeId = currentScope(get().groupViewStack);
+    const copied = get()
+      .nodes.filter((n) => (ids ? ids.includes(Number(n.id)) : n.selected && (n.data.parentGroupId || 0) === scopeId))
+      // A Group owns exactly its own I/O nodes.
+      .filter((n) => n.data.kind !== "groupInput" && n.data.kind !== "groupOutput")
+      .map((n) => Number(n.id));
+    set({ clipboard: copied, pasteCount: 0 });
   },
 
   pasteClipboard: async (at) => {
@@ -62,12 +75,20 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet): SelectionSli
       offset = { x: step, y: step };
     }
 
-    await get().duplicateNodes(clipboard, offset);
+    const stack = get().groupViewStack;
+    if (stack.some((id) => clipboard.includes(id))) {
+      set({ lastError: "Can't paste a group inside itself." });
+      return;
+    }
+    await get().duplicateNodes(clipboard, offset, currentScope(stack));
     set({ pasteCount: pasteCount + 1 });
   },
 
   selectAll: () => {
-    set((s) => ({ nodes: applySelection(s.nodes, () => true) }));
+    set((s) => {
+      const scopeId = currentScope(s.groupViewStack);
+      return { nodes: applySelection(s.nodes, (n) => (n.data.parentGroupId || 0) === scopeId) };
+    });
   },
 
   deselectAll: () => {

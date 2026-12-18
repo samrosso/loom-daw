@@ -1,27 +1,20 @@
 #include "GateProcessor.h"
 
+#include "DspCoefficients.h"
+#include "FastDsp.h"
+
 #include <cmath>
 
 namespace loom
 {
 
-namespace
-{
-    // Same one-pole as CompressorProcessor.cpp.
-    float onePoleCoeff (double sampleRate, float seconds) noexcept
-    {
-        if (sampleRate <= 0.0 || seconds <= 0.0f)
-            return 1.0f;
-
-        return 1.0f - static_cast<float> (std::pow (0.001, 1.0 / juce::jmax (1.0, seconds * sampleRate)));
-    }
-}
+using dspcoeff::onePoleCoeff;
 
 GateProcessor::GateProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withInput ("Sidechain", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withInput ("Sidechain", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 
@@ -62,6 +55,12 @@ void GateProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     float minGain = 1.0f;
 
+    // Under this, decisions match -200 dB. Skips the log.
+    const auto skipDb = currentMode == Mode::Gate ? closeThresh
+                        : ratioValue > 1.0001f   ? thresh - range / (ratioValue - 1.0f)
+                                                 : thresh;
+    const auto skipLevel = juce::jmax (1.0e-10f, juce::Decibels::decibelsToGain (skipDb, -300.0f) * 0.98f);
+
     for (int i = 0; i < numSamples; ++i)
     {
         float detectorSample = 0.0f;
@@ -77,7 +76,9 @@ void GateProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         else
             detectorEnvelope += (detectorSample - detectorEnvelope) * detectorCoeff;
 
-        const auto levelDb = juce::Decibels::gainToDecibels (detectorEnvelope, -200.0f);
+        const auto levelDb = detectorEnvelope >= skipLevel
+                                 ? juce::Decibels::gainToDecibels (detectorEnvelope, -200.0f)
+                                 : -200.0f;
 
         float target;
         if (currentMode == Mode::Gate)
@@ -111,7 +112,7 @@ void GateProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
             // Track state so Gate mode resumes sensibly.
             open = reductionDb <= 0.0f;
-            target = juce::Decibels::decibelsToGain (-reductionDb, -200.0f);
+            target = reductionDb > 0.0f ? fastdsp::fastDbToGain (-reductionDb) : 1.0f;
         }
 
         gain += (target - gain) * (target > gain ? attackCoeff : releaseCoeff);

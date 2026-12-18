@@ -9,13 +9,14 @@ import { memo, useLayoutEffect, useRef } from "react";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { tokenColor } from "@/live/overlay/slotStyle";
-import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import {
   audioLoopClipColour,
   audioLoopSongViewBeats,
@@ -24,9 +25,10 @@ import {
   useWholeFileWaveforms,
   type WaveformState,
 } from "@/nodes/audioLoopShared";
-import { LengthField } from "@/lib/length/LengthField";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
-import type { AudioLoopTrackDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { AudioLoopTrackDescriptor } from "@/types";
 import { Select } from "@/lib/Select";
 
 // Hand-synced with AudioLoopProcessor.h ids.
@@ -45,10 +47,6 @@ const TRIGGER_MODE_OPTIONS = [
 
 const TRACK_HEIGHT = 18;
 const TRACK_GAP = 2;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // One track's thumbnail. Unresolved clips show a block.
 function TrackThumbnail({
@@ -169,7 +167,6 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const triggerModeValue = data.params.find((p) => p.id === TRIGGER_MODE_PARAM_ID)?.value ?? 0;
 
   const setAudioLoopTracks = useGraphStore((s) => s.setAudioLoopTracks);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
   const openNodeEditor = useGraphStore((s) => s.openNodeEditor);
   const tempo = useGraphStore((s) => s.tempo);
   const secondsPerBeat = tempo > 0 ? 60 / tempo : 0.5;
@@ -191,17 +188,10 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           fallback="Audio Loop"
           className="audio-loop-node__title"
         />
-        <LengthField
-          beats={loopLengthBeats}
-          onChange={changeLoopLength}
-          min={SIXTEENTH_BEATS}
-          disabled={inArrangement}
-          className="audio-loop-node__length-field"
-        />
         <button
           type="button"
           onClick={() => openNodeEditor(nodeId, "audioLoop")}
-          className={chipButtonClass("neutral", "audio-loop-node__edit-button")}
+          className={chipButtonClass("action", "audio-loop-node__edit-button")}
           title="Open the track arrangement editor"
         >
           Edit
@@ -245,25 +235,24 @@ function AudioLoopNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <span className="audio-loop-node__song-text">Plays on the song timeline</span>
         </div>
       ) : (
-      <div className="audio-loop-node__modes">
-        <div className="audio-loop-node__mode-label">
-          Loop Mode
+      <div className="audio-loop-node__modes node-box__params">
+        <ParamCell name="Length">
+          <DraftLengthField beats={loopLengthBeats} onCommit={changeLoopLength} min={SIXTEENTH_BEATS} />
+        </ParamCell>
+        <ParamCell name="Loop Mode">
           <Select
             value={loopModeValue}
             options={LOOP_MODE_OPTIONS}
-            onChange={(v) => void setParamValue(nodeId, LOOP_MODE_PARAM_ID, v)}
-            className="select--compact audio-loop-node__mode-select"
+            onChange={(v) => void commitParam(nodeId, LOOP_MODE_PARAM_ID, v)}
           />
-        </div>
-        <div className="audio-loop-node__mode-label">
-          Trigger
+        </ParamCell>
+        <ParamCell name="Trigger">
           <Select
             value={triggerModeValue}
             options={TRIGGER_MODE_OPTIONS}
-            onChange={(v) => void setParamValue(nodeId, TRIGGER_MODE_PARAM_ID, v)}
-            className="select--compact audio-loop-node__mode-select"
+            onChange={(v) => void commitParam(nodeId, TRIGGER_MODE_PARAM_ID, v)}
           />
-        </div>
+        </ParamCell>
       </div>
       )}
     </div>

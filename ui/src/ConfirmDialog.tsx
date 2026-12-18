@@ -5,7 +5,7 @@
  * Concurrent requests queue.
  */
 import { create } from "zustand";
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog } from "@/lib/PanelDialog";
 
 export interface ConfirmOptions {
   title: string;
@@ -41,34 +41,33 @@ export function ConfirmDialogHost() {
   if (!request) return null;
   return (
     // Keyed per request, so autofocus works again.
-    <Dialog.Root key={request.id} open onOpenChange={(open) => !open && settle(request, false)}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content
-          className="panel-dialog__content confirm-dialog__content"
-          {...(request.message ? {} : { "aria-describedby": undefined })}
-          // Native confirm focuses OK, so Enter accepts: keep that.
-          onOpenAutoFocus={(e) => {
-            e.preventDefault();
-            (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(".confirm-dialog__accept")?.focus();
-          }}
-        >
-          <Dialog.Title className="panel-dialog__title">{request.title}</Dialog.Title>
-          {request.message && <Dialog.Description className="panel-dialog__description">{request.message}</Dialog.Description>}
-          <div className="panel-dialog__footer confirm-dialog__footer">
-            <button type="button" className="panel-button" onClick={() => settle(request, false)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className={`panel-button confirm-dialog__accept ${request.danger ? "panel-button--danger" : "panel-button--primary"}`}
-              onClick={() => settle(request, true)}
-            >
-              {request.confirmLabel ?? "OK"}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <PanelDialog
+      key={request.id}
+      open
+      onOpenChange={(open) => !open && settle(request, false)}
+      title={request.title}
+      description={request.message || undefined}
+      className="confirm-dialog__content"
+      footerClassName="confirm-dialog__footer"
+      // Native confirm focuses OK, so Enter accepts: keep that.
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(".confirm-dialog__accept")?.focus();
+      }}
+      footer={
+        <>
+          <button type="button" className="panel-button" onClick={() => settle(request, false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={`panel-button confirm-dialog__accept ${request.danger ? "panel-button--danger" : "panel-button--primary"}`}
+            onClick={() => settle(request, true)}
+          >
+            {request.confirmLabel ?? "OK"}
+          </button>
+        </>
+      }
+    />
   );
 }

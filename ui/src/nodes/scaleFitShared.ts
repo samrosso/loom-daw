@@ -2,6 +2,7 @@
  * ScaleFit constants, hand-synced with ScaleFitProcessor.h.
  * SCALE_INTERVALS mirrors scaleIntervals().
  */
+import { NOTE_NAMES } from "@/lib/format";
 
 export const ROOT_PARAM_ID = 1;
 export const SCALE_PARAM_ID = 2;
@@ -25,7 +26,7 @@ export const CUSTOM_SCALE_INDEX = 11;
 // ScaleFitProcessor::customMaskAllNotes.
 export const CUSTOM_MASK_ALL_NOTES = 0xfff;
 
-// Matches the Scale enum and STEPPED_OPTION_LABELS.
+// Matches the Scale enum and ParamOptionLabels.cpp.
 export const SCALE_LABELS = [
   "Major",
   "Dorian",
@@ -77,8 +78,6 @@ export const SCALE_INTERVALS: (number[] | null)[] = [
   [0, 1, 5, 6, 10], // Iwato
   [0, 2, 3, 7, 9], // Kumoi
 ];
-
-const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 export function maskFromIntervals(intervals: number[]): number {
   return intervals.reduce((mask, offset) => mask | (1 << offset), 0);

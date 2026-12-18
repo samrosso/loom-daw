@@ -8,12 +8,13 @@ import { memo, useEffect } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamGroup, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ParamSwitch } from "@/nodes/SamplerNode";
+import { ParamChips } from "@/nodes/ParamChips";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizLabel, vizVLine, type VizBox } from "@/lib/viz/vizDraw";
 import { VIZ_FILL_ALPHA, VIZ_HEIGHT, VIZ_STROKE_SCREEN_PX, vizColor, vizEdgeColor, vizPalette } from "@/lib/viz/vizStyle";
 import { formatMs, formatPitchRatio, formatSemitones } from "@/lib/format";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const MODE_PARAM_ID = 1;
 const SEMITONES_PARAM_ID = 2;
@@ -51,10 +52,6 @@ const INTERVALS = [
   "minor 7th",
   "major 7th",
 ];
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 /** The nearest equal-tempered interval, "Octave + fifth up". */
 export function intervalName(shiftSt: number): string {
@@ -182,7 +179,7 @@ function PitchShifterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <div className="pitch-shifter-node__top node-box__params">
         {modeParam && (
           <div className="pitch-shifter-node__mode">
-            <ParamSwitch nodeId={nodeId} param={modeParam} choices={MODE_CHOICES} variant="mode" />
+            <ParamChips nodeId={nodeId} param={modeParam} options={MODE_CHOICES} look="segment-fill" />
             {!live && <LatencyBadge />}
           </div>
         )}

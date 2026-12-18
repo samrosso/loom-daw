@@ -290,11 +290,14 @@ await call("play");
 await sleep(1500);
 // Proves signal flows, so runs are comparable.
 const signal = await evaluate(`new Promise((r) => {
-  let live = 0;
+  const live = new Set();
   const tok = window.__JUCE__.backend.addEventListener("tick-batch", (batch) => {
-    for (const e of batch) if (e.e === "meter-update") live = Math.max(live, e.p.level.filter((l) => l > 0.001).length);
+    for (const e of batch) {
+      if (e.e !== "meter-update" || !e.p.a) continue;
+      e.p.a.level.forEach((l, i) => { if (l > 0.001) live.add(e.p.a.ids[i]); });
+    }
   });
-  setTimeout(() => { window.__JUCE__.backend.removeEventListener(tok); r(live); }, 1500);
+  setTimeout(() => { window.__JUCE__.backend.removeEventListener(tok); r(live.size); }, 1500);
 })`);
 console.log("edges carrying signal:", signal);
 results.push({ edgesWithSignal: signal });

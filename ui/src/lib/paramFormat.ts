@@ -40,10 +40,13 @@ export type ParamFormat =
   | "ratio"
   // Shown as note name, typed as number.
   | "note"
+  // Bottom of range means Any.
+  | "noteAnyAtMin"
   // Top of range means Off.
   | "msOffAtMax"
   // Multiple of another value.
-  | "multiplier";
+  | "multiplier"
+  | "beats";
 
 const ADSR_MS = { Attack: "ms", Decay: "ms", Release: "ms", Sustain: "percent" } as const;
 
@@ -52,7 +55,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   pan: { Pan: "pan" },
   fade: { Balance: "percent" },
   sampler: {
-    Gain: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     Pan: "pan",
     ...ADSR_MS,
     Tune: "semitones",
@@ -64,9 +67,12 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     "Bend Range": "semitones",
     "Loop Start": "percent",
     "Loop End": "percent",
+    Glide: "ms",
+    "Key Low": "note",
+    "Key High": "note",
   },
   granular: {
-    Gain: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     ...ADSR_MS,
     Position: "percent",
     Spray: "ms",
@@ -77,7 +83,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     Reverse: "percent",
   },
   oscillator: {
-    Gain: "dbSilentAtMin",
+    "Output Gain": "dbSilentAtMin",
     "Coarse Tune": "semitones",
     "Fine Tune": "cents",
     "Pulse Width": "percent",
@@ -165,7 +171,7 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
     "Duck Release": "ms",
     Shimmer: "percent",
   },
-  stereoutility: { Width: "percent", "Trim Gain": "db" },
+  stereoutility: { Width: "percent", Gain: "db" },
   lfo: { Rate: "hz", Phase: "degrees", Amount: "percent", Offset: "percent" },
   curveLfo: { Rate: "hz", Phase: "degrees", Delay: "ms", Rise: "ms", Amount: "percent", Offset: "percent", Slew: "ms" },
   noiseModulator: {
@@ -206,8 +212,8 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   },
   recorder: { "Input Gain": "db" },
   hardwareInput: { Gain: "db" },
-  resampler: { "Input Gain": "db", "Play Gain": "db", "Start Offset": "ms" },
-  looper: { Level: "db", Feedback: "percent" },
+  resampler: { "Input Gain": "db", "Output Gain": "db", "Start Offset": "ms" },
+  looper: { "Output Gain": "db", Feedback: "percent" },
   audioSwitch: { Fade: "ms" },
   modSwitch: { Glide: "ms" },
   midiTranspose: { Semitones: "semitones" },
@@ -217,9 +223,49 @@ const PARAM_FORMATS: Record<string, Record<string, ParamFormat>> = {
   midiClock: { Rate: "ms", Gate: "percent", Pitch: "note" },
   midiOutput: { Offset: "ms" },
   arpeggiator: { Gate: "percent", Swing: "percent" },
+  chord: { Center: "note", Offset: "semitones", Strum: "ms", Tilt: "percentValue", Humanize: "percentValue" },
   pitchTracker: { Threshold: "db", Confidence: "percent", "Min Length": "ms" },
-  sequencer: { "Velocity Mod": "percent", "Decay Mod": "percent", "Pitch Mod": "semitones", "Chance Mod": "percent" },
+  sequencer: { Swing: "percent", "Velocity Mod": "percent", "Decay Mod": "percent", "Pitch Mod": "semitones", "Chance Mod": "percent" },
   drumPattern: { Swing: "percent" },
+  // Names repeat across Types with one meaning each.
+  drumSynth: {
+    "Output Gain": "dbSilentAtMin",
+    Pan: "pan",
+    Velocity: "percent",
+    Root: "note",
+    "Choke Note": "noteAnyAtMin",
+    "Key Track": "percent",
+    Tune: "semitones",
+    "Bend Range": "semitones",
+    Pitch: "hz",
+    Sweep: "semitones",
+    "Sweep Time": "ms",
+    Decay: "ms",
+    Hold: "ms",
+    Click: "percent",
+    Tone: "hz",
+    Drive: "percent",
+    "Tone Decay": "ms",
+    Modes: "percent",
+    Bend: "semitones",
+    Snappy: "percent",
+    "Noise Decay": "ms",
+    "Noise Tone": "hz",
+    Resonance: "percent",
+    Spacing: "ms",
+    Tail: "ms",
+    Ratio: "multiplier",
+    Color: "hz",
+    Noise: "percent",
+    Spread: "percent",
+    "Body Decay": "ms",
+    Shimmer: "ms",
+    Balance: "percent",
+    "Bend Time": "ms",
+    Skin: "percent",
+    "Skin Tone": "hz",
+    Snap: "percent",
+  },
 };
 
 // Drum Kit params are "<pad> <param>": use the last word.
@@ -277,10 +323,14 @@ export function formatParamValue(format: ParamFormat, value: number, rangeStart:
       return formatRatio(value);
     case "note":
       return formatPitch(value);
+    case "noteAnyAtMin":
+      return value <= rangeStart + 0.5 ? "Any" : formatPitch(value);
     case "msOffAtMax":
       return rangeEnd !== undefined && value >= rangeEnd - 0.5 ? "Off" : formatMs(value);
     case "multiplier":
       return `×${(Math.round(value * 100) / 100).toFixed(2)}`;
+    case "beats":
+      return `${Math.round(value * 100) / 100} ${value === 1 ? "beat" : "beats"}`;
     case "number":
       return formatNumber(value);
   }

@@ -8,7 +8,7 @@ export const EDITOR_HINTS: Record<EditorPanelKind, string> = {
   pianoroll:
     "[Click]: add a note   [Ctrl]+[Click] [Ctrl]+[Drag]: select   [Shift]+[Drag]: remove   [Alt]: off the grid   [Ctrl+C] [Ctrl+V] [Ctrl+D] [Del] [Q]   Arrows: nudge   [Ctrl]+[Wheel] [Alt]+[Wheel]: zoom",
   sequencer:
-    "[Drag] the ruler: select steps   [Click] or [Drag] Gate: paint steps   [Drag] a value row: draw   [Click] a row label: target   [Ctrl+C] [Ctrl+V] [Ctrl+D] [Del]   [Left] [Right] shift",
+    "[Drag] the ruler: select   [Click] or [Drag] Gate: paint   [Drag] a value row: draw   [Click] Condition: cycle   [Left] [Right]: move selection, [Shift] resize, [Alt] shift steps   [Up] [Down]: target row   [Ctrl+C] [Ctrl+V] [Ctrl+D] [Del]   [Ctrl]+[Wheel]: zoom",
   audioLoop:
     "[Drag] a clip: move, [Alt] skips the snap   [Alt]+[Click]: split   [Shift]+[Click]: delete   [Ctrl]+[Drag]: select a zone   [S]: split at the playhead   [Ctrl]+[D]: duplicate",
   curveLfo:

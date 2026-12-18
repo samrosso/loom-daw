@@ -10,7 +10,7 @@ import {
   openRecentProject,
   type RecentProject,
 } from "@/bridge";
-import { SUB_ALIGN_OFFSET, SUB_SIDE_OFFSET, SubChevron } from "@/ContextMenu";
+import { SUB_ALIGN_OFFSET, SUB_SIDE_OFFSET, SubChevron } from "@/lib/ContextMenu";
 
 function MenuButton({ label, children }: { label: string; children: ReactNode }) {
   return (

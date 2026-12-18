@@ -1,124 +1,24 @@
 /**
  * Right-click menus for the canvas.
- * Radix handles positioning and viewport flipping.
  */
 import * as RadixContextMenu from "@radix-ui/react-context-menu";
-import { Fragment, useRef, type ReactNode } from "react";
+import { Fragment, useRef } from "react";
 import { useGraphStore, useNodesIgnoringPosition } from "@/store";
 import { openFreezeDialog } from "@/FreezeDialog";
 import { canFreeze as canFreezeNode, freezeTargets } from "@/lib/freezeLock";
 import { CATEGORIES, KindIcon, LABELS } from "@/Palette";
 import { KIND_FAMILY } from "@/lib/kindFamily";
 import { PALETTE_KINDS, type PaletteNodeKind } from "@/types";
-import { ColorSwatchGrid } from "@/lib/ColorSwatchGrid";
+import { ColorSwatchGrid, CustomColorInput } from "@/lib/ColorSwatchGrid";
 import { alignedPositions, type AlignMode } from "@/lib/alignNodes";
-
-export const Root = RadixContextMenu.Root;
-export const Trigger = RadixContextMenu.Trigger;
-// Raw `<Sub>` for AudioLoop's Stretch submenu.
-export const Sub = RadixContextMenu.Sub;
-
-// Exported so other editors reuse the same menu chrome.
-export function Content({
-  children,
-  onCloseAutoFocus,
-}: {
-  children: ReactNode;
-  // A popover-opening menu item takes focus from the trigger.
-  onCloseAutoFocus?: (event: Event) => void;
-}) {
-  return (
-    <RadixContextMenu.Portal>
-      <RadixContextMenu.Content
-        collisionPadding={8}
-        onCloseAutoFocus={onCloseAutoFocus}
-        className="context-menu__content popup-surface popup-menu popup-surface--wide"
-      >
-        {children}
-      </RadixContextMenu.Content>
-    </RadixContextMenu.Portal>
-  );
-}
-
-export function Item({
-  children,
-  icon,
-  shortcut,
-  onSelect,
-  disabled,
-  danger,
-}: {
-  children: ReactNode;
-  icon?: ReactNode;
-  shortcut?: string;
-  onSelect: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-}) {
-  return (
-    <RadixContextMenu.Item
-      disabled={disabled}
-      onSelect={onSelect}
-      className={`context-menu__item popup-surface__item ${
-        danger ? "context-menu__item--danger" : ""
-      }`}
-    >
-      {icon}
-      <span className="context-menu__text">{children}</span>
-      {shortcut && <span className="context-menu__shortcut">{shortcut}</span>}
-    </RadixContextMenu.Item>
-  );
-}
-
-export function Separator() {
-  return <RadixContextMenu.Separator className="context-menu__separator" />;
-}
-
-export function SubChevron() {
-  return (
-    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden className="context-menu__sub-chevron">
-      <path d="M2.5 1 L5.5 4 L2.5 7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-export function SubTrigger({ children, icon }: { children: ReactNode; icon?: ReactNode }) {
-  return (
-    <RadixContextMenu.SubTrigger className="context-menu__item context-menu__sub-trigger popup-surface__item">
-      {icon}
-      <span className="context-menu__text">{children}</span>
-      <SubChevron />
-    </RadixContextMenu.SubTrigger>
-  );
-}
-
-// "always" lets tall submenus slide back on screen.
-// Offsets are measured from the trigger row, not the menu.
-// Borders overlap and first rows line up.
-export const SUB_SIDE_OFFSET = 4;
-export const SUB_ALIGN_OFFSET = -5;
-
-export function SubContent({ children }: { children: ReactNode }) {
-  return (
-    <RadixContextMenu.Portal>
-      <RadixContextMenu.SubContent
-        sticky="always"
-        collisionPadding={8}
-        sideOffset={SUB_SIDE_OFFSET}
-        alignOffset={SUB_ALIGN_OFFSET}
-        className="context-menu__content context-menu__content--sub popup-surface popup-menu"
-      >
-        {children}
-      </RadixContextMenu.SubContent>
-    </RadixContextMenu.Portal>
-  );
-}
+import { Content, Item, Label, Separator, Sub, SubContent, SubTrigger } from "@/lib/ContextMenu";
 
 // Node colour menu for all `nodeIds`.
 // Swatch state shows only a shared colour.
 function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
   const nodes = useNodesIgnoringPosition();
   const setNodeColor = useGraphStore((s) => s.setNodeColor);
+  const previewNodeColor = useGraphStore((s) => s.previewNodeColor);
   const colors = nodes.filter((n) => nodeIds.includes(Number(n.id))).map((n) => n.data.nodeColor);
   const currentColor = colors.length > 0 && colors.every((c) => c === colors[0]) ? colors[0] : undefined;
   const anyColored = colors.some((c) => !!c);
@@ -126,7 +26,7 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
   const customInputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <RadixContextMenu.Sub>
+    <Sub>
       <SubTrigger>Color</SubTrigger>
       <SubContent>
         <ColorSwatchGrid
@@ -147,17 +47,15 @@ function NodeColorMenu({ nodeIds }: { nodeIds: number[] }) {
         >
           <span className="context-menu__text">Custom…</span>
         </RadixContextMenu.Item>
-        <input
-          ref={customInputRef}
-          type="color"
-          className="context-menu__color-custom-input"
-          value={currentColor ?? "#3b82f6"}
-          onChange={(e) => void setNodeColor(selectedIds, e.target.value)}
-          aria-label="Custom node color"
+        <CustomColorInput
+          inputRef={customInputRef}
+          current={currentColor}
+          onPick={(hex) => void setNodeColor(selectedIds, hex)}
+          onPreview={(hex) => previewNodeColor(selectedIds, hex)}
         />
         {anyColored && <Item onSelect={() => void setNodeColor(selectedIds, null)}>Reset Color</Item>}
       </SubContent>
-    </RadixContextMenu.Sub>
+    </Sub>
   );
 }
 
@@ -220,7 +118,7 @@ export function NodeMenuContent({ nodeId }: { nodeId: number }) {
       <Item shortcut="Ctrl+D" onSelect={() => void duplicateNodes(selectedIds, { x: 24, y: 24 })}>
         Duplicate
       </Item>
-      <Item shortcut="Ctrl+C" onSelect={copySelection}>
+      <Item shortcut="Ctrl+C" onSelect={() => copySelection(selectedIds)}>
         Copy
       </Item>
       <Item shortcut="Ctrl+X" disabled={!canDissolve} onSelect={() => void dissolveNode(nodeId)}>
@@ -348,12 +246,12 @@ export function SelectionMenuContent({ nodeIds }: { nodeIds: number[] }) {
 
   return (
     <Content>
-      <RadixContextMenu.Label className="context-menu__label">{nodeIds.length} nodes selected</RadixContextMenu.Label>
+      <Label>{nodeIds.length} nodes selected</Label>
       <Separator />
       <Item shortcut="Ctrl+D" onSelect={() => void duplicateNodes(nodeIds, { x: 24, y: 24 })}>
         Duplicate
       </Item>
-      <Item shortcut="Ctrl+C" onSelect={copySelection}>
+      <Item shortcut="Ctrl+C" onSelect={() => copySelection(nodeIds)}>
         Copy
       </Item>
       <Item shortcut="Ctrl+G" onSelect={() => void groupSelection(nodeIds)}>
@@ -371,7 +269,7 @@ export function SelectionMenuContent({ nodeIds }: { nodeIds: number[] }) {
         </Item>
       )}
       <Separator />
-      <RadixContextMenu.Sub>
+      <Sub>
         <SubTrigger>Align</SubTrigger>
         <SubContent>
           {ALIGN_ITEMS.map(({ mode, label, min }, i) => (
@@ -383,7 +281,7 @@ export function SelectionMenuContent({ nodeIds }: { nodeIds: number[] }) {
             </Fragment>
           ))}
         </SubContent>
-      </RadixContextMenu.Sub>
+      </Sub>
       {colorableIds.length > 0 && <NodeColorMenu nodeIds={colorableIds} />}
       <Item onSelect={() => void setNodeInOverview(nodeIds, !allInOverview)}>
         {allInOverview ? "Remove from Overview" : "Add to Overview"}
@@ -467,11 +365,11 @@ export function PaneMenuContent({
 
   return (
     <Content>
-      <RadixContextMenu.Sub>
+      <Sub>
         <SubTrigger>Add Node</SubTrigger>
         <SubContent>
           {CATEGORIES.map((cat) => (
-            <RadixContextMenu.Sub key={cat.name}>
+            <Sub key={cat.name}>
               <SubTrigger>{cat.name}</SubTrigger>
               <SubContent>
                 {cat.kinds.map((kind) => (
@@ -480,10 +378,10 @@ export function PaneMenuContent({
                   </Item>
                 ))}
               </SubContent>
-            </RadixContextMenu.Sub>
+            </Sub>
           ))}
         </SubContent>
-      </RadixContextMenu.Sub>
+      </Sub>
       <Item shortcut="Ctrl+V" disabled={clipboard.length === 0} onSelect={() => void pasteClipboard(position)}>
         Paste
       </Item>

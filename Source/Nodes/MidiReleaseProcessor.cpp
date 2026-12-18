@@ -4,7 +4,7 @@ namespace loom
 {
 
 MidiReleaseProcessor::MidiReleaseProcessor (std::shared_ptr<const MidiHeldNotes> heldIn)
-    : juce::AudioProcessor (BusesProperties()),
+    : NodeProcessorBase (BusesProperties()),
       held (std::move (heldIn))
 {
 }

@@ -55,13 +55,15 @@ public:
         double barOrigin = 0.0;
         barGrid (*position, barLength, barOrigin);
 
-        // DESIGN NOTE: a target over a bar ahead means a
-        // backward jump. Recompute, else short loops never start.
-        if (! targetKnown || targetPpq < blockStart - tolerance || targetPpq > blockStart + barLength + tolerance)
+        // DESIGN NOTE: backward jumps recompute the target.
+        // Else a target at loop end never arrives.
+        if (! targetKnown || blockStart < previousBlockStart - tolerance
+            || targetPpq < blockStart - tolerance || targetPpq > blockStart + barLength + tolerance)
         {
             targetPpq = nextBarLine (blockStart, barLength, barOrigin);
             targetKnown = true;
         }
+        previousBlockStart = blockStart;
 
         if (targetPpq >= blockEnd)
             return numSamples;
@@ -131,6 +133,7 @@ private:
     std::atomic<bool> requested { false };
     bool targetKnown = false;
     double targetPpq = 0.0;
+    double previousBlockStart = 0.0;
 };
 
 } // namespace loom

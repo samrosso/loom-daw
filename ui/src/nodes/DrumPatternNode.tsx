@@ -10,15 +10,16 @@ import { memo, useState, type PointerEvent } from "react";
 import { type NodeProps } from "@xyflow/react";
 import { useGraphStore, useNodesIgnoringPosition, type LoomNode } from "@/store";
 import { useLiveValue } from "@/live/useLive";
-import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { PianoRollPlayhead, pitchName } from "@/nodes/pianoRollShared";
 import { stepLengthBeatsForRateIndex } from "@/nodes/sequencerShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { Select, type SelectOption } from "@/lib/Select";
-import { LengthField } from "@/lib/length/LengthField";
+import { DraftLengthField } from "@/lib/length/LengthField";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
 import { NOTE_DIVISION_LABELS } from "@/lib/length/lengthUnits";
-import type { DrumPadInfo, MidiNoteDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { DrumPadInfo, MidiNoteDescriptor } from "@/types";
 
 // Hand-synced with DrumPatternProcessor.h, AGENTS.md gotcha 8.
 const NUM_LANES = 16;
@@ -44,10 +45,6 @@ const DRAG_PX_PER_VELOCITY = 0.75;
 const RATE_OPTIONS: SelectOption[] = NOTE_DIVISION_LABELS.map((label, i) => ({ value: i, label }));
 
 const toMidi = (v: number) => Math.max(1, Math.min(127, Math.round(v * 127)));
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Directly wired kit's pads, lowest edge id first.
 function useWiredKitPads(nodeId: number): DrumPadInfo[] | null {
@@ -197,22 +194,6 @@ function DrumPatternNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     <div className={`drum-pattern-node node-box ${selected ? "node-box--selected" : ""}`}>
       <div className="drum-pattern-node__header node-box__header">
         <NodeTitle nodeId={nodeId} name={data.name} fallback="Drum Pattern" className="drum-pattern-node__title" />
-        <div className="drum-pattern-node__field" title="Rate: the note value one step represents">
-          <span>Rate</span>
-          <Select
-            className="drum-pattern-node__rate-select"
-            options={RATE_OPTIONS}
-            value={Math.round(rateParam?.value ?? 1)}
-            onChange={(v) => void setDrumPatternRate(nodeId, Math.round(v))}
-          />
-        </div>
-        <LengthField
-          beats={patternLengthBeats}
-          onChange={changeLength}
-          min={MIN_STEPS * stepBeats}
-          max={MAX_STEPS * stepBeats}
-          className="drum-pattern-node__length-field"
-        />
         <button
           type="button"
           aria-pressed={compact}
@@ -267,6 +248,21 @@ function DrumPatternNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="drum-pattern-node__footer node-box__params">
+        <ParamCell name="Rate" title="The note value one step represents">
+          <Select
+            options={RATE_OPTIONS}
+            value={Math.round(rateParam?.value ?? 1)}
+            onChange={(v) => void setDrumPatternRate(nodeId, Math.round(v))}
+          />
+        </ParamCell>
+        <ParamCell name="Length">
+          <DraftLengthField
+            beats={patternLengthBeats}
+            onCommit={changeLength}
+            min={MIN_STEPS * stepBeats}
+            max={MAX_STEPS * stepBeats}
+          />
+        </ParamCell>
         {swingParam && (
           <ParamKnob
             nodeId={nodeId}

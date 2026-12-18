@@ -53,6 +53,9 @@ public:
 
         beginTest ("MIDI notes reach a CLAP instrument sample-accurately, and its note output comes back as MIDI");
         runInstrumentMidiRenderTest();
+
+        beginTest ("RPN 0 and the MPE Configuration Message set CLAP tuning ranges");
+        runMpeBendRangeTest();
     }
 
 private:
@@ -229,6 +232,69 @@ private:
         expectWithinAbsoluteError (buffer.getSample (0, 31), 1.0f, 1.0e-6f, "still held before the note off");
         expectWithinAbsoluteError (buffer.getSample (0, 32), 0.0f, 1.0e-6f, "silent from the note off's exact sample");
         expect (midiContains (midi, 32, [] (const juce::MidiMessage& m) { return m.isNoteOff() && m.getNoteNumber() == 60; }));
+
+        synth.releaseResources();
+    }
+
+    void runMpeBendRangeTest()
+    {
+        PluginHost host;
+        const auto id = PluginIdentifier::make (synthPluginPath(), "com.loom.clapexpressiontestplugin");
+        auto result = host.loadPlugin (id, "CLAP", testSampleRate, testBlockSize);
+        expect (result.instance != nullptr, result.error);
+        if (result.instance == nullptr)
+            return;
+
+        auto& synth = *result.instance;
+        synth.prepareToPlay (testSampleRate, testBlockSize);
+
+        const auto render = [&] (std::initializer_list<juce::MidiMessage> messages)
+        {
+            juce::AudioBuffer<float> buffer (2, 256);
+            buffer.clear();
+            juce::MidiBuffer midi;
+            int position = 0;
+            for (const auto& m : messages)
+                midi.addEvent (m, position++);
+            synth.processBlock (buffer, midi);
+            return synth.getParameters()[0]->getValue() * 240.0f - 120.0f;
+        };
+
+        const auto fullUp = [] (int channel) { return juce::MidiMessage::pitchWheel (channel, 16383); };
+        constexpr float fullScale = 8191.0f / 8192.0f;
+        constexpr float tolerance = 0.01f;
+
+        expectWithinAbsoluteError (render ({ juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), fullUp (2) }),
+                                   48.0f * fullScale, tolerance, "member channels default to +-48");
+
+        expectWithinAbsoluteError (render ({ juce::MidiMessage::controllerEvent (2, 101, 0),
+                                             juce::MidiMessage::controllerEvent (2, 100, 0),
+                                             juce::MidiMessage::controllerEvent (2, 6, 12) }),
+                                   12.0f * fullScale, tolerance, "RPN 0 sets the member range to +-12");
+
+        expectWithinAbsoluteError (render ({ fullUp (1) }), 14.0f * fullScale, tolerance,
+                                   "master bend adds its default +-2");
+
+        expectWithinAbsoluteError (render ({ juce::MidiMessage::controllerEvent (1, 101, 0),
+                                             juce::MidiMessage::controllerEvent (1, 100, 0),
+                                             juce::MidiMessage::controllerEvent (1, 6, 7) }),
+                                   19.0f * fullScale, tolerance, "RPN 0 on the master sets only the master range");
+
+        synth.releaseResources();
+        synth.prepareToPlay (testSampleRate, testBlockSize);
+
+        expectWithinAbsoluteError (render ({ juce::MidiMessage::noteOn (2, 60, (juce::uint8) 100), fullUp (2) }),
+                                   12.0f * fullScale, tolerance, "ranges survive a reactivation, bends do not");
+
+        expectWithinAbsoluteError (render ({ juce::MidiMessage::controllerEvent (1, 101, 0),
+                                             juce::MidiMessage::controllerEvent (1, 100, 6),
+                                             juce::MidiMessage::controllerEvent (1, 6, 3),
+                                             juce::MidiMessage::noteOn (3, 62, (juce::uint8) 100), fullUp (3) }),
+                                   48.0f * fullScale, tolerance, "an MCM restores the +-48 member default");
+
+        expectWithinAbsoluteError (render ({ juce::MidiMessage::noteOn (5, 64, (juce::uint8) 100), fullUp (1),
+                                             fullUp (5) }),
+                                   12.0f * fullScale, tolerance, "outside the zone: own range kept, no master bend");
 
         synth.releaseResources();
     }

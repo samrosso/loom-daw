@@ -5,10 +5,16 @@ namespace loom
 
 void BridgeEvents::push (const juce::String& eventId, const juce::var& payload)
 {
-    if (batching)
-        batch.add (eventId, payload);
-    else
+    if (! batching)
+    {
         emitNow (eventId, payload);
+        return;
+    }
+
+    if (tap != nullptr)
+        tap (eventId, payload);
+
+    batch.add (eventId, payload);
 }
 
 void BridgeEvents::pushDiscrete (const juce::String& eventId, const juce::var& payload)
@@ -19,6 +25,9 @@ void BridgeEvents::pushDiscrete (const juce::String& eventId, const juce::var& p
         return;
     }
 
+    if (tap != nullptr)
+        tap (eventId, payload);
+
     auto* entry = new juce::DynamicObject();
     entry->setProperty ("e", eventId);
     entry->setProperty ("p", payload);
@@ -27,6 +36,9 @@ void BridgeEvents::pushDiscrete (const juce::String& eventId, const juce::var& p
 
 void BridgeEvents::emitNow (const juce::String& eventId, const juce::var& payload)
 {
+    if (tap != nullptr && eventId != "tick-batch")
+        tap (eventId, payload);
+
     if (browser != nullptr)
         browser->emitEventIfBrowserIsVisible (eventId, payload);
 }

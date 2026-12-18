@@ -67,6 +67,26 @@ std::optional<GraphModel::MixerInputGrowth> GraphModel::addMixerInput (NodeId id
                                      "Rec " + juce::String (newIndex), 0.0f, { 0.0f, 1.0f }, false };
     newRecordParam.stepped = true;
 
+    // Older projects may hold a mod port there.
+    for (auto& port : desc.ports)
+    {
+        if (port.id != newPort.id || port.direction != PortDirection::In)
+            continue;
+
+        auto movedId = (PortId) (2 * MixerProcessor::maxInputs - 1);
+        for (const auto& p : desc.ports)
+            movedId = juce::jmax (movedId, p.id);
+        ++movedId;
+
+        for (auto& p : desc.params)
+            if (p.mappedControlPort == newPort.id)
+                p.mappedControlPort = movedId;
+        for (auto& [edgeId, edge] : edges)
+            if (edge.toNode == id && edge.toPort == newPort.id)
+                edge.toPort = movedId;
+        port.id = movedId;
+    }
+
     desc.ports.push_back (newPort);
     desc.params.push_back (newParam);
     desc.params.push_back (newMuteParam);
@@ -119,6 +139,17 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         return false;
     }
 
+    // Drop the removed pair's Group mirrors, as removeMacroKnob does.
+    const auto removedLevelId = (uint32_t) (removedIndex + 1);
+    for (const auto paramId : { removedLevelId, MixerProcessor::muteParamBase + removedLevelId,
+                                MixerProcessor::recordArmParamBase + removedLevelId })
+        for (const auto& p : desc.params)
+            if (p.id == paramId && p.exposedToGroup)
+            {
+                (void) setGroupParamExposed (id, paramId, false);
+                break;
+            }
+
     // Mixer ids and channels are positional, so renumber.
     // Unwire all input edges, including Level mod edges.
     // Rewire survivors under new ids; drop removed ones.
@@ -160,8 +191,9 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
     std::unordered_map<int, PortId> oldIndexToNewPortId;
 
     // Non-input ports and params pass through.
+    // Control In ports are appended below.
     for (const auto& p : desc.ports)
-        if (! (p.kind == PortKind::Audio && p.direction == PortDirection::In))
+        if (p.direction != PortDirection::In)
             newPorts.push_back (p);
 
     for (const auto& p : desc.params)
@@ -174,6 +206,8 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         if (! isLevel && ! isMute && ! isRecord)
             newParams.push_back (p);
     }
+
+    std::unordered_map<uint32_t, uint32_t> newParamIdFor;
 
     int newIndex = 1;
     for (int oldIndex = 0; oldIndex < (int) oldInputs.size(); ++oldIndex)
@@ -194,39 +228,53 @@ bool GraphModel::removeMixerInput (NodeId id, PortId portId)
         // Keep user settings; only id and name shift.
         for (const auto& p : desc.params)
         {
+            ParamDescriptor renumbered = p;
             if (p.id == oldLevelId)
             {
-                ParamDescriptor renumbered = p;
                 renumbered.id = (uint32_t) newIndex;
                 renumbered.name = "Level " + juce::String (newIndex);
-                newParams.push_back (renumbered);
             }
             else if (p.id == MixerProcessor::muteParamBase + oldLevelId)
             {
-                ParamDescriptor renumbered = p;
                 renumbered.id = MixerProcessor::muteParamBase + (uint32_t) newIndex;
                 renumbered.name = "Mute " + juce::String (newIndex);
-                newParams.push_back (renumbered);
             }
             else if (p.id == MixerProcessor::recordArmParamBase + oldLevelId)
             {
-                ParamDescriptor renumbered = p;
                 renumbered.id = MixerProcessor::recordArmParamBase + (uint32_t) newIndex;
                 renumbered.name = "Rec " + juce::String (newIndex);
-                newParams.push_back (renumbered);
             }
+            else
+            {
+                continue;
+            }
+
+            newParamIdFor[p.id] = renumbered.id;
+            newParams.push_back (renumbered);
         }
 
         ++newIndex;
     }
 
-    // Level mod ports keep their ids. Nothing to do.
+    // Level mod ports keep their ids. The removed Level's goes.
+    std::optional<PortId> removedLevelModPort;
+    for (const auto& p : desc.params)
+        if (p.id == (uint32_t) (removedIndex + 1))
+            removedLevelModPort = p.mappedControlPort;
+
     for (const auto& p : desc.ports)
-        if (p.kind == PortKind::Control && p.direction == PortDirection::In)
+        if (p.kind == PortKind::Control && p.direction == PortDirection::In && p.id != removedLevelModPort)
             newPorts.push_back (p);
 
     desc.ports = std::move (newPorts);
     desc.params = std::move (newParams);
+
+    // Group mirrors follow their param to its new id.
+    if (const auto groupIt = descriptors.find (desc.parentGroupId); groupIt != descriptors.end())
+        for (auto& mirror : groupIt->second.params)
+            if (mirror.groupExposedFromNode == id && mirror.groupExposedFromParam.has_value())
+                if (const auto moved = newParamIdFor.find (*mirror.groupExposedFromParam); moved != newParamIdFor.end())
+                    mirror.groupExposedFromParam = moved->second;
 
     // Re-point survivors and rewire, which re-resolves channels.
     for (const auto& a : affected)
@@ -410,21 +458,25 @@ bool GraphModel::removeMacroKnob (NodeId id, int knobIndex)
     for (const auto& param : newParams)
         survivingValues.push_back (param.defaultValue);
 
-    // Drop every modulation edge out of this node.
+    // Drop the removed knob's cables and its mod port's.
     // Ids overlap after renumbering, so orphan cleanup misses.
-    // Edges would silently drive a different target.
-    // Also drops the edge into removedKnobModPort.
-    std::vector<EdgeId> outgoing;
+    const auto removedPort = MacroProcessor::portIdForKnob (knobIndex);
+    std::vector<EdgeId> dropped;
     for (const auto& [edgeId, edge] : edges)
     {
-        if (edge.fromNode == id)
-            outgoing.push_back (edgeId);
+        if (edge.fromNode == id && edge.fromPort == removedPort)
+            dropped.push_back (edgeId);
         else if (removedKnobModPort.has_value() && edge.toNode == id && edge.toPort == *removedKnobModPort)
-            outgoing.push_back (edgeId);
+            dropped.push_back (edgeId);
     }
 
-    for (const auto edgeId : outgoing)
+    for (const auto edgeId : dropped)
         disconnect (edgeId);
+
+    // Later knobs' cables follow their knob down one id.
+    for (auto& [edgeId, edge] : edges)
+        if (edge.fromNode == id && edge.fromPort > removedPort && edge.fromPort <= (PortId) knobCount)
+            edge.fromPort = MacroProcessor::portIdForKnob ((int) edge.fromPort - 1);
 
     setNodePorts (id, newPorts, desc.pluginInputBuses);
     it->second.params = std::move (newParams);
@@ -1182,6 +1234,108 @@ bool GraphModel::removeMidiSplitterOutput (NodeId id, PortId portId)
 
         edgeIt->second.fromPort = oldIndexToNewPortId.at (a.oldIndex);
         wireLiveConnection (edgeIt->second);
+    }
+
+    republishModulationRoutes();
+    return true;
+}
+
+bool GraphModel::reshapeNode (NodeId id, const NodeDescriptor& target)
+{
+    const auto it = descriptors.find (id);
+    if (it == descriptors.end() || it->second.kind != target.kind)
+        return false;
+
+    const auto renderBatch = batchLiveGraphChanges();
+    const auto kind = target.kind;
+    auto* processor = getLiveProcessor (id);
+
+    const auto countPorts = [] (const NodeDescriptor& d, auto&& match)
+    {
+        return (int) std::count_if (d.ports.begin(), d.ports.end(), match);
+    };
+    const auto isMixerInput = [] (const PortDescriptor& p)
+    { return p.kind == PortKind::Audio && p.direction == PortDirection::In; };
+
+    const int oldMixerInputs = countPorts (it->second, isMixerInput);
+    const int oldSplitterOutputs = countPorts (it->second, MidiSplitterProcessor::isOutputPort);
+    const auto oldButtons = it->second.buttonMacroButtons;
+
+    // Shrink what the audio thread reads before ports go.
+    if (auto* math = dynamic_cast<MathProcessor*> (processor))
+        math->setInputCount (juce::jmin (mathInputCount (it->second), mathInputCount (target)));
+    if (auto* splitter = dynamic_cast<MidiSplitterProcessor*> (processor))
+        splitter->setOutputCount (juce::jmin (oldSplitterOutputs, countPorts (target, MidiSplitterProcessor::isOutputPort)));
+
+    setNodePorts (id, target.ports, it->second.pluginInputBuses);
+    auto& desc = descriptors.at (id);
+    desc.params = target.params;
+    desc.buttonMacroButtons = target.buttonMacroButtons;
+
+    for (const auto& p : desc.params)
+        if (p.mappedControlPort.has_value())
+            router.getOrCreateBaseValueCell (id, p.id)->store (p.defaultValue, std::memory_order_release);
+
+    if (kind == NodeKind::Mixer)
+    {
+        if (auto* mixer = dynamic_cast<ParameterizedNode*> (processor))
+            for (int n = countPorts (desc, isMixerInput) + 1; n <= oldMixerInputs; ++n)
+                mixer->setParamValue (MixerProcessor::recordArmParamBase + (uint32_t) n, 0.0f);
+    }
+    else if (auto* macro = dynamic_cast<MacroProcessor*> (processor))
+    {
+        for (int knob = 1; knob <= MacroProcessor::maxKnobs; ++knob)
+            macro->setOutputCell (knob, nullptr);
+        for (const auto& p : desc.ports)
+            if (p.kind == PortKind::Control && p.direction == PortDirection::Out)
+                macro->setOutputCell ((int) p.id, router.getOrCreateSourceValueCell (id, p.id));
+    }
+    else if (auto* math = dynamic_cast<MathProcessor*> (processor))
+    {
+        math->setInputCount (mathInputCount (desc));
+    }
+    else if (auto* splitter = dynamic_cast<MidiSplitterProcessor*> (processor))
+    {
+        const int newOutputs = countPorts (desc, MidiSplitterProcessor::isOutputPort);
+        for (int n = newOutputs + 1; n <= oldSplitterOutputs; ++n)
+            graph.removeNode (toMidiSplitterOutputGraphNodeId (id, (PortId) n));
+        for (int n = oldSplitterOutputs + 1; n <= newOutputs; ++n)
+            addLiveMidiSplitterOutput (id, (PortId) n, *splitter);
+    }
+    else if (kind == NodeKind::ButtonMacro)
+    {
+        const auto has = [] (const std::vector<ButtonMacroButton>& buttons, uint32_t buttonId)
+        { return std::any_of (buttons.begin(), buttons.end(), [buttonId] (const auto& b) { return b.id == buttonId; }); };
+
+        for (const auto& b : oldButtons)
+            if (! has (desc.buttonMacroButtons, b.id))
+                graph.removeNode (toButtonMacroButtonGraphNodeId (id, b.id));
+
+        for (const auto& b : desc.buttonMacroButtons)
+        {
+            if (has (oldButtons, b.id))
+                continue;
+            auto button = std::make_unique<ButtonMacroButtonProcessor>();
+            button->setOutputCell (router.getOrCreateSourceValueCell (id, ButtonMacroButtonProcessor::controlOutPortId (b.id)));
+            graph.addNode (std::move (button), toButtonMacroButtonGraphNodeId (id, b.id));
+        }
+    }
+    else if (auto* audioLoop = dynamic_cast<AudioLoopProcessor*> (processor))
+    {
+        // Slot contents come from setTracks afterwards.
+        const int targetTracks = (int) target.audioLoopTracks.size();
+        if (audioLoop->getBusCount (false) - 1 != targetTracks)
+        {
+            audioLoop->suspendProcessing (true);
+            audioLoop->releaseResources();
+            while (audioLoop->getBusCount (false) - 1 > targetTracks && audioLoop->removeBus (false))
+                audioLoop->removeTrackSlot (audioLoop->getBusCount (false) - 1);
+            while (audioLoop->getBusCount (false) - 1 < targetTracks && audioLoop->addBus (false))
+                audioLoop->addTrackSlot();
+            audioLoop->prepareToPlay (audioLoop->getSampleRate(), audioLoop->getBlockSize());
+            graph.rebuild();
+            applyFrozenSuspension (id);
+        }
     }
 
     republishModulationRoutes();

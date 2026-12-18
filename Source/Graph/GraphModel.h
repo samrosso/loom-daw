@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,6 +21,8 @@ namespace loom
 class LoomProcessorGraph;   // Render/LoomProcessorGraph.h, see `graph` DESIGN NOTE.
 class LevelTapProcessor;
 class ScaleFitProcessor;
+struct ScaleFitSideInputs;
+class DrumSynthProcessor;
 class MidiSplitterProcessor;
 class MidiReleaseProcessor;
 class MidiStateTracker;
@@ -149,6 +152,11 @@ public:
     // False for bad ids or at minOutputs.
     [[nodiscard]] bool removeMidiSplitterOutput (NodeId id, PortId portId);
 
+    // Undo: takes target's ports, params and buttons in place.
+    // The processor stays. Edges on dropped ports go.
+    // Audio Loop slots resize; setTracks fills them after.
+    bool reshapeNode (NodeId id, const NodeDescriptor& target);
+
     // Hidden node id of one MIDI Out. Public for tests.
     static juce::AudioProcessorGraph::NodeID toMidiSplitterOutputGraphNodeId (NodeId id, PortId outputPortId) noexcept;
 
@@ -214,6 +222,9 @@ public:
 
     // True if an automation lane drives the param.
     [[nodiscard]] bool isAutomationTarget (NodeId nodeId, uint32_t paramId) const;
+
+    // True if any MIDI or automation route targets the node.
+    [[nodiscard]] bool hasRouteTarget (NodeId nodeId) const;
 
     // Mirrors or removes a member param on its Group.
     // The mirror is never a modulation target.
@@ -513,6 +524,9 @@ public:
     [[nodiscard]] int getUpstreamAudioLatencySamples (NodeId id) const;
 
     // Re-syncs reported latency, rebuilding the graph if changed.
+    // True if a lane drives a latency param here.
+    [[nodiscard]] bool hasLatencyAutomation (NodeId id) const;
+
     // No-op for kinds without the syncLatency hook.
     void syncNodeLatency (NodeId id);
 
@@ -545,6 +559,10 @@ private:
     // Arrangement automation: see setAutomationRoutes.
     std::vector<AutomationRouteSpec> automationRoutes;
     std::vector<AutomationRouteSpec> releasedAutomationTargets;
+
+    // Rebuilt by the route setters.
+    std::set<std::pair<NodeId, uint32_t>> midiTargetKeys;
+    std::set<std::pair<NodeId, uint32_t>> automationTargetKeys;
 
     // Modulated param keys -> quality mode.
     // Diffed to call setParamModulated on changes.
@@ -624,12 +642,24 @@ private:
     // 5 low bits: 4 would wrap id 16.
     static juce::AudioProcessorGraph::NodeID toButtonMacroButtonGraphNodeId (NodeId id, uint32_t buttonId) noexcept;
 
+    // Group I/O MIDI port node: bits 29 and 28 both set.
+    // 20 bits node id, 8 bits port id.
+    static juce::AudioProcessorGraph::NodeID toGroupMidiPortGraphNodeId (NodeId id, PortId portId) noexcept;
+
+    // One MIDI pin per graph node would merge ports.
+    // Each Group I/O MIDI port gets its own pass-through.
+    [[nodiscard]] static bool hasGroupMidiPortNode (const NodeDescriptor& desc, const PortDescriptor& port) noexcept;
+    void syncGroupMidiPortNodes (NodeId id, const std::vector<PortDescriptor>& oldPorts);
+
     void addLiveNode (const NodeDescriptor& descriptor);
     void addLiveFeedbackDelayNode (NodeId id);
 
     // One hidden side-input node per Key/Chord port.
     // Each gets an ordering connection into the main node.
-    void addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, ScaleFitProcessor& scaleFit);
+    void addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, const std::shared_ptr<ScaleFitSideInputs>& sideInputs);
+
+    // Drum Synth's Choke In, the same hidden-node shape.
+    void addLiveDrumSynthChokeInput (NodeId id, DrumSynthProcessor& synth);
 
     // One hidden output node per MIDI Out port.
     // Eventless ordering connections make them render after.

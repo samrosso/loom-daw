@@ -79,7 +79,7 @@ struct GridCrossing
         {
             const int every = juce::jmax (1, (int) std::lround (gridBars));
             // No epsilon: ends telescope, and tolerance loses boundaries.
-            int bar = map.barAt (startPpq, 0.0).bar + 1;
+            int bar = startPpq < 0.0 ? 0 : map.barAt (startPpq, 0.0).bar + 1;
             bar += (every - bar % every) % every;
             const double first = map.beatOfBar (bar);
 

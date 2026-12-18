@@ -2,10 +2,14 @@
 #include "ProjectStateIds.h"
 #include "../Graph/GraphModel.h"
 #include "../Nodes/NodeKindTraits.h"
+#include "../Nodes/NodeTraitsSupport.h"
 #include "../Nodes/AudioSwitchProcessor.h"
 #include "../Nodes/CurveLfoProcessor.h"
 #include "../Nodes/DelayProcessor.h"
+#include "../Nodes/EnvelopeProcessor.h"
+#include "../Nodes/MixerProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
+#include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
 #include "../Nodes/SaturationProcessor.h"
 #include "../Nodes/ScaleFitProcessor.h"
@@ -13,6 +17,7 @@
 #include <juce_core/juce_core.h>
 
 #include <functional>
+#include <set>
 
 namespace loom
 {
@@ -54,8 +59,30 @@ public:
         beginTest ("Sampler: a node saved before the added params gets them back at their defaults");
         runMissingSamplerParamsTest();
 
+        beginTest ("Envelope: a node saved before Velocity gets it at 0");
+        {
+            NodeDescriptor e;
+            e.id = 1;
+            e.kind = NodeKind::Envelope;
+            e.params.push_back ({ EnvelopeProcessor::sustainLevelParamId, "Sustain", 0.5f, { 0.0f, 1.0f }, true });
+            ProjectState saved;
+            saved.addNode (e);
+
+            auto tree = juce::ValueTree::fromXml (saved.toXmlString());
+            expectEquals (ProjectState::migrateLegacyParams (tree), 1, "Velocity is backfilled");
+            expectEquals (ProjectState::migrateLegacyParams (tree), 0, "a second pass is a no-op");
+            bool found = false;
+            for (const auto& node : tree)
+                if (node.getType() == VT::Node)
+                    found = node.getChildWithProperty (VT::paramId, (int) EnvelopeProcessor::velocityParamId).isValid();
+            expect (found, "the Velocity param exists");
+        }
+
         beginTest ("Old Saturation: loads as the current Saturation in Soft mode, every reference renumbered");
         runRetiredSaturationMigrationTest();
+
+        beginTest ("Mixer port collision: the mod port moves off the input id, edges follow by source kind");
+        runMixerPortCollisionTest();
 
         beginTest ("Switch Sequence steps: free lengths round-trip, steps saved in Grid units load as beats");
         runSwitchStepLengthMigrationTest();
@@ -234,6 +261,62 @@ private:
             expect (node1->canvasPosition.x == 55.0f && node1->canvasPosition.y == 66.0f,
                    "setNodePosition after undoing a removal must actually persist - "
                    "a stale/missing index entry would silently no-op this");
+    }
+
+    void runMixerPortCollisionTest()
+    {
+        // Input 3 later took Level 2 Mod's id.
+        NodeDescriptor mixer;
+        mixer.id = 1;
+        mixer.kind = NodeKind::Mixer;
+        nodeKindTraits (NodeKind::Mixer).buildDescriptor (mixer);
+        mixer.ports.push_back ({ 4, "Level 1 Mod", PortKind::Control, PortDirection::In, 0 });
+        mixer.ports.push_back ({ 5, "Level 2 Mod", PortKind::Control, PortDirection::In, 0 });
+        mixer.ports.push_back ({ 5, "Audio In 3", PortKind::Audio, PortDirection::In, 2 });
+        mixer.params[0].mappedControlPort = 4;
+        mixer.params[1].mappedControlPort = 5;
+        mixer.params.push_back ({ 3, "Level 3", 0.0f, { MixerProcessor::minLevelDb, MixerProcessor::maxLevelDb }, true });
+
+        NodeDescriptor lfo;
+        lfo.id = 3;
+        lfo.kind = NodeKind::Lfo;
+        lfo.ports.push_back ({ 1, "Out", PortKind::Control, PortDirection::Out, 0 });
+
+        ProjectState saved;
+        saved.addNode (mixer);
+        saved.addNode (makeGainNode (2));
+        saved.addNode (lfo);
+        saved.connect (10, 2, 2, 1, 5);
+        saved.connect (11, 3, 1, 1, 5);
+        saved.connect (12, 3, 1, 1, 4);
+
+        ProjectState loaded;
+        expect (loaded.fromXmlString (saved.toXmlString()), "the old project should parse");
+
+        auto tree = loaded.getTree();
+        expectEquals (ProjectState::repairMixerPortCollisions (tree), 0, "a second pass is a no-op");
+
+        GraphModel model;
+        loaded.loadInto (model);
+
+        const auto* desc = model.getNodeDescriptor (1);
+        expect (desc != nullptr, "the Mixer loads");
+        if (desc == nullptr)
+            return;
+
+        std::set<std::pair<PortId, PortDirection>> seen;
+        for (const auto& p : desc->ports)
+            expect (seen.insert ({ p.id, p.direction }).second, "port " + juce::String (p.id) + " is unique");
+
+        const auto movedId = (PortId) (2 * MixerProcessor::maxInputs);
+        expect (desc->params[1].mappedControlPort == movedId, "Level 2 follows its mod port");
+        expect (desc->params[0].mappedControlPort == (PortId) 4, "Level 1 keeps its mod port");
+
+        const auto* audio = model.getEdge (10);
+        const auto* control = model.getEdge (11);
+        expect (audio != nullptr && audio->toPort == 5, "the audio edge stays on input 3");
+        expect (control != nullptr && control->toPort == movedId, "the LFO edge follows the mod port");
+        expect (model.getEdge (12) != nullptr, "the untouched mod edge still loads");
     }
 
     void runRetiredSaturationMigrationTest()
@@ -456,6 +539,7 @@ private:
         ParamDescriptor noiseRate { NoiseModulatorProcessor::syncDivisionParamId, "Rate", 0.0f, { 0.0f, 9.0f }, true, std::nullopt, true };
         noiseRate.resetValue = 3.0f;
         noise.params.push_back (noiseRate);
+        noise.ports.push_back ({ NoiseModulatorProcessor::outBPortId, "Out B", PortKind::Control, PortDirection::Out, 0 });
 
         NodeDescriptor delay;
         delay.id = 3;
@@ -478,8 +562,20 @@ private:
         saved.addNode (group);
 
         auto tree = juce::ValueTree::fromXml (saved.toXmlString());
-        expectEquals (ProjectState::migrateLegacyParams (tree), 4, "two Rates, the Delay name and the mirror are rewritten");
+        expectEquals (ProjectState::migrateLegacyParams (tree), 5, "two Rates, the Delay name, Out B and the mirror are rewritten");
         expectEquals (ProjectState::migrateLegacyParams (tree), 0, "a second pass is a no-op");
+
+        NodeDescriptor resampler;
+        resampler.id = 5;
+        resampler.kind = NodeKind::Resampler;
+        resampler.params.push_back ({ ResamplerCaptureProcessor::lengthParamId, "Length", 3.0f, { 0.0f, 5.0f }, true, std::nullopt, true });
+        ProjectState oldResampler;
+        oldResampler.addNode (resampler);
+        auto resamplerTree = juce::ValueTree::fromXml (oldResampler.toXmlString());
+        expectEquals (ProjectState::migrateLegacyParams (resamplerTree), 1, "the Resampler Length converts");
+        const auto length = resamplerTree.getChildWithName (VT::Node).getChildWithName (VT::Param);
+        expectEquals (static_cast<double> (length.getProperty (VT::paramDefault)), 16.0, "index 3 (4 bars) loads as 16 beats");
+        expect (! static_cast<bool> (length.getProperty (VT::paramStepped)), "Length is continuous now");
 
         ProjectState loaded;
         expect (loaded.fromXmlString (saved.toXmlString()), "the old project should parse");
@@ -504,7 +600,7 @@ private:
             expectEquals (c->params[0].defaultValue, 4.0f, "index 5 (1/1) should load as 4 beats");
             expectEquals (c->params[0].resetValue, 1.0f, "reset index 3 (1/4) should load as 1 beat");
             expectEquals (c->params[0].range.getStart(), 0.25f, "range starts at a sixteenth");
-            expectEquals (c->params[0].range.getEnd(), 64.0f, "range ends at 16 bars");
+            expectEquals (c->params[0].range.getEnd(), maxModLengthBeats, "range ends at 64 bars");
             expect (! c->params[0].stepped, "the Rate is continuous now");
         }
 
@@ -512,6 +608,8 @@ private:
         // 1 saved param plus 24 backfilled.
         expect (n != nullptr && n->params.size() == 25 && n->params[0].defaultValue == 0.25f,
                 "index 0 (1/32) is below the new floor and should clamp to a sixteenth");
+        const auto* outB = n != nullptr ? findNodePort (*n, NoiseModulatorProcessor::outBPortId, PortDirection::Out) : nullptr;
+        expect (outB != nullptr && outB->name == "Mod Out B", "Noise's Out B should load named Mod Out B");
 
         const auto* d = model.getNodeDescriptor (3);
         expect (d != nullptr && d->params.size() == 1 && d->params[0].name == "Mix",

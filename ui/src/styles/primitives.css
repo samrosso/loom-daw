@@ -250,8 +250,26 @@
   color: oklch(var(--loom-color-red-400));
 }
 
-/* Panel and dialog tabs. Nodes use chip groups instead. */
+/* === TabStrip.tsx ===
+   Panel size by default, tab--node inside nodes.
+   --tab-line colors the underline, --tab-on the label. */
+.tab-root {
+  display: contents;
+}
+
+.tab-strip {
+  display: flex;
+  border-bottom: 1px solid oklch(var(--loom-border-subtle));
+}
+
+.tab-strip--node {
+  gap: var(--loom-space-2xs);
+}
+
 .tab {
+  --tab-line: var(--loom-color-accent-500);
+  --tab-on: var(--loom-text-strong);
+  --tab-line-inset: 0px;
   position: relative;
   display: flex;
   align-items: center;
@@ -273,12 +291,78 @@
   color: oklch(var(--loom-text-soft));
 }
 
-.tab.tab--active,
-.tab[data-state="active"],
-.tab[aria-selected="true"] {
-  font-weight: var(--loom-font-weight-semibold);
+.tab[aria-selected="true"],
+.tab[aria-selected="true"]:hover {
+  color: oklch(var(--tab-on));
+}
+
+/* Sits on the strip's bottom border. */
+.tab[aria-selected="true"]::after {
+  position: absolute;
+  right: var(--tab-line-inset);
+  bottom: -1px;
+  left: var(--tab-line-inset);
+  height: 2px;
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--tab-line));
+  content: "";
+}
+
+.tab--node {
+  --tab-on: var(--loom-color-accent-400);
+  --tab-line-inset: var(--loom-space-xs);
+  padding: var(--loom-space-xs);
+  font-size: var(--loom-font-size-sm);
+  font-weight: var(--loom-font-weight-normal);
+}
+
+.tab--node:hover {
+  color: oklch(var(--loom-text));
+}
+
+.tab--closable {
+  padding-right: var(--loom-space-sm);
+}
+
+.tab__close {
+  display: grid;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-left: var(--loom-space-2xs);
+  place-items: center;
+  border-radius: var(--loom-radius);
+  color: oklch(var(--loom-text-subtle));
+}
+
+.tab__close:hover {
+  background-color: oklch(var(--loom-color-neutral-700));
   color: oklch(var(--loom-text-strong));
-  box-shadow: inset 0 -2px 0 oklch(var(--loom-color-accent-500));
+}
+
+.tab__close svg {
+  width: 8px;
+  height: 8px;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+/* Absolute, so marks never widen the strip. */
+.tab__mark {
+  position: absolute;
+  top: 3px;
+  right: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--loom-radius-full);
+}
+
+.tab__mark--changed {
+  background-color: oklch(var(--loom-color-accent-500));
+}
+
+.tab__mark--driven {
+  background-color: oklch(var(--loom-color-purple-400));
 }
 
 /* === buttonStyles.ts === */
@@ -316,6 +400,18 @@
   border-color: oklch(var(--loom-border-strong));
   background-color: oklch(var(--loom-surface-raised));
   color: oklch(var(--loom-text-soft));
+}
+
+/* Verbs: Edit, Export. Neutral is a choice left unpicked. */
+.chip-button--action {
+  border-color: oklch(var(--loom-border-strong));
+  background-color: oklch(var(--loom-surface-raised));
+  color: oklch(var(--loom-text-soft));
+}
+
+.chip-button--action:hover {
+  border-color: oklch(var(--loom-color-neutral-400));
+  color: oklch(var(--loom-text));
 }
 
 .chip-button--active {
@@ -369,6 +465,69 @@
 .chip-button--warn:hover {
   border-color: oklch(var(--loom-color-yellow-400));
   background-color: oklch(var(--loom-color-yellow-500) / .1);
+}
+
+/* === ChoiceChips.tsx === */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--loom-space-xs);
+}
+
+/* Joined chips share a 1px seam. */
+.chip-segment {
+  display: inline-flex;
+  align-items: center;
+}
+
+.chip-segment > .chip-button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+
+.chip-segment > .chip-button:first-child {
+  margin-left: 0;
+  border-radius: var(--loom-radius) 0 0 var(--loom-radius);
+}
+
+.chip-segment > .chip-button:last-of-type {
+  border-radius: 0 var(--loom-radius) var(--loom-radius) 0;
+}
+
+/* Its border must win the shared seam. */
+.chip-segment > .chip-button--selected {
+  position: relative;
+  z-index: 1;
+}
+
+.chip-segment > .midi-learn-dot {
+  margin-left: var(--loom-space-xs);
+}
+
+.chip-segment--fill {
+  display: flex;
+  width: 100%;
+}
+
+.chip-segment--fill > .chip-button {
+  min-width: 0;
+  flex: 1 1 0%;
+  justify-content: center;
+  padding-inline: var(--loom-space-2xs);
+}
+
+/* Overlapping borders stay single when wrapped. */
+.chip-segment--wrap {
+  flex-wrap: wrap;
+  padding: 1px 0 0 1px;
+}
+
+.chip-segment--wrap > .chip-button,
+.chip-segment--wrap > .chip-button:first-child,
+.chip-segment--wrap > .chip-button:last-of-type {
+  margin: -1px 0 0 -1px;
+  border-radius: 0;
 }
 
 /* === RecordArmButton.tsx ===
@@ -578,7 +737,8 @@
   transition-timing-function: var(--loom-transition-timing);
 }
 
-.checkbox--disabled {
+/* Doubled class: outranks the state rules below. */
+.checkbox.checkbox--disabled {
   cursor: not-allowed;
   opacity: var(--loom-disabled-opacity);
 }
@@ -599,7 +759,7 @@
   background-color: oklch(var(--loom-surface));
 }
 
-.checkbox--unchecked:hover {
+.checkbox--unchecked:enabled:hover {
   border-color: oklch(var(--loom-color-neutral-400));
 }
 
@@ -677,6 +837,70 @@
   transform: rotate(180deg);
 }
 
+/* Node param cells: arrows flank the label, like the Length field. */
+.select--stepper {
+  display: flex;
+  align-items: stretch;
+  height: var(--loom-control-h-sm);
+  border: 1px solid oklch(var(--loom-border-subtle));
+  border-radius: var(--loom-radius);
+  background-color: oklch(var(--loom-surface-sunken));
+}
+
+.select--stepper:hover {
+  border-color: oklch(var(--loom-border));
+}
+
+.select--stepper.select--open {
+  border-color: oklch(var(--loom-color-accent-500));
+}
+
+.select--stepper.select--disabled {
+  opacity: var(--loom-disabled-opacity);
+}
+
+.select--stepper .select__trigger {
+  height: auto;
+  min-width: 0;
+  flex: 1 1 0%;
+  justify-content: center;
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  font-family: var(--loom-font-mono);
+  color: oklch(var(--loom-text-soft));
+}
+
+.select--stepper .select__trigger--disabled {
+  opacity: 1;
+}
+
+.select--stepper .select__trigger--enabled:hover {
+  color: oklch(var(--loom-text-strong));
+}
+
+.select__step {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--loom-space-md);
+  padding: 0;
+  background-color: transparent;
+  color: oklch(var(--loom-text-subtle));
+  cursor: pointer;
+}
+
+.select__step:enabled:hover {
+  color: oklch(var(--loom-text-strong));
+}
+
+.select__step:disabled {
+  color: oklch(var(--loom-text-faint));
+  cursor: default;
+}
+
 /* For dense rows. */
 .select--compact .select__trigger {
   height: var(--loom-control-h-sm);
@@ -728,6 +952,16 @@
 
 .searchable-select__input {
   width: 100%;
+  padding-right: calc(var(--loom-space-sm) * 2 + 8px);
+}
+
+/* Drawn like Select's, over the input's right edge. */
+.searchable-select__chevron {
+  position: absolute;
+  top: 50%;
+  right: var(--loom-space-sm);
+  translate: 0 -50%;
+  pointer-events: none;
 }
 
 .searchable-select__empty {
@@ -752,6 +986,11 @@
   box-shadow: 0 0 0 1px oklch(var(--loom-color-neutral-400));
 }
 
+/* The svg owns every handler. Shapes only add hit-test work. */
+.knob > * {
+  pointer-events: none;
+}
+
 .knob--ring {
   border-radius: var(--loom-radius-full);
 }
@@ -771,6 +1010,17 @@
 
 .knob__cap {
   fill: oklch(var(--loom-surface));
+}
+
+.knob__plate {
+  fill: oklch(var(--loom-surface-raised) / .5);
+  opacity: 0;
+  transition: opacity var(--loom-transition-duration-slow) var(--loom-transition-timing);
+}
+
+.knob--idle:hover > .knob__plate,
+.knob--dragging > .knob__plate {
+  opacity: 1;
 }
 
 .knob__mod-dot {

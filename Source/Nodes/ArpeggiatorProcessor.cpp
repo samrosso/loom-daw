@@ -131,7 +131,7 @@ void ArpeggiatorProcessor::NoteSet::clear() noexcept
 // --- processor ---
 
 ArpeggiatorProcessor::ArpeggiatorProcessor()
-    : juce::AudioProcessor (BusesProperties())   // pure MIDI effect
+    : NodeProcessorBase (BusesProperties())   // pure MIDI effect
 {
     for (auto& p : displayPitches)
         p.store (0, std::memory_order_relaxed);

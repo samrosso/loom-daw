@@ -4,9 +4,9 @@ namespace loom
 {
 
 GainProcessor::GainProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 
@@ -26,6 +26,15 @@ void GainProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     auto* const* channelData = buffer.getArrayOfWritePointers();
 
     gain.beginBlock();
+
+    if (gain.isSettled())
+    {
+        const auto g = gain.getTargetValue();
+        if (g != 1.0f)
+            for (int ch = 0; ch < numChannels; ++ch)
+                juce::FloatVectorOperations::multiply (channelData[ch], g, numSamples);
+        return;
+    }
 
     for (int i = 0; i < numSamples; ++i)
     {

@@ -26,7 +26,7 @@ namespace
 
     // Order here is descriptor declaration order.
     constexpr LocalParamSpec localParams[] = {
-        { DK::gainLocal,     "Gain",     0.0f, DK::gainRange.minDb, DK::gainRange.maxDb, false },
+        { DK::gainLocal,     "Gain",     -6.0f, DK::gainRange.minDb, DK::gainRange.maxDb, false },
         { DK::panLocal,      "Pan",      0.0f, -1.0f, 1.0f, false },
         { DK::tuneLocal,     "Tune",     0.0f, -DK::maxTuneSemitones, DK::maxTuneSemitones, false },
         { DK::startLocal,    "Start",    0.0f, 0.0f, 1.0f, false },

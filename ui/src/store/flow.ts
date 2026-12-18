@@ -59,6 +59,10 @@ export const FLOW_TYPE: Partial<Record<NodeKind, string>> = {
   pan: "device",
   // Output must remap. OutputNode.tsx renders it.
   output: "outputnode",
+  // Palette-less kinds fall back to the generic device.
+  input: "device",
+  feedbackDelay: "device",
+  unknown: "device",
   // Kinds not listed use their own nodeTypes entry.
   // Chorus and siblings share ModFxNode.tsx.
   chorus: "modFx",

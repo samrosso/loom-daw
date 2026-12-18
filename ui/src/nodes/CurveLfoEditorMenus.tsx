@@ -14,7 +14,7 @@ import {
   Sub as CtxSub,
   SubTrigger as CtxSubTrigger,
   SubContent as CtxSubContent,
-} from "@/ContextMenu";
+} from "@/lib/ContextMenu";
 import { MIN_POINTS } from "@/nodes/curveLfoShared";
 import {
   FACTORY_SHAPES,

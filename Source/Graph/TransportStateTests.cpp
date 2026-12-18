@@ -1,4 +1,5 @@
 #include "TransportState.h"
+#include "../App/OfflineRender.h"
 
 #include <juce_core/juce_core.h>
 
@@ -73,6 +74,32 @@ public:
             expect (t.isPlaying());
         }
 
+        beginTest ("a fractional-sample beat is never overshot by a seek, loop wrap or loop end");
+        {
+            // Nearest rounding would land past beat 4 here.
+            constexpr double bpm = 140.0;
+            constexpr double oneSample = bpm / (60.0 * sampleRate);
+
+            TransportState t;
+            makeTransport (t);
+            t.setTempo (bpm);
+            t.setSongRegion (false, 0.0, true, 4.0, 16.0);
+            t.requestSeekBeats (4.0);
+            expect (t.applyPendingSeek());
+
+            const double seeked = *t.getPosition()->getPpqPosition();
+            expect (seeked <= 4.0 && seeked > 4.0 - oneSample, "the seek must not skip past the downbeat");
+
+            const auto toLoopEnd = t.beatsToSamples (16.0) - t.getSamplePosition();
+            expect (t.ppqAtSample (t.beatsToSamples (16.0)) <= 16.0, "the pass must not reach past loop end");
+
+            t.advance ((int) toLoopEnd - 100);
+            expectEquals (pass (t, 4096), 100);
+
+            const double wrapped = *t.getPosition()->getPpqPosition();
+            expect (wrapped <= 4.0 && wrapped > 4.0 - oneSample, "the wrap must not skip past the downbeat");
+        }
+
         beginTest ("playback that starts after loop end plays on to song end and stops back at bar 1");
         {
             TransportState t;
@@ -102,6 +129,18 @@ public:
             expectEquals (t.getSamplePosition(), (int64_t) (10 * 22050), "beat 10 at 44.1k, not the old sample count");
             expectEquals ((int) t.getJumpCount(), 1);
             expect (t.isPlaying(), "a rate change must not stop playback");
+        }
+
+        beginTest ("offline setup drops a sync tempo before lengths are read");
+        {
+            TransportState t;
+            makeTransport (t);
+            t.setTempoOverride (60.0);
+
+            juce::AudioProcessorGraph graph;
+            const double previous = offline::begin (graph, t, 2, sampleRate, 512);
+            expectEquals (t.beatsToSamples (1.0), samplesPerBeat);
+            offline::end (graph, t, previous);
         }
 
         beginTest ("a sample-rate change at the top parks no seek");

@@ -13,6 +13,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGraphStore, useNodesIgnoringPosition, type LoomNode } from "@/store";
+import { PROJECT_LOADED_EVENT } from "@/store/filesSlice";
+import { LABELS } from "@/Palette";
 import { liveStore } from "@/live/liveStore";
 import { useLiveFrame } from "@/live/useLive";
 import { PORT_COLORS } from "@/lib/portColors";
@@ -27,13 +29,15 @@ import { AudioLoopLane } from "@/arrangement/AudioLoopLane";
 import { PianoRollLane } from "@/arrangement/PianoRollLane";
 import { pianoRollNotesEndBeats } from "@/nodes/pianoRollShared";
 import { modInputPorts } from "@/nodes/audioSwitchShared";
-import { RenameInput } from "@/arrangement/RenameInput";
+import { CLIP_LABEL_MIN_PX, LABEL_WIDTH, RULER_ROW_PX, ZOOM_STEP } from "@/arrangement/timelineLayout";
+import { RenameInput } from "@/lib/RenameInput";
 import { RulerTicks, TimeGrid } from "@/arrangement/ArrangementRuler";
 import { MeterRow, TempoLaneRow } from "@/arrangement/TempoLane";
 import { AUDIO_LOOP_SONG_MAX_BEATS, audioLoopClipId, audioLoopContentEndBeats, useWholeFileWaveforms } from "@/nodes/audioLoopShared";
 import { AudioLoopClipInspector } from "@/nodes/AudioLoopClipInspector";
 import { editClips, type ClipEdit, type ClipEditContext } from "@/nodes/audioLoopClipEdits";
 import { beginGesture, changeGuard } from "@/arrangement/gesture";
+import { isTextEntry } from "@/lib/textEntry";
 import { flatPoints, invertPointsX, invertPointsY } from "@/arrangement/automationMath";
 import {
   addToSelection,
@@ -102,16 +106,16 @@ import {
 
 // Module level, so it outlives closing the panel.
 let clipClipboard: GroupClipboard | null = null;
+// Its node ids mean nothing in another project.
+window.addEventListener(PROJECT_LOADED_EVENT, () => {
+  clipClipboard = null;
+});
 
-const LABEL_WIDTH = 150;
 const BASE_PX_PER_BEAT = 12;
-const ZOOM_STEP = 1.25;
 const TAIL_BEATS = 32;   // keeps the song end grabbable
 const LOOP_ROW_PX = 12;
 const CLIP_INSETS_PX = 8;   // .arrangement-clip insets plus borders
 const CLIP_MIN_PX = 2;
-const CLIP_LABEL_MIN_PX = 24;   // narrower clips hide their label
-const RULER_ROW_PX = 30;   // bars on top, m:ss below
 const MIDI_TRIGGER_IN_PORT = 9;   // MidiSwitchOutputProcessor::triggerInPortId
 const MODE_NAMES = ["Manual", "Rotation", "Random", "Trigger"];
 const NO_AUDIO_IDS = new Set<string>();
@@ -150,11 +154,28 @@ interface LaneInfo {
   // Automation lanes: the knob it drives, and its value readout.
   paramId: number;
   paramName: string;
+  // Stepped params: step count, see AutomationClipCurve.
+  steps?: number;
   knobFraction: number;
   formatFraction: (fraction: number) => string;
 }
 
 // Typed once for inline CSS custom properties.
+// Mixer strip params take their input's name: input N is port 2N-1.
+const MIXER_STRIP_PARAM = /^(Level|Mute|Rec) (\d+)$/;
+
+function laneParamName(node: LoomNode | undefined, paramName: string): string {
+  const m = node?.data.kind === "mixer" ? MIXER_STRIP_PARAM.exec(paramName) : null;
+  if (!m) return paramName;
+  const port = node?.data.ports.find((p) => p.id === 2 * Number(m[2]) - 1);
+  return port && port.name !== `Audio In ${m[2]}` ? `${port.name} ${m[1]}` : paramName;
+}
+
+// Matches the node header, not the raw kind.
+function unnamedNodeLabel(node: LoomNode): string {
+  return node.data.pluginName || (LABELS as Record<string, string>)[node.data.kind] || node.data.kind;
+}
+
 function cssVars(vars: Record<string, string>): React.CSSProperties {
   return vars as unknown as React.CSSProperties;
 }
@@ -162,11 +183,6 @@ function cssVars(vars: Record<string, string>): React.CSSProperties {
 // Null when the colours differ.
 function sharedColour(colours: string[]): string | null {
   return colours.length > 0 && colours.every((c) => c === colours[0]) ? colours[0] : null;
-}
-
-// Keys typed into fields never trigger timeline shortcuts.
-function isTextEntry(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 
 // Reads the clip elements' data attributes.
@@ -232,6 +248,14 @@ export function ArrangementTimeline({
   const [renaming, setRenaming] = useState<Renaming>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewWidth, setViewWidth] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const innerRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const headerPlayheadRef = useRef<HTMLDivElement>(null);
@@ -290,7 +314,9 @@ export function ArrangementTimeline({
       audioLoopEnd = Math.max(audioLoopEnd, audioLoopContentEndBeats(byId.get(lane.nodeId)?.data.audioLoopTracks ?? []));
     else if (lane.kind === "pianoRoll")
       audioLoopEnd = Math.max(audioLoopEnd, pianoRollNotesEndBeats(byId.get(lane.nodeId)?.data.notes ?? []));
-  const contentBeats = barCeil(a, Math.max(contentEndBeats(a), audioLoopEnd)) + TAIL_BEATS;
+  // Fills the panel, so the grid never stops short.
+  const fillBeats = Math.max(0, viewWidth - LABEL_WIDTH) / pxPerBeat;
+  const contentBeats = Math.max(barCeil(a, Math.max(contentEndBeats(a), audioLoopEnd)) + TAIL_BEATS, fillBeats);
   const contentWidth = contentBeats * pxPerBeat;
 
   const commit = useCallback(
@@ -347,7 +373,7 @@ export function ArrangementTimeline({
         const inputs = inputPorts.map((p, index) => {
           const edge = edges.find((e) => e.data?.toNode === nodeId && e.data?.toPort === p.id);
           const from = edge ? byId.get(edge.data!.fromNode) : undefined;
-          return { port: p.id, index, source: from ? from.data.name || from.data.kind : null };
+          return { port: p.id, index, source: from ? from.data.name || unnamedNodeLabel(from) : null };
         });
 
         const path: string[] = [];
@@ -376,7 +402,7 @@ export function ArrangementTimeline({
           label:
             node?.data.name ||
             (automation
-              ? node?.data.kind ?? "Node"
+              ? node ? unnamedNodeLabel(node) : "Node"
               : audioLoop
                 ? "Audio Loop"
                 : pianoRoll
@@ -391,9 +417,13 @@ export function ArrangementTimeline({
           inputs: automation || audioLoop || pianoRoll ? [] : inputs,
           modeName: MODE_NAMES[Math.round(modeParam?.value ?? 0)] ?? "Manual",
           paramId: lane.paramId,
-          paramName: param?.name ?? `Param ${lane.paramId}`,
+          paramName: param ? laneParamName(node, param.name) : `Param ${lane.paramId}`,
+          steps: param?.stepped ? Math.round(hi - lo) : undefined,
           knobFraction: param ? valueToFraction(param.value, lo, hi, log) : 0.5,
-          formatFraction: (f: number) => formatParamValue(format, fractionToValue(f, lo, hi, log), lo),
+          formatFraction: (f: number) => {
+            const v = fractionToValue(f, lo, hi, log);
+            return formatParamValue(format, param?.stepped ? Math.round(v) : v, lo);
+          },
         };
       }),
     [a.lanes, byId, edges]
@@ -1362,10 +1392,12 @@ export function ArrangementTimeline({
             onContextMenu={onMarkerRowContextMenu}
           >
             {spans.length === 0 && <span className="arrangement-timeline__hint">Double-click to add a marker.</span>}
-            {spans.map(({ marker, start, end }) => (
+            {spans.map(({ marker, start, end }, i) => (
               <div
                 key={marker.id}
-                className={`arrangement-marker ${selectedMarker === marker.id ? "arrangement-marker--selected" : ""}`}
+                className={`arrangement-marker ${i === spans.length - 1 ? "arrangement-marker--last" : ""} ${
+                  selectedMarker === marker.id ? "arrangement-marker--selected" : ""
+                }`}
                 style={{
                   left: start * pxPerBeat,
                   width: Math.max(4, (end - start) * pxPerBeat),
@@ -1383,6 +1415,7 @@ export function ArrangementTimeline({
               >
                 {renaming?.kind === "marker" && renaming.id === marker.id ? (
                   <RenameInput
+                    className="field-input arrangement-rename"
                     initial={marker.name}
                     onDone={(value) => {
                       if (value !== null) commit(renameMarker(stored, marker.id, value));
@@ -1668,6 +1701,7 @@ export function ArrangementTimeline({
                           paintGridBeats={step / 4}
                           paintActive={paint}
                           formatValue={info.formatFraction}
+                          steps={info.steps}
                           onPreview={(points) => setDraft(setClipPoints(stored, ref, points))}
                           onCommit={(points) => commit(setClipPoints(stored, ref, points))}
                           onCancel={() => setDraft(null)}
@@ -1683,6 +1717,7 @@ export function ArrangementTimeline({
                       )}
                       {isRenaming ? (
                         <RenameInput
+                          className="field-input arrangement-rename"
                           initial={clip.name}
                           onDone={(value) => {
                             if (value !== null) commit(renameClip(stored, ref, value));
@@ -1727,7 +1762,7 @@ export function ArrangementTimeline({
           const label =
             node?.data.name ||
             (r.kind === "automation"
-              ? node?.data.kind ?? "Node"
+              ? node ? unnamedNodeLabel(node) : "Node"
               : node?.data.kind === "midiSwitch"
                 ? "MIDI Clips"
                 : node?.data.kind === "modSwitch"
@@ -1747,7 +1782,7 @@ export function ArrangementTimeline({
         {lanes.length === 0 && provisionalLanes.length === 0 && (
           <div className="arrangement-timeline__row arrangement-lane arrangement-lane--empty">
             <div className="arrangement-timeline__label arrangement-timeline__label--blank" />
-            <span className="arrangement-timeline__hint">Right-click a MIDI or Audio Clips node, an Audio Loop, a Piano Roll, any knob, or the toolbar's BPM or Sig field, and pick Add to Arrangement.</span>
+            <span className="arrangement-timeline__hint">Right-click a MIDI or Audio Clips node, an Audio Loop, a Piano Roll, any knob, or the toolbar's BPM field, and pick Add to Arrangement. Settings &gt; General shows the time signature row.</span>
           </div>
         )}
 

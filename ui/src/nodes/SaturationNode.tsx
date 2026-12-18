@@ -5,14 +5,18 @@
  * Meters, dot and readout paint on the overlay.
  * Param ids are hand-synced with saturationShared.ts.
  */
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useRef, type ReactNode } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { CollapsibleParamGroup, NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
+import { ParamChips } from "@/nodes/ParamChips";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { fitPath, screenPx, vizCornerLabel, vizDot, vizHLine, vizShape, vizVLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
+import { formatSignedFixed } from "@/lib/format";
 import { liveStore } from "@/live/liveStore";
 import { useLiveValue } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
@@ -97,7 +101,7 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
       }
 
       const ag = s?.autoGainDb ?? 0;
-      drawTextIn(ctx, autoGain, `AG ${ag >= 0 ? "+" : ""}${ag.toFixed(1)} dB`);
+      drawTextIn(ctx, autoGain, `AG ${formatSignedFixed(ag, 1)} dB`);
     },
     debug: () => shown.current,
   });
@@ -106,10 +110,9 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
     <div className="saturation-node__transfer">
       <div ref={inRef} className="saturation-node__meter" title="Input peak, after Input Gain" />
       <div className="saturation-node__vis-column">
-        {/* Stretched geometry, crisp strokes. */}
+        {/* Stretched geometry, crisp strokes. Fills the column. */}
         <VizCanvas
           ref={canvasRef}
-          height={VIS_HEIGHT}
           className="saturation-node__vis"
           deps={[curve]}
           draw={({ ctx, box, hover }) => {
@@ -136,56 +139,41 @@ function TransferDisplay({ nodeId }: { nodeId: number }) {
   );
 }
 
-// Chips, since a checkbox would mean on/off.
-function ChoiceChips({ nodeId, param, labels }: { nodeId: number; param: ParamDescriptor; labels: readonly string[] }) {
-  const [local, setLocal] = useState<number | null>(null);
-  const value = local ?? Math.round(param.value);
-  const choose = async (v: number) => {
-    if (v === value) return;
-    setLocal(v);
-    const graph = useGraphStore.getState();
-    graph.setParamValueLive(nodeId, param.id, v);
-    await graph.setParamValue(nodeId, param.id, v);
-    setLocal(null);
-  };
+function LatencyReadout({ nodeId }: { nodeId: number }) {
+  const latencyMs = useLiveValue("saturationStates", nodeId)?.latencyMs ?? 0;
   return (
-    <ParamCell name={param.name} span={2}>
-      <div className="param-chips">
-        {labels.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => void choose(i)}
-            aria-pressed={value === i}
-            className={chipButtonClass(value === i ? "selected" : "neutral")}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <ParamCell name="Latency" className="saturation-node__latency">
+      <span title="Latency this node reports to the graph">{latencyMs > 0 ? `${latencyMs.toFixed(2)} ms` : "None"}</span>
     </ParamCell>
   );
 }
 
-function LatencyReadout({ nodeId }: { nodeId: number }) {
-  const latencyMs = useLiveValue("saturationStates", nodeId)?.latencyMs ?? 0;
-  return (
-    <div className="saturation-node__latency" title="Latency this node reports to the graph">
-      Latency {latencyMs > 0 ? `${latencyMs.toFixed(2)} ms` : "none"}
-    </div>
-  );
-}
+type TabId = "out" | "morph" | "tone" | "dynamics" | "feedback" | "crush" | "stereo" | "quality";
+
+const TABS: readonly { id: TabId; label: string; title: string; params: readonly number[] }[] = [
+  { id: "out", label: "Out", title: "Output", params: [PARAM.inputGain, PARAM.outputGain, PARAM.autoGain] },
+  { id: "morph", label: "Morph", title: "Morph", params: [PARAM.modeB, PARAM.morph, PARAM.shapeB] },
+  { id: "tone", label: "Tone", title: "Tone", params: [PARAM.emphasis, PARAM.emphasisFreq, PARAM.tone, PARAM.lowKeep] },
+  { id: "dynamics", label: "Dyn", title: "Dynamics", params: [PARAM.dynamics, PARAM.response, PARAM.sag, PARAM.gate] },
+  { id: "feedback", label: "Fdbk", title: "Feedback", params: [PARAM.feedback, PARAM.feedbackTone] },
+  { id: "crush", label: "Crush", title: "Crush", params: [PARAM.crushRate] },
+  { id: "stereo", label: "Stereo", title: "Stereo", params: [PARAM.stereoMode, PARAM.spread] },
+  { id: "quality", label: "Quality", title: "Quality", params: [PARAM.oversampling, PARAM.osFilter] },
+];
+const TAB_PARAMS = TABS.map((t) => t.params);
 
 function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
   const inputs = data.ports.filter((p) => p.direction === "in");
   const outputs = data.ports.filter((p) => p.direction === "out");
   const openNodeEditor = useGraphStore((s) => s.openNodeEditor);
+  const [tab, chooseTab] = useNodeTab<TabId>("saturation", nodeId, "out");
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const isCustom = (paramId: number) => Math.round(byId(paramId)?.value ?? 0) === MODE_CUSTOM;
   const customA = isCustom(PARAM.modeA);
   const customB = isCustom(PARAM.modeB);
+  const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
 
   const knob = (paramId: number, disabled = false) => {
     const p = byId(paramId);
@@ -212,7 +200,61 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   };
   const chips = (paramId: number, labels: readonly string[]) => {
     const p = byId(paramId);
-    return p && <ChoiceChips nodeId={nodeId} param={p} labels={labels} />;
+    return p && <ParamChips nodeId={nodeId} param={p} options={labels} cell={2} />;
+  };
+
+  const panels: Record<TabId, ReactNode> = {
+    out: (
+      <>
+        {knob(PARAM.inputGain)}
+        {knob(PARAM.outputGain)}
+        {knob(PARAM.autoGain)}
+      </>
+    ),
+    // Morph 0 leaves Mode B inert.
+    morph: (
+      <>
+        {knob(PARAM.modeB)}
+        {knob(PARAM.shapeB, customB)}
+        {knob(PARAM.morph)}
+      </>
+    ),
+    tone: (
+      <>
+        {knob(PARAM.emphasis)}
+        {knob(PARAM.emphasisFreq)}
+        {knob(PARAM.tone)}
+        {knob(PARAM.lowKeep)}
+      </>
+    ),
+    dynamics: (
+      <>
+        {knob(PARAM.dynamics)}
+        {knob(PARAM.response)}
+        {knob(PARAM.sag)}
+        {knob(PARAM.gate)}
+      </>
+    ),
+    feedback: (
+      <>
+        {knob(PARAM.feedback)}
+        {knob(PARAM.feedbackTone)}
+      </>
+    ),
+    crush: knob(PARAM.crushRate),
+    stereo: (
+      <>
+        {chips(PARAM.stereoMode, ["L/R", "M/S"])}
+        {knob(PARAM.spread)}
+      </>
+    ),
+    quality: (
+      <>
+        {knob(PARAM.oversampling)}
+        {chips(PARAM.osFilter, ["IIR", "FIR"])}
+        <LatencyReadout nodeId={nodeId} />
+      </>
+    ),
   };
 
   return (
@@ -226,102 +268,37 @@ function SaturationNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="saturation-node__body node-box__params">
-        <div className="saturation-node__modes saturation-node__modes--single">{knob(PARAM.modeA)}</div>
-
-        <TransferDisplay nodeId={nodeId} />
-
-        <div className="saturation-node__knobs param-grid">
-          {knob(PARAM.drive)}
-          {knob(PARAM.bias)}
-          {knob(PARAM.shapeA, customA)}
-          {knob(PARAM.mix)}
-          {knob(PARAM.outputGain)}
-          {knob(PARAM.autoGain)}
-          {knob(PARAM.inputGain)}
+      <div className="tabbed-node__body node-box__params">
+        <div className="tabbed-node__side">
+          {knob(PARAM.modeA)}
+          <TransferDisplay nodeId={nodeId} />
+          {(customA || customB) && (
+            <button
+              type="button"
+              onClick={() => openNodeEditor(nodeId, "saturation")}
+              className={chipButtonClass("action", "saturation-node__edit-button")}
+              title="Draw the Custom transfer curve"
+            >
+              Edit Curve
+            </button>
+          )}
         </div>
 
-        {(customA || customB) && (
-          <button
-            type="button"
-            onClick={() => openNodeEditor(nodeId, "saturation")}
-            className={chipButtonClass("neutral", "saturation-node__edit-button")}
-            title="Draw the Custom transfer curve"
-          >
-            Edit Curve
-          </button>
-        )}
+        <div className="tabbed-node__main">
+          <div className="saturation-node__knobs param-grid">
+            {knob(PARAM.drive)}
+            {knob(PARAM.bias)}
+            {knob(PARAM.shapeA, customA)}
+            {knob(PARAM.mix)}
+          </div>
 
-        {(
-          [
-            {
-              // Morph 0 leaves Mode B inert.
-              title: "Morph",
-              content: (
-                <>
-                  {knob(PARAM.modeB)}
-                  {knob(PARAM.morph)}
-                  {knob(PARAM.shapeB, customB)}
-                </>
-              ),
-            },
-            {
-              title: "Tone",
-              content: (
-                <>
-                  {knob(PARAM.emphasis)}
-                  {knob(PARAM.emphasisFreq)}
-                  {knob(PARAM.tone)}
-                  {knob(PARAM.lowKeep)}
-                </>
-              ),
-            },
-            {
-              title: "Dynamics",
-              content: (
-                <>
-                  {knob(PARAM.dynamics)}
-                  {knob(PARAM.response)}
-                  {knob(PARAM.sag)}
-                  {knob(PARAM.gate)}
-                </>
-              ),
-            },
-            {
-              title: "Feedback",
-              content: (
-                <>
-                  {knob(PARAM.feedback)}
-                  {knob(PARAM.feedbackTone)}
-                </>
-              ),
-            },
-            { title: "Crush", content: knob(PARAM.crushRate) },
-            {
-              title: "Stereo",
-              content: (
-                <>
-                  {chips(PARAM.stereoMode, ["L/R", "M/S"])}
-                  {knob(PARAM.spread)}
-                </>
-              ),
-            },
-            {
-              title: "Quality",
-              content: (
-                <>
-                  {knob(PARAM.oversampling)}
-                  {chips(PARAM.osFilter, ["IIR", "FIR"])}
-                  <LatencyReadout nodeId={nodeId} />
-                </>
-              ),
-            },
-          ] satisfies { title: string; content: ReactNode }[]
-        ).map(({ title, content }) => (
-          <CollapsibleParamGroup key={title} nodeId={nodeId} title={title}>
-            {content}
-          </CollapsibleParamGroup>
-        ))}
+          <TabStrip size="node" tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
+
+          {/* Keyed so knob state never leaks between tabs. */}
+          <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+            {panels[tab]}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -38,8 +38,16 @@ private:
     void handleGetState();
     void handleSetState (const juce::MemoryBlock& state);
 
+    // Caller holds pluginMutex, with the pump stopped.
+    void applyInputBusMask (uint32_t enabledInputBuses);
+
     class PumpThread;
     friend class PumpThread;
+
+    // Coalesces the plugin's non-parameter state changes.
+    // Its callback runs on any thread. It only sets a flag.
+    class StateWatcher;
+    std::unique_ptr<StateWatcher> stateWatcher;
 
     PluginHost pluginHost;
 

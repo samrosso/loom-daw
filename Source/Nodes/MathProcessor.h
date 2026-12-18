@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -24,7 +25,7 @@ struct SourceValueBlock;
     Input N is param and port id N.
     Compare outputs 1 while In 1 exceeds all.
 */
-class MathProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MathProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr int minInputs = 2;
@@ -62,6 +63,10 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return const_cast<MathProcessor*> (this)->paramFor (paramId) != nullptr;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. Inputs above it are ignored.
@@ -75,20 +80,6 @@ public:
     static float combine (Op op, const float* inputs, int count, int steps, float& held, float& previousTrigger) noexcept;
 
     const juce::String getName() const override { return "Math"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     ModulatableParam* paramFor (uint32_t paramId) noexcept;
 

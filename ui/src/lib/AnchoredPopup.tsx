@@ -52,23 +52,30 @@ export function AnchoredPopup({ anchorRef, onClose, className = "", children }: 
     const inside = (t: EventTarget | null) =>
       t instanceof Node && (ref.current?.contains(t) || anchorRef.current?.contains(t));
     const onPointerDown = (e: PointerEvent) => {
-      if (!inside(e.target)) latestClose.current();
+      if (inside(e.target)) return;
+      // Unmounting fires no React blur, losing typed text.
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && ref.current?.contains(focused)) focused.blur();
+      latestClose.current();
     };
     const onWheel = (e: WheelEvent) => {
       if (!(e.target instanceof Node && ref.current?.contains(e.target))) latestClose.current();
     };
+    // Capture plus preventDefault keeps a host Radix dialog open.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") latestClose.current();
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      latestClose.current();
     };
     const onResize = () => latestClose.current();
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("wheel", onWheel, { capture: true, passive: true });
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("wheel", onWheel, true);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onResize);
     };
   }, [anchorRef]);

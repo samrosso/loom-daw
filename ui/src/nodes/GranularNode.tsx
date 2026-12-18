@@ -5,19 +5,26 @@
  * Newest sits left, which is Position 0.
  * Grain dots paint from granular-state-update.
  */
-import { memo, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { memo, useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import type { NodeProps } from "@xyflow/react";
-import { chipButtonClass } from "@/lib/buttonStyles";
-import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, ParamGroup, ParamKnob, ParamSide, PortRow } from "@/nodes/DeviceNode";
-import { ParamSwitch, ParamToggle } from "@/nodes/SamplerNode";
+import type { LoomNode } from "@/store";
+import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { SamplePicker } from "@/nodes/SamplePicker";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { screenPx, vizMarker, vizWaveform, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
+import { VIZ_HEIGHT, vizPalette } from "@/lib/viz/vizStyle";
+import {
+  pointerFraction,
+  SampleWaveformStatus,
+  useSampleWaveform,
+  WaveformPlaceholder,
+  WaveformTimes,
+} from "@/lib/viz/SampleWaveform";
 import { useIsOverview } from "@/OverviewContext";
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { formatSeconds } from "@/lib/format";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
@@ -61,12 +68,7 @@ const WINDOW_TITLES = [
   "Flat top with short fades: fuller grains",
   "Fast attack, falling tail: plucky grains",
 ];
-
-function commitParam(nodeId: number, paramId: number, v: number) {
-  const graph = useGraphStore.getState();
-  graph.setParamValueLive(nodeId, paramId, v);
-  void graph.setParamValue(nodeId, paramId, v);
-}
+const WINDOW_OPTIONS = WINDOW_LABELS.map((label, i) => ({ label, title: WINDOW_TITLES[i] }));
 
 /** Marker positions, in viewBox units. */
 interface Markers {
@@ -159,16 +161,6 @@ function paintMarkers(ctx: CanvasRenderingContext2D, box: VizBox, m: Markers, gr
   vizMarker(ctx, box, box.x + m.positionX * sx, { width: 1.5 });
 }
 
-function WaveformTimes({ labels }: { labels: string[] }) {
-  return (
-    <div className="granular-node__times">
-      {labels.map((label, i) => (
-        <span key={i}>{label}</span>
-      ))}
-    </div>
-  );
-}
-
 function GranularVisualizer({
   nodeId,
   live,
@@ -197,9 +189,9 @@ function GranularVisualizer({
   // Canvas has no per-shape tooltips, so title follows.
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
     if (live) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * WAVEFORM_WIDTH;
-    const y = ((e.clientY - rect.top) / rect.height) * WAVEFORM_HEIGHT;
+    const f = pointerFraction(e);
+    const x = f.x * WAVEFORM_WIDTH;
+    const y = f.y * WAVEFORM_HEIGHT;
     const t =
       Math.abs(x - markers.positionX) <= 2
         ? `Position: ${Math.round(clamp(position, 0, 1) * 100)}%`
@@ -234,63 +226,15 @@ function GranularVisualizer({
 
 // Refetches peaks when `samplePath` changes.
 function SampleWaveform(props: { nodeId: number; samplePath: string; position: number; sprayMs: number; grainSizeMs: number }) {
-  const { samplePath } = props;
-  const getSampleWaveformWindow = useGraphStore((s) => s.getSampleWaveformWindow);
-  const [waveform, setWaveform] = useState<SampleWaveformWindow | "error" | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setWaveform(null);
-    void getSampleWaveformWindow(samplePath, 0, 0, VIZ_WAVE_BUCKETS).then((wf) => {
-      if (!cancelled) setWaveform(wf.ok ? wf : "error");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [samplePath, getSampleWaveformWindow]);
-
+  const waveform = useSampleWaveform(props.samplePath);
   if (waveform === null || waveform === "error") {
-    return (
-      <div className="waveform-placeholder" style={{ height: WAVEFORM_HEIGHT + 2 }}>
-        {waveform === "error" ? "Waveform unavailable" : "Loading waveform…"}
-      </div>
-    );
+    return <SampleWaveformStatus state={waveform} height={WAVEFORM_HEIGHT} />;
   }
 
   return <GranularVisualizer {...props} live={false} waveform={waveform} />;
 }
 
-/** A stepped param as joined chips. */
-function ChoiceRow({
-  nodeId,
-  param,
-  labels,
-  titles,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  labels: readonly string[];
-  titles: readonly string[];
-}) {
-  const current = Math.round(param.value);
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="granular-node__learn-wrap">
-      <div className="granular-node__choices">
-        {labels.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            title={titles[i]}
-            onClick={() => current !== i && commitParam(nodeId, param.id, i)}
-            className={chipButtonClass(current === i ? "selected" : "neutral")}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </MidiLearnMenu>
-  );
-}
+type TabId = "texture" | "env" | "out";
 
 function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const isOverview = useIsOverview();
@@ -310,6 +254,13 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const position = positionParam?.value ?? 0;
   const sprayMs = sprayParam?.value ?? 0;
   const grainSizeMs = grainSizeParam?.value ?? 0;
+
+  const [tab, chooseTab] = useNodeTab<TabId>("granular", nodeId, "texture");
+  const marks = useTabMarks(nodeId, data.params, [
+    [PITCH_PARAM_ID, PITCH_SPREAD_PARAM_ID, PAN_SPREAD_PARAM_ID, REVERSE_PARAM_ID],
+    [ATTACK_PARAM_ID, DECAY_PARAM_ID, SUSTAIN_PARAM_ID, RELEASE_PARAM_ID],
+    [GAIN_PARAM_ID, DRONE_PARAM_ID],
+  ]);
 
   const knob = (paramId: number) => {
     const p = byId(paramId);
@@ -344,92 +295,85 @@ function GranularNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      {sourceParam && (
-        <div className="node-box__params">
-          <ParamSwitch nodeId={nodeId} param={sourceParam} choices={SOURCE_CHOICES} variant="mode" />
-        </div>
-      )}
+      <div className="tabbed-node__body tabbed-node__body--wide node-box__params">
+        <div className="tabbed-node__side">
+          {sourceParam && (
+            <ParamChips nodeId={nodeId} param={sourceParam} options={SOURCE_CHOICES} look="segment-fill" />
+          )}
 
-      {/* Loading rebuilds the node, so hidden in Overview. */}
-      {!live && !isOverview && (
-        <div className="node-box__params">
-          <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
-        </div>
-      )}
+          {/* Loading rebuilds the node, so hidden in Overview. */}
+          {!live && !isOverview && (
+            <SamplePicker nodeId={nodeId} samplePath={data.samplePath} sampleFileName={data.sampleFileName} />
+          )}
 
-      <div className="node-box__params">
-        {live ? (
-          <GranularVisualizer
-            nodeId={nodeId}
-            live
-            waveform={null}
-            position={position}
-            sprayMs={sprayMs}
-            grainSizeMs={grainSizeMs}
-          />
-        ) : data.samplePath ? (
-          <SampleWaveform
-            nodeId={nodeId}
-            samplePath={data.samplePath}
-            position={position}
-            sprayMs={sprayMs}
-            grainSizeMs={grainSizeMs}
-          />
-        ) : (
-          <div className="waveform-placeholder" style={{ height: WAVEFORM_HEIGHT + 2 }}>
-            No sample loaded
+          {live ? (
+            <GranularVisualizer
+              nodeId={nodeId}
+              live
+              waveform={null}
+              position={position}
+              sprayMs={sprayMs}
+              grainSizeMs={grainSizeMs}
+            />
+          ) : data.samplePath ? (
+            <SampleWaveform
+              nodeId={nodeId}
+              samplePath={data.samplePath}
+              position={position}
+              sprayMs={sprayMs}
+              grainSizeMs={grainSizeMs}
+            />
+          ) : (
+            <WaveformPlaceholder height={WAVEFORM_HEIGHT}>No sample loaded</WaveformPlaceholder>
+          )}
+
+          {windowParam && <ParamChips nodeId={nodeId} param={windowParam} options={WINDOW_OPTIONS} look="segment" />}
+        </div>
+
+        <div className="tabbed-node__main">
+          <div className="param-grid">
+            {knob(POSITION_PARAM_ID)}
+            {knob(SPRAY_PARAM_ID)}
+            {knob(GRAIN_SIZE_PARAM_ID)}
+            {knob(DENSITY_PARAM_ID)}
           </div>
-        )}
-      </div>
 
-      <div className="granular-node__params node-box__params">
-        <ParamGroup title="Grains">
-          {knob(POSITION_PARAM_ID)}
-          {knob(SPRAY_PARAM_ID)}
-          {knob(GRAIN_SIZE_PARAM_ID)}
-          {knob(DENSITY_PARAM_ID)}
-        </ParamGroup>
-
-        <ParamSide>
-          <ParamGroup title="Pitch">
-            {knob(PITCH_PARAM_ID)}
-            {knob(PITCH_SPREAD_PARAM_ID)}
-          </ParamGroup>
-          <ParamGroup title="Texture">
-            {knob(PAN_SPREAD_PARAM_ID)}
-            {knob(REVERSE_PARAM_ID)}
-          </ParamGroup>
-        </ParamSide>
-
-        {windowParam && (
-          <ParamGroup
-            title="Window"
-            extra={<ChoiceRow nodeId={nodeId} param={windowParam} labels={WINDOW_LABELS} titles={WINDOW_TITLES} />}
+          <TabStrip
+            size="node"
+            tabs={[
+              { id: "texture", label: "Texture", title: "Pitch, spread and reverse", mark: marks[0] },
+              { id: "env", label: "Env", title: "Amp envelope", mark: marks[1] },
+              { id: "out", label: "Out", title: "Gain and drone", mark: marks[2] },
+            ]}
+            value={tab}
+            onChange={chooseTab}
           />
-        )}
-
-        <ParamGroup title="Envelope">
-          {knob(ATTACK_PARAM_ID)}
-          {knob(DECAY_PARAM_ID)}
-          {knob(SUSTAIN_PARAM_ID)}
-          {knob(RELEASE_PARAM_ID)}
-        </ParamGroup>
-
-        <ParamGroup
-          title="Output"
-          extra={
-            droneParam && (
-              <ParamToggle
-                nodeId={nodeId}
-                param={droneParam}
-                label="Drone"
-                title="Play grains at the root pitch with no MIDI"
-              />
-            )
-          }
-        >
-          {knob(GAIN_PARAM_ID)}
-        </ParamGroup>
+          <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+            {tab === "texture" && (
+              <>
+                {knob(PITCH_PARAM_ID)}
+                {knob(PITCH_SPREAD_PARAM_ID)}
+                {knob(PAN_SPREAD_PARAM_ID)}
+                {knob(REVERSE_PARAM_ID)}              </>
+            )}
+            {tab === "env" && (
+              <>
+                {knob(ATTACK_PARAM_ID)}
+                {knob(DECAY_PARAM_ID)}
+                {knob(SUSTAIN_PARAM_ID)}
+                {knob(RELEASE_PARAM_ID)}
+              </>
+            )}
+            {tab === "out" && (
+              <>
+                {knob(GAIN_PARAM_ID)}
+                {droneParam && (
+                  <ParamSwitch nodeId={nodeId} param={droneParam} title="Play grains at the root pitch with no MIDI" />
+                )}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

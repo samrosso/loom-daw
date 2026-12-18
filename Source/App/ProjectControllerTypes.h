@@ -63,7 +63,8 @@ struct CrashStateChange { NodeId nodeId; bool crashed; };
 // One pollEdgeMeters() entry.
 struct EdgeMeterLevel { EdgeId edgeId; float level; float rms; float rmsLeft; float rmsRight; int note;
                          float controlValue; float dominantTone; float peakLeft; float peakRight;
-                         float truePeakLeft; float truePeakRight; uint32_t clipCount; };
+                         float truePeakLeft; float truePeakRight; uint32_t clipCount; PortKind kind;
+                         bool readsPeaks; };
 
 // getRecorderWaveform()'s result.
 struct RecorderWaveformDelta { bool ok = false; std::vector<float> minPeaks; std::vector<float> maxPeaks; int count = 0; int generation = 0; };

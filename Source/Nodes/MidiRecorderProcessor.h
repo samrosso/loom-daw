@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 #include "../Graph/GraphTypes.h"
@@ -25,7 +26,7 @@ namespace loom
     Beats are stored absolute, normalized at pairing.
     DESIGN NOTE: take history is session-only.
 */
-class MidiRecorderProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MidiRecorderProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t armParamId = 1;
@@ -72,20 +73,9 @@ public:
     [[nodiscard]] std::vector<TakeRecord> getTakeHistory() const { return takeHistory; }
 
     const juce::String getName() const override { return "MIDI Recorder"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     struct CapturedMidiEvent
@@ -114,6 +104,8 @@ private:
     std::atomic<int> capturedEventCount { 0 };    // publish-by-count, audio-thread-written
     std::atomic<int> captureGeneration { 0 };      // bumped each take
     std::atomic<bool> captureOverflowed { false };
+    // Finalize clears it. Unset, the buffer holds an old take.
+    std::atomic<bool> captureStarted { false };
     std::atomic<double> captureStartBeatPosition { 0.0 };
     // Updated each capturing block: Stop resets ppq.
     std::atomic<double> captureEndBeatPosition { 0.0 };

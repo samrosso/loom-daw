@@ -7,13 +7,10 @@
  * The canonical value is beats, as a float.
  */
 import { useCallback, useRef, useState } from "react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { SIXTEENTHS_PER_BEAT, SIXTEENTHS_PER_BAR, SIXTEENTH_BEATS } from "./lengthUnits";
 import { VerticalWrapDrag } from "@/lib/drag/wrapDrag";
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v));
-}
+import { clamp } from "@/lib/math";
 
 function beatsToTicks(beats: number): number {
   return Math.round(beats / SIXTEENTH_BEATS);
@@ -52,6 +49,26 @@ export interface LengthFieldProps {
   max?: number;
   disabled?: boolean;
   className?: string;
+}
+
+// For writes that cost an undo step or data.
+export function DraftLengthField({
+  beats,
+  onCommit,
+  ...rest
+}: Omit<LengthFieldProps, "onChange" | "onCommit"> & { onCommit: (beats: number) => void }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  return (
+    <LengthField
+      {...rest}
+      beats={draft ?? beats}
+      onChange={setDraft}
+      onCommit={(next) => {
+        setDraft(null);
+        if (beatsToTicks(next) !== beatsToTicks(beats)) onCommit(next);
+      }}
+    />
+  );
 }
 
 export function LengthField({
@@ -162,7 +179,7 @@ export function LengthField({
 
   const commitEdit = useCallback(() => {
     const parts = editText.split(".").map((p) => Number(p.trim()));
-    if (parts.length > 0 && parts.every((p) => Number.isFinite(p))) {
+    if (editText.trim() !== "" && parts.every((p) => Number.isFinite(p))) {
       const [b = 0, bt = 0, s = 0] = parts;
       commitTicks(b * SIXTEENTHS_PER_BAR + bt * SIXTEENTHS_PER_BEAT + s, true);
     }
@@ -170,8 +187,8 @@ export function LengthField({
   }, [editText, commitTicks]);
 
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild disabled={disabled}>
+    <Menu.Root>
+      <Menu.Trigger asChild disabled={disabled}>
         <div
           className={`nodrag nowheel length-field ${disabled ? "length-field--disabled" : ""} ${
             dragging ? "length-field--dragging" : "length-field--idle"
@@ -227,21 +244,12 @@ export function LengthField({
             })
           )}
         </div>
-      </RadixContextMenu.Trigger>
+      </Menu.Trigger>
       {!disabled && (
-        <RadixContextMenu.Portal>
-          {/* Radix focus-return would blur the new input.
-              That would commit and close it instantly. */}
-          <RadixContextMenu.Content
-            className="length-field__menu popup-surface popup-menu"
-            onCloseAutoFocus={(e) => e.preventDefault()}
-          >
-            <RadixContextMenu.Item onSelect={startEdit} className="length-field__menu-item popup-surface__item">
-              Set Value…
-            </RadixContextMenu.Item>
-          </RadixContextMenu.Content>
-        </RadixContextMenu.Portal>
+        <Menu.Content onCloseAutoFocus={Menu.keepFocus}>
+          <Menu.Item onSelect={startEdit}>Set Value…</Menu.Item>
+        </Menu.Content>
       )}
-    </RadixContextMenu.Root>
+    </Menu.Root>
   );
 }

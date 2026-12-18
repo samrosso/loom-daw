@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MidiStateTracker.h"
+#include "NodeProcessorBase.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -25,7 +26,7 @@ using MidiHeldNotes = MidiStateTracker;
     Separate ids: rewiring reuses the same EdgeId.
     Exact Note Offs, since CC 123 cuts other cables.
 */
-class MidiReleaseProcessor final : public juce::AudioProcessor
+class MidiReleaseProcessor final : public NodeProcessorBase
 {
 public:
     explicit MidiReleaseProcessor (std::shared_ptr<const MidiHeldNotes> held);
@@ -39,20 +40,8 @@ public:
     [[nodiscard]] bool isFinished() const noexcept { return finished.load (std::memory_order_acquire); }
 
     const juce::String getName() const override { return "MIDI Release"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<const MidiHeldNotes> held;

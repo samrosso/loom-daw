@@ -4,10 +4,10 @@ namespace loom
 {
 
 StereoSplitterProcessor::StereoSplitterProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("Audio In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Left Out", juce::AudioChannelSet::mono())
-                           .withOutput ("Right Out", juce::AudioChannelSet::mono()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("Audio In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Left Out", juce::AudioChannelSet::mono())
+                              .withOutput ("Right Out", juce::AudioChannelSet::mono()))
 {
 }
 

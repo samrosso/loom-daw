@@ -14,10 +14,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ArrangementAutomationPoint, ArrangementClip } from "@/types";
 import { beginGesture } from "@/arrangement/gesture";
+import { isTextEntry } from "@/lib/textEntry";
 import {
   addPoint,
   automationTensionShape,
   curvePath,
+  steppedCurvePath,
   deletePoint,
   deletePoints,
   movePoint,
@@ -45,6 +47,8 @@ interface Props {
   paintActive: boolean;
   // Fraction to the param's readout.
   formatValue: (fraction: number) => string;
+  // Stepped params: step count across the range, drawn as holds.
+  steps?: number;
   onPreview: (points: ArrangementAutomationPoint[]) => void;
   onCommit: (points: ArrangementAutomationPoint[]) => void;
   onCancel: () => void;
@@ -64,6 +68,7 @@ export function AutomationClipCurve({
   paintGridBeats,
   paintActive,
   formatValue,
+  steps,
   onPreview,
   onCommit,
   onCancel,
@@ -93,8 +98,7 @@ export function AutomationClipCurve({
   useEffect(() => {
     if (selected.size === 0) return undefined;
     function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (isTextEntry(e.target)) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         e.stopPropagation();
@@ -332,7 +336,7 @@ export function AutomationClipCurve({
     if (added) onCommit(added.points);
   }
 
-  const line = curvePath(points, clip.length, w, inner);
+  const line = steps ? steppedCurvePath(points, clip.length, w, inner, steps) : curvePath(points, clip.length, w, inner);
   // curvePath draws from 0. Shift by the top pad.
   const area = line ? `${line} L${w.toFixed(2)},${inner} L0,${inner} Z` : "";
 

@@ -1,13 +1,16 @@
 /**
- * Vocoder node with a live band display.
+ * Vocoder node on the tabbed shell, see nodes.css.
  * Bars paint on the overlay, grey while frozen.
- * Pitch drives only Saw, so shows only then.
+ * Pitch drives only Saw, so greys out otherwise.
  * Param ids are hand-synced with VocoderProcessor.h.
  */
 import { memo, useEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import type { LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
+import { ParamChips } from "@/nodes/ParamChips";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
@@ -33,6 +36,20 @@ const OUTPUT_GAIN_PARAM_ID = 13;
 
 // VocoderProcessor::Carrier order.
 const CARRIER_SAW = 1;
+const CARRIER_OPTIONS = [
+  { label: "External", title: "Carrier In: any synth or sound" },
+  { label: "Saw", title: "Built-in saw at Pitch" },
+  { label: "Noise", title: "Built-in noise: whispered voice" },
+] as const;
+
+type TabId = "bands" | "voice" | "follow";
+
+const TABS: readonly { id: TabId; label: string; title: string; params: readonly number[] }[] = [
+  { id: "bands", label: "Bands", title: "Band count and frequency range", params: [BANDS_PARAM_ID, LOW_FREQ_PARAM_ID, HIGH_FREQ_PARAM_ID, WIDTH_PARAM_ID] },
+  { id: "voice", label: "Voice", title: "Formant, sibilance and saw pitch", params: [FORMANT_PARAM_ID, SIBILANCE_PARAM_ID, PITCH_PARAM_ID] },
+  { id: "follow", label: "Follow", title: "How bands track the modulator", params: [ATTACK_PARAM_ID, RELEASE_PARAM_ID, FREEZE_PARAM_ID] },
+];
+const TAB_PARAMS = TABS.map((t) => t.params);
 
 function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
   const trackRef = useRef<HTMLCanvasElement>(null);
@@ -69,6 +86,8 @@ function BandBars({ nodeId, frozen }: { nodeId: number; frozen: boolean }) {
 
 function VocoderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const nodeId = Number(id);
+  const [tab, chooseTab] = useNodeTab<TabId>("vocoder", nodeId, "bands");
+  const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
   const inputs = data.ports.filter((p) => p.direction === "in");
   const outputs = data.ports.filter((p) => p.direction === "out");
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
@@ -77,7 +96,9 @@ function VocoderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const lowHz = byId(LOW_FREQ_PARAM_ID)?.value ?? 100;
   const highHz = byId(HIGH_FREQ_PARAM_ID)?.value ?? 8000;
 
-  const knob = (p: ParamDescriptor | undefined) =>
+  const carrierParam = byId(CARRIER_PARAM_ID);
+
+  const knob = (p: ParamDescriptor | undefined, disabled = false) =>
     p && (
       <ParamKnob
         key={p.id}
@@ -94,6 +115,7 @@ function VocoderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         kind="vocoder"
         exposedToGroup={p.exposedToGroup}
         canExposeToGroup={data.parentGroupId !== 0}
+        disabled={disabled}
       />
     );
 
@@ -108,29 +130,51 @@ function VocoderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="vocoder-node__display">
-        <BandBars nodeId={nodeId} frozen={frozen} />
-        <div className="vocoder-node__axis">
-          <span>{formatHz(lowHz)}</span>
-          <span>{frozen ? "Frozen" : ""}</span>
-          <span>{formatHz(highHz)}</span>
+      <div className="tabbed-node__body node-box__params">
+        <div className="tabbed-node__side">
+          {carrierParam && <ParamChips nodeId={nodeId} param={carrierParam} options={CARRIER_OPTIONS} look="segment-fill" />}
+          <div>
+            <BandBars nodeId={nodeId} frozen={frozen} />
+            <div className="vocoder-node__axis">
+              <span>{formatHz(lowHz)}</span>
+              <span>{frozen ? "Frozen" : ""}</span>
+              <span>{formatHz(highHz)}</span>
+            </div>
+          </div>
+          <div className="param-grid tabbed-node__side-knobs">
+            {knob(byId(MIX_PARAM_ID))}
+            {knob(byId(OUTPUT_GAIN_PARAM_ID))}
+          </div>
         </div>
-      </div>
 
-      <div className="node-box__params">
-        {knob(byId(CARRIER_PARAM_ID))}
-        {saw && knob(byId(PITCH_PARAM_ID))}
-        {knob(byId(BANDS_PARAM_ID))}
-        {knob(byId(LOW_FREQ_PARAM_ID))}
-        {knob(byId(HIGH_FREQ_PARAM_ID))}
-        {knob(byId(WIDTH_PARAM_ID))}
-        {knob(byId(FORMANT_PARAM_ID))}
-        {knob(byId(ATTACK_PARAM_ID))}
-        {knob(byId(RELEASE_PARAM_ID))}
-        {knob(byId(SIBILANCE_PARAM_ID))}
-        {knob(byId(FREEZE_PARAM_ID))}
-        {knob(byId(MIX_PARAM_ID))}
-        {knob(byId(OUTPUT_GAIN_PARAM_ID))}
+        <div className="tabbed-node__main">
+          <TabStrip size="node" tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
+          {/* Keyed so knob state never leaks between tabs. */}
+          <div key={tab} className="tabbed-node__panel tabbed-node__panel--short param-grid" role="tabpanel">
+            {tab === "bands" && (
+              <>
+                {knob(byId(LOW_FREQ_PARAM_ID))}
+                {knob(byId(HIGH_FREQ_PARAM_ID))}
+                {knob(byId(BANDS_PARAM_ID))}
+                {knob(byId(WIDTH_PARAM_ID))}
+              </>
+            )}
+            {tab === "voice" && (
+              <>
+                {knob(byId(FORMANT_PARAM_ID))}
+                {knob(byId(SIBILANCE_PARAM_ID))}
+                {knob(byId(PITCH_PARAM_ID), !saw)}
+              </>
+            )}
+            {tab === "follow" && (
+              <>
+                {knob(byId(ATTACK_PARAM_ID))}
+                {knob(byId(RELEASE_PARAM_ID))}
+                {knob(byId(FREEZE_PARAM_ID))}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

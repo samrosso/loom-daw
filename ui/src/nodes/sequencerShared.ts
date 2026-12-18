@@ -3,6 +3,7 @@
  */
 import type { MidiNoteDescriptor } from "@/types";
 import { NOTE_DIVISIONS_BEATS } from "@/lib/length/lengthUnits";
+import { clamp } from "@/lib/math";
 import { CUSTOM_SCALE_INDEX, SCALE_INTERVALS, SCALE_LABELS as SCALE_FIT_SCALE_LABELS } from "@/nodes/scaleFitShared";
 
 // Back-compat default step, a sixteenth.
@@ -31,6 +32,7 @@ export const SCALE_PARAM_ID = 12;
 // SequencerProcessor::Direction order.
 export const DIRECTION_LABELS = ["Forward", "Reverse", "Ping-Pong", "Random"];
 export const DIRECTION_FORWARD = 0;
+export const DIRECTION_RANDOM = 3;
 
 // Off, then ScaleFit scales except Custom.
 export const SCALE_CHOICES: (number | null)[] = [null, ...SCALE_INTERVALS.map((_, i) => i).filter((i) => i !== CUSTOM_SCALE_INDEX)];
@@ -51,6 +53,14 @@ export function snapOffset(offset: number, intervals: number[] | null): number {
     if (intervals.includes((pc + d) % 12)) return offset + d;
   }
   return offset;
+}
+
+// Offset as played. Pitch Mod moves the snap point.
+// Snapping is relative to Key, so step space math holds.
+export function playedStepOffset(offset: number, pitchMod: number, intervals: number[] | null): number {
+  if (!intervals) return offset;
+  const m = clamp(Math.round(pitchMod), MIN_STEP_PITCH, MAX_STEP_PITCH);
+  return snapOffset(offset + m, intervals) - m;
 }
 
 // MidiNoteDescriptor.link: 1 ties a step legato into the next one.
@@ -169,10 +179,6 @@ export function chanceToPercent(chance: number): number {
 
 export function percentToChance(percent: number): number {
   return clamp(percent / CHANCE_PERCENT_MAX, 0, 1);
-}
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 export function numStepsFromPatternLength(patternLengthBeats: number, stepLengthBeats: number): number {

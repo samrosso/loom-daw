@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "MidiStateTracker.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "../Graph/GraphTypes.h"
 
@@ -25,7 +26,7 @@ namespace loom
     DESIGN NOTE: a failed switch keeps the device.
     DESIGN NOTE: Stable timing adds one buffer.
 */
-class PianoInputProcessor final : public juce::AudioProcessor,
+class PianoInputProcessor final : public NodeProcessorBase,
                                   public ParameterizedNode,
                                   private juce::MidiInputCallback
 {
@@ -56,6 +57,9 @@ public:
     // or record `identifier` for replug. False on failure.
     bool setDevice (const juce::String& identifier);
 
+    // Hot-plug: closes a vanished device, else opens it.
+    void refreshDevice (const juce::String& identifier, const juce::Array<juce::MidiDeviceInfo>& available);
+
     // Also forgets the desired identifier.
     void closeDevice();
 
@@ -66,23 +70,15 @@ public:
     [[nodiscard]] juce::String getDesiredDeviceIdentifier() const { return desiredDeviceIdentifier; }
 
     const juce::String getName() const override { return "Piano Input"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
 
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
     // Public so tests can drive it. RT-safe.
+    // Clock and active sensing are dropped as unused.
     void handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& message) override;
+
+    // Message thread. Logging can lock, so the MIDI thread counts.
+    void logDroppedMessages();
 
     // Tests only, before any message or block.
     void setClockForTest (double (*clock)() noexcept) noexcept { clockMs = clock; }
@@ -93,6 +89,7 @@ private:
 
     juce::AbstractFifo fifo { fifoCapacity };
     std::array<juce::MidiMessage, fifoCapacity> ringBuffer;
+    std::atomic<int> droppedMessages { 0 };
 
     std::unique_ptr<juce::MidiInput> midiInput;
     juce::String openDeviceIdentifier;

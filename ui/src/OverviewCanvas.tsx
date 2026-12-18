@@ -15,8 +15,10 @@ import { CANVAS_GRID_SIZE, useGraphStore, useNodesIgnoringPosition, type LoomEdg
 import { nodeTypes } from "@/Canvas";
 import { LiveOverlayCanvas, LiveOverlayProvider } from "@/live/overlay/LiveOverlayReact";
 import { useFitClip } from "@/lib/fitClip";
+import { isTextEntry } from "@/lib/textEntry";
 import { OverviewContext } from "@/OverviewContext";
-import * as ContextMenu from "@/ContextMenu";
+import * as ContextMenu from "@/lib/ContextMenu";
+import { OverviewNodeMenuContent } from "@/CanvasMenus";
 import { tokenColor } from "@/live/overlay/slotStyle";
 
 // Stable empty array for React Flow's identity checks.
@@ -47,10 +49,18 @@ const overviewNodeTypes: typeof nodeTypes = Object.fromEntries(
   ])
 ) as typeof nodeTypes;
 
-// Copied from Canvas.tsx rather than exported.
-function isTypingInInput(): boolean {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+// Used until the node is measured.
+const OVERVIEW_FALLBACK_SIZE = { width: 240, height: 300 };
+const OVERVIEW_GAP = 16;
+
+type Box = { x: number; y: number; width?: number; height?: number };
+
+function overlapping(a: Box, others: Box[]): Box | undefined {
+  const [aw, ah] = [a.width ?? 0, a.height ?? 0];
+  return others.find(
+    (b) => a.x < b.x + (b.width ?? 0) + OVERVIEW_GAP && b.x < a.x + aw + OVERVIEW_GAP &&
+      a.y < b.y + (b.height ?? 0) + OVERVIEW_GAP && b.y < a.y + ah + OVERVIEW_GAP
+  );
 }
 
 export function OverviewCanvas() {
@@ -149,15 +159,25 @@ export function OverviewCanvas() {
       ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
       : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const center = screenToFlowPosition(screenCenter);
+    const sizeOf = (n: LoomNode) => nodeDimensions[n.id] ?? n.measured ?? OVERVIEW_FALLBACK_SIZE;
+    const placed = storeNodes
+      .filter((n) => n.data.inOverview && n.data.overviewX != null && n.data.overviewY != null)
+      .map((n) => ({ x: n.data.overviewX ?? 0, y: n.data.overviewY ?? 0, ...sizeOf(n) }));
 
-    uncentered.forEach((n, i) => {
+    uncentered.forEach((n) => {
       centeringRef.current.add(n.id);
-      // Offset successive ones so they don't stack.
-      void setOverviewNodePosition(Number(n.id), center.x + i * 24, center.y + i * 24).finally(() => {
+      const size = sizeOf(n);
+      const spot = { x: center.x, y: center.y, width: size.width ?? 0, height: size.height ?? 0 };
+      // Slides right past each node it would cover.
+      for (let hit = overlapping(spot, placed); hit; hit = overlapping(spot, placed)) {
+        spot.x = hit.x + (hit.width ?? 0) + OVERVIEW_GAP;
+      }
+      placed.push(spot);
+      void setOverviewNodePosition(Number(n.id), spot.x, spot.y).finally(() => {
         centeringRef.current.delete(n.id);
       });
     });
-  }, [storeNodes, screenToFlowPosition, setOverviewNodePosition]);
+  }, [storeNodes, nodeDimensions, screenToFlowPosition, setOverviewNodePosition]);
 
   // Delete removes references, never real nodes.
   // Only for events inside this panel.
@@ -165,7 +185,7 @@ export function OverviewCanvas() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== "Delete" && e.key !== "Backspace" && e.key !== "x") return;
-      if (isTypingInInput()) return;
+      if (isTextEntry(document.activeElement)) return;
       if (!(e.target as HTMLElement | null)?.closest?.(".overview-panel")) return;
       e.stopPropagation();
       if (e.key === "x" || localSelection.size === 0) return;
@@ -208,7 +228,7 @@ export function OverviewCanvas() {
           </LiveOverlayProvider>
         </div>
       </ContextMenu.Trigger>
-      {menuNodeId !== null && <ContextMenu.OverviewNodeMenuContent nodeId={menuNodeId} />}
+      {menuNodeId !== null && <OverviewNodeMenuContent nodeId={menuNodeId} />}
     </ContextMenu.Root>
   );
 }

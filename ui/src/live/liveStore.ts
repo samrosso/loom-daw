@@ -9,6 +9,7 @@
  * Object values compare one level deep, keeping old references.
  * A key missing from the new snapshot counts as changed.
  */
+import type { ChordLiveState } from "@/types";
 
 export interface SwitchLiveState {
   activeInput: number;
@@ -268,6 +269,7 @@ export interface LiveChannelMap {
   // Vocoder modulator envelopes per active band, [0, 1].
   vocoderBands: { key: number; value: number[] };
   arpeggiatorStates: { key: number; value: ArpeggiatorLiveState };
+  chordStates: { key: number; value: ChordLiveState };
   // MIDI Clock pulse LED, 1 lit, 0 dark.
   midiClockLeds: { key: number; value: number };
   // MIDI to Control outputs: Pitch, Velocity, CC, Aftertouch, Bend.
@@ -339,6 +341,7 @@ const STRUCTURAL_CHANNELS: ReadonlySet<LiveChannel> = new Set<LiveChannel>([
   "saturationStates",
   "saturationCurves",
   "arpeggiatorStates",
+  "chordStates",
   "granularStates",
   "pitchTrackerStates",
   "envelopeFollowerStates",

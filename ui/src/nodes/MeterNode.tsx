@@ -7,6 +7,7 @@
 import { memo, useRef } from "react";
 import { NodeResizer, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { NodeTitle, PortRow } from "@/nodes/DeviceNode";
 import {
   AdvancedDbMeter,
@@ -71,9 +72,6 @@ function MeterViews({
   params: ParamDescriptor[];
   activeViewName: ReturnType<typeof meterViewFromIndex>;
 }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-
   const byId = (paramId: number): ParamDescriptor | undefined => params.find((p) => p.id === paramId);
   const scaleParam = byId(SCALE_PARAM_ID);
   const ballisticsParam = byId(BALLISTICS_PARAM_ID);
@@ -93,11 +91,8 @@ function MeterViews({
   const spectrumSpeedParam = byId(SPECTRUM_SPEED_PARAM_ID);
   const spectrumRangeParam = byId(SPECTRUM_RANGE_PARAM_ID);
   const channelMode = channelModeFromIndex(channelModeParam?.value ?? 0);
-  // Live, then committed.
   const setStepped = (param: ParamDescriptor | undefined, v: number) => {
-    if (!param) return;
-    setParamValueLive(nodeId, param.id, v);
-    void setParamValue(nodeId, param.id, v);
+    if (param) void commitParam(nodeId, param.id, v);
   };
   const onChannelModeChange = (mode: MeterChannelMode) => setStepped(channelModeParam, CHANNEL_MODE_OPTIONS.indexOf(mode));
 
@@ -113,20 +108,10 @@ function MeterViews({
           channelMode={channelMode}
           onChannelModeChange={onChannelModeChange}
           targetDb={targetParam?.value ?? -18}
-          onScaleChange={(scale) => {
-            if (!scaleParam) return;
-            const v = SCALE_OPTIONS.indexOf(scale);
-            setParamValueLive(nodeId, scaleParam.id, v);
-            void setParamValue(nodeId, scaleParam.id, v);
-          }}
-          onBallisticsChange={(ballistics) => {
-            if (!ballisticsParam) return;
-            const v = BALLISTICS_OPTIONS.indexOf(ballistics);
-            setParamValueLive(nodeId, ballisticsParam.id, v);
-            void setParamValue(nodeId, ballisticsParam.id, v);
-          }}
-          onTargetChange={(db) => targetParam && setParamValueLive(nodeId, targetParam.id, db)}
-          onTargetCommit={(db) => targetParam && void setParamValue(nodeId, targetParam.id, db)}
+          onScaleChange={(scale) => setStepped(scaleParam, SCALE_OPTIONS.indexOf(scale))}
+          onBallisticsChange={(ballistics) => setStepped(ballisticsParam, BALLISTICS_OPTIONS.indexOf(ballistics))}
+          onTargetChange={(db) => targetParam && useGraphStore.getState().setParamValueLive(nodeId, targetParam.id, db)}
+          onTargetCommit={(db) => targetParam && void useGraphStore.getState().setParamValue(nodeId, targetParam.id, db)}
         />
       ) : activeViewName === "Spectrum" ? (
         <SpectrumView
@@ -142,30 +127,10 @@ function MeterViews({
           onSpeedChange={(speed) => setStepped(spectrumSpeedParam, SPECTRUM_SPEED_OPTIONS.indexOf(speed))}
           onRangeChange={(range) => setStepped(spectrumRangeParam, SPECTRUM_RANGE_OPTIONS.indexOf(range))}
           onChannelModeChange={onChannelModeChange}
-          onSlopeChange={(slope) => {
-            if (!spectrumSlopeParam) return;
-            const v = SPECTRUM_SLOPE_OPTIONS.indexOf(slope);
-            setParamValueLive(nodeId, spectrumSlopeParam.id, v);
-            void setParamValue(nodeId, spectrumSlopeParam.id, v);
-          }}
-          onHoldChange={(hold) => {
-            if (!spectrumHoldParam) return;
-            const v = hold ? 1 : 0;
-            setParamValueLive(nodeId, spectrumHoldParam.id, v);
-            void setParamValue(nodeId, spectrumHoldParam.id, v);
-          }}
-          onShapeChange={(shape) => {
-            if (!spectrumShapeParam) return;
-            const v = SPECTRUM_SHAPE_OPTIONS.indexOf(shape);
-            setParamValueLive(nodeId, spectrumShapeParam.id, v);
-            void setParamValue(nodeId, spectrumShapeParam.id, v);
-          }}
-          onQualityChange={(quality) => {
-            if (!spectrumQualityParam) return;
-            const v = QUALITY_OPTIONS.indexOf(quality);
-            setParamValueLive(nodeId, spectrumQualityParam.id, v);
-            void setParamValue(nodeId, spectrumQualityParam.id, v);
-          }}
+          onSlopeChange={(slope) => setStepped(spectrumSlopeParam, SPECTRUM_SLOPE_OPTIONS.indexOf(slope))}
+          onHoldChange={(hold) => setStepped(spectrumHoldParam, hold ? 1 : 0)}
+          onShapeChange={(shape) => setStepped(spectrumShapeParam, SPECTRUM_SHAPE_OPTIONS.indexOf(shape))}
+          onQualityChange={(quality) => setStepped(spectrumQualityParam, QUALITY_OPTIONS.indexOf(quality))}
         />
       ) : activeViewName === "Loudness" ? (
         <LoudnessView
@@ -173,18 +138,8 @@ function MeterViews({
           session={session}
           target={loudnessTargetFromIndex(loudnessTargetParam?.value ?? 2)}
           resetOnPlay={(resetOnPlayParam?.value ?? 0) >= 0.5}
-          onResetOnPlayChange={(on) => {
-            if (!resetOnPlayParam) return;
-            const v = on ? 1 : 0;
-            setParamValueLive(nodeId, resetOnPlayParam.id, v);
-            void setParamValue(nodeId, resetOnPlayParam.id, v);
-          }}
-          onTargetChange={(target) => {
-            if (!loudnessTargetParam) return;
-            const v = LOUDNESS_TARGET_OPTIONS.indexOf(target);
-            setParamValueLive(nodeId, loudnessTargetParam.id, v);
-            void setParamValue(nodeId, loudnessTargetParam.id, v);
-          }}
+          onResetOnPlayChange={(on) => setStepped(resetOnPlayParam, on ? 1 : 0)}
+          onTargetChange={(target) => setStepped(loudnessTargetParam, LOUDNESS_TARGET_OPTIONS.indexOf(target))}
         />
       ) : activeViewName === "Stereo" ? (
         <StereoView nodeId={nodeId} session={session} />
@@ -196,33 +151,11 @@ function MeterViews({
           mod={scopeModParam?.value ?? 0}
           quality={qualityFromIndex(scopeQualityParam?.value ?? 0)}
           windowMs={scopeWindowParam?.value ?? 30}
-          onSyncChange={(sync) => {
-            if (!scopeSyncParam) return;
-            const v = sync ? 1 : 0;
-            setParamValueLive(nodeId, scopeSyncParam.id, v);
-            void setParamValue(nodeId, scopeSyncParam.id, v);
-          }}
-          onDivisionChange={(division) => {
-            if (!scopeDivisionParam) return;
-            setParamValueLive(nodeId, scopeDivisionParam.id, division);
-            void setParamValue(nodeId, scopeDivisionParam.id, division);
-          }}
-          onModChange={(mod) => {
-            if (!scopeModParam) return;
-            setParamValueLive(nodeId, scopeModParam.id, mod);
-            void setParamValue(nodeId, scopeModParam.id, mod);
-          }}
-          onQualityChange={(quality) => {
-            if (!scopeQualityParam) return;
-            const v = QUALITY_OPTIONS.indexOf(quality);
-            setParamValueLive(nodeId, scopeQualityParam.id, v);
-            void setParamValue(nodeId, scopeQualityParam.id, v);
-          }}
-          onWindowMsChange={(ms) => {
-            if (!scopeWindowParam) return;
-            setParamValueLive(nodeId, scopeWindowParam.id, ms);
-            void setParamValue(nodeId, scopeWindowParam.id, ms);
-          }}
+          onSyncChange={(sync) => setStepped(scopeSyncParam, sync ? 1 : 0)}
+          onDivisionChange={(division) => setStepped(scopeDivisionParam, division)}
+          onModChange={(mod) => setStepped(scopeModParam, mod)}
+          onQualityChange={(quality) => setStepped(scopeQualityParam, QUALITY_OPTIONS.indexOf(quality))}
+          onWindowMsChange={(ms) => setStepped(scopeWindowParam, ms)}
         />
       )}
     </div>
@@ -234,8 +167,6 @@ function MeterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inPort = data.ports.find((p) => p.direction === "in");
   const outPort = data.ports.find((p) => p.direction === "out");
 
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const setMeterSize = useGraphStore((s) => s.setMeterSize);
 
   const viewParam = data.params.find((p) => p.id === VIEW_PARAM_ID);
@@ -279,13 +210,7 @@ function MeterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
 
         <MeterViewTabs
             activeView={activeView}
-            onSelect={(index) => {
-              if (!viewParam) return;
-              // setParamValue never patches data.params back.
-              // Without setParamValueLive the tab won't switch.
-              setParamValueLive(nodeId, viewParam.id, index);
-              void setParamValue(nodeId, viewParam.id, index);
-            }}
+            onSelect={(index) => viewParam && void commitParam(nodeId, viewParam.id, index)}
           />
 
         {activeViewName !== "Level" && <MeterStatusStrip nodeId={nodeId} session={session} />}

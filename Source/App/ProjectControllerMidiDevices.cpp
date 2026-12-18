@@ -53,6 +53,7 @@ void ProjectController::refreshPianoInputDevices()
         if (desc.kind == NodeKind::PianoInput)
             pianoInputIds.push_back (nodeId);
 
+    const auto available = juce::MidiInput::getAvailableDevices();
     for (const auto nodeId : pianoInputIds)
     {
         const auto* desc = graphModel.getNodeDescriptor (nodeId);
@@ -61,8 +62,8 @@ void ProjectController::refreshPianoInputDevices()
 
         if (auto* p = dynamic_cast<PianoInputProcessor*> (graphModel.getLiveProcessor (nodeId)))
         {
-            // Idempotent: covers unplug and replug. Not an edit.
-            p->setDevice (desc->midiInputDeviceId);
+            // Covers unplug and replug. Not an edit.
+            p->refreshDevice (desc->midiInputDeviceId, available);
         }
     }
 }

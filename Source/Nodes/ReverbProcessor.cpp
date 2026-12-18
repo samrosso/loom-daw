@@ -75,11 +75,11 @@ float ReverbProcessor::legacyRoomSizeToDecaySeconds (float roomSize) noexcept
 }
 
 ReverbProcessor::ReverbProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withInput ("Sidechain", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo())
-                           .withOutput ("Wet", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withInput ("Sidechain", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo())
+                              .withOutput ("Wet", juce::AudioChannelSet::stereo()))
 {
     lowCutFilter.setType (juce::dsp::StateVariableTPTFilterType::highpass);
     highCutFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);

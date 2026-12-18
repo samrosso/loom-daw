@@ -41,6 +41,8 @@ public:
     // Nestable. Rebuilds once after the outermost batch.
     void beginBatch() noexcept { ++batchDepth; }
     void endBatch();
+    [[nodiscard]] bool isBatching() const noexcept { return batchDepth > 0; }
+    void markJuceRebuildDeferred() noexcept { juceRebuildDeferred = true; }
 
     class ScopedBatch
     {
@@ -60,6 +62,10 @@ public:
 
     // Plan latency, matching JUCE's figure. 0 before any plan.
     [[nodiscard]] int getLatencySamples() const noexcept { return latencySamples.load (std::memory_order_relaxed); }
+
+    // Delay of the audio outputs alone, for export.
+    [[nodiscard]] int getOutputLatencySamples() const noexcept { return outputLatencySamples.load (std::memory_order_relaxed); }
+
     [[nodiscard]] bool isPrepared() const noexcept { return prepared; }
 
     // JUCE's figure before the last build, for tests.
@@ -181,6 +187,7 @@ private:
     int preparedBlockSize = 0;
     int batchDepth = 0;
     bool dirty = false;
+    bool juceRebuildDeferred = false;
     std::unordered_set<std::uint32_t> audioThreadOnlyNodes;
     std::unordered_set<std::uint32_t> subBlockFamilies;
     std::uint32_t (*familyOf) (std::uint32_t) = nullptr;
@@ -193,6 +200,7 @@ private:
     bool planIsNew = false;
 
     std::atomic<int> latencySamples { 0 };
+    std::atomic<int> outputLatencySamples { 0 };
     int juceLatencySamples = 0;
     std::atomic<Engine> engine { Engine::loom };
 

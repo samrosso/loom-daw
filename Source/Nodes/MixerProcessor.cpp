@@ -14,9 +14,9 @@ ParamDescriptor MixerProcessor::makeOutputLevelParam()
 }
 
 MixerProcessor::MixerProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::discreteChannels (maxInputs * 2))
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::discreteChannels (maxInputs * 2))
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     for (auto& level : levels)
         level.setCurrentAndTargetValue (1.0f);
@@ -30,6 +30,9 @@ MixerProcessor::MixerProcessor()
 void MixerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
+
+    for (auto& take : channelTakes)
+        take.retireIfRateDiffers (sampleRate);
 
     // Snap to current params, so loads don't ramp.
     // A pending Mute lands now.
@@ -278,7 +281,23 @@ void MixerProcessor::setParamValueRamp (uint32_t paramId, const float* values, i
 {
     if (paramId == outputLevelParamId)
     {
-        outputLevel.pushRampDecibels (values, numSamples, { minLevelDb, maxLevelDb, false });
+        const DecibelRange range { minLevelDb, maxLevelDb, false };
+        outputLevel.pushRampDecibels (values, numSamples, range);
+        if (numSamples > 0)
+        {
+            // Else restoring the knob value looks unchanged.
+            appliedOutputGain = range.toGain (values[numSamples - 1]);
+            outputGain.store (appliedOutputGain, std::memory_order_relaxed);
+        }
+        return;
+    }
+
+    // nextMuteAtBar is message thread only: skip setParamValue.
+    if (paramId > muteParamBase && paramId <= muteParamBase + (uint32_t) maxInputs)
+    {
+        if (numSamples > 0)
+            muteCommand[(size_t) (paramId - muteParamBase - 1)].store (
+                values[numSamples - 1] >= 0.5f ? muteBit : (uint8_t) 0, std::memory_order_release);
         return;
     }
 
@@ -297,6 +316,11 @@ void MixerProcessor::setParamValueRamp (uint32_t paramId, const float* values, i
         dbToGainScratch[(size_t) i] =
             juce::Decibels::decibelsToGain (juce::jlimit (minLevelDb, maxLevelDb, values[i]));
     levels[idx].pushRamp (dbToGainScratch.data(), n);
+    if (n > 0)
+    {
+        appliedLevel[idx] = dbToGainScratch[(size_t) n - 1];
+        levelGain[idx].store (appliedLevel[idx], std::memory_order_relaxed);
+    }
 }
 
 void MixerProcessor::setParamModulated (uint32_t paramId, int mode)

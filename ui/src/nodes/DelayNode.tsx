@@ -7,12 +7,15 @@
 import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import { NodeTitle, ParamCell, ParamGroup, ParamGroupToggle, ParamKnob, PortRow, GroupExposeButton, pairGroups } from "@/nodes/DeviceNode";
+import { commitParam } from "@/lib/params/commitParam";
+import { NodeTitle, ParamCell, ParamGroup, ParamKnob, PortRow, GroupExposeButton, pairGroups } from "@/nodes/DeviceNode";
+import { ParamToggle } from "@/nodes/ParamChips";
 import { NoteLengthMenu } from "@/lib/length/NoteLengthMenu";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { devicePx, screenPx, vizCornerLabel, vizLabel, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const SYNC_PARAM_ID = 1;
 const LINK_PARAM_ID = 2;
@@ -36,10 +39,6 @@ const DRY_WET_PARAM_ID = 17;
 const BEATS_PER_DIVISION = [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64];
 const NOTE_MOD_MULTIPLIER = [1, 1.5, 2 / 3];   // Straight, Dotted, Triplet
 const MAX_DELAY_MS = 5000;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Mirrors DelayProcessor::resolveDelayMs exactly.
 function resolveDelayMs(synced: boolean, freeMs: number, division: number, noteMod: number, offsetMs: number, bpm: number): number {
@@ -118,8 +117,6 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
   const tempo = useGraphStore((s) => s.tempo);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
 
   const byId = (paramId: number): ParamDescriptor | undefined => data.params.find((p) => p.id === paramId);
   const syncParam = byId(SYNC_PARAM_ID);
@@ -156,12 +153,6 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const rightMs = linked
     ? leftMs
     : resolveDelayMs(synced, rTimeParam?.value ?? 375, rDivisionParam?.value ?? 3, rModParam?.value ?? 0, rOffsetParam?.value ?? 0, tempo);
-
-  // Division+Mod spans two params, so no ParamKnob.
-  const commitParam = async (targetParamId: number, v: number) => {
-    setParamValueLive(nodeId, targetParamId, v);
-    await setParamValue(nodeId, targetParamId, v);
-  };
 
   const paramKnobProps = (p: ParamDescriptor) => ({
     nodeId,
@@ -203,9 +194,9 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       >
         <NoteLengthMenu
           divisionIndex={Math.round(divisionParam.value)}
-          onDivisionChange={(v) => void commitParam(divisionParam.id, v)}
+          onDivisionChange={(v) => void commitParam(nodeId, divisionParam.id, v)}
           modIndex={Math.round(modParam.value)}
-          onModChange={(v) => void commitParam(modParam.id, v)}
+          onModChange={(v) => void commitParam(nodeId, modParam.id, v)}
         />
       </ParamCell>
     );
@@ -226,16 +217,20 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <DelayVisualizer leftMs={leftMs} rightMs={rightMs} feedbackPct={feedbackParam?.value ?? 0} pingPong={pingPongOn} />
       </div>
 
-      {/* Options row, then groups in side-by-side pairs. */}
+      {/* Groups in side-by-side pairs. Sync and Link reshape the time groups. */}
       <div className="delay-node__params node-box__params">
-        {syncParam && <ParamKnob {...paramKnobProps(syncParam)} />}
-        {linkParam && <ParamKnob {...paramKnobProps(linkParam)} />}
-        {freezeParam && <ParamKnob {...paramKnobProps(freezeParam)} />}
-        {dryWetParam && <ParamKnob {...paramKnobProps(dryWetParam)} />}
-
         {pairGroups(
           [
-            <ParamGroup key="left" title={linked ? "L + R" : "Left"}>
+            <ParamGroup
+              key="left"
+              title={linked ? "L + R" : "Left"}
+              extra={
+                <span className="chip-row">
+                  {syncParam && <ParamToggle nodeId={nodeId} param={syncParam} label="Sync" />}
+                  {linkParam && <ParamToggle nodeId={nodeId} param={linkParam} label="Link" />}
+                </span>
+              }
+            >
               {channelTime(lTimeParam, lDivisionParam, lModParam)}
               {lOffsetParam && <ParamKnob {...paramKnobProps(lOffsetParam)} />}
             </ParamGroup>,
@@ -254,10 +249,14 @@ function DelayNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               key="filter"
               title="Filter"
               off={!filterOn}
-              extra={filterOnParam && <ParamGroupToggle nodeId={nodeId} param={filterOnParam} label={filterOn ? "On" : "Off"} />}
+              extra={filterOnParam && <ParamToggle nodeId={nodeId} param={filterOnParam} label={filterOn ? "On" : "Off"} />}
             >
               {filterFreqParam && <ParamKnob {...paramKnobProps(filterFreqParam)} disabled={!filterOn} />}
               {filterWidthParam && <ParamKnob {...paramKnobProps(filterWidthParam)} disabled={!filterOn} />}
+            </ParamGroup>,
+            <ParamGroup key="output" title="Output">
+              {freezeParam && <ParamKnob {...paramKnobProps(freezeParam)} />}
+              {dryWetParam && <ParamKnob {...paramKnobProps(dryWetParam)} />}
             </ParamGroup>,
           ].filter(Boolean)
         )}

@@ -20,22 +20,16 @@ import {
   RANGE_LOW_PARAM_ID,
   THRESHOLD_PARAM_ID,
 } from "@/nodes/pitchTrackerShared";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import { formatHz } from "@/lib/format";
+import type { ParamDescriptor } from "@/types";
 
 const TRAIL_SECONDS = 4;
 // TRAIL_SECONDS at ~200 hops/s, with headroom.
 const HISTORY = 2048;
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
 function noteToHz(note: number): number {
   return 440 * Math.pow(2, (note - 69) / 12);
-}
-
-function formatHz(hz: number): string {
-  return hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${hz.toFixed(1)} Hz`;
 }
 
 interface Trail {
@@ -132,7 +126,6 @@ function PitchDisplay({
       ctx.font = text.font;
       ctx.letterSpacing = "0px";
       ctx.textAlign = "left";
-      ctx.textBaseline = "bottom";
       for (let n = Math.ceil(lo); n <= Math.floor(hi); n++) {
         const isC = n % 12 === 0;
         if (!isC && semitone < 4) continue;
@@ -141,7 +134,11 @@ function PitchDisplay({
         ctx.fillRect(box.x, y, box.w, 1);
         if (isC) {
           ctx.fillStyle = muted;
-          ctx.fillText(pitchName(n), box.x + 2, y - 1);
+          const name = pitchName(n);
+          // Near the top, the label goes under its line.
+          const fitsAbove = y - 1 - ctx.measureText(name).actualBoundingBoxAscent >= box.y;
+          ctx.textBaseline = fitsAbove ? "bottom" : "top";
+          ctx.fillText(name, box.x + 2, fitsAbove ? y - 1 : y + 2);
         }
       }
 

@@ -3,7 +3,7 @@
  * `left` and `margin` place it inside a larger SVG.
  * Node visualizers use vizWaveform on canvas instead.
  */
-import { clamp } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 
 export function waveformEnvelopePath(
   minPeaks: number[],

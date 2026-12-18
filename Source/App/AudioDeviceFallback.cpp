@@ -19,32 +19,61 @@ namespace
     {
         auto* current = deviceManager.getCurrentDeviceTypeObject();
         if (typeName.isNotEmpty() && (current == nullptr || current->getTypeName() != typeName))
-            deviceManager.setCurrentAudioDeviceType (typeName, false);
+            deviceManager.setCurrentAudioDeviceType (typeName, true);
     }
 
-    bool openDefaultOutput (juce::AudioDeviceManager& deviceManager, const juce::AudioDeviceManager::AudioDeviceSetup& base)
+}
+
+bool openAnyOutput (juce::AudioDeviceManager& deviceManager, const juce::AudioDeviceManager::AudioDeviceSetup& base)
+{
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+    if (type == nullptr)
+        return false;
+
+    type->scanForDevices();
+    auto outputs = type->getDeviceNames (false);
+    if (outputs.isEmpty())
+        return false;
+
+    const auto defaultIndex = type->getDefaultDeviceIndex (false);
+    if (juce::isPositiveAndBelow (defaultIndex, outputs.size()))
+        outputs.move (defaultIndex, 0);
+
+    auto setup = base;
+    setup.inputDeviceName = {};
+    setup.inputChannels.clear();
+    setup.useDefaultInputChannels = false;
+    setup.outputChannels.clear();
+    setup.outputChannels.setRange (0, 2, true);
+    setup.useDefaultOutputChannels = false;
+
+    for (const auto& name : outputs)
     {
-        auto* type = deviceManager.getCurrentDeviceTypeObject();
-        if (type == nullptr)
-            return false;
-
-        type->scanForDevices();
-        const auto outputs = type->getDeviceNames (false);
-        if (outputs.isEmpty())
-            return false;
-
-        auto setup = base;
-        setup.outputDeviceName = outputs[juce::jlimit (0, outputs.size() - 1, type->getDefaultDeviceIndex (false))];
-        setup.inputDeviceName = {};
-        setup.inputChannels.clear();
-        setup.useDefaultInputChannels = false;
-        setup.outputChannels.clear();
-        setup.outputChannels.setRange (0, 2, true);
-        setup.useDefaultOutputChannels = false;
-
-        return deviceManager.setAudioDeviceSetup (setup, false).isEmpty()
-               && deviceManager.getCurrentAudioDevice() != nullptr;
+        setup.outputDeviceName = name;
+        if (deviceManager.setAudioDeviceSetup (setup, true).isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr)
+            return true;
     }
+    return false;
+}
+
+juce::String openSaved (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
+                        const juce::AudioDeviceManager::AudioDeviceSetup& setup)
+{
+    // Only this sets a type without opening its default.
+    juce::XmlElement xml ("DEVICESETUP");
+    xml.setAttribute ("deviceType", typeName);
+    xml.setAttribute ("audioOutputDeviceName", setup.outputDeviceName);
+    xml.setAttribute ("audioInputDeviceName", setup.inputDeviceName);
+    xml.setAttribute ("audioDeviceRate", setup.sampleRate);
+    xml.setAttribute ("audioDeviceBufferSize", setup.bufferSize);
+    xml.setAttribute ("audioDeviceOutChans", setup.outputChannels.toString (2));
+    if (! setup.inputChannels.isZero())
+        xml.setAttribute ("audioDeviceInChans", setup.inputChannels.toString (2));
+
+    auto error = deviceManager.initialise (0, 2, &xml, false);
+    if (error.isEmpty() && deviceManager.getCurrentAudioDevice() == nullptr)
+        error = "Could not open the audio device.";
+    return error;
 }
 
 Snapshot capture (juce::AudioDeviceManager& deviceManager)
@@ -66,7 +95,7 @@ juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const 
     {
         switchType (deviceManager, previous.typeName);
         if (deviceManager.getCurrentAudioDevice() == nullptr)
-            deviceManager.setAudioDeviceSetup (previous.setup, false);
+            deviceManager.setAudioDeviceSetup (previous.setup, true);
         if (deviceManager.getCurrentAudioDevice() != nullptr)
             return openOutputName (deviceManager);
     }
@@ -81,11 +110,33 @@ juce::String reopenAfterFailure (juce::AudioDeviceManager& deviceManager, const 
     for (const auto& typeName : typeNames)
     {
         switchType (deviceManager, typeName);
-        if (deviceManager.getCurrentAudioDevice() != nullptr || openDefaultOutput (deviceManager, previous.setup))
+        if (deviceManager.getCurrentAudioDevice() != nullptr || openAnyOutput (deviceManager, previous.setup))
             return openOutputName (deviceManager);
     }
 
     return {};
+}
+
+juce::String describeDeviceLists (juce::AudioDeviceManager& deviceManager)
+{
+    juce::String listing;
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        listing << type->getTypeName() << ": " << type->getDeviceNames (false).joinIntoString ("|")
+                << " / " << type->getDeviceNames (true).joinIntoString ("|") << "\n";
+    return listing;
+}
+
+bool isListed (juce::AudioDeviceManager& deviceManager, const juce::String& typeName,
+               const juce::AudioDeviceManager::AudioDeviceSetup& setup)
+{
+    if (setup.outputDeviceName.isEmpty())
+        return false;
+
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        if (type->getTypeName() == typeName)
+            return type->getDeviceNames (false).contains (setup.outputDeviceName)
+                && (setup.inputDeviceName.isEmpty() || type->getDeviceNames (true).contains (setup.inputDeviceName));
+    return false;
 }
 
 } // namespace loom::audiodevice

@@ -8,7 +8,7 @@ namespace loom
 {
 
 MathProcessor::MathProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 

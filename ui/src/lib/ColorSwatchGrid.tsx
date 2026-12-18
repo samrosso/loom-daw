@@ -2,7 +2,7 @@
  * The palette grid shared by every Color submenu.
  * Callers supply swatches: Radix items need their own.
  */
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { NODE_COLOR_PALETTE } from "@/lib/nodeColor";
 
 export interface ColorSwatchProps {
@@ -40,5 +40,58 @@ export function ColorSwatchGrid({
         </Fragment>
       ))}
     </div>
+  );
+}
+
+// Native input events only preview. The change event commits.
+// So a picker drag is one undo step.
+// Unmounting commits a pending preview, without onChosen.
+// Callers open the picker with `inputRef.current.click()`.
+export function CustomColorInput({
+  inputRef,
+  current,
+  onPick,
+  onPreview,
+  onChosen,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  current: string | null | undefined;
+  onPick: (hex: string) => void;
+  onPreview?: (hex: string) => void;
+  onChosen?: () => void;
+}) {
+  const pending = useRef<string | null>(null);
+  const latestPick = useRef(onPick);
+  latestPick.current = onPick;
+  const latestChosen = useRef(onChosen);
+  latestChosen.current = onChosen;
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const onChange = () => {
+      pending.current = null;
+      latestPick.current(input.value);
+      latestChosen.current?.();
+    };
+    input.addEventListener("change", onChange);
+    return () => {
+      input.removeEventListener("change", onChange);
+      if (pending.current) latestPick.current(pending.current);
+    };
+  }, [inputRef]);
+
+  return (
+    <input
+      ref={inputRef}
+      type="color"
+      className="context-menu__color-custom-input"
+      defaultValue={current ?? "#3b82f6"}
+      onInput={(e) => {
+        pending.current = e.currentTarget.value;
+        onPreview?.(e.currentTarget.value);
+      }}
+      aria-label="Custom color"
+    />
   );
 }

@@ -46,7 +46,9 @@ export function RecordArmButton({
     .join(" ");
 
   return (
-    <button type="button" title={title} aria-label={ariaLabel} onClick={onClick} className={classes}>
+    <button type="button" title={title} aria-label={ariaLabel}
+      aria-pressed={state !== "idle"}
+      onClick={onClick} className={classes}>
       <span className="rec-arm__dot" aria-hidden="true" />
       {children}
     </button>

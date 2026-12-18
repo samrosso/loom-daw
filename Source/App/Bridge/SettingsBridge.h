@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BridgeModule.h"
+#include "../AudioDeviceFallback.h"
 #include "../../Graph/Render/ParallelGraphRenderer.h"
 
 #include <array>
@@ -10,7 +11,8 @@ namespace loom
 
 /*  Machine-level settings, audio device and Windows integration.
     Also debug stats and the PERF logs. */
-class SettingsBridge final : public BridgeModule
+class SettingsBridge final : public BridgeModule,
+                             private juce::ChangeListener
 {
 public:
     explicit SettingsBridge (BridgeContext& context) : BridgeModule (context) {}
@@ -23,6 +25,9 @@ public:
     void start();
 
 private:
+    // Unplug, replug, restarts. Settings refetches on the push.
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
     // Wire visualizer intensity, from AppSettings.
     juce::var handleGetMeterIntensity() const;
     juce::var handleSetMeterIntensity (const juce::Array<juce::var>& args);
@@ -44,17 +49,39 @@ private:
     // Returns { ok, error? } so Settings can show why.
     juce::var handleSetAudioDeviceSettings (const juce::Array<juce::var>& args);
 
-    // Shared by startup restore and the Settings panel.
     struct AudioDeviceApplyResult
     {
         bool ok = false;
         juce::String error;
-        juce::String fallbackDevice;   // on failure: the device reopened instead, empty if none
     };
-    AudioDeviceApplyResult applyAudioDeviceSettings (const juce::var& request, bool persistOnSuccess);
+    AudioDeviceApplyResult applyAudioDeviceSettings (const juce::var& request);
 
-    // Restores the persisted device over the open fallback.
+    // Opens the persisted device, else a default one.
     void initialiseAudioDeviceFromSettings();
+    [[nodiscard]] juce::AudioDeviceManager::AudioDeviceSetup savedDeviceSetup() const;
+
+    // JUCE misses failed ASIO resets and dead WASAPI threads.
+    // WASAPI rate restarts send no change message either.
+    // Polled ~1 Hz. One reopen per loss, so no retry loop.
+    void watchAudioDevice();
+    int deviceCheckCountdown = 0;
+    int deadDeviceChecks = 0;
+    bool deviceWasAlive = false;
+    double lastDeviceRate = 0.0;
+    int lastDeviceBufferSize = 0;
+
+    // Closes what is left and opens the next best device.
+    // JUCE's unplug path can leave none: reuse the last live setup.
+    void recoverAudioDevice (const juce::String& lost);
+    audiodevice::Snapshot lastAliveDevice;
+
+    // Acts only when the device lists change. So no loop.
+    // Restores the saved device when it reappears after a fallback.
+    // With nothing open, any new device is worth a retry.
+    void followDeviceListChange();
+    void restoreSavedDevice();
+    juce::String lastDeviceListing;
+    bool savedDeviceWasListed = true;
 
     // High Performance plan and overlay while Loom is open.
     // Each keeps its own restore record.

@@ -15,10 +15,10 @@ namespace
 void buildCurveLfo (NodeDescriptor& d)
 {
     d.ports.push_back ({ CurveLfoProcessor::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
-    d.ports.push_back ({ 2, "Retrigger", PortKind::Midi, PortDirection::In, 0 });
-    d.params.push_back ({ CurveLfoProcessor::rateHzParamId, "Rate", 1.0f, { 0.01f, 20.0f }, true });
+    d.ports.push_back ({ 2, "Retrigger In", PortKind::Midi, PortDirection::In, 0 });
+    d.params.push_back ({ CurveLfoProcessor::rateHzParamId, "Rate", 1.0f, { minModRateHz, 20.0f }, true });
     d.params.push_back ({ CurveLfoProcessor::syncEnabledParamId, "Sync", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
-    d.params.push_back ({ CurveLfoProcessor::syncDivisionParamId, "Rate", 1.0f, { 0.25f, 64.0f }, true, std::nullopt, false });
+    d.params.push_back ({ CurveLfoProcessor::syncDivisionParamId, "Rate", 1.0f, { 0.25f, maxModLengthBeats }, true, std::nullopt, false });
     d.params.push_back ({ CurveLfoProcessor::phaseOffsetParamId, "Phase", 0.0f, { 0.0f, 1.0f }, true });
     for (auto& p : CurveLfoProcessor::makeAddedParams())
         d.params.push_back (p);
@@ -62,6 +62,11 @@ void saveCurveLfo (const NodeDescriptor& d, juce::ValueTree& vt)
 void loadCurveLfo (NodeDescriptor& d, const juce::ValueTree& vt)
 {
     d.curvePoints = loadCurvePoints (vt, VT::CurvePoint);
+
+    using C = CurveLfoProcessor;
+    widenModRateParams (d, C::rateHzParamId, C::syncDivisionParamId);
+    widenParamRange (d, C::delayBeatsParamId, { 0.0f, C::maxTimeBeats });
+    widenParamRange (d, C::riseBeatsParamId, { 0.0f, C::maxTimeBeats });
 }
 
 void writeCurveLfoBridge (const NodeDescriptor& d, juce::DynamicObject& obj, bool)

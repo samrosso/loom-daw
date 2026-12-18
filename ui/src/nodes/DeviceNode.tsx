@@ -6,38 +6,38 @@
  */
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Handle, Position, useNodeId, type NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import * as RadixPopover from "@radix-ui/react-popover";
 import { DismissiblePopoverContent } from "@/lib/DismissiblePopoverContent";
 import { useShallow } from "zustand/react/shallow";
-import { useGraphStore, edgesTargeting, isParamAutomated, midiMappingsForParam, modulationSpan, type LoomNode } from "@/store";
+import {
+  useGraphStore,
+  edgesTargeting,
+  isParamAutomated,
+  midiMappingsForParam,
+  modulationSpan,
+  paramOptions,
+  type LoomNode,
+} from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { Knob, KnobValueText, useNumericValueEdit } from "@/lib/knob/Knob";
 import { Switch } from "@/lib/Switch";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
-import { Select, type SelectOption } from "@/lib/Select";
+import { ToggleChip } from "@/lib/ChoiceChips";
+import { Select, SelectStepperContext, type SelectOption } from "@/lib/Select";
 import { LengthField } from "@/lib/length/LengthField";
 import { SIXTEENTH_BEATS } from "@/lib/length/lengthUnits";
 import { PORT_COLORS } from "@/lib/portColors";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { useIsOverview } from "@/OverviewContext";
 import { formatParamValue, paramEditScale, paramFormatFor, type ParamFormat } from "@/lib/paramFormat";
 import { formatPercent } from "@/lib/format";
 import { liveStore } from "@/live/liveStore";
-import { useLiveEffect } from "@/live/useLive";
+import { useLiveEffect, useLiveValue } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { drawTextIn } from "@/live/overlay/slotStyle";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
-import {
-  FEEL_LABELS as ARP_FEEL_LABELS,
-  MODE_LABELS as ARP_MODE_LABELS,
-  OCTAVE_LABELS as ARP_OCTAVE_LABELS,
-  RATE_LABELS as ARP_RATE_LABELS,
-} from "@/nodes/arpeggiatorShared";
-import { OP_LABELS as MATH_OP_LABELS } from "@/nodes/mathShared";
-import { SOURCE_LABELS as GRANULAR_SOURCE_LABELS, WINDOW_LABELS as GRANULAR_WINDOW_LABELS } from "@/nodes/granularShared";
-import { RANGE_LABELS as PITCH_TRACKER_RANGE_LABELS } from "@/nodes/pitchTrackerShared";
-import { MODE_LABELS as SATURATION_MODE_LABELS } from "@/nodes/saturationShared";
-import { DEGREE_LABELS as SCALE_FIT_DEGREE_LABELS, SCALE_LABELS as SCALE_FIT_SCALE_LABELS, SNAP_LABELS as SCALE_FIT_SNAP_LABELS } from "@/nodes/scaleFitShared";
 
 const KIND_LABELS: Record<string, string> = {
   gain: "Gain",
@@ -49,182 +49,23 @@ const KIND_LABELS: Record<string, string> = {
   // Entries for bespoke nodes only serve shared ParamKnob.
   noiseModulator: "Noise",
   scaleFit: "Scale Fit",
+  chord: "Chord",
   midiTranspose: "MIDI Transpose",
   midiVelocity: "MIDI Velocity",
   stereosplitter: "Stereo Splitter",
   stereomerger: "Stereo Merger",
   fade: "Fade",
+  input: "Input",
+  feedbackDelay: "Feedback Delay",
 };
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
+// Labels come from C++ ParamOptionLabels.cpp.
+// Without them, choices show raw integers.
+function optionText(options: readonly string[], value: number, rangeStart: number): string {
+  return options[Math.round(value) - rangeStart] ?? String(Math.round(value));
 }
 
-// Stepped params carry no labels, so name them here.
-// Keyed by NodeKind, then param name.
-// Unlisted ones show raw integers.
-const CC_NAMES: Record<number, string> = {
-  1: "Mod Wheel",
-  2: "Breath",
-  4: "Foot",
-  7: "Volume",
-  10: "Pan",
-  11: "Expression",
-  64: "Sustain",
-  71: "Resonance",
-  74: "Cutoff",
-};
-const STEPPED_OPTION_LABELS: Record<string, Record<string, string[]>> = {
-  // MidiToControl CC 0..127, with common GM names.
-  midiToControl: {
-    "CC Number": Array.from({ length: 128 }, (_, i) => {
-      const name = CC_NAMES[i];
-      return name ? `${i} ${name}` : String(i);
-    }),
-  },
-  // MidiOutput Channel: 0 keeps, 1..16 forces.
-  midiOutput: {
-    Channel: ["Off", ...Array.from({ length: 16 }, (_, i) => String(i + 1))],
-  },
-  // PianoInputProcessor.h Timing.
-  pianoInput: { Timing: ["Direct", "Stable"] },
-  // MidiSplitterProcessor.h Mode order.
-  midiSplitter: { Mode: ["Key", "Velocity", "Channel", "Round Robin"] },
-  // FilterProcessor.h Mode order.
-  filter: {
-    Mode: ["Low-pass", "High-pass", "Band-pass", "Low-shelf", "High-shelf", "Peak"],
-    // FilterProcessor::Slope order.
-    Slope: ["6 dB/oct", "12 dB/oct", "24 dB/oct"],
-  },
-  // ReverbProcessor Mode and Interval order.
-  reverb: {
-    Mode: ["Room", "Chamber", "Hall", "Plate", "Ambient"],
-    Interval: ["+12", "+7", "+19", "-12"],
-  },
-  // CompressorProcessor.h DetectionMode order.
-  compressor: { Detect: ["Peak", "RMS"] },
-  // SaturationProcessor.h enum orders. SaturationNode.tsx reuses them.
-  saturation: {
-    "Mode A": [...SATURATION_MODE_LABELS],
-    "Mode B": [...SATURATION_MODE_LABELS],
-    "Stereo Mode": ["L/R", "M/S"],
-    Oversampling: ["Off", "2x", "4x", "8x", "16x"],
-    "OS Filter": ["IIR", "FIR"],
-  },
-  // PhaserProcessor Stages: index i is 2*(i+1).
-  phaser: { Stages: ["2", "4", "6", "8", "10", "12"] },
-  // LimiterProcessor Lookahead: index equals ms.
-  limiter: { Lookahead: ["Off", ...Array.from({ length: 10 }, (_, i) => `${i + 1} ms`)] },
-  // PitchShifterProcessor::Mode order.
-  pitchShifter: { Mode: ["Live", "HQ"] },
-  // GateProcessor::Mode order.
-  gate: { Mode: ["Gate", "Expander"] },
-  // VocoderProcessor::Carrier and bandCountOptions order.
-  vocoder: { Carrier: ["External", "Saw", "Noise"], Bands: ["8", "12", "16", "20", "24", "32"] },
-  // ParametricEqProcessor.h order.
-  // ParametricEqNode passes short names, covering all bands.
-  parametricEq: {
-    Type: ["Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch"],
-    Slope: ["12 dB/oct", "24 dB/oct", "48 dB/oct"],
-  },
-  // NoiseModulator Steps: 1 continuous, 2..24 quantize.
-  noiseModulator: {
-    Steps: ["Off", ...Array.from({ length: 23 }, (_, i) => String(i + 2))],
-    // 1 is Off.
-    Length: ["Off", ...Array.from({ length: 31 }, (_, i) => String(i + 2))],
-    // NoiseModulatorProcessor::Curve and ::Retrig order.
-    // "Lin" keeps the select one column.
-    Curve: ["Ease", "Lin", "Exp"],
-    Retrig: ["Next", "Reset", "Hold"],
-  },
-  lfo: {
-    // LfoProcessor.h Waveform order.
-    Waveform: ["Sine", "Triangle", "Square", "Saw"],
-    // Synced Rate is a LengthField in LfoNode.tsx.
-  },
-  // MidiSwitchMode order.
-  midiSwitch: {
-    Mode: ["Manual", "Sequence", "Random", "Trigger"],
-  },
-  // AudioSwitchMode order.
-  audioSwitch: {
-    Mode: ["Manual", "Sequence", "Random", "Trigger"],
-  },
-  // Same engine as audioSwitch.
-  modSwitch: {
-    Mode: ["Manual", "Sequence", "Random", "Trigger"],
-  },
-  // OscillatorProcessor.h enum orders. Sub Octave 0 is -1.
-  oscillator: {
-    Waveform: ["Sine", "Triangle", "Square", "Saw", "Noise", "Custom"],
-    "B Waveform": ["Sine", "Triangle", "Square", "Saw", "Noise", "Custom"],
-    "Voice Mode": ["Poly", "Mono", "Legato"],
-    "Glide Mode": ["Always", "Legato"],
-    "Detune Curve": ["Linear", "Super"],
-    "Sub Shape": ["Sine", "Square"],
-    "Sub Octave": ["-1 oct", "-2 oct"],
-  },
-    // EnvelopeProcessor.cpp table order.
-  // Documentation only: EnvelopeNode uses NoteLengthMenu.
-  envelope: {
-    "Attack Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "Decay Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "Release Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "Attack Mod": ["Straight", "Dotted", "Triplet"],
-    "Decay Mod": ["Straight", "Dotted", "Triplet"],
-    "Release Mod": ["Straight", "Dotted", "Triplet"],
-  },
-  // CurveLfoProcessor.cpp beatsPerDivision order.
-  curveLfo: {
-    Rate: ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-  },
-  // ScaleFitProcessor.h order. Root 0 is C.
-  // Scale and Snap serve Group mirror knobs.
-  scaleFit: {
-    Root: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
-    Scale: [...SCALE_FIT_SCALE_LABELS],
-    Snap: [...SCALE_FIT_SNAP_LABELS],
-    Degrees: [...SCALE_FIT_DEGREE_LABELS],
-  },
-  // Sequencer Key/Octave render in SequencerNode.tsx.
-  // DelayProcessor.cpp tables, passed through by DelayNode.tsx.
-  delay: {
-    "L Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "R Division": ["1/32", "1/16", "1/8", "1/4", "1/2", "1/1", "2/1", "4/1", "8/1", "16/1"],
-    "L Mod": ["Straight", "Dotted", "Triplet"],
-    "R Mod": ["Straight", "Dotted", "Triplet"],
-  },
-  // AudioLoop LoopMode/TriggerMode order, listed for completeness.
-  audioLoop: {
-    "Loop Mode": ["Loop", "One-Shot"],
-    "Trigger Mode": ["Global", "Trigger", "Hold"],
-  },
-  // Arpeggiator enums, for generic views like Group.
-  // MathProcessor.h Op order.
-  math: {
-    Op: [...MATH_OP_LABELS],
-  },
-  // GranularProcessor.h enums, via granularShared.ts.
-  granular: {
-    Source: [...GRANULAR_SOURCE_LABELS],
-    Window: [...GRANULAR_WINDOW_LABELS],
-  },
-  arpeggiator: {
-    Mode: [...ARP_MODE_LABELS],
-    Rate: [...ARP_RATE_LABELS],
-    Feel: [...ARP_FEEL_LABELS],
-    Octaves: [...ARP_OCTAVE_LABELS],
-  },
-  // From PitchTrackerProcessor::minNote up.
-  pitchTracker: {
-    "Range Low": [...PITCH_TRACKER_RANGE_LABELS],
-    "Range High": [...PITCH_TRACKER_RANGE_LABELS],
-  },
-};
-
-
-function steppedOptions(kind: string | undefined, name: string, rangeStart: number, rangeEnd: number): SelectOption[] {
-  const known = kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
+function steppedOptions(known: readonly string[] | undefined, rangeStart: number, rangeEnd: number): SelectOption[] {
   const count = Math.round(rangeEnd - rangeStart) + 1;
   return Array.from({ length: count }, (_, i) => {
     const value = rangeStart + i;
@@ -233,12 +74,6 @@ function steppedOptions(kind: string | undefined, name: string, rangeStart: numb
     const short = label.endsWith(" dB/oct") ? label.slice(0, -4) : undefined;
     return { value, label, short };
   });
-}
-
-// Selects with short labels take one column.
-const SHORT_LABEL_CHARS = 5;
-export function selectSpan(options: readonly SelectOption[]): 1 | 2 {
-  return options.every((o) => (o.short ?? o.label).length <= SHORT_LABEL_CHARS) ? 1 : 2;
 }
 
 // Node control grid: name, control, value lines.
@@ -251,6 +86,7 @@ export type CellSpan = 1 | 2 | "full";
 // The tooltip keeps the full name.
 const CELL_LABELS: Record<string, string> = {
   "Panic on Stop": "Panic",
+  Thru: "Monitor",
   "Low Cut Freq": "Low Cut",
   "High Cut Freq": "High Cut",
   Modulation: "Mod",
@@ -289,6 +125,7 @@ export function ParamCell({
   className,
   corner,
   children,
+  ...rest
 }: {
   name: string;
   span?: CellSpan;
@@ -297,13 +134,19 @@ export function ParamCell({
   className?: string;
   corner?: React.ReactNode;
   children: React.ReactNode;
-}) {
+  ref?: React.Ref<HTMLDivElement>;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, "className" | "children">) {
   return (
-    <div className={`device-node__param device-node__param--control${spanClass(span)}${className ? ` ${className}` : ""}`}>
+    <div
+      {...rest}
+      className={`device-node__param device-node__param--control${spanClass(span)}${className ? ` ${className}` : ""}`}
+    >
       <span className="device-node__param-name" title={name}>
         {cellLabel(name)}
       </span>
-      <div className="device-node__param-ctl">{children}</div>
+      <div className="device-node__param-ctl">
+        <SelectStepperContext value={true}>{children}</SelectStepperContext>
+      </div>
       {value !== undefined && <span className={`device-node__param-value ${valueClassName ?? ""}`}>{value}</span>}
       {corner}
     </div>
@@ -359,52 +202,6 @@ export function pairGroups(groups: React.ReactNode[]): React.ReactNode[] {
   return out;
 }
 
-// The only control a group title carries.
-export function ParamGroupChip({
-  on,
-  label,
-  title,
-  disabled,
-  onClick,
-}: {
-  on: boolean;
-  label: string;
-  title?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      title={title}
-      disabled={disabled}
-      onClick={onClick}
-      className={chipButtonClass(on ? "selected" : "neutral", "param-group__toggle")}
-    >
-      {label}
-    </button>
-  );
-}
-
-// One-step param as a group title chip.
-export function ParamGroupToggle({ nodeId, param, label }: { nodeId: number; param: ParamDescriptor; label: string }) {
-  const on = param.value >= 0.5;
-  return (
-    <MidiLearnMenu nodeId={nodeId} paramId={param.id} className="param-group__toggle-wrap">
-      <ParamGroupChip
-        on={on}
-        label={label}
-        onClick={() => {
-          const v = on ? 0 : 1;
-          useGraphStore.getState().setParamValueLive(nodeId, param.id, v);
-          void useGraphStore.getState().setParamValue(nodeId, param.id, v);
-        }}
-      />
-    </MidiLearnMenu>
-  );
-}
-
 // On-demand group behind its title chip.
 // Open state is session-only, not persisted.
 const openParamGroups = new Map<string, boolean>();
@@ -431,7 +228,7 @@ export function CollapsibleParamGroup({
       title={title}
       cols={cols}
       extra={
-        <ParamGroupChip
+        <ToggleChip
           on={open}
           label={open ? "Hide" : "Show"}
           title={open ? `Hide ${title}` : `Show ${title}`}
@@ -441,44 +238,6 @@ export function CollapsibleParamGroup({
     >
       {open ? children : undefined}
     </ParamGroup>
-  );
-}
-
-// Two toggle params as a chip pair.
-export function ParamToggleDuo({
-  nodeId,
-  name,
-  params,
-}: {
-  nodeId: number;
-  name: string;
-  params: readonly { param: ParamDescriptor; label: string }[];
-}) {
-  return (
-    <ParamCell name={name}>
-      <span className="param-duo">
-        {params.map(({ param, label }) => {
-          const on = param.value >= 0.5;
-          return (
-            <MidiLearnMenu key={param.id} nodeId={nodeId} paramId={param.id} className="param-duo__wrap">
-              <button
-                type="button"
-                aria-pressed={on}
-                title={param.name}
-                onClick={() => {
-                  const v = on ? 0 : 1;
-                  useGraphStore.getState().setParamValueLive(nodeId, param.id, v);
-                  void useGraphStore.getState().setParamValue(nodeId, param.id, v);
-                }}
-                className={`nodrag param-duo__chip${on ? " param-duo__chip--on" : ""}`}
-              >
-                {label}
-              </button>
-            </MidiLearnMenu>
-          );
-        })}
-      </span>
-    </ParamCell>
   );
 }
 
@@ -758,7 +517,7 @@ function ModChip({
           {canToggleInput && (
             <button
               type="button"
-              className={chipButtonClass("neutral", "device-node__depth-popover-action")}
+              className={chipButtonClass("action", "device-node__depth-popover-action")}
               onClick={() => {
                 setOpen(false);
                 onToggleInput();
@@ -836,43 +595,22 @@ export function NodeTitle({
   const isOverview = useIsOverview();
   const renameNode = useGraphStore((s) => s.renameNode);
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(name?.trim() || fallback);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const shownName = name?.trim() || fallback;
   useNodeRenameRequest(nodeId, useCallback(() => setIsEditing(true), []));
 
-  useEffect(() => {
-    if (!isEditing) setLocalName(name?.trim() || fallback);
-  }, [name, fallback, isEditing]);
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.select();
-  }, [isEditing]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== name) void renameNode(nodeId, trimmed);
-    else setLocalName(name?.trim() || fallback);
   }
 
   if (isEditing) {
     return (
       <>
-        <input
-          ref={inputRef}
-          type="text"
-          className={`nodrag device-node__title-input truncate-fill ${className}`}
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(name?.trim() || fallback);
-              setIsEditing(false);
-            }
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
+        <RenameInput
+          className={`device-node__title-input truncate-fill ${className}`}
+          initial={shownName}
+          onDone={finishRename}
         />
         {isOverview && <RevealButton nodeId={nodeId} />}
       </>
@@ -889,7 +627,7 @@ export function NodeTitle({
         }}
         title="Double-click to rename"
       >
-        {localName}
+        {shownName}
       </span>
       {isOverview && <RevealButton nodeId={nodeId} />}
     </>
@@ -937,15 +675,18 @@ function ModulatedValueText({
   modulatedKey,
   format,
   rangeStart,
+  options,
   className = "device-node__param-live-pill",
 }: {
   modulatedKey: string;
   format: ParamFormat;
   rangeStart: number;
+  options?: readonly string[];
   className?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const textOf = (v: number | undefined) => (v === undefined ? "" : formatParamValue(format, v, rangeStart));
+  const textOf = (v: number | undefined) =>
+    v === undefined ? "" : options ? optionText(options, v, rangeStart) : formatParamValue(format, v, rangeStart);
   const slot = useLiveSlot({
     kind: "knob.modValue",
     sources: [{ channel: "modulatedValues", key: modulatedKey }],
@@ -970,6 +711,7 @@ export function ParamKnob({
   rangeEnd,
   resetValue,
   stepped,
+  quantized,
   logarithmic,
   mappedControlPort,
   kind,
@@ -991,6 +733,8 @@ export function ParamKnob({
   // Double-click reset target, ParamDescriptor::resetValue.
   resetValue?: number;
   stepped?: boolean;
+  // A stepped param that takes cables: a snapping knob.
+  quantized?: boolean;
   // Required, from ParamDescriptor::logarithmic.
   logarithmic: boolean;
   mappedControlPort?: number;
@@ -1046,7 +790,9 @@ export function ParamKnob({
 
   // Key into modulatedValues, undefined when not driven.
   // MIDI mappings and automation drive it without ports.
-  const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, kind === "group"));
+  // Mirrors carry their source kind, so always follow.
+  const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, paramId, true));
+  const options = useGraphStore((s) => (stepped ? paramOptions(s.nodes, nodeId, paramId) : undefined));
   const toggleArrangement = () => void graph().setParamInArrangement(nodeId, paramId, !isAutomated);
 
   const modulatedKey =
@@ -1062,65 +808,6 @@ export function ParamKnob({
     if (!dragging) setLocalValue(value);
   }, [value, dragging]);
 
-  // Stepped params are never modulation targets.
-  const groupCorner = canExposeToGroup ? (
-    <GroupExposeButton
-      nodeId={nodeId}
-      paramId={paramId}
-      exposedToGroup={!!exposedToGroup}
-      className={`device-node__param-corner device-node__param-corner--left${exposedToGroup ? " device-node__param-corner--on" : ""}`}
-    />
-  ) : undefined;
-  const commitStep = async (v: number) => {
-    setLocalValue(v);
-    setParamValueLive(nodeId, paramId, v);
-    await setParamValue(nodeId, paramId, v);
-  };
-
-  // One named step reads as a select.
-  const knownLabels = kind ? STEPPED_OPTION_LABELS[kind]?.[name] : undefined;
-  if (stepped && rangeEnd - rangeStart === 1 && !knownLabels) {
-    const on = localValue >= 0.5;
-    return (
-      <RadixContextMenu.Root>
-        <RadixContextMenu.Trigger asChild>
-          <div
-            className={`device-node__param device-node__param--control device-node__param--switch${on ? " device-node__param--on" : ""}`}
-          >
-            <span className="device-node__param-name" title={name}>
-              {cellLabel(name)}
-            </span>
-            <div className="device-node__param-ctl">
-              <Switch checked={on} disabled={disabled} title={name} onChange={(checked) => void commitStep(checked ? 1 : 0)} />
-              {isMidiLearningThis && <span className="midi-learn-dot" title="Listening for MIDI…" />}
-            </div>
-            <span className="device-node__param-value">{on ? "On" : "Off"}</span>
-            {groupCorner}
-          </div>
-        </RadixContextMenu.Trigger>
-        <RadixContextMenu.Portal>
-          <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-            <RadixContextMenu.Item
-              onSelect={toggleMidiLearn}
-              className="device-node__context-menu-item popup-surface__item"
-            >
-              {isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}
-            </RadixContextMenu.Item>
-          </RadixContextMenu.Content>
-        </RadixContextMenu.Portal>
-      </RadixContextMenu.Root>
-    );
-  }
-
-  if (stepped) {
-    const options = steppedOptions(kind, name, rangeStart, rangeEnd);
-    return (
-      <ParamCell name={name} span={span ?? selectSpan(options)} corner={groupCorner}>
-        <Select options={options} value={Math.round(localValue)} onChange={commitStep} disabled={disabled} />
-      </ParamCell>
-    );
-  }
-
   // Continuous server-side, but whole-number only here.
   // Typed entry must round the same way.
   const isIntegerKnob =
@@ -1130,7 +817,10 @@ export function ParamKnob({
     kind === "midiSplitter" ||
     (kind === "midiClock" && (name === "Pitch" || name === "Velocity")) ||
     (kind === "noiseModulator" && (name === "Seed" || name === "Root" || name === "Range")) ||
-    (kind === "sampler" && (name === "Root" || name === "Bend Range"));
+    (kind === "sampler" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Key Low" || name === "Key High")) ||
+    (kind === "drumSynth" && (name === "Root" || name === "Bend Range" || name === "Voices" || name === "Bursts" || name === "Choke Note")) ||
+    (kind === "chord" && (name === "Center" || name === "Seed")) ||
+    !!quantized;
 
   const handleChange = (v: number) => {
     const next = isIntegerKnob ? Math.round(v) : v;
@@ -1145,7 +835,71 @@ export function ParamKnob({
     await setParamValue(nodeId, paramId, next);
     setDragging(false);
   };
+  // Every hook stays above the stepped early returns.
   const valueEdit = useNumericValueEdit(rangeStart, rangeEnd, handleChange, handleCommit, paramEditScale(valueFormat));
+
+  // Stepped selects are never modulation targets.
+  const groupCorner = canExposeToGroup ? (
+    <GroupExposeButton
+      nodeId={nodeId}
+      paramId={paramId}
+      exposedToGroup={!!exposedToGroup}
+      className={`device-node__param-corner device-node__param-corner--left${exposedToGroup ? " device-node__param-corner--on" : ""}`}
+    />
+  ) : undefined;
+  const commitStep = async (v: number) => {
+    setLocalValue(v);
+    await commitParam(nodeId, paramId, v);
+  };
+  const liveStep = useLiveValue("modulatedValues", stepped && isAutomated ? `${nodeId}:${paramId}` : undefined);
+  const shownStep = liveStep ?? localValue;
+  const arrangementItem = (
+    <Menu.Item onSelect={toggleArrangement}>{isAutomated ? "Remove from Arrangement" : "Add to Arrangement"}</Menu.Item>
+  );
+
+  // One named step reads as a select.
+  if (stepped && !quantized && rangeEnd - rangeStart === 1 && !options) {
+    const on = shownStep >= 0.5;
+    return (
+      <Menu.Root>
+        <Menu.Trigger asChild>
+          <div
+            className={`device-node__param device-node__param--control device-node__param--switch${on ? " device-node__param--on" : ""}`}
+          >
+            <span className="device-node__param-name" title={name}>
+              {cellLabel(name)}
+            </span>
+            <div className="device-node__param-ctl">
+              <Switch checked={on} disabled={disabled} title={name} onChange={(checked) => void commitStep(checked ? 1 : 0)} />
+              {isMidiLearningThis && <span className="midi-learn-dot" title="Listening for MIDI…" />}
+            </div>
+            <span className="device-node__param-value">{on ? "On" : "Off"}</span>
+            {groupCorner}
+          </div>
+        </Menu.Trigger>
+        <Menu.Content>
+          <Menu.Item onSelect={toggleMidiLearn}>{isMidiLearningThis ? "Cancel MIDI Learn" : "MIDI Learn"}</Menu.Item>
+          {arrangementItem}
+        </Menu.Content>
+      </Menu.Root>
+    );
+  }
+
+  if (stepped && !quantized) {
+    const choices = steppedOptions(options, rangeStart, rangeEnd);
+    const cell = (
+      <ParamCell name={name} span={span} corner={groupCorner}>
+        <Select options={choices} value={Math.round(shownStep)} onChange={commitStep} disabled={disabled} />
+      </ParamCell>
+    );
+    if (arrangementItem === null) return cell;
+    return (
+      <Menu.Root>
+        <Menu.Trigger asChild>{cell}</Menu.Trigger>
+        <Menu.Content>{arrangementItem}</Menu.Content>
+      </Menu.Root>
+    );
+  }
 
   // Control edges first, then MIDI mappings.
   const depthSources: DepthSource[] = [
@@ -1186,11 +940,16 @@ export function ParamKnob({
       modulatedKey={modulatedKey}
       format={valueFormat}
       rangeStart={rangeStart}
+      options={options}
       className="device-node__param-value device-node__param-value--live"
     />
   ) : (
     <KnobValueText edit={valueEdit} className="device-node__param-value">
-      {formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
+      {options
+        ? optionText(options, localValue, rangeStart)
+        : isIntegerKnob && valueFormat === "number"
+        ? String(Math.round(localValue))
+        : formatParamValue(valueFormat, localValue, rangeStart, rangeEnd)}
     </KnobValueText>
   );
 
@@ -1203,7 +962,7 @@ export function ParamKnob({
       onPointerLeave={hovered ? () => setHovered(false) : undefined}
     >
       {showModulatedValue && modulatedKey !== undefined && (hovered || dragging) && !showLiveInPlace && (
-        <ModulatedValueText modulatedKey={modulatedKey} format={valueFormat} rangeStart={rangeStart} />
+        <ModulatedValueText modulatedKey={modulatedKey} format={valueFormat} rangeStart={rangeStart} options={options} />
       )}
       {!isRow && nameEl}
       <div className="device-node__param-dial">
@@ -1250,9 +1009,6 @@ export function ParamKnob({
   );
 }
 
-// Synced Rate max: 16/1, same as backend.
-const SYNC_LENGTH_MAX_BEATS = 64;
-
 // Synced Rate length field, replacing the Hz knob.
 export function SyncLengthRow({
   nodeId,
@@ -1269,7 +1025,6 @@ export function SyncLengthRow({
   return (
     <ParamCell
       name={param.name}
-      span={2}
       corner={
         canExposeToGroup ? (
           <GroupExposeButton
@@ -1286,7 +1041,7 @@ export function SyncLengthRow({
         onChange={(beats) => useGraphStore.getState().setParamValueLive(nodeId, param.id, beats)}
         onCommit={(beats) => void useGraphStore.getState().setParamValue(nodeId, param.id, beats)}
         min={min}
-        max={SYNC_LENGTH_MAX_BEATS}
+        max={param.rangeEnd}
       />
     </ParamCell>
   );
@@ -1391,6 +1146,7 @@ function DeviceNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                 rangeEnd={p.rangeEnd}
                 resetValue={p.resetValue}
                 stepped={p.stepped}
+                quantized={p.quantized}
                 logarithmic={p.logarithmic}
                 mappedControlPort={p.mappedControlPort}
                 kind={data.kind}

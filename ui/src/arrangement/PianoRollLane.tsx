@@ -20,7 +20,6 @@ import {
   DEFAULT_VELOCITY_MIDI,
   MIN_NOTE_LENGTH_BEATS,
   PIANO_ROLL_MAX_NOTES,
-  clamp,
   isBlackKey,
   isC,
   midiToNormalizedVelocity,
@@ -29,6 +28,7 @@ import {
   pitchName,
   sameNote,
 } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 
 const MIN_ROWS = 24;      // room in an empty lane
 const FIT_PADDING = 3;    // empty rows around notes

@@ -9,9 +9,9 @@
  * Cost bounds: scaled-down buffer and per-tile segment bins.
  * The animation loop never triggers React renders.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useReactFlow, useStoreApi, type InternalNode, type Handle, type Position } from "@xyflow/react";
-import { useGraphStore, type LoomNode, type LoomEdge } from "@/store";
+import { useGraphStore, useNodesIgnoringPosition, type LoomNode, type LoomEdge } from "@/store";
 import { liveStore } from "@/live/liveStore";
 import { BEAT_FIELD, beatDrew, cancelBeat, requestBeat } from "@/live/frameBeat";
 import { PORT_COLORS } from "@/lib/portColors";
@@ -364,7 +364,7 @@ declare global {
 }
 
 export function SignalField() {
-  const nodes = useGraphStore((s) => s.nodes);
+  const nodes = useNodesIgnoringPosition();
   const edges = useGraphStore((s) => s.edges);
   const enabled = useGraphStore((s) => s.signalFieldEnabled);
   const flow = useStoreApi();
@@ -407,12 +407,27 @@ export function SignalField() {
   }, [enabled]);
 
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.data.id, n.data])), [nodes]);
+  const buildInputRef = useRef({ edges, nodesById });
+  buildInputRef.current = { edges, nodesById };
 
-  useEffect(() => {
-    const built = buildEdgeSegments(edges, nodesById, getInternalNode, edgeSegmentCacheRef.current);
+  const rebuildSegments = useCallback(() => {
+    const input = buildInputRef.current;
+    const built = buildEdgeSegments(input.edges, input.nodesById, getInternalNode, edgeSegmentCacheRef.current);
     edgeSegmentsRef.current = built.segments;
     edgeSegmentCacheRef.current = built.cache;
-  }, [edges, nodesById, getInternalNode]);
+  }, [getInternalNode]);
+
+  useEffect(rebuildSegments, [edges, nodesById, rebuildSegments]);
+
+  // Node drags move internal nodes without re-rendering this component.
+  useEffect(() => {
+    let last = flow.getState().nodes;
+    return flow.subscribe((state) => {
+      if (state.nodes === last) return;
+      last = state.nodes;
+      rebuildSegments();
+    });
+  }, [flow, rebuildSegments]);
 
   // GL setup runs once. `enabled` only gates the render loop.
   //

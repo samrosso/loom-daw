@@ -4,7 +4,8 @@
  * Notes are identified by `id`.
  */
 import type { MidiNoteDescriptor } from "@/types";
-import { MIN_NOTE_LENGTH_BEATS, clamp } from "@/nodes/pianoRollShared";
+import { MIN_NOTE_LENGTH_BEATS } from "@/nodes/pianoRollShared";
+import { clamp } from "@/lib/math";
 import { nextNoteId } from "@/lib/noteIds";
 import { SCALE_INTERVALS } from "@/nodes/scaleFitShared";
 import { DEFAULT_LANES, parseLaneViews, type LaneView } from "@/nodes/pianoRollLanes";
@@ -214,10 +215,6 @@ export function chordPitches(shape: ChordShape, mask: number | null, root: numbe
 }
 // --- edits ---
 
-export function snapTo(beats: number, step: number): number {
-  return Math.round(beats / step) * step;
-}
-
 export function noteEnd(n: MidiNoteDescriptor): number {
   return n.startBeat + n.lengthBeats;
 }
@@ -324,12 +321,15 @@ export function quantizeNotes(
   ids: Set<number>,
   step: number,
   strength = 1,
-  swing = 0
+  swing = 0,
+  timelineBeats = Infinity
 ): MidiNoteDescriptor[] {
   return notes.map((n) => {
     if (!ids.has(n.id ?? 0)) return n;
     const index = Math.round(n.startBeat / step);
-    const target = index * step + (index % 2 === 1 ? swing * step * 0.5 : 0);
+    let target = index * step + (index % 2 === 1 ? swing * step * 0.5 : 0);
+    // Past the end is silent. Hidden notes stay there.
+    if (n.startBeat < timelineBeats && target >= timelineBeats - 1e-9) target = (Math.ceil(timelineBeats / step - 1e-9) - 1) * step;
     return { ...n, startBeat: Math.max(0, n.startBeat + (target - n.startBeat) * strength) };
   });
 }

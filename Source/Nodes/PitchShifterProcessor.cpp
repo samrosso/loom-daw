@@ -1,4 +1,5 @@
 #include "PitchShifterProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,9 +23,9 @@ namespace
 }
 
 PitchShifterProcessor::PitchShifterProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     // Periodic, so squares sum to a constant.
     for (int i = 0; i < fftSize; ++i)
@@ -36,9 +37,15 @@ int PitchShifterProcessor::latencyForMode (int m) noexcept
     return m == (int) Mode::HighQuality ? fftSize : 0;
 }
 
-bool PitchShifterProcessor::syncLatencyToMode()
+int PitchShifterProcessor::reportedLatency() const noexcept
 {
-    const auto samples = latencyForMode (mode.load (std::memory_order_relaxed));
+    return reserveLatency.load (std::memory_order_relaxed) ? fftSize : latencyForMode (mode.load (std::memory_order_relaxed));
+}
+
+bool PitchShifterProcessor::syncLatencyToMode (bool reserve)
+{
+    reserveLatency.store (reserve, std::memory_order_relaxed);
+    const auto samples = reportedLatency();
     if (samples == getLatencySamples())
         return false;
 
@@ -65,8 +72,9 @@ void PitchShifterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 
     resetEngines();
     activeMode = mode.load (std::memory_order_relaxed);
+    activeReserve = reserveLatency.load (std::memory_order_relaxed);
     fadeRemaining = 0;
-    setLatencySamples (latencyForMode (activeMode));
+    setLatencySamples (reportedLatency());
 }
 
 void PitchShifterProcessor::releaseResources() {}
@@ -182,13 +190,17 @@ void PitchShifterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         return;   // not prepared: pass through
 
     const int requested = mode.load (std::memory_order_relaxed);
-    if (requested != activeMode)
+    const bool reserve = reserveLatency.load (std::memory_order_relaxed);
+    if (requested != activeMode || reserve != activeReserve)
     {
         activeMode = requested;
+        activeReserve = reserve;
         resetEngines();
         fadeRemaining = modeFadeSamples;
     }
     const bool live = activeMode == (int) Mode::Live;
+    // Reserved Live mode runs fftSize late, matching HQ.
+    const bool liveDelayed = live && activeReserve;
 
     for (auto* p : { &semitones, &fineCents, &windowMs, &feedback, &mix })
         p->beginBlock();
@@ -222,14 +234,16 @@ void PitchShifterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             const float gainA = s * s;
             const float gainB = 1.0f - gainA;
 
+            const int dryRead = (dryWrite - fftSize) & dryRingMask;
             for (int ch = 0; ch < numChannels; ++ch)
             {
                 auto* samples = buffer.getWritePointer (ch);
-                const float dry = samples[i];
+                auto& ring = dryRing[(size_t) ch];
+                ring[(size_t) dryWrite] = samples[i];
+                const float dry = liveDelayed ? ring[(size_t) dryRead] : samples[i];
                 const float wet = gainA * readDelayed (ch, delayA) + gainB * readDelayed (ch, delayB);
 
                 lines[(size_t) ch][(size_t) writeIndex] = dry + fbNow * wet;
-                dryRing[(size_t) ch][(size_t) dryWrite] = dry;
                 samples[i] = fade * (dry + mixNow * (wet - dry));
             }
 
@@ -260,6 +274,14 @@ void PitchShifterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
 
         dryWrite = (dryWrite + 1) & dryRingMask;
+    }
+
+    if (! bufferIsFinite (buffer))
+    {
+        resetEngines();
+        for (auto& ring : dryRing)
+            ring.fill (0.0f);
+        buffer.clear();
     }
 }
 

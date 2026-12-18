@@ -2,6 +2,7 @@
 
 #include "KeyInputNode.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -18,7 +19,7 @@ namespace loom
     DESIGN NOTE: Sidechain is a second bus,
     declared after "Audio In". Detects only while wired.
     DESIGN NOTE: RMS integrates about 300ms. */
-class CompressorProcessor final : public juce::AudioProcessor, public ParameterizedNode, public KeyInputNode
+class CompressorProcessor final : public NodeProcessorBase, public ParameterizedNode, public KeyInputNode
 {
 public:
     // CompressorTraits' Sidechain port.
@@ -45,26 +46,13 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override { return paramId == makeupGainParamId; }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Gain reduction in dB, >= 0. Atomic UI readout.
     float getCurrentGainReductionDb() const noexcept { return currentGainReductionDb.load (std::memory_order_relaxed); }
 
     const juce::String getName() const override { return "Compressor"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     ModulatableParam makeupGain { 1.0f };
     // Smoothed dB gain: this IS the attack/release.

@@ -24,6 +24,11 @@ public:
     // Writes to disk. PluginBridge triggers the rescan.
     void setPluginFolders (const juce::StringArray& folders);
 
+    // Set once the standard plugin folders were added.
+    // Later removals by the user then stick.
+    [[nodiscard]] bool arePluginFoldersSeeded() const noexcept { return pluginFoldersSeeded; }
+    void markPluginFoldersSeeded();
+
     // Folders for the Files tab and Sampler picker.
     [[nodiscard]] juce::StringArray getFileFolders() const { return fileFolders; }
     void setFileFolders (const juce::StringArray& folders);
@@ -108,6 +113,10 @@ public:
     [[nodiscard]] bool isDebugInfoEnabled() const noexcept { return debugInfoEnabled; }
     void setDebugInfoEnabled (bool value);
 
+    // Local Control API server. Off unless the user opts in.
+    [[nodiscard]] bool isControlApiEnabled() const noexcept { return controlApiEnabled; }
+    void setControlApiEnabled (bool value);
+
     // Fallback: render through juce::AudioProcessorGraph, single-threaded.
     [[nodiscard]] bool isLegacyGraphRendererEnabled() const noexcept { return legacyGraphRenderer; }
     void setLegacyGraphRendererEnabled (bool value);
@@ -183,6 +192,7 @@ public:
 private:
     const juce::File file;
     juce::StringArray pluginFolders;
+    bool pluginFoldersSeeded = false;
     juce::StringArray fileFolders;
     float meterIntensity = 1.0f;
     juce::StringArray favoritePluginIds;
@@ -201,6 +211,7 @@ private:
     int autosaveIntervalMinutes = 5;
     bool debugLoggingEnabled = true;
     bool debugInfoEnabled = false;
+    bool controlApiEnabled = false;
     bool legacyGraphRenderer = false;
     bool highPerformancePowerPlanEnabled = true;
     bool fileAssociationEnabled = true;

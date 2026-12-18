@@ -5,7 +5,7 @@
  * Time, meter and waveform draw into the DOM.
  * Param ids are hand-synced with RecorderProcessor.h.
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { liveStore } from "@/live/liveStore";
@@ -14,115 +14,27 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { LiveText } from "@/live/overlay/LiveText";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
-import { chipButtonClass } from "@/lib/buttonStyles";
-import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
+import { ChannelDbMeter, LevelZone, nodeStateChannelSource } from "@/nodes/meterShared";
+import { ParamChips, ParamSwitch } from "@/nodes/ParamChips";
+import { ArmRecordButton, TakeHistoryPanel } from "@/nodes/recorderShared";
 import { formatBytes, formatElapsed } from "@/lib/format";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor, RecorderTake } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor, RecorderTake } from "@/types";
 
 const ARM_PARAM_ID = 1;
 const MONITOR_PARAM_ID = 2;
 const INPUT_GAIN_PARAM_ID = 3;
 const BIT_DEPTH_PARAM_ID = 4;
 
-const BIT_DEPTH_LABELS = ["16-bit", "24-bit", "32-bit float"];
+const BIT_DEPTH_OPTIONS = ["16-bit", "24-bit", "32-bit float"].map((label) => ({
+  label,
+  title: `Record at ${label} — takes effect on the next take, not mid-recording`,
+}));
 
 // 13rem minus borders and padding leaves 190px.
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
-// Ctrl+click arms for the next bar line.
-function ArmRecordButton({
-  nodeId,
-  armed,
-  recording,
-  waitingForBar,
-}: {
-  nodeId: number;
-  armed: boolean;
-  recording: boolean;
-  waitingForBar: boolean;
-}) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const armRecordAtNextBar = useGraphStore((s) => s.armRecordAtNextBar);
-
-  const state = recordArmState(armed, recording, waitingForBar);
-  return (
-    <RecordArmButton
-      state={state}
-      title={
-        state === "waiting"
-          ? "Waiting for the next bar - click to disarm"
-          : armed
-            ? "Disarm"
-            : "Arm for recording (Ctrl+click: start at the next bar)"
-      }
-      onClick={(e) => {
-        if (!armed && (e.ctrlKey || e.metaKey)) {
-          void armRecordAtNextBar(nodeId, ARM_PARAM_ID);
-          return;
-        }
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, ARM_PARAM_ID, v);
-        void setParamValue(nodeId, ARM_PARAM_ID, v);
-      }}
-    >
-      {state === "recording" ? "Recording" : state === "waiting" ? "Next bar" : state === "armed" ? "Armed" : "Arm"}
-    </RecordArmButton>
-  );
-}
-
-function MonitorButton({ nodeId, monitorParam }: { nodeId: number; monitorParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const on = monitorParam.value >= 0.5;
-
-  return (
-    <button
-      type="button"
-      title={on ? "Monitor on — Audio Out carries the dry input" : "Monitor off — Audio Out is silent while recording"}
-      onClick={() => {
-        const v = on ? 0 : 1;
-        setParamValueLive(nodeId, monitorParam.id, v);
-        void setParamValue(nodeId, monitorParam.id, v);
-      }}
-      className={chipButtonClass(on ? "selected" : "neutral")}
-    >
-      Monitor
-    </button>
-  );
-}
-
-function BitDepthSelector({ nodeId, bitDepthParam }: { nodeId: number; bitDepthParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const choice = Math.round(bitDepthParam.value);
-
-  return (
-    <div className="recorder-node__bit-depth-row">
-      {BIT_DEPTH_LABELS.map((label, i) => (
-        <button
-          key={label}
-          type="button"
-          title={`Record at ${label} — takes effect on the next take, not mid-recording`}
-          onClick={() => {
-            setParamValueLive(nodeId, bitDepthParam.id, i);
-            void setParamValue(nodeId, bitDepthParam.id, i);
-          }}
-          className={chipButtonClass(choice === i ? "selected" : "neutral")}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // Live waveform, frozen after stop until the next take.
 // vizWaveform folds any bucket count into device columns.
@@ -176,61 +88,24 @@ function RecorderElapsed({ nodeId }: { nodeId: number }) {
     />
   );
 }
-// Take history and export.
-// Refetches when a take finishes, no polling.
-// Shown newest-first, exported by oldest-first index.
-function TakeHistoryPanel({ nodeId, recording }: { nodeId: number; recording: boolean }) {
+function RecorderTakes({ nodeId, recording }: { nodeId: number; recording: boolean }) {
   const getRecorderTakeHistory = useGraphStore((s) => s.getRecorderTakeHistory);
   const exportRecorderTake = useGraphStore((s) => s.exportRecorderTake);
-  const [takes, setTakes] = useState<RecorderTake[]>([]);
-  const [exportingIndex, setExportingIndex] = useState<number | null>(null);
-  const wasRecordingRef = useRef(recording);
-
-  useEffect(() => {
-    void getRecorderTakeHistory(nodeId).then(setTakes);
-  }, [nodeId, getRecorderTakeHistory]);
-
-  useEffect(() => {
-    if (wasRecordingRef.current && !recording) {
-      void getRecorderTakeHistory(nodeId).then(setTakes);
-    }
-    wasRecordingRef.current = recording;
-  }, [recording, nodeId, getRecorderTakeHistory]);
-
-  if (takes.length === 0) return null;
-
   return (
-    <div className="take-history">
-      {takes
-        .map((take, index) => ({ take, index }))
-        .reverse()
-        .map(({ take, index }) => (
-          <div key={index} className="take-history__row">
-            <span className="take-history__name" title={take.fileName}>
-              {take.fileName}
-            </span>
-            <div className="take-history__actions">
-              <span className="take-history__duration">{formatElapsed(take.durationSeconds)}</span>
-              <button
-                type="button"
-                title={`Export ${take.fileName} (${formatBytes(take.sizeBytes)})`}
-                disabled={exportingIndex === index}
-                onClick={async () => {
-                  setExportingIndex(index);
-                  try {
-                    await exportRecorderTake(nodeId, index);
-                  } finally {
-                    setExportingIndex(null);
-                  }
-                }}
-                className={chipButtonClass("neutral")}
-              >
-                Export
-              </button>
-            </div>
-          </div>
-        ))}
-    </div>
+    <TakeHistoryPanel<RecorderTake>
+      nodeId={nodeId}
+      recording={recording}
+      fetchTakes={getRecorderTakeHistory}
+      name={(take) => ({ text: take.fileName, title: take.fileName })}
+      detail={(take) => <span className="take-history__duration">{formatElapsed(take.durationSeconds)}</span>}
+      actions={(take, index) => [
+        {
+          label: "Export",
+          title: `Export ${take.fileName} (${formatBytes(take.sizeBytes)})`,
+          run: () => exportRecorderTake(nodeId, index),
+        },
+      ]}
+    />
   );
 }
 
@@ -270,44 +145,56 @@ function RecorderNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       </div>
 
       <div className="rec-arm-row">
-        <ArmRecordButton nodeId={nodeId} armed={armed} recording={recording} waitingForBar={waitingForBar} />
+        <ArmRecordButton
+          nodeId={nodeId}
+          armParamId={ARM_PARAM_ID}
+          armed={armed}
+          recording={recording}
+          waitingForBar={waitingForBar}
+          atNextBar
+        />
         {recording && <RecorderElapsed nodeId={nodeId} />}
       </div>
 
-      <div className="recorder-node__meter">
-        <ChannelDbMeter
-          source={nodeStateChannelSource("recorderStates", nodeId)}
-          disabledTitle={armed ? undefined : "Arm to record — level still reflects the live input"}
-          className="recorder-node__meter-inner"
-        />
-      </div>
+      <LevelZone
+        knob={
+          inputGainParam && (
+            <ParamKnob
+              nodeId={nodeId}
+              paramId={inputGainParam.id}
+              name={inputGainParam.name}
+              value={inputGainParam.value}
+              rangeStart={inputGainParam.rangeStart}
+              rangeEnd={inputGainParam.rangeEnd}
+              resetValue={inputGainParam.resetValue}
+              stepped={inputGainParam.stepped}
+              logarithmic={inputGainParam.logarithmic}
+              mappedControlPort={inputGainParam.mappedControlPort}
+              kind="recorder"
+              exposedToGroup={inputGainParam.exposedToGroup}
+              canExposeToGroup={data.parentGroupId !== 0}
+            />
+          )
+        }
+        meter={
+          <ChannelDbMeter
+            source={nodeStateChannelSource("recorderStates", nodeId)}
+            disabledTitle={armed ? undefined : "Arm to record. The level still shows the live input"}
+            className="level-zone__meter"
+          />
+        }
+      />
 
       <WaveformPanel nodeId={nodeId} recording={recording} />
 
-      <TakeHistoryPanel nodeId={nodeId} recording={recording} />
+      <RecorderTakes nodeId={nodeId} recording={recording} />
 
       <div className="recorder-node__footer node-box__params">
-        {monitorParam && <MonitorButton nodeId={nodeId} monitorParam={monitorParam} />}
-
-        {inputGainParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={inputGainParam.id}
-            name={inputGainParam.name}
-            value={inputGainParam.value}
-            rangeStart={inputGainParam.rangeStart}
-            rangeEnd={inputGainParam.rangeEnd}
-            resetValue={inputGainParam.resetValue}
-            stepped={inputGainParam.stepped}
-            logarithmic={inputGainParam.logarithmic}
-            mappedControlPort={inputGainParam.mappedControlPort}
-            kind="recorder"
-            exposedToGroup={inputGainParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
+        {monitorParam && (
+          <ParamSwitch nodeId={nodeId} param={monitorParam} title="Audio Out carries the dry input. Off, it is silent while recording" />
         )}
 
-        {bitDepthParam && <BitDepthSelector nodeId={nodeId} bitDepthParam={bitDepthParam} />}
+        {bitDepthParam && <ParamChips nodeId={nodeId} param={bitDepthParam} options={BIT_DEPTH_OPTIONS} look="segment-fill" />}
       </div>
     </div>
   );

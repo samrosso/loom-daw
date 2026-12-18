@@ -4,10 +4,10 @@
  * One modifier convention, in every editor:
  *   Ctrl adds: toggle selection, box select, wire a port.
  *   Shift removes: delete wires and items. Fine drag on knobs.
- *   Alt frees: ignore grid and splice, split, paint.
+ *   Alt frees: ignore grid, split, paint. Alt drop splices.
  * New gestures must fit this table. No fourth meaning.
  */
-import * as Dialog from "@radix-ui/react-dialog";
+import { PanelDialog, PanelDialogClose } from "@/lib/PanelDialog";
 import type { ReactNode } from "react";
 
 function Row({ keys, description }: { keys: string; description: string }) {
@@ -32,14 +32,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="panel-dialog__overlay" />
-        <Dialog.Content className="panel-dialog__content shortcuts-dialog__content">
-          <Dialog.Title className="panel-dialog__title">Shortcuts</Dialog.Title>
-          <Dialog.Description className="panel-dialog__description">
-            Ctrl adds, Shift removes, Alt frees: the same three keys mean the same thing in every editor.
-          </Dialog.Description>
+    <PanelDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Shortcuts"
+      description="Ctrl adds, Shift removes, Alt frees: the same three keys mean the same thing in every editor."
+      className="shortcuts-dialog__content"
+      footer={<PanelDialogClose />}
+    >
 
           <div className="shortcuts-dialog__body">
             <Section title="Project">
@@ -84,7 +84,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Row keys="Shift+Click a wire" description="Delete that wire instantly" />
               <Row keys="Shift+drag onto a connected input" description="Replace its wire instead of adding a second one" />
               <Row keys="Ctrl+drag on empty canvas" description="Box-select every node inside the rectangle" />
-              <Row keys="Alt while dropping a node" description="Place it without splicing it onto the wire under it" />
+              <Row keys="Alt while dropping a node" description="Splice it onto the wire under it" />
               <Row
                 keys="Ctrl+Click a port"
                 description="Wire it to the nearest compatible port — hold Ctrl to preview the cable first"
@@ -141,19 +141,6 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Row keys="Drag a lit step up or down" description="Set its velocity" />
             </Section>
           </div>
-
-          <div className="panel-dialog__footer">
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                className="panel-button"
-              >
-                Close
-              </button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </PanelDialog>
   );
 }

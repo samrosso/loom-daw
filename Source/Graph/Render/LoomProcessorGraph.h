@@ -26,28 +26,28 @@ public:
     Node::Ptr addNode (std::unique_ptr<juce::AudioProcessor> processor, std::optional<NodeID> nodeId = std::nullopt,
                        UpdateKind kind = UpdateKind::sync)
     {
-        auto result = juce::AudioProcessorGraph::addNode (std::move (processor), nodeId, kind);
+        auto result = juce::AudioProcessorGraph::addNode (std::move (processor), nodeId, deferInBatch (kind));
         renderer.topologyChanged();
         return result;
     }
 
     Node::Ptr removeNode (NodeID id, UpdateKind kind = UpdateKind::sync)
     {
-        auto result = juce::AudioProcessorGraph::removeNode (id, kind);
+        auto result = juce::AudioProcessorGraph::removeNode (id, deferInBatch (kind));
         renderer.topologyChanged();
         return result;
     }
 
     Node::Ptr removeNode (Node* node, UpdateKind kind = UpdateKind::sync)
     {
-        auto result = juce::AudioProcessorGraph::removeNode (node, kind);
+        auto result = juce::AudioProcessorGraph::removeNode (node, deferInBatch (kind));
         renderer.topologyChanged();
         return result;
     }
 
     bool addConnection (const Connection& c, UpdateKind kind = UpdateKind::sync)
     {
-        const bool ok = juce::AudioProcessorGraph::addConnection (c, kind);
+        const bool ok = juce::AudioProcessorGraph::addConnection (c, deferInBatch (kind));
         if (ok)
             renderer.topologyChanged();
         return ok;
@@ -55,7 +55,7 @@ public:
 
     bool removeConnection (const Connection& c, UpdateKind kind = UpdateKind::sync)
     {
-        const bool ok = juce::AudioProcessorGraph::removeConnection (c, kind);
+        const bool ok = juce::AudioProcessorGraph::removeConnection (c, deferInBatch (kind));
         if (ok)
             renderer.topologyChanged();
         return ok;
@@ -63,7 +63,7 @@ public:
 
     bool disconnectNode (NodeID id, UpdateKind kind = UpdateKind::sync)
     {
-        const bool ok = juce::AudioProcessorGraph::disconnectNode (id, kind);
+        const bool ok = juce::AudioProcessorGraph::disconnectNode (id, deferInBatch (kind));
         if (ok)
             renderer.topologyChanged();
         return ok;
@@ -71,7 +71,7 @@ public:
 
     bool removeIllegalConnections (UpdateKind kind = UpdateKind::sync)
     {
-        const bool removed = juce::AudioProcessorGraph::removeIllegalConnections (kind);
+        const bool removed = juce::AudioProcessorGraph::removeIllegalConnections (deferInBatch (kind));
         renderer.topologyChanged();
         return removed;
     }
@@ -86,7 +86,7 @@ public:
 
     void clear (UpdateKind kind = UpdateKind::sync)
     {
-        juce::AudioProcessorGraph::clear (kind);
+        juce::AudioProcessorGraph::clear (deferInBatch (kind));
         renderer.topologyChanged();
     }
 
@@ -119,6 +119,18 @@ public:
     [[nodiscard]] const render::ParallelGraphRenderer& getRenderer() const noexcept { return renderer; }
 
 private:
+    // DESIGN NOTE: JUCE's rebuild is O(graph).
+    // Per-call rebuilds in a batch are quadratic.
+    // The batch end runs one, before Loom's plan publishes.
+    // Rebuilding prepares new nodes, so order matters.
+    UpdateKind deferInBatch (UpdateKind kind) noexcept
+    {
+        if (kind != UpdateKind::sync || ! renderer.isBatching())
+            return kind;
+        renderer.markJuceRebuildDeferred();
+        return UpdateKind::none;
+    }
+
     render::ParallelGraphRenderer renderer { *this };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LoomProcessorGraph)

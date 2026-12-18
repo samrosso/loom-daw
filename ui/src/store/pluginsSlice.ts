@@ -1,7 +1,7 @@
 // Plugins: scanning, instantiation, editor windows, buses, crashes.
 
 import * as bridge from "@/bridge";
-import type { AvailablePluginDescriptor } from "@/types";
+import type { AvailablePluginDescriptor, FailedPluginScan } from "@/types";
 import { nodePatchState } from "./flow";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
@@ -16,6 +16,8 @@ export interface PluginsSlice {
   pluginFolders: string[];
   availablePlugins: AvailablePluginDescriptor[];
   scanning: boolean;
+  suggestedPluginFolders: string[];
+  failedPluginScans: FailedPluginScan[];
 
   showPluginGui: (nodeId: number) => Promise<void>;
   hidePluginGui: (nodeId: number) => Promise<void>;
@@ -30,6 +32,8 @@ export interface PluginsSlice {
   setPluginFolders: (folders: string[]) => Promise<void>;
   browsePluginFolder: () => Promise<string | null>;
   fetchAvailablePlugins: () => Promise<void>;
+  fetchPluginScanIssues: () => Promise<void>;
+  retryFailedPluginScans: () => Promise<void>;
   // Refetches: the server sorts favorites first.
   setPluginFavorite: (pluginId: string, favorite: boolean) => Promise<void>;
   simulatePluginCrash: (nodeId: number) => Promise<void>;
@@ -42,6 +46,8 @@ export const createPluginsSlice = (set: StoreSet, get: StoreGet): PluginsSlice =
   pluginFolders: [],
   availablePlugins: [],
   scanning: false,
+  suggestedPluginFolders: [],
+  failedPluginScans: [],
   instantiating: {},
   showPluginGui: async (nodeId) => {
     await bridge.showPluginGui(nodeId);
@@ -91,6 +97,19 @@ export const createPluginsSlice = (set: StoreSet, get: StoreGet): PluginsSlice =
   setPluginFolders: async (folders) => {
     await bridge.setPluginFolders(folders);
     set({ pluginFolders: folders });
+    await get().fetchPluginScanIssues();
+  },
+
+  fetchPluginScanIssues: async () => {
+    const [suggestedPluginFolders, failedPluginScans] = await Promise.all([
+      bridge.getSuggestedPluginFolders(),
+      bridge.getFailedPlugins(),
+    ]);
+    set({ suggestedPluginFolders, failedPluginScans });
+  },
+
+  retryFailedPluginScans: async () => {
+    await bridge.retryFailedPluginScans();
   },
 
   browsePluginFolder: async () => bridge.browsePluginFolder(),

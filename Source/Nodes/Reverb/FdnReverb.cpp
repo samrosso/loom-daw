@@ -1,6 +1,7 @@
 #include "FdnReverb.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace loom
@@ -98,19 +99,11 @@ inline void hadamard8 (float* v) noexcept
     for (int i = 0; i < FdnReverb::numLines; ++i)
         v[i] *= inverseSqrt8;
 }
-
-int nextPowerOfTwo (int n)
-{
-    int p = 1;
-    while (p < n)
-        p <<= 1;
-    return p;
-}
 } // namespace
 
 void FdnReverb::DelayLine::allocate (int minLength)
 {
-    const int size = nextPowerOfTwo (std::max (16, minLength));
+    const int size = (int) std::bit_ceil ((unsigned) std::max (16, minLength));
     buffer.assign ((size_t) size, 0.0f);
     mask = size - 1;
     writePos = 0;

@@ -14,7 +14,7 @@ void buildSampler (NodeDescriptor& d)
 {
     d.ports.push_back ({ 1, "MIDI In", PortKind::Midi, PortDirection::In, 0 });
     d.ports.push_back ({ 2, "Audio Out", PortKind::Audio, PortDirection::Out, 2 });
-    d.params.push_back ({ SamplerProcessor::gainParamId, "Gain", -2.0f, { SamplerProcessor::gainRange.minDb, SamplerProcessor::gainRange.maxDb }, true });
+    d.params.push_back ({ SamplerProcessor::gainParamId, "Output Gain", -6.0f, { SamplerProcessor::gainRange.minDb, SamplerProcessor::gainRange.maxDb }, true });
     d.params.push_back ({ SamplerProcessor::panParamId, "Pan", 0.0f, { -1.0f, 1.0f }, true });
     d.params.push_back ({ SamplerProcessor::attackParamId, "Attack", 10.0f, { 0.0f, 2000.0f }, true });
     d.params.push_back ({ SamplerProcessor::decayParamId, "Decay", 100.0f, { 0.0f, 2000.0f }, true });

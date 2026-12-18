@@ -10,24 +10,29 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { NodeProps } from "@xyflow/react";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSelector } from "@/live/useLive";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { LiveText } from "@/live/overlay/LiveText";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamCell, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, nodeStateChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, nodeStateChannelSource } from "@/nodes/meterShared";
 import { chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { VizCanvas, type VizDrawArgs } from "@/lib/viz/VizCanvas";
 import { fitPath, vizMarker, vizShade, vizVLine, vizWaveform, vizZeroLine } from "@/lib/viz/vizDraw";
 import { VIZ_HEIGHT, VIZ_WAVE_BUCKETS, vizPalette } from "@/lib/viz/vizStyle";
-import { clamp } from "@/nodes/pianoRollShared";
+import { WaveformPlaceholder } from "@/lib/viz/SampleWaveform";
+import { clamp } from "@/lib/math";
 import { useIsOverview } from "@/OverviewContext";
-import type { ParamDescriptor, PortDescriptor, ResamplerSection } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor, ResamplerSection } from "@/types";
 import { formatSeconds } from "@/lib/format";
+import { LengthChoice } from "@/lib/length/LengthChoice";
 
 const ARM_PARAM_ID = 1;
 const INPUT_GAIN_PARAM_ID = 2;
@@ -39,15 +44,7 @@ const LENGTH_PARAM_ID = 8;
 // Exists so MIDI Learn can step through takes.
 const SECTION_PARAM_ID = 7;
 
-// Short labels fit one row; titles explain.
-const LENGTH_CHOICES = [
-  { label: "Free", title: "No cutting — one open-ended segment that runs until you disarm or the transport stops" },
-  { label: "1", title: "Cut a new segment every bar, for as long as you stay armed" },
-  { label: "2", title: "Cut a new segment every 2 bars, for as long as you stay armed" },
-  { label: "4", title: "Cut a new segment every 4 bars, for as long as you stay armed" },
-  { label: "8", title: "Cut a new segment every 8 bars, for as long as you stay armed" },
-  { label: "16", title: "Cut a new segment every 16 bars, for as long as you stay armed" },
-];
+const BEATS_PER_BAR = 4;
 
 // 16rem minus borders and padding leaves 238px.
 const WAVE_WIDTH = 236;
@@ -58,10 +55,6 @@ const SECTION_WAVE_BUCKETS = VIZ_WAVE_BUCKETS; // exceeds device pixels
 // Clamped here so setParam never silently clamps.
 const START_OFFSET_MIN_MS = -500;
 const START_OFFSET_MAX_MS = 500;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 function formatBeats(beats: number): string {
   if (!Number.isFinite(beats) || beats <= 0) return "0";
@@ -99,20 +92,13 @@ function ArmButton({
   capturing: boolean;
   limitBeats: number;
 }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-
   return (
     <>
       <RecordArmButton
         state={recordArmState(armed, capturing)}
         accent="amber"
         title={armed ? "Disarm" : "Arm for capture — recording begins immediately and is cut at every Length boundary"}
-        onClick={() => {
-          const v = armed ? 0 : 1;
-          setParamValueLive(nodeId, ARM_PARAM_ID, v);
-          void setParamValue(nodeId, ARM_PARAM_ID, v);
-        }}
+        onClick={() => void commitParam(nodeId, ARM_PARAM_ID, armed ? 0 : 1)}
       >
         {capturing ? "Capturing" : armed ? "Armed" : "Arm"}
       </RecordArmButton>
@@ -121,60 +107,33 @@ function ArmButton({
   );
 }
 
-// A stepped param as chips under its name.
-function ChipRow({
-  nodeId,
-  param,
-  label,
-  choices,
-}: {
-  nodeId: number;
-  param: ParamDescriptor;
-  label: string;
-  choices: { label: string; title: string }[];
-}) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-  const choice = Math.round(param.value);
-
+// Free is 0.
+function ResamplerLength({ nodeId, param }: { nodeId: number; param: ParamDescriptor }) {
   return (
     <div className="node-box__params">
-      <ParamCell name={label} span="full">
-        <div className="param-chips">
-          {choices.map((c, i) => (
-            <button
-              key={c.label}
-              type="button"
-              title={c.title}
-              onClick={() => {
-                setParamValueLive(nodeId, param.id, i);
-                void setParamValue(nodeId, param.id, i);
-              }}
-              className={chipButtonClass(choice === i ? "selected" : "neutral")}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
+      <ParamCell name={param.name} span="full">
+        <LengthChoice
+          nodeId={nodeId}
+          param={param}
+          openLabel="Free"
+          openTitle="Free: one open-ended segment until you disarm or the transport stops. Click for a fixed length"
+          fixedTitle="No cutting: one open-ended segment until you disarm or the transport stops"
+          rowClassName="resampler-node__length-row"
+          openFieldClassName="resampler-node__length-field--free"
+        />
       </ParamCell>
     </div>
   );
 }
 
 function LoopToggle({ nodeId, loopParam }: { nodeId: number; loopParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const on = loopParam.value >= 0.5;
 
   return (
     <button
       type="button"
       title={on ? "Loop on — wraps back to Start Offset at the section end" : "Loop off — plays once"}
-      onClick={() => {
-        const v = on ? 0 : 1;
-        setParamValueLive(nodeId, loopParam.id, v);
-        void setParamValue(nodeId, loopParam.id, v);
-      }}
+      onClick={() => void commitParam(nodeId, loopParam.id, on ? 0 : 1)}
       className={chipButtonClass(on ? "selected" : "neutral")}
     >
       Loop
@@ -254,7 +213,7 @@ function useSectionWaveform(nodeId: number, index: number, section: ResamplerSec
  * Buckets sweep in; each boundary clears and restarts.
  * Free stretches whatever arrived to full width.
  *
- * Idle: width is the section rounded up to bars.
+ * Idle: width is the cut Length, Free rounds up to bars.
  * Partial segments visibly stop short.
  * Bars come from the section, not current Length.
  *
@@ -296,24 +255,23 @@ function WaveformPanel({
   // Look-back head plus segment, as the backend reads.
   const stripSeconds = preRoll + duration;
 
-  // Bars wide, preferably from the cut Length.
+  // Beats wide, preferably from the cut Length.
   // So partials look partial.
-  // Else round up, tolerating sample-count error.
-  // A bar is 4 beats, as in lengthChoiceBeats.
+  // Free rounds up to bars, tolerating sample-count error.
   const sectionBeats = section?.lengthBeats ?? 0;
   const nominalBeats = section?.nominalLengthBeats ?? 0;
-  const sectionBars =
+  const gridBeats =
     sectionBeats <= 0
       ? 0
       : nominalBeats > 0
-        ? Math.max(1, Math.round(nominalBeats / 4))
-        : Math.max(1, Math.ceil(sectionBeats / 4 - 0.02));
+        ? nominalBeats
+        : Math.max(1, Math.ceil(sectionBeats / BEATS_PER_BAR - 0.02)) * BEATS_PER_BAR;
 
   // Box width in strip seconds.
   // The look-back head sits before the bar grid.
   // So negative Start Offset has something to point at.
-  const nominalSeconds = sectionBars > 0 ? (duration * sectionBars * 4) / sectionBeats : duration;
-  const canvasSeconds = sectionBars > 0 ? preRoll + nominalSeconds : stripSeconds;
+  const nominalSeconds = gridBeats > 0 ? (duration * gridBeats) / sectionBeats : duration;
+  const canvasSeconds = gridBeats > 0 ? preRoll + nominalSeconds : stripSeconds;
   const secondsToX = (seconds: number) =>
     canvasSeconds > 0 ? clamp(seconds / canvasSeconds, 0, 1) * WAVE_WIDTH : 0;
 
@@ -378,10 +336,7 @@ function WaveformPanel({
     if (!capturing) return null;
     return (
       <div className="resampler-node__waveform">
-        {/* +2 for the border, keeping height stable. */}
-        <div className="waveform-placeholder" style={{ height: WAVE_HEIGHT + 2 }}>
-          Capturing…
-        </div>
+        <WaveformPlaceholder height={WAVE_HEIGHT}>Capturing…</WaveformPlaceholder>
       </div>
     );
   }
@@ -391,12 +346,13 @@ function WaveformPanel({
 
   // Bar lines; idle ones start at the bar line.
   // Dropped once they crowd.
-  const gridBars = capturing ? (limitBeats > 0 ? Math.round(limitBeats / 4) : 0) : sectionBars;
+  const tickBeats = capturing ? limitBeats : gridBeats;
   const gridOriginX = capturing ? 0 : secondsToX(preRoll);
   const gridSpan = WAVE_WIDTH - gridOriginX;
+  const tickCount = tickBeats > 0 ? Math.ceil(tickBeats / BEATS_PER_BAR - 1e-6) - 1 : 0;
   const barTicks =
-    gridBars > 1 && gridSpan / gridBars >= 8
-      ? Array.from({ length: gridBars - 1 }, (_, i) => gridOriginX + ((i + 1) / gridBars) * gridSpan)
+    tickCount > 0 && (gridSpan * BEATS_PER_BAR) / tickBeats >= 8
+      ? Array.from({ length: tickCount }, (_, i) => gridOriginX + (((i + 1) * BEATS_PER_BAR) / tickBeats) * gridSpan)
       : [];
 
   const barLineX = showMarkers ? offsetToX(0) : -1;
@@ -481,8 +437,7 @@ function WaveformPanel({
           showMarkers
             ? (e) => {
                 e.stopPropagation();
-                setParamValueLive(nodeId, START_OFFSET_PARAM_ID, 0);
-                void setParamValue(nodeId, START_OFFSET_PARAM_ID, 0);
+                void commitParam(nodeId, START_OFFSET_PARAM_ID, 0);
               }
             : undefined
         }
@@ -513,7 +468,6 @@ function SectionStrip({
   const cancelMidiLearn = useGraphStore((s) => s.cancelMidiLearn);
   const [isEditing, setIsEditing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
-  const [localName, setLocalName] = useState("");
 
   const isMidiLearningSection =
     midiLearnState.active &&
@@ -523,7 +477,7 @@ function SectionStrip({
   if (sections.length === 0) {
     return (
       <div className="resampler-node__section-strip resampler-node__section-strip--empty">
-        No sections yet — arm and roll the transport
+        No sections yet. Arm and play the transport.
       </div>
     );
   }
@@ -532,11 +486,10 @@ function SectionStrip({
   const current = selected >= 0 && selected < sections.length ? sections[selected] : undefined;
   const positionLabel = current ? `${selected + 1}/${sections.length}` : `-/${sections.length}`;
 
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    if (current && localName.trim() && localName.trim() !== current.name) {
-      void renameResamplerSection(nodeId, selected, localName.trim());
-    }
+    const trimmed = value?.trim();
+    if (current && trimmed && trimmed !== current.name) void renameResamplerSection(nodeId, selected, trimmed);
   }
 
   return (
@@ -553,23 +506,16 @@ function SectionStrip({
         </button>
 
         {isEditing ? (
-          <input
-            type="text"
-            className="nodrag field-input resampler-node__section-rename-input"
-            value={localName}
-            onChange={(e) => setLocalName(e.target.value)}
-            onBlur={commitName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") setIsEditing(false);
-            }}
-            autoFocus
+          <RenameInput
+            className="field-input resampler-node__section-rename-input"
+            initial={current?.name ?? ""}
+            onDone={finishRename}
           />
         ) : (
           // Rename lives in the right-click menu.
           // Double-click would flicker the list open and shut.
-          <RadixContextMenu.Root>
-            <RadixContextMenu.Trigger asChild>
+          <Menu.Root>
+            <Menu.Trigger asChild>
               <button
                 type="button"
                 className="nodrag resampler-node__section-label"
@@ -582,32 +528,27 @@ function SectionStrip({
                   <span className="midi-learn-dot" title="Listening for MIDI…" />
                 )}
               </button>
-            </RadixContextMenu.Trigger>
-            <RadixContextMenu.Portal>
-              <RadixContextMenu.Content className="device-node__context-menu popup-surface popup-menu">
-                <RadixContextMenu.Item
-                  disabled={!current}
-                  onSelect={() => {
-                    setListOpen(false);
-                    setLocalName(current?.name ?? "");
-                    setIsEditing(true);
-                  }}
-                  className="device-node__context-menu-item popup-surface__item"
-                >
-                  Rename
-                </RadixContextMenu.Item>
-                <RadixContextMenu.Item
-                  onSelect={() => {
-                    if (isMidiLearningSection) void cancelMidiLearn();
-                    else void startMidiLearn(nodeId, SECTION_PARAM_ID);
-                  }}
-                  className="device-node__context-menu-item popup-surface__item"
-                >
-                  {isMidiLearningSection ? "Cancel MIDI Learn" : "MIDI Learn"}
-                </RadixContextMenu.Item>
-              </RadixContextMenu.Content>
-            </RadixContextMenu.Portal>
-          </RadixContextMenu.Root>
+            </Menu.Trigger>
+            <Menu.Content>
+              <Menu.Item
+                disabled={!current}
+                onSelect={() => {
+                  setListOpen(false);
+                  setIsEditing(true);
+                }}
+              >
+                Rename
+              </Menu.Item>
+              <Menu.Item
+                onSelect={() => {
+                  if (isMidiLearningSection) void cancelMidiLearn();
+                  else void startMidiLearn(nodeId, SECTION_PARAM_ID);
+                }}
+              >
+                {isMidiLearningSection ? "Cancel MIDI Learn" : "MIDI Learn"}
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Root>
         )}
 
         <button
@@ -654,7 +595,7 @@ function SectionStrip({
       <div className="resampler-node__section-actions">
         <button
           type="button"
-          className={`${chipButtonClass("neutral")}`}
+          className={chipButtonClass("action")}
           disabled={!current}
           title="Export this section's WAV file"
           onClick={() => void exportResamplerSection(nodeId, selected)}
@@ -665,7 +606,7 @@ function SectionStrip({
         {!isOverview && (
           <button
             type="button"
-            className={`${chipButtonClass("neutral")}`}
+            className={chipButtonClass("action")}
             disabled={!current}
             title="Copy to a new Sampler node, keeping this Resampler intact"
             onClick={() => void convertResamplerToSampler(nodeId, false)}
@@ -691,19 +632,13 @@ function SectionStrip({
 // Read at click time; changes only on rewiring.
 function AutoOffsetButton({ nodeId }: { nodeId: number }) {
   const getResamplerAutoStartOffset = useGraphStore((s) => s.getResamplerAutoStartOffset);
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
-
   return (
     <button
       type="button"
-      className={`${chipButtonClass("neutral")}`}
+      className={chipButtonClass("action")}
       title="Set Start Offset from the measured latency of everything feeding Audio In"
       onClick={() => {
-        void getResamplerAutoStartOffset(nodeId).then((ms) => {
-          setParamValueLive(nodeId, START_OFFSET_PARAM_ID, ms);
-          void setParamValue(nodeId, START_OFFSET_PARAM_ID, ms);
-        });
+        void getResamplerAutoStartOffset(nodeId).then((ms) => commitParam(nodeId, START_OFFSET_PARAM_ID, ms));
       }}
     >
       Auto
@@ -779,15 +714,36 @@ function ResamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         )}
       </div>
 
-      {lengthParam && <ChipRow nodeId={nodeId} param={lengthParam} label="Bars" choices={LENGTH_CHOICES} />}
+      {lengthParam && <ResamplerLength nodeId={nodeId} param={lengthParam} />}
 
-      <div className="resampler-node__meter">
-        <ChannelDbMeter
-          source={nodeStateChannelSource("resamplerStates", nodeId)}
-          disabledTitle={armed ? undefined : "Arm to capture — level still reflects the live input"}
-          className="resampler-node__meter-inner"
-        />
-      </div>
+      <LevelZone
+        knob={
+          inputGainParam && (
+            <ParamKnob
+              nodeId={nodeId}
+              paramId={inputGainParam.id}
+              name={inputGainParam.name}
+              value={inputGainParam.value}
+              rangeStart={inputGainParam.rangeStart}
+              rangeEnd={inputGainParam.rangeEnd}
+              resetValue={inputGainParam.resetValue}
+              stepped={inputGainParam.stepped}
+              logarithmic={inputGainParam.logarithmic}
+              mappedControlPort={inputGainParam.mappedControlPort}
+              kind="resampler"
+              exposedToGroup={inputGainParam.exposedToGroup}
+              canExposeToGroup={data.parentGroupId !== 0}
+            />
+          )
+        }
+        meter={
+          <ChannelDbMeter
+            source={nodeStateChannelSource("resamplerStates", nodeId)}
+            disabledTitle={armed ? undefined : "Arm to capture. The level still shows the live input"}
+            className="level-zone__meter"
+          />
+        }
+      />
 
       <WaveformPanel
         nodeId={nodeId}
@@ -803,24 +759,6 @@ function ResamplerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
       <SectionStrip nodeId={nodeId} sections={sections} selected={selectedSection} />
 
       <div className="resampler-node__footer node-box__params">
-        {inputGainParam && (
-          <ParamKnob
-            nodeId={nodeId}
-            paramId={inputGainParam.id}
-            name={inputGainParam.name}
-            value={inputGainParam.value}
-            rangeStart={inputGainParam.rangeStart}
-            rangeEnd={inputGainParam.rangeEnd}
-            resetValue={inputGainParam.resetValue}
-            stepped={inputGainParam.stepped}
-            logarithmic={inputGainParam.logarithmic}
-            mappedControlPort={inputGainParam.mappedControlPort}
-            kind="resampler"
-            exposedToGroup={inputGainParam.exposedToGroup}
-            canExposeToGroup={data.parentGroupId !== 0}
-          />
-        )}
-
         {playGainParam && (
           <ParamKnob
             nodeId={nodeId}

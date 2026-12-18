@@ -2,6 +2,7 @@
 
 #include "ModFxLfo.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -19,7 +20,7 @@ namespace loom
     DESIGN NOTE: stable for |Feedback| < 1, capped at 0.9.
 
     Rate is an atomic; others are ModulatableParams. */
-class PhaserProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class PhaserProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t syncParamId = 1;
@@ -51,23 +52,13 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        return const_cast<PhaserProcessor*> (this)->findSmoothed (paramId) != nullptr;
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Phaser"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
     // Public for tests.
     static float allpassCoefficient (float hz, double sampleRate) noexcept;
 

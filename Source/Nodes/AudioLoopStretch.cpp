@@ -49,7 +49,32 @@ void OlaAccumulator::reset()
 {
     bufferL.fill (0.0f);
     bufferR.fill (0.0f);
+    envelope.fill (0.0f);
     completeLocal = 0;
+    startupLeft = 0;
+    startupLength = 0;
+}
+
+void OlaAccumulator::beginStartup (int length, float steadySum)
+{
+    startupLength = juce::jlimit (0, capacity, length);
+    startupLeft = startupLength;
+    steady = steadySum;
+}
+
+void OlaAccumulator::addEnvelope (const float* window, int grainLen, int hopPosition, bool squared)
+{
+    const int end = juce::jmin (grainLen, capacity - hopPosition);
+    for (int i = juce::jmax (0, -hopPosition); i < end; ++i)
+        envelope[(size_t) (hopPosition + i)] += squared ? window[i] * window[i] : window[i];
+}
+
+float OlaAccumulator::steadySumOf (const float* window, int grainLen, int hop, bool squared)
+{
+    double sum = 0.0;
+    for (int i = 0; i < grainLen; ++i)
+        sum += squared ? (double) window[i] * window[i] : (double) window[i];
+    return hop > 0 ? (float) (sum / hop) : 1.0f;
 }
 
 void OlaAccumulator::addGrain (const float* l, const float* r, int grainLen, int hopPosition)
@@ -76,6 +101,25 @@ void OlaAccumulator::consume (float* outL, float* outR, int count)
     std::copy (bufferL.begin(), bufferL.begin() + count, outL);
     std::copy (bufferR.begin(), bufferR.begin() + count, outR);
 
+    if (startupLeft > 0)
+    {
+        // The floor only guards near-zero window edges.
+        const int n = juce::jmin (count, startupLeft);
+        const float floor = 1.0e-3f * steady;
+        for (int i = 0; i < n; ++i)
+        {
+            const int sinceReset = startupLength - startupLeft + i;
+            const float declick = sinceReset < declickSamples ? (float) sinceReset / (float) declickSamples : 1.0f;
+            const float g = declick * steady / juce::jmax (envelope[(size_t) i], floor);
+            outL[i] *= g;
+            outR[i] *= g;
+        }
+
+        std::move (envelope.begin() + count, envelope.end(), envelope.begin());
+        std::fill (envelope.end() - count, envelope.end(), 0.0f);
+        startupLeft -= n;
+    }
+
     std::move (bufferL.begin() + count, bufferL.end(), bufferL.begin());
     std::move (bufferR.begin() + count, bufferR.end(), bufferR.begin());
     std::fill (bufferL.end() - count, bufferL.end(), 0.0f);
@@ -93,6 +137,7 @@ WsolaEngine::WsolaEngine()
     // Filled once at construction. Audio thread only reads.
     juce::dsp::WindowingFunction<float>::fillWindowingTables (
         windowTable.data(), (size_t) grainLength, juce::dsp::WindowingFunction<float>::hann, false);
+    steadySum = OlaAccumulator::steadySumOf (windowTable.data(), grainLength, hop, false);
 }
 
 void WsolaEngine::reset()
@@ -115,6 +160,7 @@ void WsolaEngine::render (const juce::AudioBuffer<float>& source, int sourceChan
     if (! hasPrior || std::abs (idealNaturalSourceStart - expectedNextIdealNaturalSource) > continuityToleranceSamples)
     {
         accum.reset();
+        accum.beginStartup (grainLength - hop, steadySum);
         nextHopLocal = 0;
         idealReadCursor = idealNaturalSourceStart;
         hasPrevGrain = false;
@@ -194,6 +240,8 @@ void WsolaEngine::synthesizeGrain (const juce::AudioBuffer<float>& source, int s
     }
 
     accum.addGrain (grainL.data(), grainR.data(), grainLength, nextHopLocal);
+    if (accum.inStartup())
+        accum.addEnvelope (windowTable.data(), grainLength, nextHopLocal, false);
 
     // Offsets never accumulate into the ideal cursor.
     chosenGrainStart = candidateStart + (double) bestOffset * grainReadRatio;
@@ -217,7 +265,8 @@ namespace
                            std::array<float, (size_t) PhaseVocoderEngine::numBins>& prevPhase,
                            std::array<float, (size_t) PhaseVocoderEngine::numBins>& synPhase,
                            const std::array<float, (size_t) PhaseVocoderEngine::fftSize>& window,
-                           const juce::dsp::FFT& fft, double analysisHop, double synthesisHop, float* outGrain)
+                           const juce::dsp::FFT& fft, double analysisHop, double synthesisHop, bool firstFrame,
+                           float* outGrain)
     {
         constexpr int fftSize = PhaseVocoderEngine::fftSize;
         constexpr int numBins = PhaseVocoderEngine::numBins;
@@ -241,9 +290,10 @@ namespace
             delta -= twoPi * std::round (delta / twoPi);   // wrap to [-pi, pi]
             const double trueFreq = omega + (analysisHop > 1.0e-6 ? delta / analysisHop : 0.0);
 
+            // First frames keep their phases, so rebuild exactly.
             prevPhase[(size_t) bin] = phase;
-            synPhase[(size_t) bin] = (float) std::fmod (
-                (double) synPhase[(size_t) bin] + trueFreq * synthesisHop, twoPi);
+            synPhase[(size_t) bin] = firstFrame ? phase
+                                                : (float) std::fmod ((double) synPhase[(size_t) bin] + trueFreq * synthesisHop, twoPi);
 
             scratch[(size_t) (2 * bin)] = magnitude * std::cos (synPhase[(size_t) bin]);
             scratch[(size_t) (2 * bin + 1)] = magnitude * std::sin (synPhase[(size_t) bin]);
@@ -252,7 +302,7 @@ namespace
         fft.performRealOnlyInverseTransform (scratch.data());
 
         for (int i = 0; i < fftSize; ++i)
-            outGrain[i] = scratch[(size_t) i] * window[(size_t) i];   // synthesis window: Hann/Hann is COLA-exact at 75% overlap
+            outGrain[i] = scratch[(size_t) i] * window[(size_t) i];   // Hann/Hann sums to 1.5 at 75% overlap
     }
 }
 
@@ -282,6 +332,10 @@ void PhaseVocoderEngine::render (const juce::dsp::FFT& fft, const std::array<flo
         prevPhaseR.fill (0.0f);
         synPhaseL.fill (0.0f);
         synPhaseR.fill (0.0f);
+        const float steadySum = OlaAccumulator::steadySumOf (window.data(), fftSize, hop, true);
+        accum.beginStartup (fftSize - hop, steadySum);
+        synthesisGain = 1.0f / steadySum;
+        firstFrame = true;
         nextHopLocal = 0;
         sourceReadCursor = idealNaturalSourceStart;
     }
@@ -319,10 +373,21 @@ void PhaseVocoderEngine::synthesizeGrain (const juce::dsp::FFT& fft, const std::
     const double haSource = haPhaseDomain * frameReadRatio;
 
     std::array<float, (size_t) fftSize> grainL {}, grainR {};
-    pvProcessChannel (frameL.data(), fftScratchL, prevPhaseL, synPhaseL, window, fft, haPhaseDomain, (double) hop, grainL.data());
-    pvProcessChannel (frameR.data(), fftScratchR, prevPhaseR, synPhaseR, window, fft, haPhaseDomain, (double) hop, grainR.data());
+    pvProcessChannel (frameL.data(), fftScratchL, prevPhaseL, synPhaseL, window, fft, haPhaseDomain, (double) hop,
+                      firstFrame, grainL.data());
+    pvProcessChannel (frameR.data(), fftScratchR, prevPhaseR, synPhaseR, window, fft, haPhaseDomain, (double) hop,
+                      firstFrame, grainR.data());
+    firstFrame = false;
+
+    for (int i = 0; i < fftSize; ++i)
+    {
+        grainL[(size_t) i] *= synthesisGain;
+        grainR[(size_t) i] *= synthesisGain;
+    }
 
     accum.addGrain (grainL.data(), grainR.data(), fftSize, nextHopLocal);
+    if (accum.inStartup())
+        accum.addEnvelope (window.data(), fftSize, nextHopLocal, true);
 
     sourceReadCursor += haSource;
     nextHopLocal += hop;

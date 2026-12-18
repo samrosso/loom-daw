@@ -7,7 +7,8 @@ import { memo } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, edgeChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, edgeChannelSource } from "@/nodes/meterShared";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 const LOW_MID_FREQ_PARAM_ID = 1;
@@ -16,10 +17,6 @@ const SLOPE_PARAM_ID = 3;
 const LOW_GAIN_PARAM_ID = 4;
 const MID_GAIN_PARAM_ID = 5;
 const HIGH_GAIN_PARAM_ID = 6;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // Isolated so meter ticks render nothing.
 // Reads the edge leaving this band's output port.
@@ -30,6 +27,7 @@ function BandOutputMeter({ nodeId, portId }: { nodeId: number; portId: number })
 
   return (
     <ChannelDbMeter
+      className="level-zone__meter"
       source={edgeChannelSource(edgeId)}
       disabledTitle={edgeId === undefined ? "No output connected" : undefined}
     />
@@ -96,18 +94,10 @@ function BandSplitterNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             port && (
               <div key={port.id}>
                 <PortRow port={port} id={String(port.id)} />
-                {/* One line per band: gain knob and meter. */}
-                <div className="node-list__inset">
-                  {gainParam ? (
-                    <ParamKnob
-                      {...paramKnobProps(gainParam)}
-                      layout="row"
-                      trail={<BandOutputMeter nodeId={nodeId} portId={port.id} />}
-                    />
-                  ) : (
-                    <BandOutputMeter nodeId={nodeId} portId={port.id} />
-                  )}
-                </div>
+                <LevelZone
+                  knob={gainParam && <ParamKnob {...paramKnobProps(gainParam)} />}
+                  meter={<BandOutputMeter nodeId={nodeId} portId={port.id} />}
+                />
               </div>
             )
         )}

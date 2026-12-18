@@ -1,7 +1,9 @@
 #include "ArrangementFlatten.h"
 #include "ArrangementJson.h"
 #include "../App/ProjectController.h"
+#include "../Graph/ModulationRouter.h"
 #include "../Nodes/AudioLoopProcessor.h"
+#include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/PianoRollProcessor.h"
 #include "../Nodes/MidiSwitchProcessor.h"
 #include "../Persistence/ProjectState.h"
@@ -276,6 +278,118 @@ private:
             expectWithinAbsoluteError (curve.valueAt (6.0), 0.5f, 1.0e-6f);
             expectEquals (curve.valueAt (9.0), 1.0f, "after the last point: its value");
         }
+
+        beginTest ("automation curve: the walked evaluation equals valueAt for monotone positions");
+        {
+            AutomationCurve curve;
+            curve.points = { { 1.0, 0.1f, 0.0f }, { 2.0, 0.9f, 0.5f }, { 2.0, 0.2f, -0.8f }, { 3.5, 0.7f, 0.0005f },
+                             { 5.0, 0.0f, 1.0f }, { 8.0, 0.5f, -0.3f }, { 9.0, 1.0f, 0.0f }, { 12.0, 0.4f, 0.2f } };
+            curve.clips = { { 0.5, 6.0, 0, 5 }, { 7.0, 10.0, 5, 2 }, { 11.0, 14.0, 7, 1 } };
+
+            juce::Random rng (1234);
+            AutomationCurve::Cursor cursor;
+            double ppq = -1.0;
+            int mismatches = 0;
+            for (int i = 0; i < 10000; ++i)
+            {
+                ppq += rng.nextDouble() * 0.003;
+                if (curve.valueAtWalked (ppq, cursor) != curve.valueAt (ppq))
+                    ++mismatches;
+            }
+            expectEquals (mismatches, 0);
+            expectEquals (curve.valueAtWalked (2.5, cursor), curve.valueAt (2.5), "a backward step still resolves");
+        }
+
+        beginTest ("Router: a target without a ramp ends on the same value as the ramp path");
+        {
+            struct Probe final : public ParameterizedNode
+            {
+                explicit Probe (bool ramps) : wants (ramps) {}
+                void setParamValue (uint32_t, float v) override { last = v; }
+                void setParamValueRamp (uint32_t id, const float* v, int n) override
+                {
+                    if (wants)
+                        last = v[n - 1];
+                    else
+                        ParameterizedNode::setParamValueRamp (id, v, n);
+                }
+                bool wantsRamp (uint32_t) const override { return wants; }
+                bool wants;
+                float last = -1.0e9f;
+            };
+
+            auto curve = std::make_shared<AutomationCurve>();
+            curve->points = { { 0.0, 0.2f, 0.4f }, { 1.0, 0.9f, -0.6f }, { 2.0, 0.3f, 0.0f } };
+            curve->clips = { { 0.0, 2.0, 0, 3 } };
+
+            auto longSource = std::make_unique<SourceValueBlock>();
+            auto shortSource = std::make_unique<SourceValueBlock>();
+            longSource->numSamples = 64;
+            shortSource->numSamples = 48;
+            shortSource->extrapolate = false;
+
+            for (const bool logarithmic : { false, true })
+            {
+                for (const bool lane : { false, true })
+                {
+                    auto router = std::make_unique<ModulationRouter>();
+                    Probe ramp (true), fast (false);
+                    std::atomic<float> base { logarithmic ? 1000.0f : 0.5f }, liveRamp { 0.0f }, liveFast { 0.0f };
+                    const juce::Range<float> range = logarithmic ? juce::Range<float> { 20.0f, 20000.0f }
+                                                                 : juce::Range<float> { -12.0f, 6.0f };
+
+                    ModulationSnapshot snap;
+                    for (auto* probe : { &ramp, &fast })
+                    {
+                        auto& live = probe == &ramp ? liveRamp : liveFast;
+                        ResolvedParamTarget target { probe, 3, nullptr, probe->wants };
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            auto& r = snap.routes[(size_t) snap.count++];
+                            r.target = target;
+                            r.sourceValue = k == 0 ? longSource.get() : shortSource.get();
+                            r.baseValue = &base;
+                            r.liveValue = &live;
+                            r.amount = k == 0 ? 0.6f : -0.35f;
+                            r.unipolar = k == 1;
+                            r.targetRange = range;
+                            r.logarithmic = logarithmic;
+                        }
+                        if (lane)
+                        {
+                            auto& a = snap.automations[(size_t) snap.automationCount++];
+                            a.target = target;
+                            a.baseValue = &base;
+                            a.liveValue = &live;
+                            a.targetRange = range;
+                            a.logarithmic = logarithmic;
+                            a.curve = curve;
+                        }
+                    }
+                    router->publish (std::move (snap));
+
+                    for (int block = 0; block < 3; ++block)
+                    {
+                        for (int s = 0; s < 64; ++s)
+                        {
+                            longSource->samples[(size_t) s] = std::sin (0.1f * (float) s + (float) block);
+                            shortSource->samples[(size_t) s] = 0.5f * std::sin (0.23f * (float) s + 0.7f * (float) block);
+                        }
+
+                        AutomationClock clock;
+                        clock.playing = true;
+                        clock.ppq = 0.3 + 0.1 * block;
+                        clock.beatsPerSample = 0.0007;
+                        clock.numSamples = 64;
+                        router->deliverBlock (clock);
+
+                        expect (ramp.last > -1.0e8f && fast.last > -1.0e8f, "both targets were written");
+                        expectEquals (fast.last, ramp.last);
+                        expectEquals (liveFast.load(), liveRamp.load());
+                    }
+                }
+            }
+        }
     }
 
     void runAutomationControllerTests()
@@ -332,6 +446,38 @@ private:
             controller.setParamInArrangement (gain, paramId, false);
             deliverAt (true, 1.0);
             expectWithinAbsoluteError (live(), range.getStart(), 1.0e-4f, "lane removed: back on the knob value");
+        }
+
+        beginTest ("Router: a stepped param's lane snaps to whole steps");
+        {
+            ProjectController controller;
+            const auto mixer = controller.addNode (NodeKind::Mixer, { 0.0f, 0.0f });
+            const auto* mute = findParamNamed (controller.getGraphModel().getNodeDescriptor (mixer), "Mute 1");
+            expect (mute != nullptr && mute->stepped);
+            if (mute == nullptr)
+                return;
+            const auto muteId = mute->id;
+            expect (controller.setParamInArrangement (mixer, muteId, true), "a stepped param can join the arrangement");
+
+            // Beat 1 sits at 0.4, beat 3 at 0.6.
+            expect (controller.setArrangement (song (4.0, { automationLane (mixer, muteId, { curveClip (1, 0.0, 4.0,
+                                                    { { 0.0, 0.3f, 0.0f }, { 4.0, 0.7f, 0.0f } }) }) })));
+
+            auto& router = controller.getModulationRouter();
+            const auto liveAt = [&router, mixer, muteId] (double ppq)
+            {
+                AutomationClock clock;
+                clock.playing = true;
+                clock.ppq = ppq;
+                clock.beatsPerSample = 120.0 / 60.0 / 44100.0;
+                clock.numSamples = 64;
+                router.deliverBlock (clock);
+                router.deliverBlock (clock);
+                return router.tryGetLiveValue (mixer, muteId).value_or (-1.0f);
+            };
+
+            expectEquals (liveAt (1.0), 0.0f, "below half a step: off");
+            expectEquals (liveAt (3.0), 1.0f, "above half a step: on");
         }
 
         beginTest ("Persistence: an automation lane survives save and load");

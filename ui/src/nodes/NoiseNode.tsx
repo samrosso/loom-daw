@@ -1,6 +1,6 @@
 /**
- * Noise node with a scrolling scope.
- * Groups follow the backend chain.
+ * Noise node on the tabbed shell, see nodes.css.
+ * Tabs follow the backend chain.
  * The scope paints from "noiseScopes" on the overlay.
  * The backend evaluates the hash; never mirror it.
  * Param and port ids are hand-synced with NoiseModulatorProcessor.h.
@@ -8,26 +8,20 @@
 import { memo, useRef } from "react";
 import type { NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
-import {
-  CollapsibleParamGroup,
-  NodeTitle,
-  ParamGroup,
-  ParamGroupChip,
-  ParamGroupToggle,
-  ParamKnob,
-  ParamSide,
-  PortRow,
-  SyncLengthRow,
-} from "@/nodes/DeviceNode";
-import { MidiLearnMenu } from "@/nodes/MidiLearnMenu";
+import { commitParam } from "@/lib/params/commitParam";
+import { NodeTitle, ParamKnob, PortRow, SyncLengthRow } from "@/nodes/DeviceNode";
+import { ParamSwitch } from "@/nodes/ParamChips";
+import { useNodeTab, useTabMarks } from "@/nodes/NodeTabs";
+import { TabStrip } from "@/lib/TabStrip";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { liveStore } from "@/live/liveStore";
 import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
 import { linePaths, screenPx, vizCornerLabel, vizMarker, vizShape, vizVLine, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { VIZ_MARGIN as VIS_MARGIN, vizColor } from "@/lib/viz/vizStyle";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const RATE_HZ_PARAM_ID = 1;
 const SYNC_ENABLED_PARAM_ID = 2;
@@ -70,16 +64,33 @@ const SCOPE_CYCLES = SCOPE_CYCLES_BEFORE + SCOPE_CYCLES_AFTER;
 const MAX_SEED = 9999;
 const MAX_FREEZE_PASS = 16777215;
 
-const VIS_MARGIN = 3; // matches LfoNode.tsx
 // Gate Out tick lane, screen px.
 const GATE_TICK = 2;
 const GATE_GAP = 2;
 // Fainter than Mod Out, so both read.
 const OUT_B_ALPHA = 0.5;
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
+type TabId = "clock" | "random" | "shape" | "loop" | "out" | "outB";
+
+const TABS: readonly { id: TabId; label: string; title: string; params: readonly number[] }[] = [
+  {
+    id: "clock",
+    label: "Clock",
+    title: "Rate, sync, jitter and retrigger",
+    params: [SYNC_ENABLED_PARAM_ID, RATE_HZ_PARAM_ID, SYNC_DIVISION_PARAM_ID, JITTER_PARAM_ID, RETRIG_PARAM_ID],
+  },
+  { id: "random", label: "Random", title: "Chance, spread, bias and seed", params: [CHANCE_PARAM_ID, SPREAD_PARAM_ID, BIAS_PARAM_ID, SEED_PARAM_ID] },
+  {
+    id: "shape",
+    label: "Shape",
+    title: "Smoothing, steps and layers",
+    params: [SMOOTH_PARAM_ID, CURVE_PARAM_ID, RISE_FALL_PARAM_ID, STEPS_PARAM_ID, OCTAVES_PARAM_ID, ROUGH_PARAM_ID],
+  },
+  { id: "loop", label: "Loop", title: "Loop length, mutate and freeze", params: [LENGTH_PARAM_ID, MUTATE_PARAM_ID, FREEZE_PARAM_ID] },
+  { id: "out", label: "Out", title: "Polarity and quality", params: [UNIPOLAR_PARAM_ID, QUALITY_PARAM_ID] },
+  { id: "outB", label: "Out B", title: "Out B and Gate Out", params: [CORR_B_PARAM_ID, GATE_LENGTH_PARAM_ID, ROOT_PARAM_ID, RANGE_PARAM_ID] },
+];
+const TAB_PARAMS = TABS.map((t) => t.params);
 
 function noiseLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
   vizCornerLabel(ctx, box, "+1", "tl");
@@ -150,27 +161,29 @@ function NoiseScope({ nodeId, showB, showGates }: { nodeId: number; showB: boole
     debug: () => lastPosition.current,
   });
 
+  // Fills the side column, so it grows with the panel.
   return (
-    <VizCanvas
-      ref={canvasRef}
-      height={VIZ_HEIGHT.preview}
-      className="noise-node__visualizer"
-      deps={[active]}
-      hoverLabels={!active}
-      onHoverChange={(h) => {
-        hovered.current = h;
-        invalidate();
-      }}
-      draw={({ ctx, box, hover }) => {
-        vizZeroLine(ctx, box, box.y + box.h / 2);
-        if (hover && !active) noiseLabels(ctx, box);
-      }}
-    />
+    <div className="noise-node__scope">
+      <VizCanvas
+        ref={canvasRef}
+        className="noise-node__visualizer"
+        deps={[active]}
+        hoverLabels={!active}
+        onHoverChange={(h) => {
+          hovered.current = h;
+          invalidate();
+        }}
+        draw={({ ctx, box, hover }) => {
+          vizZeroLine(ctx, box, box.y + box.h / 2);
+          if (hover && !active) noiseLabels(ctx, box);
+        }}
+      />
+    </div>
   );
 }
 
 // Switching Freeze on stores the pass now playing.
-function FreezeChip({
+function FreezeSwitch({
   nodeId,
   freeze,
   passParam,
@@ -184,27 +197,21 @@ function FreezeChip({
   const on = freeze.value >= 0.5;
   const looping = loopLength >= 2;
   const toggle = () => {
-    const graph = useGraphStore.getState();
     if (!on && passParam) {
       const position = liveStore.get("noiseScopes", nodeId)?.position ?? 0;
       const pass = Math.min(MAX_FREEZE_PASS, Math.max(0, Math.floor(position / loopLength)));
-      graph.setParamValueLive(nodeId, passParam.id, pass);
-      void graph.setParamValue(nodeId, passParam.id, pass);
+      void commitParam(nodeId, passParam.id, pass);
     }
-    const v = on ? 0 : 1;
-    graph.setParamValueLive(nodeId, freeze.id, v);
-    void graph.setParamValue(nodeId, freeze.id, v);
+    void commitParam(nodeId, freeze.id, on ? 0 : 1);
   };
   return (
-    <MidiLearnMenu nodeId={nodeId} paramId={freeze.id} className="param-group__toggle-wrap">
-      <ParamGroupChip
-        on={on && looping}
-        label="Freeze"
-        title={looping ? "Keep the loop as it plays now" : "Set a Length to freeze the loop"}
-        disabled={!looping}
-        onClick={toggle}
-      />
-    </MidiLearnMenu>
+    <ParamSwitch
+      nodeId={nodeId}
+      param={freeze}
+      title={looping ? "Keep the loop as it plays now" : "Set a Length to freeze the loop"}
+      disabled={!looping}
+      onToggle={toggle}
+    />
   );
 }
 
@@ -213,6 +220,8 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const inputs = portsByDirection(data.ports, "in");
   const outputs = portsByDirection(data.ports, "out");
   const canExposeToGroup = data.parentGroupId !== 0;
+  const [tab, chooseTab] = useNodeTab<TabId>("noise", nodeId, "clock");
+  const marks = useTabMarks(nodeId, data.params, TAB_PARAMS);
 
   // Drawn only while wired.
   const outBWired = useGraphStore((s) => s.edges.some((e) => e.source === id && e.sourceHandle === String(OUT_B_PORT_ID)));
@@ -252,7 +261,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const reroll = () => {
     const current = Math.round(seedParam?.value ?? 0);
     const next = (current + 1 + Math.floor(Math.random() * MAX_SEED)) % (MAX_SEED + 1);
-    void useGraphStore.getState().setParamValue(nodeId, SEED_PARAM_ID, next);
+    void commitParam(nodeId, SEED_PARAM_ID, next);
   };
 
   const rateParam = synced ? byId(SYNC_DIVISION_PARAM_ID) : byId(RATE_HZ_PARAM_ID);
@@ -265,7 +274,7 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           <button
             type="button"
             onClick={reroll}
-            className={chipButtonClass("neutral")}
+            className={chipButtonClass("action")}
             title="Pick a new random Seed"
           >
             Reroll
@@ -278,71 +287,74 @@ function NoiseNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
         <div>{outputs.map((p) => <PortRow key={p.id} port={p} id={String(p.id)} />)}</div>
       </div>
 
-      <div className="noise-node__visualizer-wrap node-box__params">
-        <NoiseScope nodeId={nodeId} showB={outBWired} showGates={gateWired} />
-      </div>
+      <div className="tabbed-node__body node-box__params">
+        <div className="tabbed-node__side">
+          <NoiseScope nodeId={nodeId} showB={outBWired} showGates={gateWired} />
+          <div className="param-grid tabbed-node__side-knobs">
+            {knob(byId(AMOUNT_PARAM_ID))}
+            {knob(byId(OFFSET_PARAM_ID))}
+          </div>
+        </div>
 
-      <div className="noise-node__params node-box__params">
-        {/* Clock: Rate slot, Jitter and Retrig. */}
-        <ParamGroup title="Clock" extra={syncParam && <ParamGroupToggle nodeId={nodeId} param={syncParam} label="Sync" />}>
-          {synced
-            ? rateParam && <SyncLengthRow nodeId={nodeId} param={rateParam} canExposeToGroup={canExposeToGroup} />
-            : knob(rateParam)}
-          {knob(byId(JITTER_PARAM_ID))}
-          {knob(byId(RETRIG_PARAM_ID))}
-        </ParamGroup>
-
-        {/* Random: Chance, Spread and Bias. */}
-        <ParamGroup title="Random">
-          {knob(byId(CHANCE_PARAM_ID))}
-          {knob(byId(SPREAD_PARAM_ID))}
-          {knob(byId(BIAS_PARAM_ID))}
-          {knob(seedParam)}
-        </ParamGroup>
-
-        {/* Shape: Smooth, Curve, Rise/Fall and Steps. */}
-        <ParamGroup title="Shape">
-          {knob(byId(SMOOTH_PARAM_ID))}
-          {knob(byId(CURVE_PARAM_ID))}
-          {knob(byId(RISE_FALL_PARAM_ID))}
-          {knob(byId(STEPS_PARAM_ID))}
-        </ParamGroup>
-
-        <ParamSide>
-          {/* Loop: Length, Mutate, Freeze. */}
-          <ParamGroup
-            title="Loop"
-            extra={
-              freezeParam && (
-                <FreezeChip nodeId={nodeId} freeze={freezeParam} passParam={byId(FREEZE_PASS_PARAM_ID)} loopLength={loopLength} />
-              )
-            }
-          >
-            {knob(byId(LENGTH_PARAM_ID))}
-            {knob(byId(MUTATE_PARAM_ID), !looping || frozen)}
-          </ParamGroup>
-          {/* Layers: faster copies summed, weighted by Rough. */}
-          <ParamGroup title="Layers">
-            {knob(byId(OCTAVES_PARAM_ID))}
-            {knob(byId(ROUGH_PARAM_ID), !layered)}
-          </ParamGroup>
-        </ParamSide>
-
-        {/* Output: Unipolar, Amount, Offset, Quality. */}
-        <ParamGroup title="Output">
-          {knob(byId(UNIPOLAR_PARAM_ID))}
-          {knob(byId(AMOUNT_PARAM_ID))}
-          {knob(byId(OFFSET_PARAM_ID))}
-          {knob(byId(QUALITY_PARAM_ID))}
-        </ParamGroup>
-
-        {/* Out B follows Mod Out; Gate Out plays notes. */}
-        <CollapsibleParamGroup nodeId={nodeId} title="Out B · Gate">
-          {knob(byId(CORR_B_PARAM_ID))}
-          {knob(byId(GATE_LENGTH_PARAM_ID))}
-          {knob(byId(ROOT_PARAM_ID))}
-          {knob(byId(RANGE_PARAM_ID))}
-        </CollapsibleParamGroup>
+        <div className="tabbed-node__main">
+          <TabStrip size="node" tabs={TABS.map((t, i) => ({ ...t, mark: marks[i] }))} value={tab} onChange={chooseTab} />
+          {/* Keyed so knob state never leaks between tabs. */}
+          <div key={tab} className="tabbed-node__panel param-grid" role="tabpanel">
+            {tab === "clock" && (
+              <>
+                {syncParam && <ParamSwitch nodeId={nodeId} param={syncParam} title="Lock Rate to the tempo" />}
+                {synced
+                  ? rateParam && <SyncLengthRow nodeId={nodeId} param={rateParam} canExposeToGroup={canExposeToGroup} />
+                  : knob(rateParam)}
+                {knob(byId(JITTER_PARAM_ID))}
+                {knob(byId(RETRIG_PARAM_ID))}
+              </>
+            )}
+            {tab === "random" && (
+              <>
+                {knob(byId(CHANCE_PARAM_ID))}
+                {knob(byId(SPREAD_PARAM_ID))}
+                {knob(byId(BIAS_PARAM_ID))}
+                {knob(seedParam)}
+              </>
+            )}
+            {/* Layers sum faster copies, weighted by Rough. */}
+            {tab === "shape" && (
+              <>
+                {knob(byId(SMOOTH_PARAM_ID))}
+                {knob(byId(CURVE_PARAM_ID))}
+                {knob(byId(RISE_FALL_PARAM_ID))}
+                {knob(byId(STEPS_PARAM_ID))}
+                {knob(byId(OCTAVES_PARAM_ID))}
+                {knob(byId(ROUGH_PARAM_ID), !layered)}
+              </>
+            )}
+            {tab === "loop" && (
+              <>
+                {knob(byId(LENGTH_PARAM_ID))}
+                {knob(byId(MUTATE_PARAM_ID), !looping || frozen)}
+                {freezeParam && (
+                  <FreezeSwitch nodeId={nodeId} freeze={freezeParam} passParam={byId(FREEZE_PASS_PARAM_ID)} loopLength={loopLength} />
+                )}
+              </>
+            )}
+            {tab === "out" && (
+              <>
+                {knob(byId(UNIPOLAR_PARAM_ID))}
+                {knob(byId(QUALITY_PARAM_ID))}
+              </>
+            )}
+            {/* Out B follows Mod Out; Gate Out plays notes. */}
+            {tab === "outB" && (
+              <>
+                {knob(byId(CORR_B_PARAM_ID))}
+                {knob(byId(GATE_LENGTH_PARAM_ID))}
+                {knob(byId(ROOT_PARAM_ID))}
+                {knob(byId(RANGE_PARAM_ID))}
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

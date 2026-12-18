@@ -1,4 +1,5 @@
 // Hand-synced with GraphTypes.h and GraphStateSerialization.cpp.
+// ProjectControllerTests checks NodeKind and pluginFormat.
 
 export type NodeKind =
   | "gain"
@@ -6,6 +7,8 @@ export type NodeKind =
   | "mixer"
   | "input"
   | "output"
+  // Two live halves, see NodeKind::FeedbackDelay. Not in the palette.
+  | "feedbackDelay"
   | "plugin"
   | "pianoroll"
   | "sequencer"
@@ -17,6 +20,8 @@ export type NodeKind =
   | "sampler"
   // 16-pad drum sampler, see Source/Nodes/DrumKitProcessor.h.
   | "drumKit"
+  // One synthesized drum, see Source/Nodes/DrumSynthProcessor.h.
+  | "drumSynth"
   // 16-lane drum step pattern, see Source/Nodes/DrumPatternProcessor.h.
   | "drumPattern"
   | "oscillator"
@@ -48,6 +53,8 @@ export type NodeKind =
   | "modSwitch"
   | "noiseModulator"
   | "scaleFit"
+  // Notes to chords and 8-slot progressions, see Source/Nodes/ChordProcessor.h.
+  | "chord"
   | "arpeggiator"
   | "midiTranspose"
   // Reshapes Note On velocity, see Source/Nodes/MidiVelocityProcessor.h.
@@ -105,6 +112,7 @@ export const PALETTE_KINDS = [
   "plugin",
   "sampler",
   "drumKit",
+  "drumSynth",
   "oscillator",
   "filter",
   "parametricEq",
@@ -127,6 +135,7 @@ export const PALETTE_KINDS = [
   "modSwitch",
   "noiseModulator",
   "scaleFit",
+  "chord",
   "arpeggiator",
   "midiTranspose",
   "midiVelocity",
@@ -180,11 +189,16 @@ export interface ParamDescriptor {
   // Double-click reset value. Set once at creation.
   // `value` is C++'s `defaultValue`, which mutates.
   resetValue: number;
-  // Discrete choice. Never a modulation target.
+  // Discrete choice. Not a modulation target unless quantized.
   stepped: boolean;
+  // Stepped, yet cables drive it. Renders as a snapping knob.
+  quantized?: boolean;
   // Log taper, set server-side from the name.
   // ModulationRouter applies depth over the log sweep.
   logarithmic: boolean;
+  // Stepped choice names, index i is rangeStart + i.
+  // Absent for numeric or on/off params.
+  options?: string[];
   // Set when a Control input port exists. Else absent.
   mappedControlPort?: number;
   // Mirrored onto the parent Group. Unrelated to `exposed`.
@@ -369,7 +383,7 @@ export interface NodeDescriptor {
   pluginIdentifier?: string;
   pluginName?: string;
   pluginVendor?: string;
-  pluginFormat?: "VST3" | "AU" | "CLAP";
+  pluginFormat?: "VST3" | "CLAP";
   // Out-of-process. `crashed` only matters when sandboxed.
   sandboxed?: boolean;
   crashed?: boolean;
@@ -379,6 +393,9 @@ export interface NodeDescriptor {
   frozenBy?: number;
   // Target only. `missing` means silence until unfrozen.
   freeze?: FreezeInfo;
+  // Plugins only. All params, not just the sent ones.
+  // Get the rest from getPluginParamList.
+  paramCount?: number;
   // Only for plugins with extra input buses.
   pluginInputBuses?: PluginBusDescriptor[];
   // pianoroll, sequencer, midiRecorder.
@@ -551,6 +568,15 @@ export interface AvailablePluginDescriptor {
 export interface PluginScanProgressEvent {
   scanning: boolean;
   found: number;
+  failed: number;
+}
+
+// A file whose isolated scan failed. See FailedPluginInfo.
+export interface FailedPluginScan {
+  path: string;
+  format: "VST3" | "CLAP";
+  reason: string;
+  willRetry: boolean;
 }
 
 // Settings > General.
@@ -571,6 +597,21 @@ export interface GeneralSettings {
   highPerformancePowerPlanEnabled: boolean;
   // Per-user .loomproj file association.
   fileAssociationEnabled: boolean;
+}
+
+// The local Control API server, ControlApiBridge.
+// forced: LOOM_CONTROL_API=1 keeps it on whatever Settings says.
+export interface ControlApiState {
+  enabled: boolean;
+  forced: boolean;
+  port: number;
+  clients: number;
+  discoveryFile: string;
+}
+
+// An API client changed the project. The UI resyncs.
+export interface ExternalChangeEvent {
+  commands: string[];
 }
 
 // Settings > Visual, persisted in AppSettings.
@@ -975,30 +1016,22 @@ export const EMPTY_ARRANGEMENT: Arrangement = {
   nextId: 1,
 };
 
-// ~30Hz "meter-update", one entry per wired edge.
-// Edges without a live tap report 0.
-// rmsLeft/Right: audio only.
-// note: MIDI only, omitted until a note fires.
-// controlValue: live modulation contribution, not the depth.
+// ~30Hz "meter-update". Lists only edges whose row changed.
+// A `full` tick lists every live edge. The store replaces.
+// A group is absent when it has no rows.
+// Groups are parallel arrays. Index i is edge ids[i].
 // dominantTone: 0 near 60 Hz, 1 near 12 kHz.
 // Hand-synced with pushMeterUpdateEvent.
 export interface MeterUpdateEvent {
-  // Parallel arrays. Index i is edge ids[i].
-  ids: number[];
-  level: number[];
-  rms: number[];
-  rmsL: number[];
-  rmsR: number[];
-  ctl: number[];
-  tone: number[];
-  // true peaks are 0 unless the tap measures them.
-  peakL: number[];
-  peakR: number[];
-  tpL: number[];
-  tpR: number[];
-  clip: number[];
-  // -1 means no note yet. The store drops those.
-  note: number[];
+  full: boolean;
+  // Audio edges.
+  a?: { ids: number[]; level: number[]; rms: number[]; rmsL: number[]; rmsR: number[]; tone: number[] };
+  // MIDI edges. note -1 means none yet, the store drops it.
+  m?: { ids: number[]; level: number[]; note: number[] };
+  // Control edges: live modulation contribution, not the depth.
+  c?: { ids: number[]; v: number[] };
+  // Audio edges into an Output node only.
+  p?: { ids: number[]; peakL: number[]; peakR: number[]; tpL: number[]; tpR: number[]; clip: number[] };
 }
 
 // Pulled on demand. Peaks are in [-1, 1] per bucket.
@@ -1215,6 +1248,26 @@ export interface VocoderBandUpdateEvent {
 // `octave` is 0-based.
 export interface ArpeggiatorStateUpdateEvent {
   values: { nodeId: number; pitches: number[]; step: number; octave: number }[];
+}
+
+// `notes` is flat [pitch, velocity, delayMs, ...], ascending.
+// Slots and pitches are -1 when unset.
+export interface ChordStateUpdateEvent {
+  values: ({ nodeId: number } & ChordLiveState)[];
+}
+
+export interface ChordLiveState {
+  input: number;
+  root: number;
+  slot: number;
+  rest: boolean;
+  held: boolean;
+  keyRoot: number;
+  // -2 off, -1 the main shape, else a slot.
+  learn: number;
+  clockSlot: number;
+  clockFraction: number;
+  notes: number[];
 }
 
 // `grains` is flat [position, level, ...], both 0..1.

@@ -17,10 +17,12 @@ import { useLiveSlot } from "@/live/overlay/LiveOverlayReact";
 import { insideBorder } from "@/live/overlay/slotStyle";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
 import { VizCanvas } from "@/lib/viz/VizCanvas";
-import { devicePx, freqX, linePaths, vizFreqGrid, vizFreqLabels, vizHLine, vizLabel, vizMarker, vizShape, vizZeroLine, type VizBox } from "@/lib/viz/vizDraw";
-import { VIZ_HEIGHT, vizColor } from "@/lib/viz/vizStyle";
+import { freqX, linePaths, vizFreqGrid, vizHLine, vizMarker, vizShape, vizZeroLine } from "@/lib/viz/vizDraw";
+import { dbPlot } from "@/lib/viz/vizDbPlot";
+import { VIZ_HEIGHT, VIZ_VIEW_WIDTH as VIS_WIDTH, vizColor } from "@/lib/viz/vizStyle";
 import { autoGainCompensationDb } from "@/lib/autoGain";
-import type { ParamDescriptor, PortDescriptor } from "@/types";
+import { portsByDirection } from "@/lib/ports";
+import type { ParamDescriptor } from "@/types";
 
 const CUTOFF_PARAM_ID = 1;
 const RESONANCE_PARAM_ID = 2;
@@ -40,29 +42,11 @@ const MODE_HIGH_SHELF = 4;
 const SLOPE_6 = 0;
 const SLOPE_12 = 1;
 
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
-
-const VIS_WIDTH = 176;
 const VIS_HEIGHT = VIZ_HEIGHT.standard;
-const VIS_MARGIN = 3;
-const DB_RANGE = 24;   // +-24dB, matches the backend Gain clamp
-const FREQ_MIN = 20;
-const FREQ_MAX = 20000;
 const CURVE_POINTS = 64;
 
 // Log Hz axis, like Cutoff's knob.
-function xToHz(x: number): number {
-  const t = x / VIS_WIDTH;
-  return FREQ_MIN * Math.pow(FREQ_MAX / FREQ_MIN, t);
-}
-
-function dbToY(db: number): number {
-  const clamped = Math.max(-DB_RANGE, Math.min(DB_RANGE, db));
-  const t = (clamped + DB_RANGE) / (2 * DB_RANGE);
-  return VIS_HEIGHT - VIS_MARGIN - t * (VIS_HEIGHT - 2 * VIS_MARGIN);
-}
+const { xToHz, dbToY, boxY, fillBands, labels: filterLabels } = dbPlot(VIS_WIDTH, VIS_HEIGHT);
 
 // Magnitude of juce::dsp::StateVariableTPTFilter's analog prototype.
 function tptMagnitudeDb(mode: number, cutoffHz: number, resonance: number, freqHz: number): number {
@@ -181,30 +165,8 @@ function responsePoints(mode: number, cutoffHz: number, resonance: number, gainD
   return points;
 }
 
-// Band i spans `x [i/N, (i+1)/N]`.
-function fillBands(ctx: CanvasRenderingContext2D, box: VizBox, bands: number[] | undefined): void {
-  if (!bands || bands.length === 0) return;
-  const bandW = box.w / bands.length;
-  const gap = devicePx(ctx);
-  const baseY = box.y + box.h - (VIS_MARGIN / VIS_HEIGHT) * box.h;
-  const usableH = box.h * (1 - (2 * VIS_MARGIN) / VIS_HEIGHT);
-  for (let i = 0; i < bands.length; i++) {
-    const barH = Math.max(0, Math.min(1, bands[i])) * usableH;
-    if (barH > 0) ctx.fillRect(box.x + i * bandW, baseY - barH, Math.max(gap, bandW - gap), barH);
-  }
-}
-
 // Spectra draw behind the curve on the overlay.
 // So curve and labels paint there too.
-// dB labels left, clear of frequency labels.
-function filterLabels(ctx: CanvasRenderingContext2D, box: VizBox): void {
-  const y = (db: number) => box.y + (dbToY(db) / VIS_HEIGHT) * box.h;
-  vizFreqLabels(ctx, box);
-  vizLabel(ctx, "+12", box.x + 3, y(12) - 2, "left", "bottom");
-  vizLabel(ctx, "0 dB", box.x + 3, y(0) - 2, "left", "bottom");
-  vizLabel(ctx, "-12", box.x + 3, y(-12) - 2, "left", "bottom");
-}
-
 function FilterVisualizer({
   nodeId,
   mode,
@@ -282,8 +244,8 @@ function FilterVisualizer({
       }}
       draw={({ ctx, box, hover }) => {
         vizFreqGrid(ctx, box);
-        vizHLine(ctx, box, box.y + (dbToY(12) / VIS_HEIGHT) * box.h);
-        vizHLine(ctx, box, box.y + (dbToY(-12) / VIS_HEIGHT) * box.h);
+        vizHLine(ctx, box, boxY(box, 12));
+        vizHLine(ctx, box, boxY(box, -12));
         if (hover && !active) filterLabels(ctx, box);
       }}
     />

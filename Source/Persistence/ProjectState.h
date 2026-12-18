@@ -88,7 +88,12 @@ public:
     void setNodePositionNoTransaction (NodeId nodeId, juce::Point<float> position);
 
     // For callers whose NoTransaction edits may change nothing.
-    void beginUndoStep() { undoManager.beginNewTransaction(); }
+    void beginUndoStep() { beginStep(); }
+
+    // Every step begun between these joins one undo step.
+    // Nests. The Control API uses it for transactions.
+    void beginStepGroup() { ++stepGroupDepth; }
+    void endStepGroup();
 
     // Joins the latest step if that step is addNode(id).
     // So one Undo reverts a whole catalogue drop.
@@ -233,7 +238,7 @@ public:
 
     // Replaces all mappings in one undo step.
     // Call on commit only, never per drag tick.
-    void setMidiMappings (const std::vector<PersistedMidiMapping>& mappings);
+    void setMidiMappings (const std::vector<PersistedMidiMapping>& mappings, bool openUndoStep = true);
 
     // Rehydrates MidiMappingManager after load, undo or redo.
     [[nodiscard]] std::vector<PersistedMidiMapping> getMidiMappings() const;
@@ -332,8 +337,9 @@ public:
     // Rewrites old params under `root`. Safe to run twice.
     //  - Linear gains become dB.
     //  - Synced LFO and Noise Rate indices become beats.
+    //  - Resampler Length choices become beats.
     //  - Delay's "Dry/Wet" becomes "Mix".
-    //  - Reverb, Filter and EQ gain missing params.
+    //  - Reverb, Filter, EQ and Envelope gain missing params.
     // Group mirrors are resynced. Preset loaders share this.
     // Returns how many it rewrote.
     static int migrateLegacyParams (juce::ValueTree& root);
@@ -355,6 +361,19 @@ public:
     static int addMissingPianoInputParams (juce::ValueTree& root);
 
     static int addMissingSamplerParams (juce::ValueTree& root);
+
+    static int addMissingDrumSynthParams (juce::ValueTree& root);
+
+    // Appends each of params a node of kind lacks.
+    static int addMissingParams (juce::ValueTree& root, NodeKind kind, const std::vector<ParamDescriptor>& params);
+
+    // Old Mixers may give a mod port an input's id.
+    // Moves the mod port; edges follow by source port kind.
+    // Returns how many ports it moved.
+    static int repairMixerPortCollisions (juce::ValueTree& root);
+
+    // Arming opens take files, so undo never records it.
+    [[nodiscard]] static bool isRecordArmParam (NodeKind kind, uint32_t paramId) noexcept;
 
     // Brings Meter nodes to the current descriptor.
     // Remaps seven-view saves to five views.
@@ -380,6 +399,11 @@ public:
 private:
     juce::ValueTree tree { "LoomProject" };
     juce::UndoManager undoManager;
+
+    // The only caller of beginNewTransaction, for step groups.
+    void beginStep (const juce::String& name = {});
+    int stepGroupDepth = 0;
+    bool stepGroupStarted = false;
 
     // Id lookup, synced on every insert and removal.
     // Ids are never reused, so stale entries are harmless.

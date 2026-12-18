@@ -9,16 +9,21 @@
  * Input meters apply Level and Mute client-side.
  * The edge tap sits upstream of that gain.
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
+import * as Menu from "@/lib/ContextMenu";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
+import { commitParam } from "@/lib/params/commitParam";
+import { isParamAutomated } from "@/store/selectors";
 import { NodeTitle, ParamKnob, PortRow } from "@/nodes/DeviceNode";
-import { ChannelDbMeter, dbToPct, edgeChannelSource } from "@/nodes/meterShared";
+import { ChannelDbMeter, LevelZone, edgeChannelSource } from "@/nodes/meterShared";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { RecordArmButton, recordArmState } from "@/lib/RecordArmButton";
 import { useIsOverview } from "@/OverviewContext";
-import { useLiveSelector } from "@/live/useLive";
+import { useLiveSelector, useLiveValue } from "@/live/useLive";
+import { portsByDirection } from "@/lib/ports";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
 // Source/Nodes/MixerProcessor.h's MixerProcessor::muteParamBase.
@@ -33,10 +38,6 @@ const OUTPUT_LEVEL_PARAM_ID = 300;
 // Matches MixerProcessor::maxInputs and a fresh Mixer's two.
 const MAX_INPUTS = 16;
 const MIN_INPUTS = 2;
-
-function portsByDirection(ports: PortDescriptor[], direction: "in" | "out") {
-  return ports.filter((p) => p.direction === direction);
-}
 
 // A Level's Control port, if "mod" is on.
 function portForMappedControl(
@@ -54,6 +55,7 @@ function MixerChannelMeter({
   gainDb,
   muted,
   markerDb,
+  liveKeys,
 }: {
   edgeId: number | undefined;
   disabledTitle: string;
@@ -62,12 +64,17 @@ function MixerChannelMeter({
   gainDb?: number;
   muted?: boolean;
   markerDb?: number;
+  // modulatedValues keys, so automation moves the meter too.
+  liveKeys?: { level: string; mute: string };
 }) {
-  const gain = muted ? 0 : gainDb === undefined ? 1 : Math.pow(10, gainDb / 20);
+  const liveDb = useLiveValue("modulatedValues", liveKeys?.level, gainDb);
+  const liveMute = useLiveValue("modulatedValues", liveKeys?.mute);
+  const isMuted = liveMute === undefined ? muted : liveMute >= 0.5;
+  const gain = isMuted ? 0 : liveDb === undefined ? 1 : Math.pow(10, liveDb / 20);
 
   return (
     <ChannelDbMeter
-      className="mixer-node__meter"
+      className="level-zone__meter"
       source={edgeChannelSource(edgeId)}
       gain={gain}
       markerDb={markerDb}
@@ -76,33 +83,6 @@ function MixerChannelMeter({
   );
 }
 
-// Linear in dB. -48 would collide with -60.
-const SCALE_MARKS_DB = [-60, -36, -24, -12, 0];
-
-function MixerDbScale() {
-  return (
-    <div className="mixer-node__scale" aria-hidden="true">
-      {SCALE_MARKS_DB.map((db) => (
-        <span key={db} className="mixer-node__scale-mark" style={{ left: `${dbToPct(db) * 100}%` }}>
-          {db}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-// Knob beside a viz panel: meter, then dB scale.
-function MixerLevelZone({ knob, meter }: { knob: React.ReactNode; meter: React.ReactNode }) {
-  return (
-    <div className="mixer-node__zone">
-      {knob && <div className="mixer-node__knob">{knob}</div>}
-      <div className="mixer-node__panel node-box__visualizer">
-        {meter}
-        <MixerDbScale />
-      </div>
-    </div>
-  );
-}
 
 function MixerLevelKnob({
   nodeId,
@@ -137,38 +117,46 @@ function MixerLevelKnob({
 // The param flips at once; muteWaitingMask lags.
 // Any click while waiting cancels the switch.
 function MixerMuteButton({ nodeId, muteParam }: { nodeId: number; muteParam: ParamDescriptor }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const setMuteAtNextBar = useGraphStore((s) => s.setMuteAtNextBar);
+  const isAutomated = useGraphStore((s) => isParamAutomated(s, nodeId, muteParam.id, false));
   const bit = 1 << (muteParam.id - MUTE_PARAM_BASE - 1);
   const waiting = useLiveSelector("mixerRecordStates", nodeId, (s) => ((s?.muteWaitingMask ?? 0) & bit) !== 0);
-  const muted = muteParam.value >= 0.5;
+  const liveMute = useLiveValue("modulatedValues", isAutomated ? `${nodeId}:${muteParam.id}` : undefined);
+  const muted = (liveMute ?? muteParam.value) >= 0.5;
 
   return (
-    <button
-      type="button"
-      title={
-        waiting
-          ? muted
-            ? "Mutes on the next bar - click to cancel"
-            : "Unmutes on the next bar - click to cancel"
-          : muted
-            ? "Unmute (Ctrl+click: on the next bar)"
-            : "Mute (Ctrl+click: on the next bar)"
-      }
-      onClick={(e) => {
-        const v = muted ? 0 : 1;
-        if (!waiting && (e.ctrlKey || e.metaKey)) {
-          void setMuteAtNextBar(nodeId, muteParam.id, v === 1);
-          return;
-        }
-        setParamValueLive(nodeId, muteParam.id, v);
-        void setParamValue(nodeId, muteParam.id, v);
-      }}
-      className={waiting ? chipButtonClass("neutral", "mute-waiting") : chipButtonClass(muted ? "danger" : "neutral")}
-    >
-      M
-    </button>
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <button
+          type="button"
+          title={
+            waiting
+              ? muted
+                ? "Mutes on the next bar - click to cancel"
+                : "Unmutes on the next bar - click to cancel"
+              : muted
+                ? "Unmute (Ctrl+click: on the next bar)"
+                : "Mute (Ctrl+click: on the next bar)"
+          }
+          onClick={(e) => {
+            const v = muted ? 0 : 1;
+            if (!waiting && (e.ctrlKey || e.metaKey)) {
+              void setMuteAtNextBar(nodeId, muteParam.id, v === 1);
+              return;
+            }
+            void commitParam(nodeId, muteParam.id, v);
+          }}
+          className={waiting ? chipButtonClass("neutral", "mute-waiting") : chipButtonClass(muted ? "danger" : "neutral")}
+        >
+          M
+        </button>
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item onSelect={() => void useGraphStore.getState().setParamInArrangement(nodeId, muteParam.id, !isAutomated)}>
+          {isAutomated ? "Remove Mute from Arrangement" : "Add Mute to Arrangement"}
+        </Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
@@ -184,8 +172,6 @@ function MixerRecordButton({
   pairIndex: number;
   recordParam: ParamDescriptor;
 }) {
-  const setParamValue = useGraphStore((s) => s.setParamValue);
-  const setParamValueLive = useGraphStore((s) => s.setParamValueLive);
   const armRecordAtNextBar = useGraphStore((s) => s.armRecordAtNextBar);
   const bit = 1 << (pairIndex - 1);
   const liveBits = useLiveSelector(
@@ -214,9 +200,7 @@ function MixerRecordButton({
           void armRecordAtNextBar(nodeId, recordParam.id);
           return;
         }
-        const v = armed ? 0 : 1;
-        setParamValueLive(nodeId, recordParam.id, v);
-        void setParamValue(nodeId, recordParam.id, v);
+        void commitParam(nodeId, recordParam.id, armed ? 0 : 1);
       }}
       ariaLabel="Record"
     />
@@ -278,22 +262,11 @@ function MixerInputHeaderRow({
   const removeMixerInput = useGraphStore((s) => s.removeMixerInput);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(port.name);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isEditing) setLocalName(port.name);
-  }, [port.name, isEditing]);
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.select();
-  }, [isEditing]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== port.name) void renameMixerInput(nodeId, port.id, trimmed);
-    else setLocalName(port.name);
   }
 
   return (
@@ -310,21 +283,10 @@ function MixerInputHeaderRow({
         />
       )}
       {isEditing ? (
-        <input
-          ref={inputRef}
-          type="text"
-          className="nodrag field-input mixer-node__input-name-input"
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(port.name);
-              setIsEditing(false);
-            }
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
+        <RenameInput
+          className="field-input mixer-node__input-name-input"
+          initial={port.name}
+          onDone={finishRename}
         />
       ) : (
         <span
@@ -421,7 +383,7 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
               {/* The mod port sits under its audio input. */}
               {modPort && <PortRow port={modPort} id={String(modPort.id)} />}
 
-              <MixerLevelZone
+              <LevelZone
                 knob={levelParam && <MixerLevelKnob nodeId={nodeId} param={levelParam} canExposeToGroup={canExpose} />}
                 meter={
                   <MixerChannelMeter
@@ -430,6 +392,7 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
                     gainDb={levelParam?.value}
                     muted={muteParam !== undefined && muteParam.value >= 0.5}
                     markerDb={levelParam?.value}
+                    liveKeys={{ level: `${nodeId}:${pairIndex}`, mute: `${nodeId}:${MUTE_PARAM_BASE + pairIndex}` }}
                   />
                 }
               />
@@ -470,7 +433,7 @@ function MixerNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
           )}
         </div>
         {outputModPort && <PortRow port={outputModPort} id={String(outputModPort.id)} />}
-        <MixerLevelZone
+        <LevelZone
           knob={outputParam && <MixerLevelKnob nodeId={nodeId} param={outputParam} canExposeToGroup={canExpose} />}
           meter={<MixerChannelMeter edgeId={outputEdgeId} disabledTitle="Not connected" markerDb={outputParam?.value} />}
         />

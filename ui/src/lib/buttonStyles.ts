@@ -5,7 +5,8 @@
 
 // "active" is purple, reserved for control and modulation.
 // "selected" is the accent, for unrelated mode choices.
-export type ChipButtonVariant = "neutral" | "active" | "selected" | "danger" | "warn";
+// "action" is for verbs; "neutral" for unpicked choices.
+export type ChipButtonVariant = "neutral" | "action" | "active" | "selected" | "danger" | "warn";
 
 // Styles live in primitives.css. `nodrag` is a React Flow marker.
 

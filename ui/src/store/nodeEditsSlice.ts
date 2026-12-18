@@ -116,6 +116,13 @@ export interface NodeEditsSlice {
   ) => Promise<{ ok: boolean; error?: string; superseded?: boolean }>;
 }
 
+// The backend refuses silently, so never patch these.
+function refuseFrozen(set: StoreSet, get: StoreGet, nodeId: number): boolean {
+  if (get().nodes.find((n) => Number(n.id) === nodeId)?.data.frozenBy === undefined) return false;
+  set({ lastError: "That node is frozen. Unfreeze it first." });
+  return true;
+}
+
 export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSlice => ({
   // Renumbering is unpredictable here, so apply the NodePatch.
   addMathInput: async (nodeId) => {
@@ -174,8 +181,9 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // A lane on that knob may have changed.
+    // A lane or mapping on that knob may change.
     void get().fetchArrangement();
+    void get().fetchMidiMappings();
   },
 
   // Renames patch exactly. Port and param ids equal knobIndex.
@@ -246,6 +254,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setPianoRollNotes: async (nodeId, rawNotes, patternLengthBeats) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // Ids match what the backend would assign.
     const notes = withNoteIds(rawNotes);
     // Patch first for instant feedback. Clamp matches the backend.
@@ -261,6 +270,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setPianoRollLanes: async (nodeId, lanes) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, pianoRollLanes: lanes } })),
     }));
@@ -289,6 +299,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setSequencerSteps: async (nodeId, notes, patternLengthBeats) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // Optimistic, like setPianoRollNotes.
     const clampedLength = Math.max(0.0625, patternLengthBeats);
     set((s) => ({
@@ -301,6 +312,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setSequencerRate: async (nodeId, rateIndex) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // Mirrors the backend rescale, avoiding an inconsistent frame.
     const node = get().nodes.find((n) => Number(n.id) === nodeId);
     const rateParam = node?.data.params.find((p) => p.id === RATE_PARAM_ID);
@@ -358,6 +370,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setMidiSwitchState: async (nodeId, mode, gridNumerator, gridDenominator, rotation, weights) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // Mode and grid are patched by setParam.
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, rotation, weights } })),
@@ -367,6 +380,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setCurveLfoPoints: async (nodeId, points) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // Optimistic, like setPianoRollNotes.
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, curvePoints: points } })),
@@ -376,6 +390,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setOscillatorWaveform: async (nodeId, points) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // No port change, so no refresh().
     set((s) => ({
       nodes: s.nodes.map((n) =>
@@ -387,6 +402,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
   },
 
   setSaturationCurve: async (nodeId, points) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     // The backend may refuse; syncState() restores its curve.
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, curvePoints: points } })),
@@ -437,6 +453,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
 
   // AudioSwitch equivalents of the above.
   setAudioSwitchState: async (nodeId, mode, gridNumerator, gridDenominator, rotation, weights) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     set((s) => ({
       nodes: s.nodes.map((n) => (Number(n.id) !== nodeId ? n : { ...n, data: { ...n.data, rotation, weights } })),
     }));
@@ -517,8 +534,9 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
       return;
     }
     set((s) => nodePatchState(patch, s.nodes, s.edges));
-    // A lane on a Level may have changed.
+    // A lane or mapping on a Level may change.
     void get().fetchArrangement();
+    void get().fetchMidiMappings();
   },
 
   renameMixerInput: async (nodeId, portId, name) => {
@@ -558,6 +576,7 @@ export const createNodeEditsSlice = (set: StoreSet, get: StoreGet): NodeEditsSli
 
   // Always resends the whole arrangement.
   setAudioLoopTracks: async (nodeId, tracks, loopLengthBeats) => {
+    if (refuseFrozen(set, get, nodeId)) return;
     const clampedLength = Math.max(0.0625, loopLengthBeats);
     set((s) => ({
       nodes: s.nodes.map((n) =>

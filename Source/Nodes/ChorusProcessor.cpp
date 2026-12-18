@@ -1,4 +1,5 @@
 #include "ChorusProcessor.h"
+#include "NonFiniteGuard.h"
 
 #include <cmath>
 
@@ -26,9 +27,9 @@ float ChorusProcessor::legacyParamValue (uint32_t id, float freshDefault) noexce
 }
 
 ChorusProcessor::ChorusProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
 }
 
@@ -89,6 +90,12 @@ void ChorusProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         }
 
         line.advance();
+    }
+
+    if (! bufferIsFinite (buffer))
+    {
+        line.clear();
+        buffer.clear();
     }
 }
 

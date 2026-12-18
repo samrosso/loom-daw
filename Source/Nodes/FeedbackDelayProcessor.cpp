@@ -1,10 +1,11 @@
 #include "FeedbackDelayProcessor.h"
+#include "NonFiniteGuard.h"
 
 namespace loom
 {
 
 FeedbackDelayTapProcessor::FeedbackDelayTapProcessor (std::shared_ptr<FeedbackDelayState> sharedState)
-    : AudioProcessor (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withOutput ("Out", juce::AudioChannelSet::stereo())),
       state (std::move (sharedState))
 {
 }
@@ -42,7 +43,7 @@ void FeedbackDelayTapProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 }
 
 FeedbackDelayCaptureProcessor::FeedbackDelayCaptureProcessor (std::shared_ptr<FeedbackDelayState> sharedState)
-    : AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())),
+    : NodeProcessorBase (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo())),
       state (std::move (sharedState))
 {
 }
@@ -76,6 +77,10 @@ void FeedbackDelayCaptureProcessor::processBlock (juce::AudioBuffer<float>& buff
         if (count > firstRun)
             ring.copyFrom (ch, 0, buffer, ch, sourceStart + firstRun, count - firstRun);
     }
+
+    // Else the loop circulates NaN forever.
+    if (! bufferIsFinite (buffer))
+        ring.clear();
 
     state->writePos = (state->writePos + numSamples) % ringLength;
 }

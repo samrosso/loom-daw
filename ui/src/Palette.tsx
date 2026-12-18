@@ -10,6 +10,8 @@ import type { AvailablePluginDescriptor, PaletteNodeKind, PresetEntry } from "@/
 import { KIND_FAMILY, type KindFamily } from "@/lib/kindFamily";
 import { FilesTab } from "@/FileBrowser";
 import { confirmDialog } from "@/ConfirmDialog";
+import { TabStrip } from "@/lib/TabStrip";
+import { RenameInput } from "@/lib/RenameInput";
 
 // Drag payload kinds. "group" is not a PaletteNodeKind.
 export type DragKind = PaletteNodeKind | "group";
@@ -28,6 +30,7 @@ export const LABELS: Record<PaletteNodeKind, string> = {
   plugin: "Plugin",
   sampler: "Sampler",
   drumKit: "Drum Kit",
+  drumSynth: "Drum Synth",
   drumPattern: "Drum Pattern",
   oscillator: "Oscillator",
   filter: "Filter",
@@ -54,6 +57,7 @@ export const LABELS: Record<PaletteNodeKind, string> = {
   modSwitch: "Mod Clips",
   noiseModulator: "Noise",
   scaleFit: "Scale Fit",
+  chord: "Chord",
   arpeggiator: "Arpeggiator",
   pitchTracker: "Pitch Tracker",
   math: "Math",
@@ -93,6 +97,7 @@ const DESCRIPTIONS: Record<PaletteNodeKind, string> = {
   plugin: "Empty plugin slot — pick a VST3/CLAP after adding",
   sampler: "MIDI-triggered instrument — load a sample, wire a MIDI source into it",
   drumKit: "16 sample pads on notes C1 to D#2, mixed to one stereo out; any pad can get its own output port",
+  drumSynth: "One synthesized drum, no samples: Kick, Snare, Clap, Rim, Hat, Cymbal, Tom or Cowbell, each with its own knobs. Played like a Sampler; a kit is several nodes",
   drumPattern: "16-lane drum step pattern on notes C1 to D#2, with swing; wire its MIDI out into a Drum Kit",
   oscillator: "Polyphonic synth: two oscillators and a sub, stereo unison, mono and glide, ADSR, audio-rate FM",
   filter: "Multi-mode resonant filter — low/high/band-pass, cutoff, resonance",
@@ -118,6 +123,7 @@ const DESCRIPTIONS: Record<PaletteNodeKind, string> = {
   audioSwitch: "Several audio ins, one out — crossfades to whichever plays on a grid boundary or a Trigger In signal",
   modSwitch: "Several modulation ins, one out. Glides to whichever plays on a grid boundary, a Sequence step or a Trigger In signal",
   noiseModulator: "Free-running or tempo-synced sample & hold noise — wire its Mod Out into another node's mapped parameter",
+  chord: "MIDI in → out, turning every note into a voiced chord. Prog plays up to 8 chords from one note, by Step, notes, clock or key",
   scaleFit: "MIDI in → out, snapping every note's pitch to a musical scale. Key and Chord inputs change the scale live",
   arpeggiator: "MIDI in → out, playing held notes one at a time on the beat — Up/Down/Random/Chord, Rate, Octaves, Gate, Swing, Latch",
   pitchTracker: "Audio in → MIDI out: follows a monophonic voice or instrument and plays its notes. Range, Threshold, Confidence, Min Length",
@@ -149,8 +155,8 @@ export const CATEGORIES: { name: string; kinds: PaletteNodeKind[] }[] = [
   { name: "I/O", kinds: ["output", "hardwareInput", "recorder", "resampler", "looper"] },
   { name: "Mixing", kinds: ["gain", "pan", "fade", "mixer", "stereoutility", "audioSwitch", "stereosplitter", "stereomerger"] },
   { name: "Effects", kinds: ["filter", "parametricEq", "compressor", "limiter", "gate", "saturation", "vocoder", "chorus", "phaser", "flanger", "pitchShifter", "reverb", "delay", "bandsplitter"] },
-  { name: "MIDI", kinds: ["pianoroll", "sequencer", "drumPattern", "pianoInput", "midiOutput", "midiSwitch", "arpeggiator", "pitchTracker", "scaleFit", "midiTranspose", "midiVelocity", "midiSplitter", "midiClock", "midiRecorder"] },
-  { name: "Instruments", kinds: ["sampler", "drumKit", "granular", "oscillator", "plugin", "audioLoop"] },
+  { name: "MIDI", kinds: ["pianoroll", "sequencer", "drumPattern", "pianoInput", "midiOutput", "midiSwitch", "arpeggiator", "pitchTracker", "scaleFit", "chord", "midiTranspose", "midiVelocity", "midiSplitter", "midiClock", "midiRecorder"] },
+  { name: "Instruments", kinds: ["sampler", "drumKit", "drumSynth", "granular", "oscillator", "plugin", "audioLoop"] },
   { name: "Modulation", kinds: ["lfo", "envelope", "envelopeFollower", "midiToControl", "curveLfo", "noiseModulator", "math", "modSwitch", "macro", "buttonMacro"] },
   { name: "Utility", kinds: ["meter", "tunnelIn", "tunnelOut", "note"] },
 ];
@@ -333,6 +339,16 @@ function DrumKitIcon() {
       <rect x="9" y="2" width="5" height="5" rx="1" fill="currentColor" />
       <rect x="2" y="9" width="5" height="5" rx="1" fill="currentColor" />
       <rect x="9" y="9" width="5" height="5" rx="1" />
+    </svg>
+  );
+}
+
+// A struck drum head and its decay.
+function DrumSynthIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
+      <ellipse cx="8" cy="5" rx="5.5" ry="2" />
+      <path d="M2.5 5 V10.5 C2.5 11.6 5 12.5 8 12.5 C11 12.5 13.5 11.6 13.5 10.5 V5" />
     </svg>
   );
 }
@@ -866,6 +882,18 @@ function ScaleFitIcon() {
   );
 }
 
+// Three stacked note heads on one stem line.
+function ChordIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden fill="none">
+      <line x1="10.5" y1="2" x2="10.5" y2="12" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <circle cx="8" cy="12.5" r="2" fill="currentColor" />
+      <circle cx="8" cy="8.5" r="2" fill="currentColor" />
+      <circle cx="8" cy="4.5" r="2" fill="currentColor" />
+    </svg>
+  );
+}
+
 // A wave resolving into notes.
 function PitchTrackerIcon() {
   return (
@@ -1023,6 +1051,7 @@ const ICON: Record<PaletteNodeKind, { Icon: React.ComponentType }> = {
   plugin: { Icon: PluginIcon },
   sampler: { Icon: SamplerIcon },
   drumKit: { Icon: DrumKitIcon },
+  drumSynth: { Icon: DrumSynthIcon },
   drumPattern: { Icon: DrumPatternIcon },
   oscillator: { Icon: OscillatorIcon },
   filter: { Icon: FilterIcon },
@@ -1049,6 +1078,7 @@ const ICON: Record<PaletteNodeKind, { Icon: React.ComponentType }> = {
   modSwitch: { Icon: ModSwitchIcon },
   noiseModulator: { Icon: NoiseModulatorIcon },
   scaleFit: { Icon: ScaleFitIcon },
+  chord: { Icon: ChordIcon },
   arpeggiator: { Icon: ArpeggiatorIcon },
   pitchTracker: { Icon: PitchTrackerIcon },
   midiTranspose: { Icon: MidiTransposeIcon },
@@ -1178,22 +1208,11 @@ function PresetRow({
   const deletePreset = useGraphStore((s) => s.deletePreset);
 
   const [isEditingName, setIsEditingName] = useState(false);
-  const [localName, setLocalName] = useState(entry.name);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isEditingName) setLocalName(entry.name);
-  }, [entry.name, isEditingName]);
-
-  useEffect(() => {
-    if (isEditingName) inputRef.current?.select();
-  }, [isEditingName]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditingName(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== entry.name) void renamePreset(entry.path, trimmed, groupKey, isPlugin);
-    else setLocalName(entry.name);
   }
 
   return (
@@ -1211,28 +1230,14 @@ function PresetRow({
       className="palette__preset-row"
     >
       {isEditingName ? (
-        <input
-          ref={inputRef}
-          type="text"
-          className="field-input palette__preset-row-input"
-          value={localName}
-          onChange={(e) => setLocalName(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") {
-              setLocalName(entry.name);
-              setIsEditingName(false);
-            }
-          }}
-        />
+        <RenameInput className="field-input palette__preset-row-input" initial={entry.name} onDone={finishRename} />
       ) : (
         <span
           className="truncate-fill palette__preset-row-name"
           onDoubleClick={() => setIsEditingName(true)}
           title="Double-click to rename"
         >
-          {localName}
+          {entry.name}
         </span>
       )}
       <button
@@ -1607,22 +1612,16 @@ export function Palette() {
 
   return (
     <aside className="palette">
-      <div className="palette__tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => {
-              setTab(t.id);
-              setQuery("");
-              if (t.id === "files") setFilesVisited(true);
-            }}
-            className={`tab palette__tab ${tab === t.id ? "tab--active" : ""}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <TabStrip
+        className="palette__tabs"
+        tabs={TABS}
+        value={tab}
+        onChange={(id) => {
+          setTab(id);
+          setQuery("");
+          if (id === "files") setFilesVisited(true);
+        }}
+      />
       <div className="palette__body">
         <div className="palette__search">
           <span className="palette__search-icon-wrap">
@@ -1633,6 +1632,11 @@ export function Palette() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              if (query !== "") setQuery("");
+              else e.currentTarget.blur();
+            }}
             placeholder={SEARCH_PLACEHOLDER[tab]}
             className="palette__search-input"
           />

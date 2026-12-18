@@ -15,6 +15,12 @@
 #include "../Nodes/FilterProcessor.h"
 #include "../Nodes/GainProcessor.h"
 #include "../Nodes/LfoProcessor.h"
+#include "../Nodes/DrumSynthProcessor.h"
+#include "../Nodes/GranularProcessor.h"
+#include "../Nodes/LooperProcessor.h"
+#include "../Nodes/MathProcessor.h"
+#include "../Nodes/MidiClockProcessor.h"
+#include "../Nodes/MidiRecorderProcessor.h"
 #include "../Nodes/MidiOutputProcessor.h"
 #include "../Nodes/PianoInputProcessor.h"
 #include "../Nodes/MidiSwitchProcessor.h"
@@ -23,6 +29,7 @@
 #include "../Nodes/OscillatorProcessor.h"
 #include "../Nodes/ParametricEqProcessor.h"
 #include "../Nodes/RecorderProcessor.h"
+#include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/ReverbProcessor.h"
 #include "../Nodes/SamplerProcessor.h"
 #include "../Nodes/SaturationProcessor.h"
@@ -74,6 +81,8 @@ namespace
         pvt.setProperty (VT::paramRangeEnd, static_cast<double> (param.range.getEnd()), nullptr);
         pvt.setProperty (VT::paramExposed, param.exposed, nullptr);
         pvt.setProperty (VT::paramStepped, param.stepped, nullptr);
+        if (param.quantized)
+            pvt.setProperty (VT::paramQuantized, true, nullptr);
 
         if (param.mappedControlPort.has_value())
             pvt.setProperty (VT::paramMappedControlPort, static_cast<int> (*param.mappedControlPort), nullptr);
@@ -285,6 +294,7 @@ namespace
                 param.range = { rangeStart, rangeEnd };
                 param.exposed = static_cast<bool> (child.getProperty (VT::paramExposed, false));
                 param.stepped = static_cast<bool> (child.getProperty (VT::paramStepped, false));
+                param.quantized = static_cast<bool> (child.getProperty (VT::paramQuantized, false));
 
                 if (child.hasProperty (VT::paramMappedControlPort))
                     param.mappedControlPort = static_cast<PortId> (static_cast<int> (child.getProperty (VT::paramMappedControlPort)));
@@ -530,7 +540,7 @@ namespace
 
 void ProjectState::setResamplerSections (NodeId nodeId, const std::vector<ResamplerSection>& sections, int selectedSection)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setResamplerSectionsImpl (tree, undoManager, nodeId, sections, selectedSection);
 }
 
@@ -586,7 +596,7 @@ void ProjectState::setParamImpl (NodeId nodeId, uint32_t paramId, float value)
     auto child = it->second;
     // View state is saved but never undo-tracked.
     const auto kind = static_cast<NodeKind> (static_cast<int> (child.getProperty (VT::kind)));
-    auto* undo = isViewStateParam (kind, paramId) ? nullptr : &undoManager;
+    auto* undo = isViewStateParam (kind, paramId) || isRecordArmParam (kind, paramId) ? nullptr : &undoManager;
     for (auto paramChild : child)
     {
         if (paramChild.getType() == VT::Param
@@ -603,7 +613,22 @@ bool ProjectState::isViewStateParamOf (NodeId nodeId, uint32_t paramId) const
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
         return false;
-    return isViewStateParam (static_cast<NodeKind> (static_cast<int> (it->second.getProperty (VT::kind))), paramId);
+    const auto kind = static_cast<NodeKind> (static_cast<int> (it->second.getProperty (VT::kind)));
+    return isViewStateParam (kind, paramId) || isRecordArmParam (kind, paramId);
+}
+
+bool ProjectState::isRecordArmParam (NodeKind kind, uint32_t paramId) noexcept
+{
+    switch (kind)
+    {
+        case NodeKind::Recorder:    return paramId == RecorderProcessor::armParamId;
+        case NodeKind::MidiRecorder: return paramId == MidiRecorderProcessor::armParamId;
+        case NodeKind::PianoRoll:   return paramId == PianoRollProcessor::armParamId;
+        case NodeKind::Mixer:
+            return paramId > MixerProcessor::recordArmParamBase
+                   && paramId <= MixerProcessor::recordArmParamBase + (uint32_t) MixerProcessor::maxInputs;
+        default:                    return false;
+    }
 }
 
 void ProjectState::disconnectImpl (EdgeId edgeId)
@@ -748,12 +773,12 @@ namespace
 void ProjectState::beginUndoStepOrJoinNodeAdd (NodeId id)
 {
     if (undoManager.getCurrentTransactionName() != addNodeStepName (id))
-        undoManager.beginNewTransaction();
+        beginStep();
 }
 
 void ProjectState::addNode (const NodeDescriptor& d)
 {
-    undoManager.beginNewTransaction (addNodeStepName (d.id));
+    beginStep (addNodeStepName (d.id));
     // The id may already exist: loadSample() can add it first.
     // Detach so only one child remains.
     detachNodeChildren (d.id);
@@ -775,7 +800,7 @@ void ProjectState::replaceNode (const NodeDescriptor& d, bool joinNodeAdd)
     if (joinNodeAdd)
         beginUndoStepOrJoinNodeAdd (d.id);
     else
-        undoManager.beginNewTransaction();
+        beginStep();
 
     detachNodeChildren (d.id);
 
@@ -786,7 +811,7 @@ void ProjectState::replaceNode (const NodeDescriptor& d, bool joinNodeAdd)
 
 void ProjectState::removeNode (NodeId id)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     removeNodeImpl (id);
 }
 
@@ -798,7 +823,7 @@ void ProjectState::removeNodeNoTransaction (NodeId id)
 void ProjectState::connect (EdgeId edgeId, NodeId from, PortId fromPort, NodeId to, PortId toPort, float amount,
                              bool unipolar)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     connectImpl (edgeId, from, fromPort, to, toPort, amount, unipolar);
 }
 
@@ -810,7 +835,7 @@ void ProjectState::connectNoTransaction (EdgeId edgeId, NodeId from, PortId from
 
 void ProjectState::disconnect (EdgeId edgeId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     disconnectImpl (edgeId);
 }
 
@@ -823,7 +848,7 @@ void ProjectState::setParam (NodeId nodeId, uint32_t paramId, float value)
 {
     // A transaction here would only cut the current one short.
     if (! isViewStateParamOf (nodeId, paramId))
-        undoManager.beginNewTransaction();
+        beginStep();
     setParamImpl (nodeId, paramId, value);
 }
 
@@ -834,7 +859,7 @@ void ProjectState::setParamNoTransaction (NodeId nodeId, uint32_t paramId, float
 
 void ProjectState::setParamExposed (NodeId nodeId, uint32_t paramId, bool exposed)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -857,7 +882,7 @@ void ProjectState::setParamExposed (NodeId nodeId, uint32_t paramId, bool expose
 
 void ProjectState::setEdgeAmount (EdgeId edgeId, float amount)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = edgeIndex.find (edgeId);
     if (it == edgeIndex.end())
@@ -868,7 +893,7 @@ void ProjectState::setEdgeAmount (EdgeId edgeId, float amount)
 
 void ProjectState::setEdgeUnipolar (EdgeId edgeId, bool unipolar)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = edgeIndex.find (edgeId);
     if (it == edgeIndex.end())
@@ -879,7 +904,7 @@ void ProjectState::setEdgeUnipolar (EdgeId edgeId, bool unipolar)
 
 void ProjectState::addControlPort (NodeId nodeId, const PortDescriptor& port, uint32_t paramId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -901,7 +926,7 @@ void ProjectState::addControlPort (NodeId nodeId, const PortDescriptor& port, ui
 
 void ProjectState::removeControlPort (NodeId nodeId, PortId portId, uint32_t paramId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     removeControlPortNoTransaction (nodeId, portId, paramId);
 }
 
@@ -938,7 +963,7 @@ void ProjectState::removeControlPortNoTransaction (NodeId nodeId, PortId portId,
 void ProjectState::addGroupExposedParam (NodeId groupNodeId, const ParamDescriptor& mirrorParam,
                                          NodeId sourceNodeId, uint32_t sourceParamId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -975,7 +1000,7 @@ void ProjectState::addGroupExposedParam (NodeId groupNodeId, const ParamDescript
 void ProjectState::removeGroupExposedParam (NodeId groupNodeId, uint32_t mirrorParamId,
                                             NodeId sourceNodeId, uint32_t sourceParamId)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     removeGroupExposedParamImpl (tree, undoManager, groupNodeId, mirrorParamId, sourceNodeId, sourceParamId);
 }
 
@@ -988,14 +1013,14 @@ void ProjectState::removeGroupExposedParamNoTransaction (NodeId groupNodeId, uin
 void ProjectState::setNodePorts (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                  const std::vector<PluginBusDescriptor>& buses)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePortsImpl (nodeId, ports, buses);
 }
 
 void ProjectState::setNodePortsAndParams (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                           const std::vector<ParamDescriptor>& params)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePortsAndParamsImpl (nodeId, ports, params);
 }
 
@@ -1043,7 +1068,7 @@ void ProjectState::setParamNameNoTransaction (NodeId nodeId, uint32_t paramId, c
 void ProjectState::setNodePortsAndButtonMacroButtons (NodeId nodeId, const std::vector<PortDescriptor>& ports,
                                                        const std::vector<ButtonMacroButton>& buttons)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePortsAndButtonMacroButtonsImpl (tree, undoManager, nodeId, ports, buttons);
 }
 
@@ -1069,7 +1094,7 @@ void ProjectState::setPluginState (NodeId nodeId, const juce::MemoryBlock& state
 
 void ProjectState::setMidiNotes (NodeId nodeId, const std::vector<MidiNoteDescriptor>& notes, double patternLengthBeats)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setMidiNotesImpl (nodeId, notes, patternLengthBeats);
 }
 
@@ -1133,7 +1158,7 @@ void ProjectState::setMidiNotesImpl (NodeId nodeId, const std::vector<MidiNoteDe
 
 void ProjectState::setCurveLfoPoints (NodeId nodeId, const std::vector<CurveLfoPoint>& points)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -1161,7 +1186,7 @@ void ProjectState::setCurveLfoPoints (NodeId nodeId, const std::vector<CurveLfoP
 
 void ProjectState::setOscillatorWaveform (NodeId nodeId, const std::vector<CurveLfoPoint>& points)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
@@ -1191,7 +1216,7 @@ void ProjectState::setMidiSwitchState (NodeId nodeId, MidiSwitchMode, int, int,
                                        const std::vector<MidiSwitchRotationStep>& rotation,
                                        const std::vector<MidiSwitchInputWeight>& weights)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setMidiSwitchStateImpl (tree, undoManager, nodeId, rotation, weights);
 }
 
@@ -1206,7 +1231,7 @@ void ProjectState::setAudioSwitchState (NodeId nodeId, AudioSwitchMode, int, int
                                         const std::vector<AudioSwitchRotationStep>& rotation,
                                         const std::vector<AudioSwitchInputWeight>& weights)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setAudioSwitchStateImpl (tree, undoManager, nodeId, rotation, weights);
 }
 
@@ -1219,7 +1244,7 @@ void ProjectState::setAudioSwitchStateNoTransaction (NodeId nodeId, AudioSwitchM
 
 void ProjectState::setAudioLoopTracks (NodeId nodeId, const std::vector<AudioLoopTrackDescriptor>& tracks, double loopLengthBeats)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setAudioLoopTracksImpl (tree, undoManager, nodeId, tracks, loopLengthBeats);
 }
 
@@ -1230,7 +1255,7 @@ void ProjectState::setAudioLoopTracksNoTransaction (NodeId nodeId, const std::ve
 
 void ProjectState::setTempo (double bpm)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     tree.setProperty (VT::tempo, bpm, &undoManager);
 }
 
@@ -1239,9 +1264,10 @@ double ProjectState::getTempo() const
     return static_cast<double> (tree.getProperty (VT::tempo, 120.0));
 }
 
-void ProjectState::setMidiMappings (const std::vector<PersistedMidiMapping>& mappings)
+void ProjectState::setMidiMappings (const std::vector<PersistedMidiMapping>& mappings, bool openUndoStep)
 {
-    undoManager.beginNewTransaction();
+    if (openUndoStep)
+        beginStep();
 
     for (int i = tree.getNumChildren() - 1; i >= 0; --i)
         if (tree.getChild (i).getType() == VT::MidiMapping)
@@ -1300,7 +1326,7 @@ std::vector<ProjectState::PersistedMidiMapping> ProjectState::getMidiMappings() 
 
 void ProjectState::setArrangement (const PersistedArrangement& arrangement)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setArrangementNoTransaction (arrangement);
 }
 
@@ -1494,7 +1520,7 @@ ProjectState::PersistedArrangement ProjectState::getArrangement() const
 
 void ProjectState::setNodePosition (NodeId nodeId, juce::Point<float> position)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setNodePositionNoTransaction (nodeId, position);
 }
 
@@ -1511,7 +1537,7 @@ void ProjectState::setNodePositionNoTransaction (NodeId nodeId, juce::Point<floa
 
 void ProjectState::setNodeAudioThreadOnly (NodeId nodeId, bool audioThreadOnly)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1555,7 +1581,7 @@ void ProjectState::setNodeFreezeNoTransaction (const NodeDescriptor& d)
 
 void ProjectState::setNodeInOverview (NodeId nodeId, bool inOverview)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1576,7 +1602,7 @@ void ProjectState::setNodeInOverview (NodeId nodeId, bool inOverview)
 
 void ProjectState::setOverviewNodePosition (NodeId nodeId, juce::Point<float> position)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
     setOverviewNodePositionNoTransaction (nodeId, position);
 }
 
@@ -1605,7 +1631,7 @@ void ProjectState::setNodeParentGroup (NodeId nodeId, NodeId parentGroupId)
 
 void ProjectState::setGroupName (NodeId nodeId, juce::String name)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1616,7 +1642,7 @@ void ProjectState::setGroupName (NodeId nodeId, juce::String name)
 
 void ProjectState::setNodeColor (NodeId nodeId, juce::String color)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1627,7 +1653,7 @@ void ProjectState::setNodeColor (NodeId nodeId, juce::String color)
 
 void ProjectState::setPianoInputDevice (NodeId nodeId, juce::String identifier, juce::String deviceName)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1647,7 +1673,7 @@ void ProjectState::setPianoInputDevice (NodeId nodeId, juce::String identifier, 
 
 void ProjectState::setMidiOutputDevice (NodeId nodeId, juce::String identifier, juce::String deviceName)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1676,7 +1702,7 @@ void ProjectState::setTunnelNoTransaction (NodeId nodeId, juce::String channel, 
 
 void ProjectState::setNoteText (NodeId nodeId, juce::String text)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1687,7 +1713,7 @@ void ProjectState::setNoteText (NodeId nodeId, juce::String text)
 
 void ProjectState::setNoteStyle (NodeId nodeId, int fontSize, juce::String color)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1699,7 +1725,7 @@ void ProjectState::setNoteStyle (NodeId nodeId, int fontSize, juce::String color
 
 void ProjectState::setNoteSize (NodeId nodeId, float width, float height)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1711,7 +1737,7 @@ void ProjectState::setNoteSize (NodeId nodeId, float width, float height)
 
 void ProjectState::setMeterSize (NodeId nodeId, float width, float height)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1723,7 +1749,7 @@ void ProjectState::setMeterSize (NodeId nodeId, float width, float height)
 
 void ProjectState::setPianoRollSize (NodeId nodeId, float width, float height)
 {
-    undoManager.beginNewTransaction();
+    beginStep();
 
     const auto it = nodeIndex.find (nodeId);
     if (it == nodeIndex.end())
@@ -1853,14 +1879,32 @@ std::optional<Edge> ProjectState::getEdgeFromTree (EdgeId edgeId) const
     return edgeFromVT (it->second);
 }
 
+void ProjectState::beginStep (const juce::String& name)
+{
+    if (stepGroupDepth > 0 && stepGroupStarted)
+        return;
+
+    undoManager.beginNewTransaction (name);
+    stepGroupStarted = stepGroupDepth > 0;
+}
+
+void ProjectState::endStepGroup()
+{
+    if (stepGroupDepth > 0 && --stepGroupDepth == 0)
+        stepGroupStarted = false;
+}
+
 void ProjectState::undo()
 {
+    // Grouped edits after an undo need a fresh step.
+    stepGroupStarted = false;
     undoManager.undo();
     rebuildIndices();
 }
 
 void ProjectState::redo()
 {
+    stepGroupStarted = false;
     undoManager.redo();
     rebuildIndices();
 }
@@ -1896,6 +1940,10 @@ bool ProjectState::fromXmlString (const juce::String& xml)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
                                   + " Mixer param(s) missing from an older project");
 
+    if (const auto moved = repairMixerPortCollisions (tree); moved > 0)
+        juce::Logger::writeToLog ("ProjectState::fromXmlString: moved " + juce::String (moved)
+                                  + " Mixer mod port(s) off an input's id");
+
     if (const auto converted = migrateLegacyParams (tree); converted > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: rewrote " + juce::String (converted)
                                   + " param(s) saved by an older version");
@@ -1923,6 +1971,10 @@ bool ProjectState::fromXmlString (const juce::String& xml)
     if (const auto added = addMissingSamplerParams (tree); added > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
                                   + " Sampler param(s) missing from an older project");
+
+    if (const auto added = addMissingDrumSynthParams (tree); added > 0)
+        juce::Logger::writeToLog ("ProjectState::fromXmlString: added " + juce::String (added)
+                                  + " Drum Synth param(s) missing from an older project");
 
     if (const auto migrated = migrateMeterParams (tree); migrated > 0)
         juce::Logger::writeToLog ("ProjectState::fromXmlString: brought " + juce::String (migrated)
@@ -2004,6 +2056,13 @@ namespace
         return juce::jlimit (0.25f, 64.0f, beatsPerDivision[i]);
     }
 
+    // Old Resampler Length was a choice: Free, then 1 to 16 bars.
+    float resamplerLengthIndexToBeats (float index)
+    {
+        static constexpr float beats[6] = { 0.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f };
+        return beats[juce::jlimit (0, 5, static_cast<int> (std::round (index)))];
+    }
+
     bool isLegacySyncDivision (NodeKind kind, int paramId)
     {
         return (kind == NodeKind::CurveLfo && paramId == static_cast<int> (CurveLfoProcessor::syncDivisionParamId))
@@ -2069,6 +2128,54 @@ namespace
     }
 }
 
+namespace
+{
+    // Ports and params renamed after release. Matched by old name.
+    struct NameRename
+    {
+        NodeKind kind;
+        bool port;
+        uint32_t id;
+        const char* oldName;
+        const char* newName;
+    };
+
+    const NameRename* findNameRename (NodeKind kind, bool port, uint32_t id, const juce::String& name)
+    {
+        static const NameRename table[] = {
+            { NodeKind::Compressor,     true, 2,                                   "Sidechain", "Sidechain In" },
+            { NodeKind::Gate,           true, 2,                                   "Sidechain", "Sidechain In" },
+            { NodeKind::Reverb,         true, ReverbProcessor::sidechainPortId,    "Sidechain", "Sidechain In" },
+            { NodeKind::Saturation,     true, SaturationProcessor::keyInPortId,    "Key In",    "Sidechain In" },
+            { NodeKind::Sequencer,      true, 2,                                   "Trigger",   "Trigger In" },
+            { NodeKind::DrumPattern,    true, 2,                                   "Trigger",   "Trigger In" },
+            { NodeKind::Oscillator,     true, OscillatorProcessor::envOutPortId,   "Env",       "Env Out" },
+            { NodeKind::Oscillator,     true, OscillatorProcessor::gateOutPortId,  "Gate",      "Gate Out" },
+            { NodeKind::NoiseModulator, true, NoiseModulatorProcessor::outBPortId, "Out B",     "Mod Out B" },
+            { NodeKind::NoiseModulator, true, NoiseModulatorProcessor::retriggerPortId, "Retrigger", "Retrigger In" },
+            { NodeKind::Lfo,            true, 2,                                   "Retrigger", "Retrigger In" },
+            { NodeKind::CurveLfo,       true, 2,                                   "Retrigger", "Retrigger In" },
+            { NodeKind::Envelope,       true, 2,                                   "Retrigger", "Retrigger In" },
+            { NodeKind::Vocoder,        true, 2,                                   "Modulator", "Modulator In" },
+            { NodeKind::Math,           true, MathProcessor::outPortId,            "Out",       "Mod Out" },
+            { NodeKind::MidiClock,      true, MidiClockProcessor::resetPortId,     "Reset",     "Reset In" },
+            { NodeKind::ScaleFit,       true, ScaleFitProcessor::keyInPortId,      "Key",       "Key In" },
+            { NodeKind::ScaleFit,       true, ScaleFitProcessor::chordInPortId,    "Chord",     "Chord In" },
+            { NodeKind::Sampler,        false, SamplerProcessor::gainParamId,      "Gain",      "Output Gain" },
+            { NodeKind::Oscillator,     false, OscillatorProcessor::gainParamId,   "Gain",      "Output Gain" },
+            { NodeKind::Granular,       false, GranularProcessor::gainParamId,     "Gain",      "Output Gain" },
+            { NodeKind::DrumSynth,      false, drumsynth::levelParamId,            "Level",     "Output Gain" },
+            { NodeKind::Looper,         false, LooperProcessor::levelParamId,      "Level",     "Output Gain" },
+            { NodeKind::Resampler,      false, ResamplerPlaybackProcessor::playGainParamId, "Play Gain", "Output Gain" },
+            { NodeKind::StereoUtility,  false, StereoUtilityProcessor::trimGainParamId, "Trim Gain", "Gain" },
+        };
+        for (const auto& r : table)
+            if (r.kind == kind && r.port == port && r.id == id && name == r.oldName)
+                return &r;
+        return nullptr;
+    }
+}
+
 int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 {
     int converted = 0;
@@ -2084,6 +2191,21 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 
         for (auto param : node)
         {
+            const bool isPort = param.getType() == VT::Port;
+            if (isPort || param.getType() == VT::Param)
+            {
+                const auto& idKey = isPort ? VT::portId : VT::paramId;
+                const auto& nameKey = isPort ? VT::portName : VT::paramName;
+                const auto id = static_cast<uint32_t> (static_cast<int> (param.getProperty (idKey)));
+                if (const auto* r = findNameRename (kind, isPort, id, param.getProperty (nameKey).toString()))
+                {
+                    param.setProperty (nameKey, r->newName, nullptr);
+                    if (! isPort)
+                        migrated.insert (paramKeyOf (node, param));
+                    ++converted;
+                }
+            }
+
             if (param.getType() != VT::Param)
                 continue;
 
@@ -2098,6 +2220,21 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
                 param.setProperty (VT::paramReset, syncDivisionIndexToBeats (resetIndex), nullptr);
                 param.setProperty (VT::paramRangeStart, 0.25f, nullptr);
                 param.setProperty (VT::paramRangeEnd, 64.0f, nullptr);
+                param.setProperty (VT::paramStepped, false, nullptr);
+                migrated.insert (paramKeyOf (node, param));
+                ++converted;
+                continue;
+            }
+
+            if (kind == NodeKind::Resampler && paramId == static_cast<int> (ResamplerCaptureProcessor::lengthParamId)
+                && static_cast<bool> (param.getProperty (VT::paramStepped, false)))
+            {
+                const auto index = static_cast<float> (static_cast<double> (param.getProperty (VT::paramDefault, 0.0)));
+                const auto resetIndex = static_cast<float> (static_cast<double> (param.getProperty (VT::paramReset, index)));
+                param.setProperty (VT::paramDefault, resamplerLengthIndexToBeats (index), nullptr);
+                param.setProperty (VT::paramReset, resamplerLengthIndexToBeats (resetIndex), nullptr);
+                param.setProperty (VT::paramRangeStart, 0.0f, nullptr);
+                param.setProperty (VT::paramRangeEnd, (float) ResamplerCaptureProcessor::maxLengthBeats, nullptr);
                 param.setProperty (VT::paramStepped, false, nullptr);
                 migrated.insert (paramKeyOf (node, param));
                 ++converted;
@@ -2235,6 +2372,33 @@ int ProjectState::migrateLegacyParams (juce::ValueTree& root)
 
         node.appendChild (paramDescriptorToVT (autoGain), nullptr);
         ++converted;
+    }
+
+    // Old Envelopes get Velocity at 0, ignoring velocity.
+    NodeDescriptor freshEnvelope;
+    freshEnvelope.kind = NodeKind::Envelope;
+    nodeKindTraits (NodeKind::Envelope).buildDescriptor (freshEnvelope);
+    for (auto node : root)
+    {
+        if (node.getType() != VT::Node
+            || static_cast<NodeKind> (static_cast<int> (node.getProperty (VT::kind))) != NodeKind::Envelope)
+            continue;
+
+        bool has = false;
+        for (const auto& child : node)
+            if (child.getType() == VT::Param
+                && static_cast<uint32_t> (static_cast<int> (child.getProperty (VT::paramId)))
+                       == EnvelopeProcessor::velocityParamId)
+                has = true;
+        if (has)
+            continue;
+
+        for (const auto& p : freshEnvelope.params)
+            if (p.id == EnvelopeProcessor::velocityParamId)
+            {
+                node.appendChild (paramDescriptorToVT (p), nullptr);
+                ++converted;
+            }
     }
 
     return converted + resyncGroupMirrors (root, migrated);
@@ -2472,6 +2636,77 @@ int ProjectState::addMissingMixerParams()
     return added;
 }
 
+int ProjectState::repairMixerPortCollisions (juce::ValueTree& root)
+{
+    const auto intOf = [] (const juce::ValueTree& vt, const juce::Identifier& id)
+    { return static_cast<int> (vt.getProperty (id)); };
+    const auto nodeIdOf = [] (const juce::ValueTree& vt, const juce::Identifier& id)
+    { return static_cast<NodeId> (static_cast<int64_t> (vt.getProperty (id))); };
+
+    std::unordered_map<NodeId, juce::ValueTree> nodes;
+    for (auto child : root)
+        if (child.getType() == VT::Node)
+            nodes[nodeIdOf (child, VT::id)] = child;
+
+    // Edges share one id, so the source port's kind decides.
+    const auto sourceIsControl = [&] (const juce::ValueTree& edge)
+    {
+        const auto it = nodes.find (nodeIdOf (edge, VT::fromNode));
+        if (it == nodes.end())
+            return false;
+        for (const auto& port : it->second)
+            if (port.getType() == VT::Port && intOf (port, VT::portId) == intOf (edge, VT::fromPort)
+                && intOf (port, VT::portDirection) == static_cast<int> (PortDirection::Out))
+                return intOf (port, VT::portKind) == static_cast<int> (PortKind::Control);
+        return false;
+    };
+
+    int moved = 0;
+    for (auto& [mixerId, node] : nodes)
+    {
+        if (static_cast<NodeKind> (intOf (node, VT::kind)) != NodeKind::Mixer)
+            continue;
+
+        std::unordered_set<int> audioInIds;
+        int nextPortId = 2 * MixerProcessor::maxInputs - 1;
+        for (const auto& port : node)
+        {
+            if (port.getType() != VT::Port)
+                continue;
+            nextPortId = juce::jmax (nextPortId, intOf (port, VT::portId));
+            if (intOf (port, VT::portKind) == static_cast<int> (PortKind::Audio)
+                && intOf (port, VT::portDirection) == static_cast<int> (PortDirection::In))
+                audioInIds.insert (intOf (port, VT::portId));
+        }
+
+        for (auto port : node)
+        {
+            const auto oldId = intOf (port, VT::portId);
+            if (port.getType() != VT::Port || audioInIds.count (oldId) == 0
+                || intOf (port, VT::portKind) != static_cast<int> (PortKind::Control)
+                || intOf (port, VT::portDirection) != static_cast<int> (PortDirection::In))
+                continue;
+
+            const auto newId = ++nextPortId;
+            port.setProperty (VT::portId, newId, nullptr);
+
+            for (auto param : node)
+                if (param.getType() == VT::Param && param.hasProperty (VT::paramMappedControlPort)
+                    && intOf (param, VT::paramMappedControlPort) == oldId)
+                    param.setProperty (VT::paramMappedControlPort, newId, nullptr);
+
+            for (auto edge : root)
+                if (edge.getType() == VT::Edge && nodeIdOf (edge, VT::toNode) == mixerId
+                    && intOf (edge, VT::toPort) == oldId && sourceIsControl (edge))
+                    edge.setProperty (VT::toPort, newId, nullptr);
+
+            ++moved;
+        }
+    }
+
+    return moved;
+}
+
 int ProjectState::addMissingCurveLfoParams (juce::ValueTree& root)
 {
     int added = 0;
@@ -2607,13 +2842,22 @@ int ProjectState::migrateMeterParams (juce::ValueTree& root)
 
 int ProjectState::addMissingSamplerParams (juce::ValueTree& root)
 {
+    return addMissingParams (root, NodeKind::Sampler, SamplerProcessor::makeAddedParams());
+}
+
+int ProjectState::addMissingDrumSynthParams (juce::ValueTree& root)
+{
+    return addMissingParams (root, NodeKind::DrumSynth, DrumSynthProcessor::makeAddedParams());
+}
+
+int ProjectState::addMissingParams (juce::ValueTree& root, NodeKind kind, const std::vector<ParamDescriptor>& params)
+{
     int added = 0;
-    const auto params = SamplerProcessor::makeAddedParams();
 
     for (auto node : root)
     {
         if (node.getType() != VT::Node
-            || static_cast<NodeKind> (static_cast<int> (node.getProperty (VT::kind))) != NodeKind::Sampler)
+            || static_cast<NodeKind> (static_cast<int> (node.getProperty (VT::kind))) != kind)
             continue;
 
         std::unordered_set<uint32_t> ids;

@@ -4,10 +4,27 @@ import * as bridge from "@/bridge";
 import { liveStore, publish, type LiveRecordingTake } from "@/live/liveStore";
 import { confirmDialog } from "@/ConfirmDialog";
 import { nodePatchState } from "./flow";
+import { announceProjectLoaded, projectViewReset } from "./filesSlice";
 import { TAKE_ARM_KINDS, TAKE_ARM_PARAM_ID } from "./paramsSlice";
 import type { StoreSet, StoreGet } from "./storeTypes";
 
 let unsubscribeBridgeEvents: (() => void) | null = null;
+
+const EDGE_CHANNELS = [
+  "edgeLevels",
+  "edgeRmsLevels",
+  "edgeRmsLeft",
+  "edgeRmsRight",
+  "edgeMidiNotes",
+  "edgeControlValues",
+  "edgeDominantTone",
+  "edgePeakLeft",
+  "edgePeakRight",
+  "edgeTruePeakLeft",
+  "edgeTruePeakRight",
+  "edgeClipCounts",
+] as const;
+type EdgeChannel = (typeof EDGE_CHANNELS)[number];
 
 // One refetch per finished capture, not one per tick.
 let resamplerStaleRefreshInFlight = false;
@@ -76,6 +93,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
     const offScanProgress = bridge.onPluginScanProgress(({ scanning }) => {
       set({ scanning });
       void get().fetchAvailablePlugins();
+      if (!scanning) void get().fetchPluginScanIssues();
     });
 
     const offTransportPosition = bridge.onTransportPosition(({ ppqPosition, timeInSeconds }) => {
@@ -149,53 +167,72 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
     });
 
     const offMeterUpdate = bridge.onMeterUpdate((m) => {
-      // One pass: this runs 30x a second on a busy thread.
-      const edgeLevels: Record<number, number> = {};
-      const edgeRmsLevels: Record<number, number> = {};
-      const edgeRmsLeft: Record<number, number> = {};
-      const edgeRmsRight: Record<number, number> = {};
-      const edgeMidiNotes: Record<number, number> = {};
-      const edgeControlValues: Record<number, number> = {};
-      const edgeDominantTone: Record<number, number> = {};
-      const edgePeakLeft: Record<number, number> = {};
-      const edgePeakRight: Record<number, number> = {};
-      const edgeTruePeakLeft: Record<number, number> = {};
-      const edgeTruePeakRight: Record<number, number> = {};
-      const edgeClipCounts: Record<number, number> = {};
+      // Deltas merge into the old snapshot. Full ticks replace it.
+      type Snap = Partial<Record<number, number>>;
+      const touched: Partial<Record<EdgeChannel, Snap>> = {};
+      const open = (channel: EdgeChannel): Snap =>
+        (touched[channel] ??= m.full ? {} : { ...liveStore.getChannel(channel) });
 
-      for (let i = 0; i < m.ids.length; i++) {
-        const id = m.ids[i];
-        edgeLevels[id] = m.level[i];
-        edgeRmsLevels[id] = m.rms[i];
-        edgeRmsLeft[id] = m.rmsL[i];
-        edgeRmsRight[id] = m.rmsR[i];
-        edgeControlValues[id] = m.ctl[i];
-        edgeDominantTone[id] = m.tone[i];
-        edgePeakLeft[id] = m.peakL[i];
-        edgePeakRight[id] = m.peakR[i];
-        edgeTruePeakLeft[id] = m.tpL[i];
-        edgeTruePeakRight[id] = m.tpR[i];
-        edgeClipCounts[id] = m.clip[i];
-        // -1 means no note was ever seen.
-        if (m.note[i] >= 0) edgeMidiNotes[id] = m.note[i];
+      const a = m.a;
+      if (a) {
+        const levels = open("edgeLevels");
+        const rms = open("edgeRmsLevels");
+        const rmsL = open("edgeRmsLeft");
+        const rmsR = open("edgeRmsRight");
+        const tone = open("edgeDominantTone");
+        for (let i = 0; i < a.ids.length; i++) {
+          const id = a.ids[i];
+          levels[id] = a.level[i];
+          rms[id] = a.rms[i];
+          rmsL[id] = a.rmsL[i];
+          rmsR[id] = a.rmsR[i];
+          tone[id] = a.tone[i];
+        }
       }
 
-      publish("edgeLevels", edgeLevels);
-      publish("edgeRmsLevels", edgeRmsLevels);
-      publish("edgeRmsLeft", edgeRmsLeft);
-      publish("edgeRmsRight", edgeRmsRight);
-      publish("edgeMidiNotes", edgeMidiNotes);
-      publish("edgeControlValues", edgeControlValues);
-      publish("edgeDominantTone", edgeDominantTone);
-      publish("edgePeakLeft", edgePeakLeft);
-      publish("edgePeakRight", edgePeakRight);
-      publish("edgeTruePeakLeft", edgeTruePeakLeft);
-      publish("edgeTruePeakRight", edgeTruePeakRight);
-      publish("edgeClipCounts", edgeClipCounts);
+      const mid = m.m;
+      if (mid) {
+        const levels = open("edgeLevels");
+        const notes = open("edgeMidiNotes");
+        for (let i = 0; i < mid.ids.length; i++) {
+          const id = mid.ids[i];
+          levels[id] = mid.level[i];
+          // -1 means no note was ever seen.
+          if (mid.note[i] >= 0) notes[id] = mid.note[i];
+        }
+      }
+
+      const c = m.c;
+      if (c) {
+        const values = open("edgeControlValues");
+        for (let i = 0; i < c.ids.length; i++) values[c.ids[i]] = c.v[i];
+      }
+
+      const p = m.p;
+      if (p) {
+        const peakL = open("edgePeakLeft");
+        const peakR = open("edgePeakRight");
+        const tpL = open("edgeTruePeakLeft");
+        const tpR = open("edgeTruePeakRight");
+        const clips = open("edgeClipCounts");
+        for (let i = 0; i < p.ids.length; i++) {
+          const id = p.ids[i];
+          peakL[id] = p.peakL[i];
+          peakR[id] = p.peakR[i];
+          tpL[id] = p.tpL[i];
+          tpR[id] = p.tpR[i];
+          clips[id] = p.clip[i];
+        }
+      }
+
+      if (m.full) for (const channel of EDGE_CHANNELS) open(channel);
+      for (const channel of Object.keys(touched) as EdgeChannel[]) publish(channel, touched[channel]!);
     });
 
     const offModulationUpdate = bridge.onModulationUpdate(({ values }) => {
-      publish("modulatedValues", Object.fromEntries(values.map((v) => [`${v.nodeId}:${v.paramId}`, v.value])));
+      const next: Record<string, number> = {};
+      for (let i = 0; i < values.length; i++) next[`${values[i].nodeId}:${values[i].paramId}`] = values[i].value;
+      publish("modulatedValues", next);
     });
 
     const offLfoPhaseUpdate = bridge.onLfoPhaseUpdate(({ values }) => {
@@ -308,6 +345,10 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         "arpeggiatorStates",
         Object.fromEntries(values.map((v) => [v.nodeId, { pitches: v.pitches, step: v.step, octave: v.octave }])),
       );
+    });
+
+    const offChordStateUpdate = bridge.onChordStateUpdate(({ values }) => {
+      publish("chordStates", Object.fromEntries(values.map(({ nodeId, ...state }) => [nodeId, state])));
     });
 
     const offMidiClockLed = bridge.onMidiClockLed(({ values }) => {
@@ -566,8 +607,25 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
         set({ lastError: `Could not open ${fileName} — the current project is unchanged.` });
         return;
       }
-      void get().refresh().finally(() => void bridge.frontendReady());
+      set(projectViewReset());
+      void get()
+        .refresh()
+        .then(announceProjectLoaded)
+        .finally(() => void bridge.frontendReady());
       void get().fetchMidiMappings();
+    });
+
+    const offControlApiState = bridge.onControlApiState((state) => set({ controlApi: state }));
+
+    // Coalesced natively to one event per tick.
+    const offExternalChange = bridge.onExternalChange(({ commands }) => {
+      void get().refresh();
+      // Undo and redo can change mappings too.
+      if (commands.some((c) => c === "undo" || c === "redo" || c.toLowerCase().includes("midi")))
+        void get().fetchMidiMappings();
+      if (commands.includes("setMetronomeEnabled")) void get().fetchMetronome();
+      if (commands.includes("setVisualSettings")) void get().fetchVisualSettings();
+      if (commands.includes("setGeneralSettings")) void get().fetchGeneralSettings();
     });
 
     const offProjectOpenRequest = bridge.onProjectOpenRequest(({ fileName }) => {
@@ -608,6 +666,7 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       offEqSpectrumUpdate();
       offVocoderBandUpdate();
       offArpeggiatorStateUpdate();
+      offChordStateUpdate();
       offMidiClockLed();
       offMidiToControlUpdate();
       offMidiNoteActivityUpdate();
@@ -628,6 +687,8 @@ export const createBridgeEventsSlice = (set: StoreSet, get: StoreGet): BridgeEve
       offMidiDeviceUpdate();
       offProjectOpened();
       offProjectOpenRequest();
+      offControlApiState();
+      offExternalChange();
     };
   },
 });

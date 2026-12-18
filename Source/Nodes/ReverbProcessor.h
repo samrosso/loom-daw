@@ -2,6 +2,7 @@
 
 #include "KeyInputNode.h"
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "Reverb/EarlyReflections.h"
 #include "Reverb/FdnReverb.h"
@@ -26,7 +27,7 @@ namespace loom
     Channels 2..3 hold sidechain in, wet out.
     Read the sidechain before writing wet.
     Ducking applies to wet only. */
-class ReverbProcessor final : public juce::AudioProcessor, public ParameterizedNode, public KeyInputNode
+class ReverbProcessor final : public NodeProcessorBase, public ParameterizedNode, public KeyInputNode
 {
 public:
     static constexpr uint32_t roomSizeParamId = 1;
@@ -91,22 +92,33 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override
+    {
+        switch (paramId)
+        {
+            case roomSizeParamId:
+            case dampingParamId:
+            case mixParamId:
+            case widthParamId:
+            case preDelayMsParamId:
+            case decayParamId:
+            case lowCutParamId:
+            case highCutParamId:
+            case modulationParamId:
+            case earlyParamId:
+            case bassDecayParamId:
+            case crossoverParamId:
+            case diffusionParamId:
+            case duckParamId:
+            case duckReleaseParamId:
+            case shimmerParamId: return true;
+            default:             return false;
+        }
+    }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     const juce::String getName() const override { return "Reverb"; }
     double getTailLengthSeconds() const override;
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     // Samples per tank param read.

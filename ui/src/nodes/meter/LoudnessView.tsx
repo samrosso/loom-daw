@@ -13,6 +13,7 @@ import { clearLoudnessHistory, LOUDNESS_BUCKETS, loudnessAt, type MeterSession }
 import { Select } from "@/lib/Select";
 import { Switch } from "@/lib/Switch";
 import { levelToDb } from "@/nodes/meterShared";
+import { formatLufs } from "@/lib/format";
 import { tokenColor } from "@/live/overlay/slotStyle";
 import * as bridge from "@/bridge";
 
@@ -34,10 +35,6 @@ export function loudnessTargetFromIndex(index: number): LoudnessTarget {
 
 // LoudnessMeter's silence sentinel, shown as "-inf".
 const SILENCE_SENTINEL_LUFS = -100;
-
-function formatLufs(value: number): string {
-  return value <= SILENCE_SENTINEL_LUFS + 1 ? "−∞" : value.toFixed(1);
-}
 
 // Range follows the target, keeping mixes mid-graph.
 const RANGE_BELOW_LU = 30;

@@ -29,6 +29,7 @@ namespace
     constexpr const char* autosaveIntervalMinutesAttribute = "autosaveIntervalMinutes";
     constexpr const char* debugLoggingEnabledAttribute = "debugLoggingEnabled";
     constexpr const char* debugInfoEnabledAttribute = "debugInfoEnabled";
+    constexpr const char* controlApiEnabledAttribute = "controlApiEnabled";
     constexpr const char* legacyGraphRendererAttribute = "legacyGraphRenderer";
     constexpr const char* highPerformancePowerPlanEnabledAttribute = "highPerformancePowerPlanEnabled";
     constexpr const char* fileAssociationEnabledAttribute = "fileAssociationEnabled";
@@ -42,6 +43,7 @@ namespace
     constexpr const char* stillWhenZoomedOutAttribute = "stillWhenZoomedOut";
     constexpr const char* accentHueAttribute = "accentHue";
     constexpr const char* metronomeEnabledAttribute = "metronomeEnabled";
+    constexpr const char* pluginFoldersSeededAttribute = "pluginFoldersSeeded";
     constexpr const char* powerSchemeToRestoreAttribute = "powerSchemeToRestore";
     constexpr const char* powerOverlayToRestoreAttribute = "powerOverlayToRestore";
     constexpr const char* midiInputDeviceIdentifierAttribute = "midiInputDeviceIdentifier";
@@ -116,6 +118,7 @@ void AppSettings::load()
     autosaveIntervalMinutes = juce::jlimit (1, 60, xml->getIntAttribute (autosaveIntervalMinutesAttribute, 5));
     debugLoggingEnabled = xml->getBoolAttribute (debugLoggingEnabledAttribute, true);
     debugInfoEnabled = xml->getBoolAttribute (debugInfoEnabledAttribute, false);
+    controlApiEnabled = xml->getBoolAttribute (controlApiEnabledAttribute, false);
     legacyGraphRenderer = xml->getBoolAttribute (legacyGraphRendererAttribute, false);
     highPerformancePowerPlanEnabled = xml->getBoolAttribute (highPerformancePowerPlanEnabledAttribute, true);
     fileAssociationEnabled = xml->getBoolAttribute (fileAssociationEnabledAttribute, true);
@@ -138,6 +141,7 @@ void AppSettings::load()
     stillWhenZoomedOut = xml->getBoolAttribute (stillWhenZoomedOutAttribute, true);
     accentHue = wrapAccentHue (xml->getDoubleAttribute (accentHueAttribute, defaultAccentHue));
     metronomeEnabled = xml->getBoolAttribute (metronomeEnabledAttribute, false);
+    pluginFoldersSeeded = xml->getBoolAttribute (pluginFoldersSeededAttribute, false);
 }
 
 void AppSettings::save() const
@@ -190,6 +194,7 @@ void AppSettings::save() const
     root.setAttribute (autosaveIntervalMinutesAttribute, autosaveIntervalMinutes);
     root.setAttribute (debugLoggingEnabledAttribute, debugLoggingEnabled);
     root.setAttribute (debugInfoEnabledAttribute, debugInfoEnabled);
+    root.setAttribute (controlApiEnabledAttribute, controlApiEnabled);
     root.setAttribute (legacyGraphRendererAttribute, legacyGraphRenderer);
     root.setAttribute (highPerformancePowerPlanEnabledAttribute, highPerformancePowerPlanEnabled);
     root.setAttribute (fileAssociationEnabledAttribute, fileAssociationEnabled);
@@ -212,6 +217,7 @@ void AppSettings::save() const
     root.setAttribute (stillWhenZoomedOutAttribute, stillWhenZoomedOut);
     root.setAttribute (accentHueAttribute, accentHue);
     root.setAttribute (metronomeEnabledAttribute, metronomeEnabled);
+    root.setAttribute (pluginFoldersSeededAttribute, pluginFoldersSeeded);
 
     file.getParentDirectory().createDirectory();
     root.writeTo (file);
@@ -220,6 +226,12 @@ void AppSettings::save() const
 void AppSettings::setPluginFolders (const juce::StringArray& folders)
 {
     pluginFolders = folders;
+    save();
+}
+
+void AppSettings::markPluginFoldersSeeded()
+{
+    pluginFoldersSeeded = true;
     save();
 }
 
@@ -416,6 +428,12 @@ void AppSettings::setDebugLoggingEnabled (bool value)
 void AppSettings::setDebugInfoEnabled (bool value)
 {
     debugInfoEnabled = value;
+    save();
+}
+
+void AppSettings::setControlApiEnabled (bool value)
+{
+    controlApiEnabled = value;
     save();
 }
 

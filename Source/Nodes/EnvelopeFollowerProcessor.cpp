@@ -33,7 +33,7 @@ float EnvelopeFollowerProcessor::mapToOutput (float envelope, float gainDb, floa
 }
 
 EnvelopeFollowerProcessor::EnvelopeFollowerProcessor()
-    : juce::AudioProcessor (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties().withInput ("In", juce::AudioChannelSet::stereo()))
 {
 }
 

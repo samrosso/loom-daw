@@ -17,34 +17,25 @@ import {
 } from "@/nodes/curveLfoShared";
 import type { CurveLfoPoint } from "@/types";
 import { tokenColor } from "@/live/overlay/slotStyle";
+import { clamp } from "@/lib/math";
+import {
+  HEIGHT as CURVE_CANVAS_HEIGHT,
+  MARGIN as CURVE_CANVAS_MARGIN,
+  MID,
+  MOVE_THRESHOLD_PX,
+  POINT_X_EPSILON,
+  SEGMENT_HIT_TOLERANCE_PX,
+  WIDTH as CURVE_CANVAS_WIDTH,
+  pixelToPhase as pixelToX,
+  pixelToY,
+  yToPixel as curveYToPixel,
+} from "@/nodes/curveLfoEditorMath";
 
-export const CURVE_CANVAS_WIDTH = 640;
-export const CURVE_CANVAS_HEIGHT = 280;
-export const CURVE_CANVAS_MARGIN = 16;
-const AMP = CURVE_CANVAS_HEIGHT / 2 - CURVE_CANVAS_MARGIN;
-const MID = CURVE_CANVAS_HEIGHT / 2;
+// Same geometry as the Curve LFO editor.
+// curveYToPixel gives the canvas y of a value, for overlays.
+export { CURVE_CANVAS_WIDTH, curveYToPixel };
 
 const POINT_RADIUS = 6;
-const SEGMENT_HIT_TOLERANCE_PX = 16;
-const MOVE_THRESHOLD_PX = 3;
-const POINT_X_EPSILON = 0.004;
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
-}
-
-/** Canvas y of curve value `y`, for overlays. */
-export function curveYToPixel(y: number): number {
-  return MID - y * AMP;
-}
-
-function pixelToY(py: number): number {
-  return clamp((MID - py) / AMP, -1, 1);
-}
-
-function pixelToX(px: number): number {
-  return clamp(px / CURVE_CANVAS_WIDTH, 0, 0.999);
-}
 
 export interface CurvePointCanvasProps {
   points: CurveLfoPoint[];
@@ -129,6 +120,7 @@ export function CurvePointCanvas({
   }
 
   function beginPointDrag(e: React.PointerEvent, index: number) {
+    if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
 
@@ -229,6 +221,7 @@ export function CurvePointCanvas({
   }
 
   function handleBackgroundPointerDown(e: React.PointerEvent<SVGSVGElement>) {
+    if (e.button !== 0) return;
     e.preventDefault();
     const { x: px, y: py } = localCoords(e.clientX, e.clientY);
     const x = pixelToX(px);

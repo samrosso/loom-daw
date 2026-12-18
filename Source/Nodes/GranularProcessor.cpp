@@ -1,5 +1,7 @@
 #include "GranularProcessor.h"
 
+#include "DspCoefficients.h"
+
 #include <cmath>
 #include <limits>
 
@@ -8,14 +10,7 @@ namespace loom
 
 namespace
 {
-    // Same curve as SamplerProcessor's exponentialFall.
-    constexpr float fallCurvature = 3.0f;
-    constexpr float fallFloor = 0.049787068f;
-
-    inline float exponentialFall (float x) noexcept
-    {
-        return (std::exp (-fallCurvature * x) - fallFloor) / (1.0f - fallFloor);
-    }
+    using dspcoeff::exponentialFall;
 
     // Perc window: a linear rise over this fraction, then fall.
     constexpr float percAttack = 0.04f;
@@ -24,9 +19,9 @@ namespace
 }
 
 GranularProcessor::GranularProcessor()
-    : AudioProcessor (BusesProperties()
-                          .withInput ("In", juce::AudioChannelSet::stereo())
-                          .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                             .withInput ("In", juce::AudioChannelSet::stereo())
+                             .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     const auto pi = juce::MathConstants<float>::pi;
     for (int k = 0; k <= windowTableSize; ++k)

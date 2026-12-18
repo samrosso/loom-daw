@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
+#include "NodeProcessorBase.h"
 
 #include <array>
 #include <atomic>
@@ -83,7 +83,7 @@ private:
 
     Silent while stopped.
 */
-class FreezePlayerProcessor final : public juce::AudioProcessor
+class FreezePlayerProcessor final : public NodeProcessorBase
 {
 public:
     explicit FreezePlayerProcessor (FreezeLoop loop);
@@ -95,21 +95,9 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using juce::AudioProcessor::processBlock;
 
-    bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return true; }
 
     const juce::String getName() const override { return "Freeze Player"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
     [[nodiscard]] int getLengthSamples() const noexcept { return loop.audio.getNumSamples(); }
 
@@ -153,7 +141,7 @@ private:
     Skips `skipSamples`, then fills a preallocated buffer.
     MIDI carries no latency, so its window differs.
 */
-class FreezeCaptureProcessor final : public juce::AudioProcessor
+class FreezeCaptureProcessor final : public NodeProcessorBase
 {
 public:
     FreezeCaptureProcessor (int numChannels, int64_t skipSamples, int lengthSamples,
@@ -165,20 +153,8 @@ public:
     using juce::AudioProcessor::processBlock;
 
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
 
     const juce::String getName() const override { return "Freeze Capture"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
     // Read, and folded in place, once the render has finished.
     [[nodiscard]] juce::AudioBuffer<float>& getCaptured() noexcept { return captured; }

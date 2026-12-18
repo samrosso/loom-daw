@@ -81,8 +81,12 @@ void SaturationProcessor::rasterizeCustomCurve (const CurveLfoPoint* points, int
                                           evaluateOneShotCurve (points, count, (float) i / (float) customTableSize));
 }
 
-float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const float* customTable) noexcept
+namespace
 {
+template <SaturationProcessor::Mode M>
+float shapeFor (float x, float shapeAmount, const float* customTable) noexcept
+{
+    using Mode = SaturationProcessor::Mode;
     if (! (x == x))
         return 0.0f;   // NaN
 
@@ -92,7 +96,7 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
     const float a = std::abs (x);
     float y = 0.0f;
 
-    switch (mode)
+    switch (M)
     {
         case Mode::Soft:
         {
@@ -164,12 +168,35 @@ float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const f
         }
 
         case Mode::Custom:
-            y = customTable != nullptr ? sampleOneShotTable (customTable, customTableSize, (x + 1.0f) * 0.5f)
+            y = customTable != nullptr ? sampleOneShotTable (customTable, SaturationProcessor::customTableSize,(x + 1.0f) * 0.5f)
                                        : juce::jlimit (-1.0f, 1.0f, x);
             break;
     }
 
     return juce::jlimit (-1.0f, 1.0f, y);
+}
+} // namespace
+
+SaturationProcessor::ShapeFn SaturationProcessor::shapeFnFor (Mode mode) noexcept
+{
+    switch (mode)
+    {
+        case Mode::Soft:     return &shapeFor<Mode::Soft>;
+        case Mode::Hard:     return &shapeFor<Mode::Hard>;
+        case Mode::Tube:     return &shapeFor<Mode::Tube>;
+        case Mode::Fuzz:     return &shapeFor<Mode::Fuzz>;
+        case Mode::Fold:     return &shapeFor<Mode::Fold>;
+        case Mode::SineFold: return &shapeFor<Mode::SineFold>;
+        case Mode::Rectify:  return &shapeFor<Mode::Rectify>;
+        case Mode::Crush:    return &shapeFor<Mode::Crush>;
+        case Mode::Custom:   return &shapeFor<Mode::Custom>;
+    }
+    return &shapeFor<Mode::Soft>;
+}
+
+float SaturationProcessor::shape (Mode mode, float x, float shapeAmount, const float* customTable) noexcept
+{
+    return shapeFnFor (mode) (x, shapeAmount, customTable);
 }
 
 int SaturationProcessor::engineIndexFor (int osIndex, int filter) noexcept
@@ -199,6 +226,21 @@ int SaturationProcessor::latencyFor (int osIndex, int filter)
     return firLatency[(size_t) juce::jmin (osIndex, maxOversamplingIndex) - 1];
 }
 
+int SaturationProcessor::worstLatency()
+{
+    int worst = 0;
+    for (int i = 1; i <= maxOversamplingIndex; ++i)
+        worst = juce::jmax (worst, latencyFor (i, (int) OsFilter::Fir));
+    return worst;
+}
+
+int SaturationProcessor::reportedLatency() const
+{
+    if (reserveLatency.load (std::memory_order_relaxed))
+        return worstLatency();
+    return latencyFor (oversamplingIndex.load (std::memory_order_relaxed), osFilter.load (std::memory_order_relaxed));
+}
+
 float SaturationProcessor::dcBlockerPole (double sampleRate) noexcept
 {
     if (sampleRate <= 0.0)
@@ -207,10 +249,10 @@ float SaturationProcessor::dcBlockerPole (double sampleRate) noexcept
 }
 
 SaturationProcessor::SaturationProcessor()
-    : AudioProcessor (BusesProperties()
-                           .withInput ("In", juce::AudioChannelSet::stereo())
-                           .withInput ("Key", juce::AudioChannelSet::stereo())
-                           .withOutput ("Out", juce::AudioChannelSet::stereo()))
+    : NodeProcessorBase (BusesProperties()
+                              .withInput ("In", juce::AudioChannelSet::stereo())
+                              .withInput ("Key", juce::AudioChannelSet::stereo())
+                              .withOutput ("Out", juce::AudioChannelSet::stereo()))
 {
     for (const auto& spec : paramSpecs)
         setParamValue (spec.id, spec.defaultValue);
@@ -268,6 +310,14 @@ void SaturationProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
         lowDelay[(size_t) ch].assign ((size_t) delayCapacity, 0.0f);
     }
 
+    reservedSamples = worstLatency();
+    padCapacity = reservedSamples + 1;
+    for (auto& ring : padRing)
+        ring.assign ((size_t) padCapacity, 0.0f);
+    padWrite = 0;
+    inputPad = 0;
+    activeReserve = false;
+
     dcPole = dcBlockerPole (currentSampleRate);
     sagAttack = timeConstantCoeff (currentSampleRate, sagAttackSeconds);
     sagRelease = timeConstantCoeff (currentSampleRate, sagReleaseSeconds);
@@ -292,8 +342,7 @@ void SaturationProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     pendingEngine = -1;
     engineHold = 0;
 
-    setLatencySamples (latencyFor (oversamplingIndex.load (std::memory_order_relaxed),
-                                   osFilter.load (std::memory_order_relaxed)));
+    setLatencySamples (reportedLatency());
 }
 
 void SaturationProcessor::resetDspState() noexcept
@@ -336,10 +385,10 @@ void SaturationProcessor::releaseResources()
             engine->reset();
 }
 
-bool SaturationProcessor::syncLatencyToSettings()
+bool SaturationProcessor::syncLatencyToSettings (bool reserve)
 {
-    const auto samples = latencyFor (oversamplingIndex.load (std::memory_order_relaxed),
-                                     osFilter.load (std::memory_order_relaxed));
+    reserveLatency.store (reserve, std::memory_order_relaxed);
+    const auto samples = reportedLatency();
     if (samples == getLatencySamples())
         return false;
 
@@ -410,15 +459,36 @@ std::vector<float> SaturationProcessor::sampleModeA (int count) const
     return out;
 }
 
-void SaturationProcessor::swapEngine (int newEngine) noexcept
+void SaturationProcessor::swapEngine (int newEngine, bool reserve) noexcept
 {
     activeEngine = newEngine;
     if (newEngine >= 0)
         engines[(size_t) newEngine]->reset();
     activeLatency = newEngine >= 0 ? engineLatency[(size_t) newEngine] : 0;
+    activeReserve = reserve;
+    inputPad = reserve ? juce::jlimit (0, padCapacity - 1, reservedSamples - activeLatency) : 0;
     // A loop tuned for the old rate would ring.
     fbLp.fill (0.0f);
     fbOut.fill (0.0f);
+}
+
+void SaturationProcessor::padInput (float* const* data, int numSamples) noexcept
+{
+    // Always fed, so a new pad reads real input.
+    for (int i = 0; i < numSamples; ++i)
+    {
+        auto readPos = padWrite - inputPad;
+        if (readPos < 0)
+            readPos += padCapacity;
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            auto& ring = padRing[(size_t) ch];
+            ring[(size_t) padWrite] = data[ch][i];
+            data[ch][i] = ring[(size_t) readPos];
+        }
+        if (++padWrite >= padCapacity)
+            padWrite = 0;
+    }
 }
 
 void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -450,24 +520,27 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         const int requested = engineIndexFor (oversamplingIndex.load (std::memory_order_relaxed),
                                               osFilter.load (std::memory_order_relaxed));
+        const bool reserve = reserveLatency.load (std::memory_order_relaxed);
+        const bool settled = requested == activeEngine && reserve == activeReserve;
 
         if (activeEngine == -2)
         {
-            swapEngine (requested);   // first block after prepare: no fade
+            swapEngine (requested, reserve);   // first block after prepare: no fade
         }
         else if (engineFade == EngineFade::Out)
         {
             pendingEngine = requested;
-            if (requested == activeEngine)
+            if (settled)
                 engineFade = EngineFade::In;   // changed back mid-fade
             else if (engineGain <= 0.0f)
             {
-                swapEngine (pendingEngine);
+                // The pad's jump reaches the output inside the hold.
+                swapEngine (pendingEngine, reserve);
                 engineHold = activeLatency + (activeEngine >= 0 ? 16 : 0);
                 engineFade = EngineFade::In;
             }
         }
-        else if (requested != activeEngine)
+        else if (! settled)
         {
             pendingEngine = requested;
             engineFade = EngineFade::Out;
@@ -489,6 +562,7 @@ void SaturationProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         for (int ch = 0; ch < keyChannels; ++ch)
             key[ch] = keyBus.getReadPointer (ch, done);
 
+        padInput (out, length);
         processChunk (in, key, hasKey ? keyChannels : 0, out, length);
         done += length;
     }
@@ -615,6 +689,8 @@ void SaturationProcessor::runShaper (float* const* data, int numBaseSamples, int
     };
     pickUp (slotA, modeATarget);
     pickUp (slotB, modeBTarget);
+    slotA.bindShapers();
+    slotB.bindShapers();
 
     const float* table = activeCustomTable;
     const float subSampleNorm = 1.0f / (float) (factor * numChannels);
@@ -733,7 +809,9 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
         float sumSquares = 0.0f;
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            const float d = in[ch][i] * ig;
+            // NaN fails the test too, sparing filter state.
+            const float raw = in[ch][i] * ig;
+            const float d = std::abs (raw) < 1.0e9f ? raw : 0.0f;
             dry[ch][i] = d;
             mainLevel = juce::jmax (mainLevel, std::abs (d));
             sumSquares += d * d;
@@ -747,6 +825,8 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
             detector = 0.0f;
             for (int ch = 0; ch < keyChannels; ++ch)
                 detector = juce::jmax (detector, std::abs (key[ch][i]));
+            if (! std::isfinite (detector))
+                detector = 0.0f;
         }
 
         dynEnv += (detector - dynEnv) * dynCoeff;
@@ -768,7 +848,7 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
             gateGainState = 1.0f;
             gateHoldCounter = 0;
         }
-        else if (gateEnv >= juce::Decibels::decibelsToGain (gateDb))
+        else if (gateEnv >= gateThresholdFor (gateDb))
         {
             gateHoldCounter = gateHoldSamples;
             gateGainState += (1.0f - gateGainState) * gateAttack;
@@ -883,7 +963,9 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
         }
 
         // Dry and low band through the same latency-matched delay.
-        const int readPos = (delayWrite - activeLatency + delayCapacity) % delayCapacity;
+        int readPos = delayWrite - activeLatency;
+        if (readPos < 0)
+            readPos += delayCapacity;
         float dryDelayed[numChannels];
         float wetSquares = 0.0f;
         for (int ch = 0; ch < numChannels; ++ch)
@@ -894,7 +976,8 @@ void SaturationProcessor::processChunk (const float* const* in, const float* con
             v[ch] += lowDelay[(size_t) ch][(size_t) readPos];
             wetSquares += v[ch] * v[ch];
         }
-        delayWrite = (delayWrite + 1) % delayCapacity;
+        if (++delayWrite >= delayCapacity)
+            delayWrite = 0;
 
         // Auto Gain: wet RMS chases input RMS, frozen in silence.
         wetMs += (wetSquares / (float) numChannels - wetMs) * rmsCoeff;

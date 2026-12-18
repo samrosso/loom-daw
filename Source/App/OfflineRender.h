@@ -22,13 +22,15 @@ inline double begin (juce::AudioProcessorGraph& graph, TransportState& transport
     graph.setPlayConfigDetails (0, numOutputs, sampleRate, blockSize);
     graph.prepareToPlay (sampleRate, blockSize);
 
-    transport.beginAudioThreadDriving();
     transport.stop();
-    transport.setSampleRate (sampleRate);   // before any seek, which converts with it.
 
     // Offline plays the song as written, ignoring sync.
     // ExternalSync restores its overrides afterwards.
+    // Before driving, so lengths read this map.
     transport.setTempoOverride (0.0);
+
+    transport.beginAudioThreadDriving();
+    transport.setSampleRate (sampleRate);   // before any seek, which converts with it.
     transport.setSongRegionSuspended (false);
     return previousSampleRate;
 }

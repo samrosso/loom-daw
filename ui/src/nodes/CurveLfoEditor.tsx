@@ -28,8 +28,9 @@ import {
   MAX_POINTS,
   MIN_POINTS,
 } from "@/nodes/curveLfoShared";
+import { clamp } from "@/lib/math";
+import { isTextEntry } from "@/lib/textEntry";
 import {
-  clamp,
   clampNeighborX,
   divisionsForGrid,
   formatBendReadout,
@@ -39,10 +40,12 @@ import {
   HEIGHT,
   MARGIN,
   MID,
+  MOVE_THRESHOLD_PX,
   paintCell,
   pixelToPhase,
   pixelToY,
   POINT_X_EPSILON,
+  SEGMENT_HIT_TOLERANCE_PX,
   segmentMidpoint,
   signed,
   snapPhase,
@@ -59,25 +62,17 @@ import { nextCurvePresetName, useCurvePresets } from "@/nodes/useCurvePresets";
 import { chipButtonClass } from "@/lib/buttonStyles";
 import { Select } from "@/lib/Select";
 import { DockHeader, DockFieldLabel, DockSeparator } from "@/dock/dockSlots";
-import { Root as CtxRoot, Trigger as CtxTrigger } from "@/ContextMenu";
+import { Root as CtxRoot, Trigger as CtxTrigger } from "@/lib/ContextMenu";
 import type { CurveLfoPoint } from "@/types";
 import { tokenColor } from "@/live/overlay/slotStyle";
 
 const POINT_RADIUS = 5;
 const HANDLE_RADIUS = 3.5; // tension handle, smaller than a point.
 const MIN_HANDLE_SEGMENT_PX = 18; // no handle on narrow segments.
-const SEGMENT_HIT_TOLERANCE_PX = 16; // vertical grab range around the line.
-const MOVE_THRESHOLD_PX = 3; // drag versus click.
 const SELECT_HIT_RADIUS_PX = 10; // marquee hit padding.
 
 const NUDGE_X = 0.01; // arrow nudge when snap or grid is off
 const NUDGE_Y = 0.05;
-
-function isTypingInField(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target.isContentEditable;
-}
 
 type CurveClipboard = { kind: "selection" | "whole"; points: CurveLfoPoint[] };
 let curveClipboard: CurveClipboard | null = null;
@@ -122,6 +117,13 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
     el.setAttribute("x2", x);
   });
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  // Outside changes like undo make indices stale.
+  const ownPointsRef = useRef(points);
+  useEffect(() => {
+    if (points === ownPointsRef.current) return;
+    ownPointsRef.current = points;
+    setSelectedIndices(new Set());
+  }, [points]);
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; width: number; height: number } | null>(
     null
   );
@@ -157,7 +159,8 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function commitPoints(next: CurveLfoPoint[], linked = linkEndpoints) {
-    void setCurveLfoPoints(nodeId, withLinkedEndpoints(next, linked));
+    ownPointsRef.current = withLinkedEndpoints(next, linked);
+    void setCurveLfoPoints(nodeId, ownPointsRef.current);
   }
 
   function replaceCurve(next: CurveLfoPoint[]) {
@@ -261,7 +264,7 @@ export function CurveLfoEditorPanel({ nodeId }: { nodeId: number }) {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (isTypingInField(e.target)) return; // dropdown keeps its keys
+    if (isTextEntry(e.target)) return; // dropdown keeps its keys
 
     // Handled keys stop here, or React Flow deletes nodes.
     // Canvas.tsx would also copy and paste nodes.

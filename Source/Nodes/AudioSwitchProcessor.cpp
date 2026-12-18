@@ -28,7 +28,7 @@ juce::AudioProcessor::BusesProperties AudioSwitchProcessor::busesFor (Signal sig
 }
 
 AudioSwitchProcessor::AudioSwitchProcessor (Signal signalKind)
-    : AudioProcessor (busesFor (signalKind)),
+    : NodeProcessorBase (busesFor (signalKind)),
       signal (signalKind)
 {
     random.setSeedRandomly();
@@ -68,7 +68,8 @@ void AudioSwitchProcessor::releaseResources() {}
 
 void AudioSwitchProcessor::publishSchedule (const ScheduleSnapshot& next) noexcept
 {
-    lastSchedule = next;
+    paramMode.store (next.mode, std::memory_order_relaxed);
+    paramGridBeats.store (next.gridLengthBeats, std::memory_order_relaxed);
     schedules.writeBuffer() = next;
     schedules.publish();
 }
@@ -89,20 +90,12 @@ void AudioSwitchProcessor::setParamValue (uint32_t paramId, float value)
         return;
     }
 
-    // Mode and Grid live in the schedule snapshot.
-    // A bare param write must republish it.
-    auto snapshot = lastSchedule;
-
+    // Atomics only: automation calls this on audio.
     if (paramId == modeParamId)
-        snapshot.mode = static_cast<AudioSwitchMode> (juce::jlimit (0, 3, static_cast<int> (std::lround (value))));
+        paramMode.store (static_cast<AudioSwitchMode> (juce::jlimit (0, 3, static_cast<int> (std::lround (value)))),
+                         std::memory_order_relaxed);
     else if (paramId == gridDivisionParamId)
-        snapshot.gridLengthBeats = juce::jmax (0.0625, static_cast<double> (value));
-    else
-    {
-        return;
-    }
-
-    publishSchedule (snapshot);
+        paramGridBeats.store (juce::jmax (0.0625, static_cast<double> (value)), std::memory_order_relaxed);
 }
 
 void AudioSwitchProcessor::setParamValueRamp (uint32_t paramId, const float* values, int numSamples)
@@ -404,8 +397,13 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool jumped = jumpDetector.update (position, numSamples);
     changeReporter.beginBlock (currentActiveInput);   // automation record
 
-    const bool scheduleChanged = schedules.acquireLatest();
-    const auto& schedule = schedules.readBuffer();
+    const bool published = schedules.acquireLatest();
+    auto schedule = schedules.readBuffer();
+    schedule.mode = paramMode.load (std::memory_order_relaxed);
+    schedule.gridLengthBeats = paramGridBeats.load (std::memory_order_relaxed);
+    const bool scheduleChanged = published || schedule.mode != appliedMode || schedule.gridLengthBeats != appliedGridBeats;
+    appliedMode = schedule.mode;
+    appliedGridBeats = schedule.gridLengthBeats;
 
     // Re-validate the active input after a schedule change.
     // Hard-snap: the old input may be unwired.
@@ -534,7 +532,8 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     // Control stayed live, so it glides.
     auto queueLaneSwitch = [&] (int offset, PortId port)
     {
-        if (justStartedPlaying && offset == 0 && signal == Signal::Audio)
+        // A seek may land one sample early.
+        if (justStartedPlaying && offset <= 1 && signal == Signal::Audio)
         {
             snapRailsTo (port);
             runningAfterLane = port;
@@ -595,7 +594,9 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const double modeStartPpq = blockStartPpq + static_cast<double> (autoStartOffset) / samplesPerBeat;
 
     // Whole-bar grids count real bars, see BlockPpq.h.
-    const auto crossing = findGridCrossing (playHead, modeStartPpq, blockEndPpq, gridLengthBeats);
+    // A wrap onto a grid line still crosses it.
+    const double crossFromPpq = jumped && autoStartOffset == 0 ? modeStartPpq - 1.0 / samplesPerBeat : modeStartPpq;
+    const auto crossing = findGridCrossing (playHead, crossFromPpq, blockEndPpq, gridLengthBeats);
     const bool crossed = modeLogicRuns && crossing.crossed;
 
     if (! modeLogicRuns)
@@ -684,7 +685,8 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         bool following = ! sequenceLive && ! stoppedByUser;
         double stepEnd = 0.0;
-        const PortId startInput = sequenceInputAt (schedule, modeStartPpq, &stepEnd);
+        const double startProbePpq = justStartedPlaying ? modeStartPpq + 1.0 / samplesPerBeat : modeStartPpq;
+        const PortId startInput = sequenceInputAt (schedule, startProbePpq, &stepEnd);
 
         if (following && startInput != 0 && startInput != runningActive)
         {
@@ -802,6 +804,12 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return;
     }
 
+    if (eventCount == 0 && renderSettledBlock (buffer, numSamples))
+    {
+        changeReporter.endBlock (currentActiveInput, blockStartPpq, samplesPerBeat);   // automation record
+        return;
+    }
+
     // Per-sample render loop applying switches at their offsets.
     // Read inputs BEFORE writing: channels 0 and 1 alias.
     int nextEvent = 0;
@@ -860,6 +868,48 @@ void AudioSwitchProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // Automation record: report this block's landing, if any.
     changeReporter.endBlock (currentActiveInput, blockStartPpq, samplesPerBeat);
+}
+
+bool AudioSwitchProcessor::renderSettledBlock (juce::AudioBuffer<float>& buffer, int numSamples) noexcept
+{
+    const int numChannels = buffer.getNumChannels();
+    if (numChannels < 1)
+        return false;
+
+    const Rail* active = nullptr;
+    for (const auto& rail : rails)
+    {
+        if (rail.port == 0)
+            continue;
+        if (active != nullptr || ! rail.risingToOne || rail.phase.isSmoothing())
+            return false;
+        active = &rail;
+    }
+
+    // `+ 0.0f` matches the loop's `0.0f + x * 1.0f` for negative zero.
+    const int chL = active != nullptr ? static_cast<int> (active->port - 1) * 2 : -1;
+    const int chR = chL + 1;
+    const float* const srcL = chL >= 0 && chL < numChannels ? buffer.getReadPointer (chL) : nullptr;
+    const float* const srcR = chL >= 0 && chR < numChannels ? buffer.getReadPointer (chR) : nullptr;
+    float* const dstL = buffer.getWritePointer (0);
+    float* const dstR = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
+
+    if (srcL != nullptr)
+        for (int i = 0; i < numSamples; ++i)
+            dstL[i] = srcL[i] + 0.0f;
+    else
+        juce::FloatVectorOperations::clear (dstL, numSamples);
+
+    if (dstR != nullptr)
+    {
+        if (srcR != nullptr)
+            for (int i = 0; i < numSamples; ++i)
+                dstR[i] = srcR[i] + 0.0f;
+        else
+            juce::FloatVectorOperations::clear (dstR, numSamples);
+    }
+
+    return true;
 }
 
 void AudioSwitchProcessor::renderControl (int numSamples, const SwitchEvent* events, int eventCount) noexcept

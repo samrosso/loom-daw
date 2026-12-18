@@ -1,6 +1,6 @@
 cmake_minimum_required (VERSION 3.20)
 
-project (Loom VERSION 1.0.1 LANGUAGES CXX C)
+project (Loom VERSION 1.1.0 LANGUAGES CXX C)
 
 # ON also serves Vite dev server scripts. A release security risk.
 option (LOOM_DEV_SERVER "Allow the Vite dev server origin to reach the resource provider" OFF)
@@ -120,6 +120,15 @@ target_sources (Loom PRIVATE
     Source/App/Bridge/WindowBridge.cpp
     Source/App/Bridge/LiveStateBridge.h
     Source/App/Bridge/LiveStateBridge.cpp
+    Source/App/Bridge/ControlApiBridge.h
+    Source/App/Bridge/ControlApiBridge.cpp
+    Source/App/Control/WebSocket.h
+    Source/App/Control/WebSocket.cpp
+    Source/App/Control/WebSocketTests.cpp
+    Source/App/Control/ControlServer.h
+    Source/App/Control/ControlServer.cpp
+    Source/App/Control/WindowCapture.h
+    Source/App/Control/WindowCapture.cpp
     Source/App/WebAssetProvider.cpp
     Source/App/LoomSplash.h
     Source/App/LoomSplash.cpp
@@ -149,6 +158,8 @@ target_sources (Loom PRIVATE
     Source/App/ProjectController.cpp
     Source/App/ProjectControllerArrangement.cpp
     Source/App/ProjectControllerDrumKit.cpp
+    Source/App/ProjectControllerDrumSynth.cpp
+    Source/App/ProjectControllerChord.cpp
     Source/App/ProjectControllerDuplicate.cpp
     Source/App/ProjectControllerFreeze.cpp
     Source/App/ProjectControllerGroups.cpp
@@ -231,8 +242,12 @@ target_sources (Loom PRIVATE
     Source/Persistence/ProjectState.cpp
     Source/Persistence/ProjectStateTests.cpp
     Source/Nodes/ParameterizedNode.h
+    Source/Nodes/NodeProcessorBase.h
+    Source/Nodes/DspCoefficients.h
     Source/Nodes/NodeKindTraits.h
     Source/Nodes/NodeKindRegistry.cpp
+    Source/Nodes/ParamOptionLabels.h
+    Source/Nodes/ParamOptionLabels.cpp
     Source/Nodes/NodeTraitsSupport.h
     Source/Nodes/NodeTraitsSupport.cpp
     Source/Nodes/NodeStateSnapshot.h
@@ -288,8 +303,10 @@ target_sources (Loom PRIVATE
     Source/Nodes/ReverbTraits.cpp
     Source/Nodes/SamplerTraits.cpp
     Source/Nodes/DrumKitTraits.cpp
+    Source/Nodes/DrumSynthTraits.cpp
     Source/Nodes/DrumPatternTraits.cpp
     Source/Nodes/ScaleFitTraits.cpp
+    Source/Nodes/ChordTraits.cpp
     Source/Nodes/SequencerTraits.cpp
     Source/Nodes/StereoMergerTraits.cpp
     Source/Nodes/StereoSplitterTraits.cpp
@@ -362,6 +379,11 @@ target_sources (Loom PRIVATE
     Source/Nodes/DrumKitLayout.h
     Source/Nodes/DrumKitProcessor.h
     Source/Nodes/DrumKitProcessor.cpp
+    Source/Nodes/DrumSynthLayout.h
+    Source/Nodes/DrumSynthVoice.h
+    Source/Nodes/DrumSynthVoice.cpp
+    Source/Nodes/DrumSynthProcessor.h
+    Source/Nodes/DrumSynthProcessor.cpp
     Source/Nodes/DrumPatternProcessor.h
     Source/Nodes/DrumPatternProcessor.cpp
     Source/Nodes/OscillatorProcessor.h
@@ -425,6 +447,11 @@ target_sources (Loom PRIVATE
     Source/Nodes/HardwareInputProcessor.cpp
     Source/Nodes/ScaleFitProcessor.h
     Source/Nodes/ScaleFitProcessor.cpp
+    Source/Nodes/ChordShapes.h
+    Source/Nodes/ChordEngine.h
+    Source/Nodes/ChordEngine.cpp
+    Source/Nodes/ChordProcessor.h
+    Source/Nodes/ChordProcessor.cpp
     Source/Nodes/ArpeggiatorProcessor.h
     Source/Nodes/ArpeggiatorProcessor.cpp
     Source/Nodes/GranularProcessor.h
@@ -598,6 +625,12 @@ target_compile_definitions (Loom PRIVATE
 if (NOT LOOM_SHIP)
     set_property (SOURCE Source/App/WebAssetProvider.cpp APPEND PROPERTY COMPILE_DEFINITIONS
         LOOM_UI_DIST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/dist")
+    # Wire schema test reads types.ts.
+    set_property (SOURCE Source/App/ProjectControllerTests.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        LOOM_UI_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/src")
+    # LOOM_UI_DEV_URL hot reload. Never in a shipped build.
+    set_property (SOURCE Source/App/MainComponent.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        LOOM_ALLOW_UI_DEV_URL=1)
 endif ()
 
 # Help > About URL. Per file, so edits recompile one file.

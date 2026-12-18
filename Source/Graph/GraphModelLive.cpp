@@ -14,6 +14,8 @@
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/ResamplerProcessor.h"
 #include "../Nodes/ScaleFitProcessor.h"
+#include "../Nodes/ChordProcessor.h"
+#include "../Nodes/DrumSynthProcessor.h"
 #include "../Nodes/ArpeggiatorProcessor.h"
 #include "../Nodes/GateProcessor.h"
 #include "../Nodes/KeyInputNode.h"
@@ -105,6 +107,10 @@ void GraphModel::addLiveNode (const NodeDescriptor& descriptor)
 
     auto* rawProcessor = processor.get();
 
+    // Undo and load rebuild nodes under existing lanes.
+    if (traits.syncLatency != nullptr && hasLatencyAutomation (descriptor.id))
+        traits.syncLatency (*rawProcessor, true);
+
     // addNode() destroys the processor on duplicate ids.
     // Release builds would then crash on the dangling pointer.
     // fromXmlString() already drops duplicates; this is backup.
@@ -127,7 +133,15 @@ void GraphModel::addLiveNode (const NodeDescriptor& descriptor)
 
     if (descriptor.kind == NodeKind::ScaleFit)
         if (auto* scaleFit = dynamic_cast<ScaleFitProcessor*> (rawProcessor))
-            addLiveScaleFitSideInputs (descriptor, *scaleFit);
+            addLiveScaleFitSideInputs (descriptor, scaleFit->getSideInputs());
+
+    if (descriptor.kind == NodeKind::Chord)
+        if (auto* chordNode = dynamic_cast<ChordProcessor*> (rawProcessor))
+            addLiveScaleFitSideInputs (descriptor, chordNode->getSideInputs());
+
+    if (descriptor.kind == NodeKind::DrumSynth)
+        if (auto* synth = dynamic_cast<DrumSynthProcessor*> (rawProcessor))
+            addLiveDrumSynthChokeInput (descriptor.id, *synth);
 
     if (descriptor.kind == NodeKind::MidiSplitter)
         if (auto* splitter = dynamic_cast<MidiSplitterProcessor*> (rawProcessor))
@@ -155,7 +169,8 @@ void GraphModel::refreshKeyInputWired (NodeId nodeId, EdgeId ignoring)
     keyNode->setKeyInputWired (wired);
 }
 
-void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, ScaleFitProcessor& scaleFit)
+void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor,
+                                            const std::shared_ptr<ScaleFitSideInputs>& sideInputs)
 {
     // Key/Chord live on hidden nodes, see ScaleFitSideInputs.
     // The eventless connection makes them render first.
@@ -171,7 +186,7 @@ void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, Sc
             continue;
 
         const auto sideGraphId = toScaleFitSideInputGraphNodeId (descriptor.id, port.id);
-        auto processor = std::make_unique<ScaleFitSideInputProcessor> (scaleFit.getSideInputs(),
+        auto processor = std::make_unique<ScaleFitSideInputProcessor> (sideInputs,
                                                                          static_cast<ScaleFitSideInputs::Input> (input));
         if (graph.addNode (std::move (processor), sideGraphId) == nullptr)
             continue;
@@ -179,6 +194,17 @@ void GraphModel::addLiveScaleFitSideInputs (const NodeDescriptor& descriptor, Sc
         graph.addConnection ({ { sideGraphId, juce::AudioProcessorGraph::midiChannelIndex },
                                 { mainGraphId, juce::AudioProcessorGraph::midiChannelIndex } });
     }
+}
+
+void GraphModel::addLiveDrumSynthChokeInput (NodeId id, DrumSynthProcessor& synth)
+{
+    const auto chokeGraphId = toScaleFitSideInputGraphNodeId (id, drumsynth::chokeInPortId);
+    graph.removeNode (chokeGraphId);
+    if (graph.addNode (std::make_unique<DrumSynthChokeProcessor> (synth.getChokeInput()), chokeGraphId) == nullptr)
+        return;
+
+    graph.addConnection ({ { chokeGraphId, juce::AudioProcessorGraph::midiChannelIndex },
+                            { toGraphNodeId (id), juce::AudioProcessorGraph::midiChannelIndex } });
 }
 
 void GraphModel::addLiveMidiSplitterOutput (NodeId id, PortId outputPortId, MidiSplitterProcessor& splitter)
@@ -399,8 +425,11 @@ std::optional<GraphModel::ResolvedEndpoint> GraphModel::resolveLiveEndpoint (Nod
         return ResolvedEndpoint { toMidiSwitchInputGraphNodeId (nodeId, portId), &desc, portId, direction };
 
     // ScaleFit Key/Chord use hidden side-input nodes.
-    if (desc.kind == NodeKind::ScaleFit && direction == PortDirection::In
+    if ((desc.kind == NodeKind::ScaleFit || desc.kind == NodeKind::Chord) && direction == PortDirection::In
         && ScaleFitProcessor::sideInputForPort (portId) >= 0)
+        return ResolvedEndpoint { toScaleFitSideInputGraphNodeId (nodeId, portId), &desc, portId, direction };
+
+    if (desc.kind == NodeKind::DrumSynth && direction == PortDirection::In && portId == drumsynth::chokeInPortId)
         return ResolvedEndpoint { toScaleFitSideInputGraphNodeId (nodeId, portId), &desc, portId, direction };
 
     // MIDI Splitter outputs use hidden nodes.
@@ -430,11 +459,16 @@ std::optional<GraphModel::ResolvedEndpoint> GraphModel::resolveLiveEndpoint (Nod
 
             for (const auto& p : childDesc.ports)
                 if (p.id == portId && p.direction == childPortDirection)
-                    return ResolvedEndpoint { toGraphNodeId (childId), &childDesc, portId, childPortDirection };
+                    return ResolvedEndpoint { hasGroupMidiPortNode (childDesc, p) ? toGroupMidiPortGraphNodeId (childId, portId)
+                                                                                  : toGraphNodeId (childId),
+                                              &childDesc, portId, childPortDirection };
         }
 
         return std::nullopt;
     }
+
+    if (const auto* portDesc = findPort (desc, portId, direction); portDesc != nullptr && hasGroupMidiPortNode (desc, *portDesc))
+        return ResolvedEndpoint { toGroupMidiPortGraphNodeId (nodeId, portId), &desc, portId, direction };
 
     return ResolvedEndpoint { toGraphNodeId (nodeId), &desc, portId, direction };
 }
@@ -652,6 +686,11 @@ void GraphModel::unwireLiveConnection (const Edge& edge)
         if (auto* scaleFit = dynamic_cast<ScaleFitProcessor*> (getLiveProcessor (edge.toNode)))
             scaleFit->notifySideInputDisconnected (edge.toPort);
 
+    if (const auto* toDesc = getNodeDescriptor (edge.toNode);
+        toDesc != nullptr && toDesc->kind == NodeKind::Chord)
+        if (auto* chordNode = dynamic_cast<ChordProcessor*> (getLiveProcessor (edge.toNode)))
+            chordNode->notifySideInputDisconnected (edge.toPort);
+
     // Last key cable gone means self-detection again.
     // The edge is still in `edges`, so skip it.
     refreshKeyInputWired (edge.toNode, edge.id);
@@ -675,8 +714,20 @@ void GraphModel::syncNodeLatency (NodeId id)
         return;
 
     if (auto* processor = getLiveProcessor (id))
-        if (traits.syncLatency (*processor))
+        if (traits.syncLatency (*processor, hasLatencyAutomation (id)))
             graph.rebuild();
+}
+
+bool GraphModel::hasLatencyAutomation (NodeId id) const
+{
+    const auto it = descriptors.find (id);
+    if (it == descriptors.end())
+        return false;
+
+    for (auto key = automationTargetKeys.lower_bound ({ id, 0 }); key != automationTargetKeys.end() && key->first == id; ++key)
+        if (nodeKindParamAffectsLatency (it->second.kind, key->second))
+            return true;
+    return false;
 }
 
 int GraphModel::getUpstreamAudioLatencySamples (NodeId id) const
@@ -684,71 +735,51 @@ int GraphModel::getUpstreamAudioLatencySamples (NodeId id) const
     if (descriptors.find (id) == descriptors.end())
         return 0;
 
-    // Is `port` an Audio port on `node`?
-    const auto isAudioPort = [this] (NodeId node, PortId port, PortDirection direction)
+    // DESIGN NOTE: walks live connections, not canvas edges.
+    // Tunnels, Group I/O and freeze players exist only there.
+    // Every source counts, as in RenderPlanBuilder's alignment.
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> sourcesOf;
+    for (const auto& c : graph.getConnections())
+        if (c.source.nodeID != c.destination.nodeID)
+            sourcesOf[c.destination.nodeID.uid].push_back (c.source.nodeID.uid);
+
+    const auto ownLatency = [this] (std::uint32_t uid)
     {
-        const auto it = descriptors.find (node);
-        if (it == descriptors.end())
-            return false;
-
-        for (const auto& p : it->second.ports)
-            if (p.id == port && p.direction == direction)
-                return p.kind == PortKind::Audio;
-
-        return false;
-    };
-
-    const auto ownLatency = [this] (NodeId node)
-    {
-        auto* proc = getLiveProcessor (node);
+        const auto* node = graph.getNodeForId (juce::AudioProcessorGraph::NodeID { uid });
+        const auto* proc = node != nullptr ? node->getProcessor() : nullptr;
         return proc != nullptr ? juce::jmax (0, proc->getLatencySamples()) : 0;
     };
 
-    // Memoized longest-path walk. Cycle back edges are cut.
-    // Results reached through a cut aren't memoized.
-    std::unordered_map<NodeId, int> memo;
-    std::unordered_set<NodeId> onPath;
+    // Iterative post-order: deep chains would overflow recursion.
+    const auto root = toGraphNodeId (id).uid;
+    std::unordered_map<std::uint32_t, int> outputLatency;
+    std::unordered_set<std::uint32_t> onStack { root };
+    std::vector<std::pair<std::uint32_t, size_t>> stack { { root, 0 } };
 
-    const std::function<int (NodeId, bool&)> visit = [&] (NodeId node, bool& sawCycle) -> int
+    while (! stack.empty())
     {
-        if (onPath.count (node) > 0)
+        const auto uid = stack.back().first;
+        const auto& sources = sourcesOf[uid];
+
+        if (auto& next = stack.back().second; next < sources.size())
         {
-            sawCycle = true;
-            return 0;
+            const auto source = sources[next++];
+            if (outputLatency.count (source) == 0 && onStack.insert (source).second)
+                stack.push_back ({ source, 0 });
+            continue;
         }
 
-        if (const auto cached = memo.find (node); cached != memo.end())
-            return cached->second;
+        int inputLatency = 0;
+        for (const auto source : sources)
+            if (const auto it = outputLatency.find (source); it != outputLatency.end())
+                inputLatency = juce::jmax (inputLatency, it->second);
 
-        onPath.insert (node);
+        outputLatency[uid] = inputLatency + (uid == root ? 0 : ownLatency (uid));
+        onStack.erase (uid);
+        stack.pop_back();
+    }
 
-        int best = 0;
-        bool cutACycle = false;
-
-        for (const auto& [edgeId, edge] : edges)
-        {
-            juce::ignoreUnused (edgeId);
-
-            if (edge.toNode != node || ! isAudioPort (node, edge.toPort, PortDirection::In))
-                continue;
-
-            bool childCut = false;
-            const int upstream = visit (edge.fromNode, childCut);
-            cutACycle = cutACycle || childCut;
-            best = juce::jmax (best, upstream + ownLatency (edge.fromNode));
-        }
-
-        onPath.erase (node);
-
-        if (! cutACycle)
-            memo[node] = best;
-
-        sawCycle = cutACycle;
-        return best;
-    };
-
-    bool cycleCutAtRoot = false;
-    return visit (id, cycleCutAtRoot);
+    return outputLatency[root];
 }
 
 } // namespace loom

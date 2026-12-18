@@ -3,12 +3,13 @@
  * A knob can also be a modulation target.
  * Knobs add, remove and rename at runtime.
  */
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useGraphStore, type LoomNode } from "@/store";
 import { ParamKnob, RevealButton, useNodeRenameRequest } from "@/nodes/DeviceNode";
 import { PORT_COLORS } from "@/lib/portColors";
 import { ADD_ROW_BUTTON_CLASS, chipButtonClass } from "@/lib/buttonStyles";
+import { RenameInput } from "@/lib/RenameInput";
 import { useIsOverview } from "@/OverviewContext";
 import type { ParamDescriptor, PortDescriptor } from "@/types";
 
@@ -40,25 +41,11 @@ function KnobRow({
   const removeMacroKnob = useGraphStore((s) => s.removeMacroKnob);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [localName, setLocalName] = useState(param.name);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isEditing) setLocalName(param.name);
-  }, [param.name, isEditing]);
-
-  useEffect(() => {
-    if (isEditing) inputRef.current?.select();
-  }, [isEditing]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditing(false);
-    const trimmed = localName.trim();
-    if (trimmed && trimmed !== param.name) {
-      void renameMacroKnob(nodeId, knobIndex, trimmed);
-    } else {
-      setLocalName(param.name);
-    }
+    const trimmed = value?.trim();
+    if (trimmed && trimmed !== param.name) void renameMacroKnob(nodeId, knobIndex, trimmed);
   }
 
   return (
@@ -77,30 +64,20 @@ function KnobRow({
 
       <div className="macro-node__knob-name">
         {isEditing ? (
-          <input
-            ref={inputRef}
-            type="text"
-            className="nodrag field-input macro-node__knob-name-input"
-            value={localName}
-            onChange={(e) => setLocalName(e.target.value)}
-            onBlur={commitName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                setLocalName(param.name);
-                setIsEditing(false);
-              }
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
+          <RenameInput
+            className="field-input macro-node__knob-name-input"
+            initial={param.name}
+            onDone={finishRename}
           />
         ) : (
-          // Double-clicking the knob wrapper starts rename.
+          // Only the name renames, as dials reset.
           <div
             onDoubleClick={(e) => {
+              if (!(e.target as Element).closest(".device-node__param-name")) return;
               e.stopPropagation();
               setIsEditing(true);
             }}
-            title="Double-click to rename this knob"
+            title="Double-click the name to rename this knob"
           >
             <ParamKnob
               nodeId={nodeId}
@@ -160,23 +137,13 @@ function MacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
   const renameMacroNode = useGraphStore((s) => s.renameMacroNode);
 
   const [isEditingName, setIsEditingName] = useState(false);
-  const [localName, setLocalName] = useState(data.name?.trim() || "Macro");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const shownName = data.name?.trim() || "Macro";
   useNodeRenameRequest(nodeId, useCallback(() => setIsEditingName(true), []));
 
-  useEffect(() => {
-    if (!isEditingName) setLocalName(data.name?.trim() || "Macro");
-  }, [data.name, isEditingName]);
-
-  useEffect(() => {
-    if (isEditingName) inputRef.current?.select();
-  }, [isEditingName]);
-
-  function commitName() {
+  function finishRename(value: string | null) {
     setIsEditingName(false);
-    const trimmed = localName.trim();
+    const trimmed = value?.trim();
     if (trimmed && trimmed !== data.name) void renameMacroNode(nodeId, trimmed);
-    else setLocalName(data.name?.trim() || "Macro");
   }
 
   // Knob N is param N and out port N, dense.
@@ -187,22 +154,7 @@ function MacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
     <div className={`macro-node node-box ${selected ? "node-box--selected" : ""}`}>
       <div className="macro-node__header node-box__header">
         {isEditingName ? (
-          <input
-            ref={inputRef}
-            type="text"
-            className="nodrag macro-node__title-input"
-            value={localName}
-            onChange={(e) => setLocalName(e.target.value)}
-            onBlur={commitName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                setLocalName(data.name?.trim() || "Macro");
-                setIsEditingName(false);
-              }
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-          />
+          <RenameInput className="macro-node__title-input" initial={shownName} onDone={finishRename} />
         ) : (
           <span
             className="truncate-fill macro-node__title"
@@ -212,7 +164,7 @@ function MacroNodeImpl({ id, data, selected }: NodeProps<LoomNode>) {
             }}
             title="Double-click to rename"
           >
-            {localName}
+            {shownName}
           </span>
         )}
         {/* Own title markup, so RevealButton goes here. */}

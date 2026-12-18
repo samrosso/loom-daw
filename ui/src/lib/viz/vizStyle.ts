@@ -8,11 +8,16 @@ import { tokenColor, tokenPx } from "@/live/overlay/slotStyle";
 export const VIZ_HEIGHT = {
   /** Shape previews: oscillator, noise, envelope, LFO. */
   preview: 48,
-  /** Responses and waveforms: filter, delay, saturation, sampler. */
+  /** Responses and waveforms: filter, delay, saturation. */
   standard: 72,
-  /** Meters and editable graphs: scope, spectrum, loudness, parametric EQ. */
+  /** Meters and editable graphs: scope, spectrum, loudness, parametric EQ, sampler. */
   meter: 96,
 } as const;
+
+/** ViewBox width of a 13rem node's visualizer, in px. */
+export const VIZ_VIEW_WIDTH = 176;
+/** ViewBox inset keeping full-amplitude curves off the stroke. */
+export const VIZ_MARGIN = 3;
 
 /**
  * Waveform buckets per node, above any node's pixel width.

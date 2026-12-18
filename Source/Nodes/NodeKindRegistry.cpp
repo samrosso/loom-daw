@@ -1,4 +1,5 @@
 #include "NodeKindTraits.h"
+#include "ParamOptionLabels.h"
 
 #include <array>
 
@@ -72,6 +73,8 @@ const NodeKindTraits& looperTraits();
 const NodeKindTraits& vocoderTraits();
 const NodeKindTraits& pitchShifterTraits();
 const NodeKindTraits& modSwitchTraits();
+const NodeKindTraits& drumSynthTraits();
+const NodeKindTraits& chordTraits();
 
 namespace
 {
@@ -94,6 +97,7 @@ namespace
             &midiClockTraits(), &envelopeFollowerTraits(), &phaserTraits(), &flangerTraits(), &hardwareInputTraits(),
             &drumKitTraits(), &drumPatternTraits(), &midiOutputTraits(), &midiSplitterTraits(),
             &midiToControlTraits(), &looperTraits(), &vocoderTraits(), &pitchShifterTraits(), &modSwitchTraits(),
+            &drumSynthTraits(), &chordTraits(),
         };
 
         TraitsTable table {};
@@ -133,17 +137,30 @@ juce::String nodeKindWireName (NodeKind kind)
 std::optional<NodeKind> nodeKindFromWireName (const juce::String& name)
 {
     for (const auto* traits : table())
-        if (traits != nullptr && traits->creatableByName && traits->wireName != nullptr && name == traits->wireName)
+        if (traits != nullptr && traits->creatableByName && traits->wireName != nullptr && name.equalsIgnoreCase (traits->wireName))
             return traits->kind;
     return std::nullopt;
+}
+
+juce::StringArray creatableWireNames()
+{
+    juce::StringArray names;
+    for (const auto* traits : table())
+        if (traits != nullptr && traits->creatableByName && traits->wireName != nullptr)
+            names.add (traits->wireName);
+    return names;
 }
 
 void applyDerivedParamFlags (NodeDescriptor& d)
 {
     const auto& traits = nodeKindTraits (d.kind);
 
+    const auto wireKind = traits.wireName != nullptr ? juce::String (traits.wireName) : juce::String();
     for (auto& p : d.params)
+    {
         p.logarithmic = traits.nameDerivedLogTaper && isLogarithmicParamName (p.name, p.range.getStart());
+        p.optionLabels = p.stepped ? paramOptionLabels (wireKind, p.name) : juce::StringArray();
+    }
 
     if (traits.deriveParamFlags != nullptr)
         traits.deriveParamFlags (d);

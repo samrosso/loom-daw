@@ -33,8 +33,14 @@ public:
     // Message thread. Bounded wait. Deletes empty takes.
     void finalize();
 
-    // Message-thread only.
-    [[nodiscard]] bool hasTakeInFlight() const noexcept { return takeInFlight; }
+    // Message-thread only. False once the writer returned.
+    [[nodiscard]] bool hasTakeInFlight() const noexcept
+    {
+        return takeInFlight && retiredWriter.load (std::memory_order_acquire) == nullptr;
+    }
+
+    // Only while process() cannot run.
+    void retireIfRateDiffers (double sampleRate) noexcept;
 
     // Message thread. Next take waits for a bar line.
     void requestStartAtNextBar() noexcept { barStart.request(); }
@@ -56,6 +62,7 @@ private:
     std::unique_ptr<RtTakeWriter> preparedWriter;   // message-thread only
     juce::File currentTakeFile;   // message-thread only
     bool takeInFlight = false;    // message-thread only
+    double takeSampleRate = 0.0;  // the open file's rate.
 
     std::atomic<RtTakeWriter*> readyWriter { nullptr };
     std::atomic<RtTakeWriter*> retiredWriter { nullptr };

@@ -1,4 +1,5 @@
 #include "LfoProcessor.h"
+#include "ModRateLimits.h"
 
 #include "../Graph/ModulationRouter.h"
 
@@ -8,7 +9,7 @@ namespace loom
 {
 
 LfoProcessor::LfoProcessor()
-    : juce::AudioProcessor (BusesProperties())   // no audio buses
+    : NodeProcessorBase (BusesProperties())   // no audio buses
 {
 }
 
@@ -180,7 +181,7 @@ void LfoProcessor::setParamValue (uint32_t paramId, float value)
 {
     switch (paramId)
     {
-        case rateHzParamId:       rateHz.store (juce::jlimit (0.01f, 20.0f, value)); break;
+        case rateHzParamId:       rateHz.store (juce::jlimit (minModRateHz, 20.0f, value)); break;
         case waveformParamId:     waveform.store (juce::jlimit (0, 3, (int) std::round (value))); break;
         case syncEnabledParamId:  syncEnabled.store (juce::jlimit (0, 1, (int) std::round (value))); break;
         case syncDivisionParamId: syncLengthBeats.store (juce::jmax (0.0625f, value)); break;

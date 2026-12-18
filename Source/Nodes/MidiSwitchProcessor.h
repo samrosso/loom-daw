@@ -3,6 +3,7 @@
 #include "ArrangementLane.h"
 #include "MidiStateTracker.h"
 #include "SwitchChangeReporter.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 #include "SwitchSequence.h"
@@ -207,7 +208,10 @@ struct MidiSwitchState
 
     // Message writes, audio reads.
     TripleBuffer<MidiSwitchScheduleSnapshot> schedules;
-    MidiSwitchScheduleSnapshot lastSchedule;   // message-thread only
+
+    // Override the snapshot. Automation writes them on audio.
+    std::atomic<MidiSwitchMode> paramMode { MidiSwitchMode::Manual };
+    std::atomic<double> paramGridBeats { 4.0 };
 
     // Message queues, audio consumes. 0 = nothing queued.
     std::atomic<uint32_t> manualQueue { 0 };
@@ -218,14 +222,15 @@ struct MidiSwitchState
     // Message-thread publish.
     void publishSchedule (const MidiSwitchScheduleSnapshot& next) noexcept
     {
-        lastSchedule = next;
+        paramMode.store (next.mode, std::memory_order_relaxed);
+        paramGridBeats.store (next.gridLengthBeats, std::memory_order_relaxed);
         schedules.writeBuffer() = next;
         schedules.publish();
     }
 };
 
 // Captures its block's MIDI into the shared slot.
-class MidiSwitchInputProcessor final : public juce::AudioProcessor
+class MidiSwitchInputProcessor final : public NodeProcessorBase
 {
 public:
     // `triggerCapture` publishes into triggerSlot instead.
@@ -239,22 +244,11 @@ public:
     using juce::AudioProcessor::processBlock;
 
     const juce::String getName() const override { return "MidiSwitch (input)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
 
     // True only so the ordering connection can exist.
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<MidiSwitchState> state;
@@ -266,7 +260,7 @@ private:
 
 // The switch logic, at the node's graph id.
 // Releases the outgoing input at switch points.
-class MidiSwitchOutputProcessor final : public juce::AudioProcessor, public ParameterizedNode
+class MidiSwitchOutputProcessor final : public NodeProcessorBase, public ParameterizedNode
 {
 public:
     static constexpr uint32_t modeParamId = 1;
@@ -326,7 +320,6 @@ public:
     }
 
     const juce::String getName() const override { return "MidiSwitch"; }
-    double getTailLengthSeconds() const override { return 0.0; }
 
     // Declared only so ordering edges can connect.
     // Without them, input capture could render later.
@@ -334,22 +327,14 @@ public:
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return true; }
 
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
-
 private:
     std::shared_ptr<MidiSwitchState> state;
     int maxInputs;
 
     // Audio only. Forces re-validating the active input.
     bool scheduleResetPending = true;
+    MidiSwitchMode appliedMode = MidiSwitchMode::Manual;
+    double appliedGridBeats = 4.0;
 
     // Audio only. State held downstream, released on switch.
     MidiStateTracker sounding;

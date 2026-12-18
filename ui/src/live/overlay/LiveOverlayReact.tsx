@@ -64,6 +64,11 @@ function installDebugApi(): void {
   };
 }
 
+/** See LiveOverlay.setSolo. Applies to every mounted canvas. */
+export function soloLiveOverlays(nodeId: string | null): void {
+  for (const h of hosts) h.overlay.setSolo(nodeId);
+}
+
 export function LiveOverlayProvider({ name, children }: { name: string; children: ReactNode }) {
   const host = useMemo<LiveOverlayHost>(() => ({ overlay: new LiveOverlay(name), wires: new LiveWires() }), [name]);
   useLayoutEffect(() => {

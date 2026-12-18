@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -33,6 +34,12 @@ public:
     }
 
     bool isPrepared() const noexcept { return mask != 0; }
+
+    void clear() noexcept
+    {
+        for (auto& line : lines)
+            std::fill (line.begin(), line.end(), 0.0f);
+    }
 
     // Longest delay without wrapping onto new samples.
     float maxDelaySamples() const noexcept { return (float) (mask - 3); }

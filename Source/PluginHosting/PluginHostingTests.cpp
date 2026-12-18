@@ -59,6 +59,12 @@ public:
         beginTest ("a full-rebuild undo/redo keeps every unchanged plugin instance, its editor, edges and live state");
         runFullRebuildUndoKeepsLivePluginsTest();
 
+        beginTest ("undoing a port change keeps the plugin's unsaved patch");
+        runUndoKeepsUnsavedPatchTest();
+
+        beginTest ("a plugin's non-parameter state change marks the project dirty");
+        runNonParameterChangeDirtiesTest();
+
         beginTest ("a VST3 plugin's reported latency reaches getLatencySamples() (latency-compensation pass)");
         runLatencyReportedTest();
     }
@@ -319,6 +325,79 @@ private:
         controller.redo (testSampleRate, testBlockSize);
         expectEquals (graph.getNodeDescriptor (a.id)->name, juce::String ("Renamed"));
         checkKept ("redo");
+    }
+
+    // A mod port change forces a plugin rebuild.
+    void runUndoKeepsUnsavedPatchTest()
+    {
+        ProjectController controller;
+        const auto result = controller.loadPlugin (testPluginPath(), testSampleRate, testBlockSize, {});
+        const auto* levelParam = result.id != invalidNodeId ? findParamByName (result.descriptor, "Level") : nullptr;
+        expect (levelParam != nullptr, "setup: the fixture should load");
+        if (levelParam == nullptr)
+            return;
+
+        const auto index = static_cast<int> (levelParam->id);
+        expect (controller.setControlTarget (result.id, levelParam->id, true).has_value());
+
+        auto* live = controller.getGraphModel().getLiveProcessor (result.id);
+        expect (live != nullptr);
+        if (live == nullptr)
+            return;
+
+        // A block is needed before the state holds the value.
+        live->prepareToPlay (testSampleRate, testBlockSize);
+        live->getParameters().getUnchecked (index)->setValueNotifyingHost (0.1f);
+        juce::AudioBuffer<float> buffer (2, 8);
+        buffer.clear();
+        juce::MidiBuffer midi;
+        live->processBlock (buffer, midi);
+
+        const auto expectPatchKept = [&] (const juce::String& when)
+        {
+            auto* current = controller.getGraphModel().getLiveProcessor (result.id);
+            expect (current != nullptr, when + ": the plugin should be live");
+            if (current != nullptr)
+                expectWithinAbsoluteError (current->getParameters().getUnchecked (index)->getValue(), 0.1f, 1.0e-3f,
+                                           when + ": the unsaved patch must survive");
+        };
+
+        controller.undo (testSampleRate, testBlockSize);
+        expectPatchKept ("undo");
+
+        controller.redo (testSampleRate, testBlockSize);
+        expectPatchKept ("redo");
+    }
+
+    void runNonParameterChangeDirtiesTest()
+    {
+        ProjectController controller;
+        const auto result = controller.loadPlugin (testPluginPath(), testSampleRate, testBlockSize, {});
+        expect (result.id != invalidNodeId, "setup: the fixture should load: " + result.error);
+        if (result.id == invalidNodeId)
+            return;
+
+        const juce::TemporaryFile project (".loom");
+        const auto reportChange = [&]
+        {
+            if (auto* live = controller.getGraphModel().getLiveProcessor (result.id))
+                live->updateHostDisplay (juce::AudioProcessorListener::ChangeDetails{}.withNonParameterStateChanged (true));
+        };
+
+        expect (controller.saveProjectToFile (project.getFile()));
+        expect (! controller.isDirty());
+
+        reportChange();
+        expect (controller.isDirty(), "a loaded sample or IR is unsaved work");
+
+        expect (controller.saveProjectToFile (project.getFile()));
+        expect (! controller.isDirty(), "saving clears the report");
+
+        expect (controller.loadProjectFromFile (project.getFile(), testSampleRate, testBlockSize));
+        expect (! controller.isDirty(), "restoring state on load is not an edit");
+
+        reportChange();
+        expect (controller.isDirty(), "reloaded plugins are watched too");
     }
 
     // The fixture reports 128 samples in prepareToPlay().

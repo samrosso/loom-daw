@@ -62,7 +62,7 @@ std::vector<ParamDescriptor> chainParams()
 std::vector<PortDescriptor> chainPorts()
 {
     return {
-        { Noise::outBPortId, "Out B", PortKind::Control, PortDirection::Out, 0 },
+        { Noise::outBPortId, "Mod Out B", PortKind::Control, PortDirection::Out, 0 },
         { Noise::gateOutPortId, "Gate Out", PortKind::Midi, PortDirection::Out, 0 },
         { Noise::sampleInPortId, "Sample In", PortKind::Control, PortDirection::In, 0 },
     };
@@ -72,13 +72,13 @@ std::vector<PortDescriptor> chainPorts()
 void buildNoiseModulator (NodeDescriptor& d)
 {
     d.ports.push_back ({ Noise::modOutPortId, "Mod Out", PortKind::Control, PortDirection::Out, 0 });
-    d.ports.push_back ({ Noise::retriggerPortId, "Retrigger", PortKind::Midi, PortDirection::In, 0 });
+    d.ports.push_back ({ Noise::retriggerPortId, "Retrigger In", PortKind::Midi, PortDirection::In, 0 });
     for (auto& port : chainPorts())
         d.ports.push_back (port);
 
-    d.params.push_back ({ Noise::rateHzParamId, "Rate", 1.0f, { 0.01f, 20.0f }, true });
+    d.params.push_back ({ Noise::rateHzParamId, "Rate", 1.0f, { minModRateHz, 20.0f }, true });
     d.params.push_back ({ Noise::syncEnabledParamId, "Sync", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
-    d.params.push_back ({ Noise::syncDivisionParamId, "Rate", 1.0f, { 0.25f, 64.0f }, true, std::nullopt, false });
+    d.params.push_back ({ Noise::syncDivisionParamId, "Rate", 1.0f, { 0.25f, maxModLengthBeats }, true, std::nullopt, false });
     d.params.push_back ({ Noise::smoothParamId, "Smooth", 1.0f, { 0.0f, 1.0f }, true });
     d.params.push_back ({ Noise::seedParamId, "Seed", (float) Noise::defaultSeedForNode (d.id),
                           { 0.0f, (float) Noise::maxSeed }, true });
@@ -170,6 +170,7 @@ void loadNoiseModulator (NodeDescriptor& d, const juce::ValueTree&)
     }
     addParamIfMissing (d, Noise::amountParamId, "Amount", 1.0f, { -1.0f, 1.0f });
     addParamIfMissing (d, Noise::offsetParamId, "Offset", 0.0f, { -1.0f, 1.0f });
+    widenModRateParams (d, Noise::rateHzParamId, Noise::syncDivisionParamId);
 
     // Whole descriptors, so flags and ports come along.
     for (auto& param : chainParams())

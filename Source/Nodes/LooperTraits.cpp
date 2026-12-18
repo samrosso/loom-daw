@@ -20,7 +20,7 @@ void buildLooper (NodeDescriptor& d)
 
     d.params.push_back ({ P::modeParamId, "Mode", 0.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ P::lengthParamId, "Length", 0.0f, { 0.0f, (float) P::maxLengthBeats }, true });
-    d.params.push_back ({ P::levelParamId, "Level", 0.0f, { P::levelRange.minDb, P::levelRange.maxDb }, true });
+    d.params.push_back ({ P::levelParamId, "Output Gain", 0.0f, { P::levelRange.minDb, P::levelRange.maxDb }, true });
     d.params.push_back ({ P::feedbackParamId, "Feedback", 1.0f, { 0.0f, 1.0f }, true });
     d.params.push_back ({ P::thruParamId, "Thru", 1.0f, { 0.0f, 1.0f }, true, std::nullopt, true });
     d.params.push_back ({ P::recordActionParamId, "Record", 0.0f, { 0.0f, 1.0f }, false, std::nullopt, true });

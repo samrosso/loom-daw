@@ -6,6 +6,7 @@
 #include "../Nodes/EnvelopeProcessor.h"
 #include "../Nodes/ParameterizedNode.h"
 #include "../Nodes/MathProcessor.h"
+#include "../Nodes/MixerProcessor.h"
 #include "../Nodes/NoiseModulatorProcessor.h"
 
 #include <algorithm>
@@ -66,7 +67,7 @@ void GraphModel::setParam (NodeId id, uint32_t paramId, float value)
             applyResolvedValue (resolveParamTarget (*node->getProcessor(), paramId), param.defaultValue);
 
         // Latency params: re-report and rebuild for compensation.
-        // Only this message-thread path writes them.
+        // Under a lane the reserve holds; nothing moves.
         if (const auto& traits = nodeKindTraits (it->second.kind);
             traits.paramAffectsLatency != nullptr && traits.paramAffectsLatency (paramId))
             syncNodeLatency (id);
@@ -262,7 +263,7 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
 
     if (enabled)
     {
-        if (param->stepped)
+        if (param->stepped && ! param->quantized)
         {
             juce::Logger::writeToLog ("GraphModel::setControlTarget: rejected - param " + juce::String (paramId)
                                       + " on node " + juce::String (id) + " is a stepped/discrete choice, not a "
@@ -284,6 +285,10 @@ std::optional<PortDescriptor> GraphModel::setControlTarget (NodeId id, uint32_t 
         // DrumKit reserves ids 100..115 for pad ports.
         if (desc.kind == NodeKind::DrumKit)
             maxPortId = juce::jmax (maxPortId, DrumKitProcessor::padPortId (DrumKitProcessor::numPads - 1));
+
+        // Mixer reserves low odd ids for inputs.
+        if (desc.kind == NodeKind::Mixer)
+            maxPortId = juce::jmax (maxPortId, (PortId) (2 * MixerProcessor::maxInputs - 1));
 
         const PortDescriptor newPort { maxPortId + 1, param->name + " Mod", PortKind::Control, PortDirection::In, 0 };
         desc.ports.push_back (newPort);
@@ -473,14 +478,19 @@ void GraphModel::collectModulationSources (NodeId nodeId, PortId fromPort,
 void GraphModel::setMidiModulationRoutes (std::vector<MidiModulationRoute> routes)
 {
     midiModulationRoutes = std::move (routes);
+    midiTargetKeys.clear();
+    for (const auto& r : midiModulationRoutes)
+    {
+        midiTargetKeys.emplace (r.targetNodeId, r.targetParamId);
+        const auto resolved = resolveModulationTargetParam (r.targetNodeId, r.targetParamId);
+        midiTargetKeys.emplace (resolved.nodeId, resolved.paramId);
+    }
     republishModulationRoutes();
 }
 
 bool GraphModel::isMidiModulationTarget (NodeId nodeId, uint32_t paramId) const
 {
-    // Linear scan is cheap at this size.
-    return std::any_of (midiModulationRoutes.begin(), midiModulationRoutes.end(),
-        [nodeId, paramId] (const MidiModulationRoute& r) { return r.targetNodeId == nodeId && r.targetParamId == paramId; });
+    return midiTargetKeys.count ({ nodeId, paramId }) != 0;
 }
 
 void GraphModel::setAutomationRoutes (std::vector<AutomationRouteSpec> routes)
@@ -497,14 +507,41 @@ void GraphModel::setAutomationRoutes (std::vector<AutomationRouteSpec> routes)
             releasedAutomationTargets.push_back ({ old.targetNodeId, old.targetParamId, false, nullptr });
     }
 
+    std::set<NodeId> touched;
+    for (const auto& r : automationRoutes)
+        touched.insert (r.targetNodeId);
+    for (const auto& r : routes)
+        touched.insert (r.targetNodeId);
+
+    std::set<NodeId> reservedBefore;
+    for (const auto id : touched)
+        if (hasLatencyAutomation (id))
+            reservedBefore.insert (id);
+
     automationRoutes = std::move (routes);
+    automationTargetKeys.clear();
+    for (const auto& r : automationRoutes)
+        automationTargetKeys.emplace (r.targetNodeId, r.targetParamId);
     republishModulationRoutes();
+
+    for (const auto id : touched)
+        if (hasLatencyAutomation (id) != (reservedBefore.count (id) != 0))
+            syncNodeLatency (id);
 }
 
 bool GraphModel::isAutomationTarget (NodeId nodeId, uint32_t paramId) const
 {
-    return std::any_of (automationRoutes.begin(), automationRoutes.end(),
-        [nodeId, paramId] (const AutomationRouteSpec& r) { return r.targetNodeId == nodeId && r.targetParamId == paramId; });
+    return automationTargetKeys.count ({ nodeId, paramId }) != 0;
+}
+
+bool GraphModel::hasRouteTarget (NodeId nodeId) const
+{
+    const auto hasNode = [nodeId] (const std::set<std::pair<NodeId, uint32_t>>& keys)
+    {
+        const auto it = keys.lower_bound ({ nodeId, 0 });
+        return it != keys.end() && it->first == nodeId;
+    };
+    return hasNode (midiTargetKeys) || hasNode (automationTargetKeys);
 }
 
 void GraphModel::republishModulationRoutes()
@@ -648,14 +685,20 @@ void GraphModel::republishModulationRoutes()
     // MIDI Learn routes, targets named directly.
     // Unknown or stepped targets are skipped.
     // This is the authoritative stepped-param gate.
-    for (const auto& midiRoute : midiModulationRoutes)
+    for (const auto& mappedRoute : midiModulationRoutes)
     {
         if (snapshot.count >= ModulationSnapshot::maxRoutes)
         {
             juce::Logger::writeToLog ("GraphModel::republishModulationRoutes: dropped MIDI mapping "
-                                      + juce::String (midiRoute.mappingId) + " - ModulationSnapshot::maxRoutes exceeded");
+                                      + juce::String (mappedRoute.mappingId) + " - ModulationSnapshot::maxRoutes exceeded");
             break;
         }
+
+        // A Group knob is a mirror. Its Passthrough has no params.
+        auto midiRoute = mappedRoute;
+        const auto resolved = resolveModulationTargetParam (mappedRoute.targetNodeId, mappedRoute.targetParamId);
+        midiRoute.targetNodeId = resolved.nodeId;
+        midiRoute.targetParamId = resolved.paramId;
 
         const auto* targetDesc = getNodeDescriptor (midiRoute.targetNodeId);
         if (targetDesc == nullptr)
@@ -731,7 +774,7 @@ void GraphModel::republishModulationRoutes()
                 break;
             }
 
-        if (targetParam == nullptr || targetParam->stepped)
+        if (targetParam == nullptr)
             return;
 
         auto targetNode = graph.getNodeForId (toGraphNodeId (spec.targetNodeId));
@@ -747,11 +790,13 @@ void GraphModel::republishModulationRoutes()
         route.targetRange = targetParam->range;
         route.logarithmic = targetParam->logarithmic;
         route.attached = spec.attached && spec.curve != nullptr;
+        // Plugins quantize their own discrete params.
+        route.stepped = targetParam->stepped && route.target.nativeTarget != nullptr;
         route.curve = spec.curve != nullptr ? spec.curve : emptyCurve;
 
         // Low quality: 10 ms ramp softens clip edges.
         // A High source on the param still wins.
-        if (route.target.nativeTarget != nullptr && spec.curve != nullptr)
+        if (route.target.nativeTarget != nullptr && spec.curve != nullptr && ! route.stepped)
             recordModulated (spec.targetNodeId, targetParam->id, 1);
 
         markSubBlock (spec.targetNodeId);

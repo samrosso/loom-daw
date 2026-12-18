@@ -12,6 +12,7 @@
  */
 import { reframePoints } from "@/arrangement/automationMath";
 import { NODE_COLOR_PALETTE } from "@/lib/nodeColor";
+import { snapTo } from "@/lib/math";
 import {
   ARRANGEMENT_LIMITS,
   type Arrangement,
@@ -44,10 +45,6 @@ export const SNAP_OPTIONS = [
   { value: 5, label: "1/8 beat" },
   { value: 6, label: "1/16 beat" },
 ];
-
-export function snapTo(beats: number, step: number): number {
-  return Math.round(beats / step) * step;
-}
 
 export function snapFloor(beats: number, step: number): number {
   return Math.floor(beats / step + EPS) * step;
@@ -364,7 +361,8 @@ export function formatClock(seconds: number, tenths = false): string {
 
 /** bar.count from 1 in meter units, then m:ss.d. */
 export function formatPosition(ppq: number, a: MeterSource, map: TempoMap): string {
-  const beats = Math.max(0, ppq);
+  // A seek parks up to one sample early.
+  const beats = Math.max(0, ppq + 5e-4);
   const bar = barAt(a, beats);
   const count = Math.floor((beats - bar.start) / bar.unit + EPS) + 1;
   return `${bar.bar + 1}.${Math.min(count, bar.numerator)}  ${formatClock(map.secondsAt(beats), true)}`;

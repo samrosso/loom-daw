@@ -239,3 +239,22 @@ export function curvePath(points: ArrangementAutomationPoint[], length: number, 
   parts.push(`L${w.toFixed(2)},${y(last.value).toFixed(2)}`);
   return parts.join(" ");
 }
+
+/** curvePath for a stepped param: values snap to `steps` intervals, drawn as holds. */
+export function steppedCurvePath(points: ArrangementAutomationPoint[], length: number, w: number, h: number, steps: number): string {
+  if (points.length === 0 || length <= 0 || steps <= 0) return "";
+  const y = (value: number) => ((1 - value) * h).toFixed(2);
+  const snap = (value: number) => Math.round(clamp01(value) * steps) / steps;
+  const samples = Math.max(2, Math.ceil(w / 2));
+  let prev = snap(evaluatePoints(points, 0));
+  const parts = [`M0,${y(prev)}`];
+  for (let s = 1; s <= samples; s++) {
+    const v = snap(evaluatePoints(points, (s / samples) * length));
+    if (v === prev) continue;
+    const x = ((s / samples) * w).toFixed(2);
+    parts.push(`L${x},${y(prev)}`, `L${x},${y(v)}`);
+    prev = v;
+  }
+  parts.push(`L${w.toFixed(2)},${y(prev)}`);
+  return parts.join(" ");
+}

@@ -79,6 +79,7 @@ LoomSplash::LoomSplash()
     footer = juce::String (LOOM_COPYRIGHT).replace ("Copyright (C)", copyrightSign) + dot + "AGPL-3.0-or-later";
 
     centreWithSize (width, height);
+    setAlwaysOnTop (true);
     addToDesktop (juce::ComponentPeer::windowAppearsOnTaskbar);
     applyNativeChrome();
     setVisible (true);

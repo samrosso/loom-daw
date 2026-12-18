@@ -303,9 +303,21 @@ export function vizWaveform(
 export const VIZ_FREQ_MIN = 20;
 export const VIZ_FREQ_MAX = 20000;
 
+const FREQ_LOG_SPAN = Math.log(VIZ_FREQ_MAX / VIZ_FREQ_MIN);
+
+/** 0..1 along the shared log axis. Unclamped. */
+export function freqFraction(hz: number): number {
+  return Math.log(hz / VIZ_FREQ_MIN) / FREQ_LOG_SPAN;
+}
+
+/** Inverse of freqFraction. */
+export function freqAtFraction(t: number): number {
+  return VIZ_FREQ_MIN * Math.exp(t * FREQ_LOG_SPAN);
+}
+
 /** A frequency's x on the shared log axis. */
 export function freqX(box: VizBox, hz: number): number {
-  return box.x + (Math.log(hz / VIZ_FREQ_MIN) / Math.log(VIZ_FREQ_MAX / VIZ_FREQ_MIN)) * box.w;
+  return box.x + freqFraction(hz) * box.w;
 }
 
 const FREQ_DECADES: ReadonlyArray<[number, string]> = [

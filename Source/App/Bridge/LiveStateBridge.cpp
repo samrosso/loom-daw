@@ -37,14 +37,17 @@ void LiveStateBridge::projectChanged (ProjectChange change)
 {
     // New ids: back to sending everything until the canvas reports.
     if (change == ProjectChange::replaced)
+    {
         liveVisibility.reset();
+        forceFullMeters = true;
+    }
 }
 
 void LiveStateBridge::tick (BridgeTick& tick)
 {
     const auto& nodeState = tick.nodeState;
 
-    pushMeterUpdateEvent();
+    pushMeterUpdateEvent (tick.ticksSinceBatchResync == 0);
     tick.mark ("meters");
 
     pushModulationUpdateEvent (nodeState.modulatedValueChanges);
@@ -119,6 +122,9 @@ void LiveStateBridge::tick (BridgeTick& tick)
     pushArpeggiatorStateEvent (nodeState.arpeggiatorChanges);
     tick.mark ("arpeggiatorState");
 
+    pushChordStateEvent (nodeState.chordChanges);
+    tick.mark ("chordState");
+
     pushGranularStateEvent (nodeState.granularChanges);
     tick.mark ("granularState");
 
@@ -151,6 +157,43 @@ void LiveStateBridge::registerFunctions (NativeFunctionRegistrar& r)
 {
     // Reported by the canvas as the view moves.
     r.add ("setLiveVisibility", this, &LiveStateBridge::handleSetLiveVisibility);
+    r.add ("getEdgeLevels", this, &LiveStateBridge::handleGetEdgeLevels);
+    r.add ("getModulatedValues", this, &LiveStateBridge::handleGetModulatedValues);
+}
+
+// Each edge carries only its own kind's fields.
+// Audio under -120 dB reads 0, not denormal dust.
+juce::var LiveStateBridge::handleGetEdgeLevels()
+{
+    const auto audio = [] (float v) { return std::abs (v) < 1.0e-6f ? 0.0 : levelValue (v); };
+
+    juce::Array<juce::var> result;
+    for (const auto& meter : controller.pollEdgeMeters())
+    {
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("edgeId", static_cast<int64_t> (meter.edgeId));
+        obj->setProperty ("kind", graphwire::portKindToString (meter.kind));
+        if (meter.kind == PortKind::Audio)
+        {
+            obj->setProperty ("level", audio (meter.level));
+            obj->setProperty ("rms", audio (meter.rms));
+            obj->setProperty ("peakL", audio (meter.peakLeft));
+            obj->setProperty ("peakR", audio (meter.peakRight));
+            obj->setProperty ("truePeakL", audio (meter.truePeakLeft));
+            obj->setProperty ("truePeakR", audio (meter.truePeakRight));
+            obj->setProperty ("clips", static_cast<int64_t> (meter.clipCount));
+        }
+        else if (meter.kind == PortKind::Control)
+        {
+            obj->setProperty ("control", levelValue (meter.controlValue));
+        }
+        else
+        {
+            obj->setProperty ("lastNote", meter.note);
+        }
+        result.add (juce::var (obj));
+    }
+    return juce::var (result);
 }
 
 juce::var LiveStateBridge::handleSetLiveVisibility (const juce::Array<juce::var>& args)
@@ -180,57 +223,124 @@ juce::var LiveStateBridge::handleSetLiveVisibility (const juce::Array<juce::var>
 
     // Forget sent payloads, so newly visible items arrive now.
     ctx.events.forgetSent();
+    forceFullMeters = true;
     forceFilterSpectrumNextTick = true;
     return juce::var (true);
 }
 
-void LiveStateBridge::pushMeterUpdateEvent()
+namespace
 {
-    // Parallel arrays: repeated key names cost bytes on this path.
-    // Index i of every array is edge ids[i].
-    const auto meters = controller.pollEdgeMeters();
+    // Bit i of levelMask quantises value i with levelValue.
+    template <typename Row, size_t N>
+    bool rowChanged (Row& row, const std::array<double, N>& now, unsigned levelMask)
+    {
+        if (row.seen && row.raw == now)
+            return false;
 
-    juce::Array<juce::var> ids, level, rms, rmsL, rmsR, ctl, tone;
-    juce::Array<juce::var> peakL, peakR, tpL, tpR, clip, note;
+        std::array<double, N> q {};
+        for (size_t i = 0; i < N; ++i)
+            q[i] = ((levelMask >> i) & 1u) != 0 ? levelValue (now[i]) : now[i];
+
+        row.raw = now;
+        const bool same = row.seen && std::equal (q.begin(), q.end(), row.q.begin(), [] (double a, double b)
+                                                  { return a == b || (std::isnan (a) && std::isnan (b)); });
+        if (same)
+            return false;
+
+        row.q = q;
+        row.seen = true;
+        return true;
+    }
+}
+
+void LiveStateBridge::pushMeterUpdateEvent (bool resyncTick)
+{
+    // Parallel arrays per group: repeated key names cost bytes.
+    // Index i of a group's arrays is edge ids[i].
+    const bool full = resyncTick || forceFullMeters;
+    forceFullMeters = false;
+    if (full)
+        sentMeters.clear();
+
+    const auto meters = controller.pollEdgeMeters ([this] (EdgeId id) { return isEdgeLive (id); });
+
+    juce::Array<juce::var> aIds, aLevel, aRms, aRmsL, aRmsR, aTone;
+    juce::Array<juce::var> mIds, mLevel, mNote;
+    juce::Array<juce::var> cIds, cValue;
+    juce::Array<juce::var> pIds, pPeakL, pPeakR, pTpL, pTpR, pClip;
 
     for (const auto& meter : meters)
     {
-        // Skip before any building. Unseen edges cost nothing.
-        if (! isEdgeLive (meter.edgeId))
-            continue;
+        auto& sent = sentMeters[meter.edgeId];
+        const auto id = static_cast<int64_t> (meter.edgeId);
 
-        ids.add   (static_cast<int64_t> (meter.edgeId));
-        level.add (levelValue (static_cast<double> (meter.level)));
-        rms.add   (levelValue (static_cast<double> (meter.rms)));
-        rmsL.add  (levelValue (static_cast<double> (meter.rmsLeft)));
-        rmsR.add  (levelValue (static_cast<double> (meter.rmsRight)));
-        ctl.add   (levelValue (static_cast<double> (meter.controlValue)));
-        // Always sent: 0 on non-audio edges.
-        tone.add  (levelValue (static_cast<double> (meter.dominantTone)));
-        peakL.add (levelValue (static_cast<double> (meter.peakLeft)));
-        peakR.add (levelValue (static_cast<double> (meter.peakRight)));
-        tpL.add   (levelValue (static_cast<double> (meter.truePeakLeft)));
-        tpR.add   (levelValue (static_cast<double> (meter.truePeakRight)));
-        clip.add  (static_cast<int64_t> (meter.clipCount));
-        // -1 means no note yet. Arrays must stay index-aligned.
-        note.add  (meter.note);
+        if (meter.kind == PortKind::Audio)
+        {
+            if (rowChanged (sent.audio, std::array<double, 5> { meter.level, meter.rms, meter.rmsLeft, meter.rmsRight,
+                                                                meter.dominantTone }, 0x1fu))
+            {
+                aIds.add (id);
+                aLevel.add (sent.audio.q[0]);
+                aRms.add (sent.audio.q[1]);
+                aRmsL.add (sent.audio.q[2]);
+                aRmsR.add (sent.audio.q[3]);
+                aTone.add (sent.audio.q[4]);
+            }
+
+            if (meter.readsPeaks
+                && rowChanged (sent.peak, std::array<double, 5> { meter.peakLeft, meter.peakRight, meter.truePeakLeft,
+                                                                  meter.truePeakRight,
+                                                                  static_cast<double> (meter.clipCount) }, 0x0fu))
+            {
+                pIds.add (id);
+                pPeakL.add (sent.peak.q[0]);
+                pPeakR.add (sent.peak.q[1]);
+                pTpL.add (sent.peak.q[2]);
+                pTpR.add (sent.peak.q[3]);
+                pClip.add (static_cast<int64_t> (sent.peak.q[4]));
+            }
+        }
+        else if (meter.kind == PortKind::Midi)
+        {
+            if (rowChanged (sent.midi, std::array<double, 2> { meter.level, static_cast<double> (meter.note) }, 0x1u))
+            {
+                mIds.add (id);
+                mLevel.add (sent.midi.q[0]);
+                mNote.add (static_cast<int> (sent.midi.q[1]));
+            }
+        }
+        else if (rowChanged (sent.control, std::array<double, 1> { meter.controlValue }, 0x1u))
+        {
+            cIds.add (id);
+            cValue.add (sent.control.q[0]);
+        }
     }
 
+    const auto group = [] (std::initializer_list<std::pair<const char*, juce::Array<juce::var>*>> arrays)
+    {
+        auto* g = new juce::DynamicObject();
+        for (const auto& [name, array] : arrays)
+            g->setProperty (name, *array);
+        return juce::var (g);
+    };
+
     auto* obj = new juce::DynamicObject();
-    obj->setProperty ("ids", ids);
-    obj->setProperty ("level", level);
-    obj->setProperty ("rms", rms);
-    obj->setProperty ("rmsL", rmsL);
-    obj->setProperty ("rmsR", rmsR);
-    obj->setProperty ("ctl", ctl);
-    obj->setProperty ("tone", tone);
-    obj->setProperty ("peakL", peakL);
-    obj->setProperty ("peakR", peakR);
-    obj->setProperty ("tpL", tpL);
-    obj->setProperty ("tpR", tpR);
-    obj->setProperty ("clip", clip);
-    obj->setProperty ("note", note);
-    pushEvent ("meter-update", juce::var (obj));
+    obj->setProperty ("full", full);
+    if (! aIds.isEmpty())
+        obj->setProperty ("a", group ({ { "ids", &aIds }, { "level", &aLevel }, { "rms", &aRms }, { "rmsL", &aRmsL },
+                                        { "rmsR", &aRmsR }, { "tone", &aTone } }));
+    if (! mIds.isEmpty())
+        obj->setProperty ("m", group ({ { "ids", &mIds }, { "level", &mLevel }, { "note", &mNote } }));
+    if (! cIds.isEmpty())
+        obj->setProperty ("c", group ({ { "ids", &cIds }, { "v", &cValue } }));
+    if (! pIds.isEmpty())
+        obj->setProperty ("p", group ({ { "ids", &pIds }, { "peakL", &pPeakL }, { "peakR", &pPeakR }, { "tpL", &pTpL },
+                                        { "tpR", &pTpR }, { "clip", &pClip } }));
+
+    const juce::var payload (obj);
+    if (! full && obj->getProperties().size() == 1)
+        return;
+    pushEvent ("meter-update", payload);
 }
 
 void LiveStateBridge::pushModulationUpdateEvent (const std::vector<ProjectController::ModulatedValueChange>& changes)
@@ -238,16 +348,34 @@ void LiveStateBridge::pushModulationUpdateEvent (const std::vector<ProjectContro
     juce::Array<juce::var> values;
     for (const auto& change : changes)
     {
+        // Group mirror knobs read the Group's own key.
+        if (! isNodeLive (change.nodeId))
+            continue;
+
         auto* valueObj = new juce::DynamicObject();
         valueObj->setProperty ("nodeId", static_cast<int64_t> (change.nodeId));
         valueObj->setProperty ("paramId", static_cast<int> (change.paramId));
-        valueObj->setProperty ("value", static_cast<double> (change.value));
+        valueObj->setProperty ("value", levelValue (static_cast<double> (change.value)));
         values.add (juce::var (valueObj));
     }
 
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("values", values);
     pushEvent ("modulation-update", juce::var (obj));
+}
+
+juce::var LiveStateBridge::handleGetModulatedValues()
+{
+    juce::Array<juce::var> result;
+    for (const auto& change : controller.pollModulatedValues())
+    {
+        juce::Array<juce::var> row;
+        row.add (static_cast<int64_t> (change.nodeId));
+        row.add (static_cast<int> (change.paramId));
+        row.add (levelValue (static_cast<double> (change.value)));
+        result.add (juce::var (row));
+    }
+    return juce::var (result);
 }
 
 void LiveStateBridge::pushLfoPhaseUpdateEvent (const std::vector<ProjectController::LfoPhaseChange>& changes)
@@ -675,6 +803,43 @@ void LiveStateBridge::pushArpeggiatorStateEvent (const std::vector<ProjectContro
     auto* obj = new juce::DynamicObject();
     obj->setProperty ("values", values);
     pushEvent ("arpeggiator-state-update", juce::var (obj));
+}
+
+void LiveStateBridge::pushChordStateEvent (const std::vector<ProjectController::ChordChange>& changes)
+{
+    juce::Array<juce::var> values;
+    for (const auto& change : changes)
+    {
+        if (! isNodeLive (change.nodeId))
+            continue;
+
+        const auto& s = change.state;
+        juce::Array<juce::var> notes;
+        for (int i = 0; i < s.count; ++i)
+        {
+            notes.add (s.pitches[(size_t) i]);
+            notes.add (s.velocities[(size_t) i]);
+            notes.add (s.delayMs[(size_t) i]);
+        }
+
+        auto* valueObj = new juce::DynamicObject();
+        valueObj->setProperty ("nodeId", static_cast<int64_t> (change.nodeId));
+        valueObj->setProperty ("input", s.input);
+        valueObj->setProperty ("root", s.root);
+        valueObj->setProperty ("slot", s.slot);
+        valueObj->setProperty ("rest", s.rest);
+        valueObj->setProperty ("held", s.held);
+        valueObj->setProperty ("keyRoot", s.keyRoot);
+        valueObj->setProperty ("learn", s.learn);
+        valueObj->setProperty ("clockSlot", s.clockSlot);
+        valueObj->setProperty ("clockFraction", static_cast<double> (s.clockFraction));
+        valueObj->setProperty ("notes", notes);
+        values.add (juce::var (valueObj));
+    }
+
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty ("values", values);
+    pushEvent ("chord-state-update", juce::var (obj));
 }
 
 void LiveStateBridge::pushGranularStateEvent (const std::vector<ProjectController::GranularChange>& changes)

@@ -218,6 +218,7 @@ void MidiMappingManager::handleMessage (const juce::MidiMessage& message, const 
             mapping.channel = channel;
             mapping.messageType = type;
             mapping.number = number;
+            mapping.relativeAccumulated = 0.5f;
 
             juce::Logger::writeToLog ("MidiMappingManager: re-learned mapping " + juce::String (mapping.id)
                                       + " <- " + message.getDescription());

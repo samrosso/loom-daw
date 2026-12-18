@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ModulatableParam.h"
+#include "NodeProcessorBase.h"
 #include "ParameterizedNode.h"
 #include "PlayheadJumpDetector.h"
 #include "../Graph/Render/RenderOrderingGroup.h"
@@ -31,7 +32,7 @@ struct ResamplerState
     std::atomic<bool> captureActive { false };
 };
 
-class ResamplerCaptureProcessor final : public juce::AudioProcessor, public ParameterizedNode,
+class ResamplerCaptureProcessor final : public NodeProcessorBase, public ParameterizedNode,
                                          public render::RenderOrderingGroup
 {
 public:
@@ -43,8 +44,9 @@ public:
 
     // Id 3, the old Snap, stays unused.
 
-    static constexpr uint32_t lengthParamId = 8;        // 0=Free, then 1, 2, 4, 8, 16 bars
-    static constexpr int lengthChoiceCount = 6;
+    static constexpr uint32_t lengthParamId = 8;        // beats, 0 Free
+    static constexpr double maxLengthBeats = 64.0;
+    static constexpr double lengthStepBeats = 0.25;
 
     static constexpr float preRollSeconds = 0.5f;
 
@@ -68,6 +70,7 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override { return paramId == inputGainParamId; }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Audio writes, message reads.
@@ -142,19 +145,6 @@ public:
     [[nodiscard]] double getSampleRate() const noexcept { return currentSampleRate; }
 
     const juce::String getName() const override { return "Resampler (capture)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return false; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<ResamplerState> state;
@@ -162,7 +152,7 @@ private:
     std::atomic<bool> armed { false };
     std::atomic<bool> capturing { false };   // true for a whole session
     std::atomic<bool> overran { false };
-    std::atomic<int> lengthChoice { 0 };     // 0 = Free
+    std::atomic<double> lengthSetting { 0.0 };   // beats, 0 = Free
     std::atomic<double> captureLimitBeats { 0.0 };   // running segment's length
     ModulatableParam inputGain { 1.0f };     // linear
 
@@ -220,7 +210,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ResamplerCaptureProcessor)
 };
 
-class ResamplerPlaybackProcessor final : public juce::AudioProcessor, public ParameterizedNode,
+class ResamplerPlaybackProcessor final : public NodeProcessorBase, public ParameterizedNode,
                                          public render::RenderOrderingGroup
 {
 public:
@@ -241,6 +231,7 @@ public:
 
     void setParamValue (uint32_t paramId, float value) override;
     void setParamValueRamp (uint32_t paramId, const float* values, int numSamples) override;
+    [[nodiscard]] bool wantsRamp (uint32_t paramId) const override { return paramId == playGainParamId; }
     void setParamModulated (uint32_t paramId, int mode) override;
 
     // Message thread. An empty buffer means none selected.
@@ -256,19 +247,7 @@ public:
     }
 
     const juce::String getName() const override { return "Resampler (playback)"; }
-    double getTailLengthSeconds() const override { return 0.0; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
-
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    bool hasEditor() const override { return false; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
-    void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
 
 private:
     std::shared_ptr<ResamplerState> state;

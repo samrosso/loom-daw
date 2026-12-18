@@ -13,6 +13,7 @@ import {
   useReactFlow,
   useStoreApi,
   type NodeChange,
+  type NodePositionChange,
   type EdgeChange,
   type InternalNode,
   type Connection,
@@ -24,6 +25,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useGraphStore, useNodesIgnoringPosition, CANVAS_GRID_SIZE, type LoomEdge, type LoomNode } from "@/store";
+import { PROJECT_LOADED_EVENT } from "@/store/filesSlice";
 import { freezeLocksEdge, isFrozen } from "@/lib/freezeLock";
 import { DeviceNode } from "@/nodes/DeviceNode";
 import { PluginDeviceNode } from "@/nodes/PluginDeviceNode";
@@ -32,6 +34,7 @@ import { AudioLoopNode } from "@/nodes/AudioLoopNode";
 import { SequencerNode } from "@/nodes/SequencerNode";
 import { SamplerNode } from "@/nodes/SamplerNode";
 import { DrumKitNode } from "@/nodes/DrumKitNode";
+import { DrumSynthNode } from "@/nodes/DrumSynthNode";
 import { DrumPatternNode } from "@/nodes/DrumPatternNode";
 import { PianoInputNode } from "@/nodes/PianoInputNode";
 import { MidiOutputNode } from "@/nodes/MidiOutputNode";
@@ -51,6 +54,7 @@ import { ScaleFitNode } from "@/nodes/ScaleFitNode";
 import { MidiTransposeNode } from "@/nodes/MidiTransposeNode";
 import { MidiVelocityNode } from "@/nodes/MidiVelocityNode";
 import { ArpeggiatorNode } from "@/nodes/ArpeggiatorNode";
+import { ChordNode } from "@/nodes/ChordNode";
 import { MidiClockNode } from "@/nodes/MidiClockNode";
 import { MidiToControlNode } from "@/nodes/MidiToControlNode";
 import { LooperNode } from "@/nodes/LooperNode";
@@ -88,6 +92,7 @@ import { perfFlags, tokenColor } from "@/live/overlay/slotStyle";
 import { useFitClip } from "@/lib/fitClip";
 import { useCompositedViewport } from "@/lib/compositedViewport";
 import { notifyVizRescale } from "@/lib/viz/vizRescale";
+import { setCanvasCamera } from "@/lib/canvasCamera";
 import { LiveVisibility } from "@/live/visibility";
 import { PortConnectPreview } from "@/PortConnectPreview";
 import { DebugOverlay } from "@/DebugOverlay";
@@ -102,10 +107,12 @@ import {
   draggingKind,
   type DragKind,
 } from "@/Palette";
-import * as ContextMenu from "@/ContextMenu";
+import * as ContextMenu from "@/lib/ContextMenu";
+import * as CanvasMenus from "@/CanvasMenus";
 import { findSpliceCandidate, rectIntersectsAnyEdge, type Rect } from "@/lib/edgeSplice";
 import { findDroppedMidiFile, isExternalFileDrag, stageDroppedMidiFile } from "@/lib/externalMidiDrop";
 import { findNearestCompatiblePort, readHandleElement } from "@/lib/nearestPort";
+import { isTextEntry } from "@/lib/textEntry";
 import { PALETTE_KINDS, type NodeDescriptor, type PaletteNodeKind, type PortKind } from "@/types";
 
 const panAnimationEnabled = () => perfFlags.panAnimation;
@@ -142,12 +149,6 @@ function findPortKind(
     ?.data.ports.find((p) => String(p.id) === handleId && p.direction === direction)?.kind;
 }
 
-// Shortcuts stay out of the way of text editing.
-function isTypingInInput(): boolean {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-}
-
 // null until React Flow has measured the node.
 function nodeRect(node: LoomNode): Rect | null {
   const { width, height } = node.measured ?? {};
@@ -176,6 +177,7 @@ const PALETTE_KIND_PORTS: Record<PaletteNodeKind, { in: PortKind[]; out: PortKin
   plugin: { in: [], out: [] },
   sampler: { in: ["midi"], out: ["audio"] },
   drumKit: { in: ["midi"], out: ["audio"] },
+  drumSynth: { in: ["midi"], out: ["audio"] },
   drumPattern: { in: ["midi"], out: ["midi"] },
   // Audio Out, plus the Env and Gate Control outs.
   oscillator: { in: ["midi", "audio"], out: ["audio", "control"] },
@@ -191,7 +193,7 @@ const PALETTE_KIND_PORTS: Record<PaletteNodeKind, { in: PortKind[]; out: PortKin
   vocoder: { in: ["audio"], out: ["audio"] },
   pitchTracker: { in: ["audio"], out: ["midi"] },
   parametricEq: { in: ["audio"], out: ["audio"] },
-  // Key In not listed.
+  // Sidechain In not listed.
   saturation: { in: ["audio"], out: ["audio"] },
   chorus: { in: ["audio"], out: ["audio"] },
   phaser: { in: ["audio"], out: ["audio"] },
@@ -216,6 +218,7 @@ const PALETTE_KIND_PORTS: Record<PaletteNodeKind, { in: PortKind[]; out: PortKin
   // Control Mod Out plus MIDI Retrigger In, like lfo.
   noiseModulator: { in: ["midi"], out: ["control"] },
   scaleFit: { in: ["midi"], out: ["midi"] },
+  chord: { in: ["midi"], out: ["midi"] },
   arpeggiator: { in: ["midi"], out: ["midi"] },
   // Shifts note pitch by fixed semitones.
   // See MidiTransposeProcessor.h.
@@ -298,23 +301,43 @@ function withMeasuredNode(
 }
 
 // Palette double-click placement.
-// Walks outward in rings until no wire is crossed.
+// Rings outward until no wire or node is hit.
 // Falls back to centre on dense canvases.
 const CENTER_ADD_RING_STEP = 48;
 const CENTER_ADD_MAX_RADIUS = 720;
+const CENTER_ADD_NODE_GAP = 16;
+// Typical node size. The splice probe is far smaller.
+const CENTER_ADD_FOOTPRINT = { width: 240, height: 300 };
+
+function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
 
 function findClearCenterPosition(
   center: { x: number; y: number },
   edges: LoomEdge[],
+  nodeIds: string[],
   getInternalNode: (id: string) => InternalNode | undefined
 ): { x: number; y: number } {
   const { width, height } = PALETTE_PREVIEW_SIZE;
   const topLeftOf = (cx: number, cy: number) => ({ x: cx - width / 2, y: cy - height / 2 });
   const rectAt = (cx: number, cy: number): Rect => ({ ...topLeftOf(cx, cy), width, height });
-
-  if (!rectIntersectsAnyEdge(rectAt(center.x, center.y), edges, getInternalNode)) {
-    return topLeftOf(center.x, center.y);
+  const gap = CENTER_ADD_NODE_GAP;
+  const nodeRects: Rect[] = [];
+  for (const id of nodeIds) {
+    const internal = getInternalNode(id);
+    const { width: w, height: h } = internal?.measured ?? {};
+    if (!internal || w == null || h == null) continue;
+    const p = internal.internals.positionAbsolute;
+    nodeRects.push({ x: p.x - gap, y: p.y - gap, width: w + 2 * gap, height: h + 2 * gap });
   }
+  const isClear = (cx: number, cy: number) => {
+    const footprint = { ...topLeftOf(cx, cy), ...CENTER_ADD_FOOTPRINT };
+    if (nodeRects.some((r) => rectsOverlap(footprint, r))) return false;
+    return !rectIntersectsAnyEdge(rectAt(cx, cy), edges, getInternalNode);
+  };
+
+  if (isClear(center.x, center.y)) return topLeftOf(center.x, center.y);
 
   for (let radius = CENTER_ADD_RING_STEP; radius <= CENTER_ADD_MAX_RADIUS; radius += CENTER_ADD_RING_STEP) {
     const directions = Math.max(8, Math.round((2 * Math.PI * radius) / CENTER_ADD_RING_STEP));
@@ -322,7 +345,7 @@ function findClearCenterPosition(
       const angle = (i / directions) * 2 * Math.PI;
       const cx = center.x + Math.cos(angle) * radius;
       const cy = center.y + Math.sin(angle) * radius;
-      if (!rectIntersectsAnyEdge(rectAt(cx, cy), edges, getInternalNode)) return topLeftOf(cx, cy);
+      if (isClear(cx, cy)) return topLeftOf(cx, cy);
     }
   }
 
@@ -354,6 +377,7 @@ export const nodeTypes = ignoringPosition({
   hardwareInput: HardwareInputNode,
   sampler: SamplerNode,
   drumKit: DrumKitNode,
+  drumSynth: DrumSynthNode,
   drumPattern: DrumPatternNode,
   nodegroup: GroupNode,
   groupio: GroupIONode,
@@ -369,6 +393,7 @@ export const nodeTypes = ignoringPosition({
   midiTranspose: MidiTransposeNode,
   midiVelocity: MidiVelocityNode,
   arpeggiator: ArpeggiatorNode,
+  chord: ChordNode,
   midiClock: MidiClockNode,
   midiToControl: MidiToControlNode,
   looper: LooperNode,
@@ -623,11 +648,26 @@ export function Canvas() {
     return () => cancelAnimationFrame(raf);
   }, [scopeId, getViewport, setViewport, fitView]);
 
+  useEffect(() => {
+    setCanvasCamera({ getViewport, setViewport, fitView });
+    return () => setCanvasCamera(null);
+  }, [getViewport, setViewport, fitView]);
+
 // ShotDirector.tsx frames one node at a time.
   useEffect(() => {
     const onFit = (e: Event) => void fitView({ ...FIT_VIEW_OPTIONS, ...(e as CustomEvent<object>).detail });
     window.addEventListener("loom:fit-view", onFit);
     return () => window.removeEventListener("loom:fit-view", onFit);
+  }, [fitView]);
+
+  // Queued fitView waits for the new nodes' measurement.
+  useEffect(() => {
+    const onLoaded = () => {
+      scopeViewportsRef.current.clear();
+      void fitView(FIT_VIEW_OPTIONS);
+    };
+    window.addEventListener(PROJECT_LOADED_EVENT, onLoaded);
+    return () => window.removeEventListener(PROJECT_LOADED_EVENT, onLoaded);
   }, [fitView]);
 
   // Mirrors the backend's same-kind rule.
@@ -653,6 +693,8 @@ export function Canvas() {
   // Wires of deleted nodes stay listed.
   const handleBeforeDelete = useCallback(
     async ({ nodes: toDelete, edges: toDeleteEdges }: { nodes: LoomNode[]; edges: LoomEdge[] }) => {
+      // React Flow's delete keys also fire inside dialogs.
+      if (document.querySelector(".panel-dialog__overlay")) return false;
       const nodes = toDelete.filter((n) => !isFrozen(n.data));
       const goingIds = new Set(nodes.map((n) => n.id));
       const all = useGraphStore.getState().nodes;
@@ -811,6 +853,9 @@ export function Canvas() {
   // Armed before the Pane's pointerdown, disarmed before its pointerup.
   // So a plain Ctrl+click still clears selection.
   const boxSelectBaseRef = useRef<{ nodes: Set<string>; edges: Set<string> } | null>(null);
+  // Only a box-made selection carries into the next box.
+  // Any other selection change clears it.
+  const boxOwnedRef = useRef<{ nodes: Set<string>; edges: Set<string> } | null>(null);
   const reactFlowStore = useStoreApi<LoomNode, LoomEdge>();
 
   // Redraw visualizers once zoom settles.
@@ -826,9 +871,10 @@ export function Canvas() {
   const armAdditiveBoxSelect = (event: React.PointerEvent) => {
     if (!event.ctrlKey || event.button !== 0) return;
     const { nodes: allNodes, edges: allEdges } = useGraphStore.getState();
+    const owned = boxOwnedRef.current;
     boxSelectBaseRef.current = {
-      nodes: new Set(allNodes.filter((n) => n.selected).map((n) => n.id)),
-      edges: new Set(allEdges.filter((e) => e.selected).map((e) => e.id)),
+      nodes: new Set(allNodes.filter((n) => n.selected && owned?.nodes.has(n.id)).map((n) => n.id)),
+      edges: new Set(allEdges.filter((e) => e.selected && owned?.edges.has(e.id)).map((e) => e.id)),
     };
   };
 
@@ -836,17 +882,47 @@ export function Canvas() {
     boxSelectBaseRef.current = null;
   };
 
+  // A store write reruns every selector: ~6 ms.
+  // So drag moves apply once per frame, latest per node.
+  const pendingMovesRef = useRef(new Map<string, NodePositionChange>());
+  const moveFrameRef = useRef(0);
+  const flushMoves = useCallback(() => {
+    cancelAnimationFrame(moveFrameRef.current);
+    moveFrameRef.current = 0;
+    const pending = pendingMovesRef.current;
+    if (pending.size === 0) return;
+    const changes = [...pending.values()];
+    pending.clear();
+    onNodesChange(changes);
+  }, [onNodesChange]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(moveFrameRef.current);
+      moveFrameRef.current = 0;
+    },
+    []
+  );
+
   const handleNodesChange = useCallback(
     (changes: NodeChange<LoomNode>[]) => {
+      const isDragMove = (c: NodeChange<LoomNode>): c is NodePositionChange => c.type === "position" && !!c.dragging;
+      if (changes.length > 0 && changes.every(isDragMove)) {
+        for (const c of changes) pendingMovesRef.current.set(c.id, c);
+        if (!moveFrameRef.current) moveFrameRef.current = requestAnimationFrame(flushMoves);
+        return;
+      }
+      flushMoves();
       const base = boxSelectBaseRef.current;
+      if (!base && changes.some((c) => c.type === "select")) boxOwnedRef.current = null;
       onNodesChange(base ? keepBaseSelected(changes, base.nodes) : changes);
     },
-    [onNodesChange]
+    [onNodesChange, flushMoves]
   );
 
   const handleEdgesChange = useCallback(
     (changes: EdgeChange<LoomEdge>[]) => {
       const base = boxSelectBaseRef.current;
+      if (!base && changes.some((c) => c.type === "select")) boxOwnedRef.current = null;
       onEdgesChange(base ? keepBaseSelected(changes, base.edges) : changes);
     },
     [onEdgesChange]
@@ -856,7 +932,12 @@ export function Canvas() {
   // Deferred: it writes its value after this.
   const handleSelectionEnd = () => {
     queueMicrotask(() => {
-      if (useGraphStore.getState().nodes.some((n) => n.selected)) {
+      const { nodes: allNodes, edges: allEdges } = useGraphStore.getState();
+      boxOwnedRef.current = {
+        nodes: new Set(allNodes.filter((n) => n.selected).map((n) => n.id)),
+        edges: new Set(allEdges.filter((e) => e.selected).map((e) => e.id)),
+      };
+      if (allNodes.some((n) => n.selected)) {
         reactFlowStore.setState({ nodesSelectionActive: true });
       }
     });
@@ -885,20 +966,20 @@ export function Canvas() {
 
   // Splice highlight, throttled on a trailing timer.
   // Drag stop re-tests exactly, so lag is harmless.
-  // Alt skips splicing: it means "place freely".
+  // Splicing is opt in: only while Alt is held.
   const spliceTimerRef = useRef(0);
   const dragNodeRef = useRef<LoomNode | null>(null);
-  const dragNoSpliceRef = useRef(false);
+  const dragSpliceRef = useRef(false);
   const handleNodeDrag = useCallback<OnNodeDrag<LoomNode>>(
     (event, node) => {
       dragNodeRef.current = node;
-      dragNoSpliceRef.current = event.altKey;
+      dragSpliceRef.current = event.altKey;
       if (spliceTimerRef.current) return;
       spliceTimerRef.current = window.setTimeout(() => {
         spliceTimerRef.current = 0;
         const dragged = dragNodeRef.current;
         if (!dragged) return;
-        setSpliceCandidateEdge(dragNoSpliceRef.current ? null : (findCandidateForNode(dragged)?.edgeId ?? null));
+        setSpliceCandidateEdge(dragSpliceRef.current ? (findCandidateForNode(dragged)?.edgeId ?? null) : null);
       }, SPLICE_HIT_TEST_INTERVAL_MS);
     },
     [findCandidateForNode, setSpliceCandidateEdge]
@@ -912,10 +993,10 @@ export function Canvas() {
       if (!dragged) return;
       // Stops Windows focusing the window menu on Alt release.
       e.preventDefault();
-      const noSplice = e.type === "keydown";
-      if (dragNoSpliceRef.current === noSplice) return;
-      dragNoSpliceRef.current = noSplice;
-      setSpliceCandidateEdge(noSplice ? null : (findCandidateForNode(dragged)?.edgeId ?? null));
+      const splice = e.type === "keydown";
+      if (dragSpliceRef.current === splice) return;
+      dragSpliceRef.current = splice;
+      setSpliceCandidateEdge(splice ? (findCandidateForNode(dragged)?.edgeId ?? null) : null);
     };
     window.addEventListener("keydown", onAltKey);
     window.addEventListener("keyup", onAltKey);
@@ -926,12 +1007,12 @@ export function Canvas() {
   }, [findCandidateForNode, setSpliceCandidateEdge]);
 
   const handleNodeDragStop = useCallback(
-    async (node: LoomNode, draggedNodes: LoomNode[], noSplice: boolean) => {
+    async (node: LoomNode, draggedNodes: LoomNode[], splice: boolean) => {
       window.clearTimeout(spliceTimerRef.current);
       spliceTimerRef.current = 0;
       dragNodeRef.current = null;
-      dragNoSpliceRef.current = false;
-      const candidate = noSplice ? null : findCandidateForNode(node);
+      dragSpliceRef.current = false;
+      const candidate = splice ? findCandidateForNode(node) : null;
       setSpliceCandidateEdge(null);
       // Guard against an empty or stale draggedNodes.
       const moved = (draggedNodes.length > 0 ? draggedNodes : [node]).map((n) => ({
@@ -948,9 +1029,11 @@ export function Canvas() {
   );
 
   const handleRfNodeDragStop = useCallback<OnNodeDrag<LoomNode>>(
-    (event, node, draggedNodes) =>
-      void handleNodeDragStop(node, draggedNodes ?? [], event.altKey),
-    [handleNodeDragStop]
+    (event, node, draggedNodes) => {
+      flushMoves();
+      void handleNodeDragStop(node, draggedNodes ?? [], event.altKey);
+    },
+    [handleNodeDragStop, flushMoves]
   );
 
   // Handlers handed to <ReactFlow>, given a stable identity.
@@ -1056,8 +1139,8 @@ export function Canvas() {
         })();
         return;
       }
-      // Alt held on drop: place the node without splicing it onto a wire.
-      const noSplice = event.altKey;
+      // Only an Alt drop splices the node onto a wire.
+      const splice = event.altKey;
       // Set only by Plugins and Files tab drags.
       const pluginId = event.dataTransfer.getData(DRAG_PLUGIN_ID_MIME_TYPE) || null;
       const samplePath = event.dataTransfer.getData(DRAG_SAMPLE_PATH_MIME_TYPE) || null;
@@ -1093,7 +1176,7 @@ export function Canvas() {
             else if (samplePath) await useGraphStore.getState().loadSampleAtPath(newId, samplePath, true);
           }
         }
-        if (newId === 0 || noSplice) return;
+        if (newId === 0 || !splice) return;
 
         withMeasuredNode(getInternalNode, String(newId), 0, (internal, width, height) => {
           const rect: Rect = { x: internal.internals.positionAbsolute.x, y: internal.internals.positionAbsolute.y, width, height };
@@ -1134,7 +1217,7 @@ export function Canvas() {
       event.dataTransfer.dropEffect = "move";
 
       // Empty Groups have no ports, so no preview.
-      if (!draggingKind || draggingKind === "group" || event.altKey) {
+      if (!draggingKind || draggingKind === "group" || !event.altKey) {
         setSpliceCandidateEdge(null);
         return;
       }
@@ -1226,7 +1309,7 @@ export function Canvas() {
         !e.altKey &&
         !e.metaKey &&
         !e.shiftKey &&
-        !isTypingInInput() &&
+        !isTextEntry(document.activeElement) &&
         !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')
       ) {
         e.preventDefault();
@@ -1238,7 +1321,7 @@ export function Canvas() {
       // In dialogs, Space belongs to the focused control.
       if (
         e.key === " " &&
-        !isTypingInInput() &&
+        !isTextEntry(document.activeElement) &&
         !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')
       ) {
         e.preventDefault();
@@ -1256,7 +1339,7 @@ export function Canvas() {
         !e.altKey &&
         !e.metaKey &&
         !e.shiftKey &&
-        !isTypingInInput() &&
+        !isTextEntry(document.activeElement) &&
         !(e.target as HTMLElement | null)?.closest?.('[role="dialog"]')
       ) {
         e.preventDefault();
@@ -1264,7 +1347,8 @@ export function Canvas() {
         return;
       }
 
-      if (!(e.ctrlKey || e.metaKey) || isTypingInInput()) return;
+      if (!(e.ctrlKey || e.metaKey) || isTextEntry(document.activeElement)) return;
+      if (document.querySelector(".panel-dialog__overlay")) return;
       const key = e.key.toLowerCase();
 
       if (key === "z" && !e.shiftKey) {
@@ -1348,7 +1432,8 @@ export function Canvas() {
     if (!canvasEl) return;
     const bounds = canvasEl.getBoundingClientRect();
     const center = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
-    const position = findClearCenterPosition(center, visibleEdges, getInternalNode);
+    const nodeIds = visibleNodesRef.current.map((n) => n.id);
+    const position = findClearCenterPosition(center, visibleEdges, nodeIds, getInternalNode);
     void (async () => {
       const newId =
         request.kind === "group" ? await createEmptyGroup(position) : await addNodeAt(request.kind, position);
@@ -1439,14 +1524,14 @@ export function Canvas() {
           </LiveOverlayProvider>
         </div>
       </ContextMenu.Trigger>
-      {menuTarget?.type === "node" && <ContextMenu.NodeMenuContent nodeId={menuTarget.id} />}
-      {menuTarget?.type === "selection" && <ContextMenu.SelectionMenuContent nodeIds={menuTarget.ids} />}
-      {menuTarget?.type === "edge" && <ContextMenu.EdgeMenuContent edgeId={menuTarget.id} />}
+      {menuTarget?.type === "node" && <CanvasMenus.NodeMenuContent nodeId={menuTarget.id} />}
+      {menuTarget?.type === "selection" && <CanvasMenus.SelectionMenuContent nodeIds={menuTarget.ids} />}
+      {menuTarget?.type === "edge" && <CanvasMenus.EdgeMenuContent edgeId={menuTarget.id} />}
       {menuTarget?.type === "pane" && (
-        <ContextMenu.PaneMenuContent position={menuTarget.position} onAddNode={(kind, pos) => void addNodeAt(kind, pos)} />
+        <CanvasMenus.PaneMenuContent position={menuTarget.position} onAddNode={(kind, pos) => void addNodeAt(kind, pos)} />
       )}
       {menuTarget?.type === "connect-void" && (
-        <ContextMenu.ConnectDropMenuContent
+        <CanvasMenus.ConnectDropMenuContent
           kinds={menuTarget.compatibleKinds}
           onAddNode={(kind) => void handleConnectVoidAddNode(kind, menuTarget)}
         />

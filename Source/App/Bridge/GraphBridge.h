@@ -19,6 +19,7 @@ private:
     // Argument shapes are documented in ui/src/bridge.ts.
     juce::var handleAddNode (const juce::Array<juce::var>& args);
     juce::var handleRemoveNode (const juce::Array<juce::var>& args);
+    juce::var handleRemoveNodes (const juce::Array<juce::var>& args);
     juce::var handleDissolveNode (const juce::Array<juce::var>& args);
     juce::var handleRenameNode (const juce::Array<juce::var>& args);
 
@@ -79,6 +80,7 @@ private:
 
     // One node's NodePatch, no other node walked.
     juce::var handleGetNodePatch (const juce::Array<juce::var>& args) const;
+    juce::var handleGetNodePorts (const juce::Array<juce::var>& args) const;
     juce::var handleDumpProjectXml() const;
     juce::var handleLogMessage (const juce::Array<juce::var>& args);
 

@@ -4,7 +4,7 @@
  */
 import { memo, useRef, type ReactElement } from "react";
 import { DragNumberInput } from "@/lib/drag/DragNumberInput";
-import * as RadixContextMenu from "@radix-ui/react-context-menu";
+import * as Menu from "@/lib/ContextMenu";
 import { useGraphStore } from "@/store";
 import { liveStore } from "@/live/liveStore";
 import { useLiveFrame } from "@/live/useLive";
@@ -17,16 +17,12 @@ import { useSyncStore } from "@/sync/syncStore";
 // Removing the lane deletes its points. Undoable.
 function ArrangementRowMenu({ shown, onToggle, children }: { shown: boolean; onToggle: () => void; children: ReactElement }) {
   return (
-    <RadixContextMenu.Root>
-      <RadixContextMenu.Trigger asChild>{children}</RadixContextMenu.Trigger>
-      <RadixContextMenu.Portal>
-        <RadixContextMenu.Content className="knob__menu popup-surface popup-menu">
-          <RadixContextMenu.Item onSelect={onToggle} className="knob__menu-item popup-surface__item">
-            {shown ? "Remove from Arrangement" : "Add to Arrangement"}
-          </RadixContextMenu.Item>
-        </RadixContextMenu.Content>
-      </RadixContextMenu.Portal>
-    </RadixContextMenu.Root>
+    <Menu.Root>
+      <Menu.Trigger asChild>{children}</Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item onSelect={onToggle}>{shown ? "Remove from Arrangement" : "Add to Arrangement"}</Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
   );
 }
 
@@ -219,6 +215,7 @@ export function SnapToGridButton() {
         }}
         title="Snap to grid (Ctrl+click: align all nodes now)"
         aria-label="Snap to grid"
+        aria-pressed={snapToGridEnabled}
         className={`ghost-button ghost-button--square${snapToGridEnabled ? " ghost-button--on" : ""}`}
       >
         <MagnetIcon />
@@ -257,6 +254,7 @@ export function MidiPanelButton() {
       onClick={() => toggleDockTab("midi")}
       title="MIDI mappings"
       aria-label="MIDI mappings"
+      aria-pressed={isMidiPanelOpen}
       className={`ghost-button${isMidiPanelOpen ? " ghost-button--on" : ""}`}
     >
       <span
@@ -279,6 +277,7 @@ export function OverviewPanelButton() {
       onClick={() => toggleDockTab("overview")}
       title="Overview"
       aria-label="Overview"
+      aria-pressed={isOverviewOpen}
       className={`ghost-button${isOverviewOpen ? " ghost-button--on" : ""}`}
     >
       Overview
@@ -297,6 +296,7 @@ export function ArrangementPanelButton() {
       onClick={() => toggleDockTab("arrangement")}
       title="Arrangement"
       aria-label="Arrangement"
+      aria-pressed={isOpen}
       className={`ghost-button${isOpen ? " ghost-button--on" : ""}`}
     >
       Arrange

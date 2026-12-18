@@ -16,7 +16,7 @@ import type { Arrangement } from "@/types";
 import { ARRANGEMENT_LIMITS } from "@/types";
 import type { ArrangementMenuItem } from "@/arrangement/ArrangementMenu";
 import { beginGesture, changeGuard } from "@/arrangement/gesture";
-import { RenameInput } from "@/arrangement/RenameInput";
+import { RenameInput } from "@/lib/RenameInput";
 import {
   addTempoPoint,
   barAt,
@@ -428,6 +428,7 @@ export function TempoLaneRow({
         {editingHandle && (
           <div className="arrangement-tempo__edit" style={{ left: editingHandle.start * pxPerBeat + 6 }}>
             <RenameInput
+              className="field-input arrangement-rename"
               initial={formatBpm(editingHandle.bpm)}
               onDone={(value) => {
                 const bpm = value === null ? NaN : Number(value);

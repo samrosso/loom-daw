@@ -1,5 +1,6 @@
 #include "ModulationRouter.h"
 
+#include "../Nodes/FastDsp.h"
 #include "../Nodes/ParameterizedNode.h"
 
 #include <algorithm>
@@ -62,9 +63,14 @@ namespace
     float predictedSourceSample (const ModulationRoute& r, int sampleIndex)
     {
         const auto& sv = *r.sourceValue;
+
+        // MIDI blocks hold one sample at any index.
+        if (r.midiHeldValue != nullptr)
+            return sv.samples[0];
+
         const float cur = sv.samples[(size_t) sampleIndex];
 
-        if (r.midiHeldValue != nullptr || ! sv.extrapolate || sv.previousNumSamples <= 0 || sv.numSamples <= 0)
+        if (! sv.extrapolate || sv.previousNumSamples <= 0 || sv.numSamples <= 0)
             return cur;
 
         // Only extrapolate sources moving within the block.
@@ -81,11 +87,11 @@ namespace
 ResolvedParamTarget resolveParamTarget (juce::AudioProcessor& processor, uint32_t paramId)
 {
     if (auto* parameterized = dynamic_cast<ParameterizedNode*> (&processor))
-        return { parameterized, paramId, nullptr };
+        return { parameterized, paramId, nullptr, parameterized->wantsRamp (paramId) };
 
     const auto& liveParams = processor.getParameters();
     if (paramId < static_cast<uint32_t> (liveParams.size()))
-        return { nullptr, 0, liveParams.getUnchecked (static_cast<int> (paramId)) };
+        return { nullptr, 0, liveParams.getUnchecked (static_cast<int> (paramId)), false };
 
     // Plugin param ids are persisted indices.
     // Changed param lists silently drop routes; log it.
@@ -192,6 +198,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         bool forcePerSample = false;   // a source is Quality = High.
         bool hasRoutes = false;        // false when only automation drives it.
         const AutomationRoute* automation = nullptr;
+        bool stepped = false;   // never per-sample, see AutomationRoute::stepped.
 
         // MIDI routes kept apart: automation playback mutes them.
         // A mapped CC counts as a hand on the knob.
@@ -267,7 +274,8 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         a.forcePerSample = a.forcePerSample || r.forcePerSample;
 
         // Track min/max to decide whether it's flat.
-        for (int s = 0; s < r.sourceValue->numSamples; ++s)
+        // Only ramp targets read the result.
+        for (int s = 0; r.target.wantsRamp && s < r.sourceValue->numSamples; ++s)
         {
             const float v = r.sourceValue->samples[(size_t) s];
             if (! a.srcRangeSet) { a.srcMin = a.srcMax = v; a.srcRangeSet = true; }
@@ -340,6 +348,7 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         }
 
         accum[(size_t) slot].automation = &r;
+        accum[(size_t) slot].stepped = r.stepped;
     }
 
     // Stack scratch for the per-sample path.
@@ -356,14 +365,16 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         const bool automationActive = a.automation != nullptr && a.automation->attached && clock.playing
                                       && clock.numSamples > 0;
 
+        // One-sample MIDI blocks must not shorten other sources.
+        if (a.hasNonMidiRoutes)
+            a.numSamples = a.nonMidiNumSamples;
+
         // Attached lanes mute the target's MIDI routes.
         const bool muteMidi = a.automation != nullptr && a.automation->attached && clock.playing;
         if (! muteMidi)
             a.lastSum += a.midiLastSum;
         else if (! a.hasNonMidiRoutes)
             a.hasRoutes = false;
-        else
-            a.numSamples = a.nonMidiNumSamples;
 
         if (! a.hasRoutes)
             a.numSamples = automationActive ? juce::jmin (clock.numSamples, SourceValueBlock::maxSamples) : 0;
@@ -372,40 +383,104 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
         bool automationVaried = false;
         float automationFirst = knobBase;
 
+        const bool needCurve = a.target.wantsRamp && ! a.stepped;
+        float automationLast = knobBase;
+
         if (automationActive && a.numSamples > 0)
         {
             const auto& curve = *a.automation->curve;
             const int n = juce::jmin (a.numSamples, SourceValueBlock::maxSamples);
-            float lo = 0.0f, hi = 0.0f;
-            for (int s = 0; s < n; ++s)
+            const auto laneValue = [&] (float fraction)
             {
-                const float fraction = curve.valueAt (clock.ppq + clock.beatsPerSample * s);
-                float v = knobBase;
-                if (fraction >= 0.0f)
-                    v = a.logarithmic ? fraction : a.range.getStart() + fraction * a.range.getLength();
-                autoBase[(size_t) s] = v;
-                lo = s == 0 ? v : juce::jmin (lo, v);
-                hi = s == 0 ? v : juce::jmax (hi, v);
+                if (fraction < 0.0f)
+                    return knobBase;
+                return a.logarithmic ? fraction : a.range.getStart() + fraction * a.range.getLength();
+            };
+
+            if (needCurve)
+            {
+                AutomationCurve::Cursor cursor;
+                float lo = 0.0f, hi = 0.0f;
+                for (int s = 0; s < n; ++s)
+                {
+                    const float v = laneValue (curve.valueAtWalked (clock.ppq + clock.beatsPerSample * s, cursor));
+                    autoBase[(size_t) s] = v;
+                    lo = s == 0 ? v : juce::jmin (lo, v);
+                    hi = s == 0 ? v : juce::jmax (hi, v);
+                }
+                automationFirst = autoBase[0];
+                automationLast = autoBase[(size_t) n - 1];
+                const float span = a.logarithmic ? 1.0f : juce::jmax (1.0e-6f, a.range.getLength());
+                automationVaried = (hi - lo) / span > flatnessEpsilon;
             }
-            automationFirst = autoBase[0];
-            const float span = a.logarithmic ? 1.0f : juce::jmax (1.0e-6f, a.range.getLength());
-            automationVaried = (hi - lo) / span > flatnessEpsilon;
+            else
+            {
+                automationFirst = laneValue (curve.valueAt (clock.ppq));
+                automationLast = n > 1 ? laneValue (curve.valueAt (clock.ppq + clock.beatsPerSample * (n - 1)))
+                                       : automationFirst;
+            }
         }
 
         // The cheap path's base, in value units.
         if (automationActive && a.numSamples > 0)
             a.base = a.logarithmic ? fractionToValue (automationFirst, a.range.getStart(), a.range.getEnd()) : automationFirst;
 
+        if (! needCurve && ! a.stepped && a.numSamples > 0)
+        {
+            // Block-end value only, matching what the ramp path ends on.
+            const int lastSample = juce::jmin (a.numSamples, SourceValueBlock::maxSamples) - 1;
+            float sum = 0.0f;
+
+            for (int r = 0; r < snap.count; ++r)
+            {
+                if (slotOfRoute[(size_t) r] != i)
+                    continue;
+
+                const auto& route = snap.routes[(size_t) r];
+                if (muteMidi && route.midiHeldValue != nullptr)
+                    continue;
+
+                const float depthScale = route.unipolar ? 1.0f : 0.5f;
+                const float liveAmount = route.amountCell != nullptr ? route.amountCell->load (std::memory_order_acquire)
+                                                                      : route.amount;
+                const float mod = applyUnipolar (predictedSourceSample (route, lastSample), route.unipolar, route.sourceRange);
+                sum += route.logarithmic
+                           ? liveAmount * mod * depthScale
+                           : liveAmount * mod * (route.targetRange.getLength() * depthScale);
+            }
+
+            const float base = automationActive ? automationLast : knobBase;
+            float value;
+            if (a.logarithmic)
+                value = fractionToValue (juce::jlimit (0.0f, 1.0f, base + sum), a.range.getStart(), a.range.getEnd());
+            else
+                value = base + sum;
+            value = a.range.clipValue (value);
+
+            const bool unchanged = ! a.hasRoutes && a.liveValue != nullptr
+                                   && a.liveValue->load (std::memory_order_relaxed) == value;
+            if (! unchanged)
+                applyResolvedValue (a.target, value);
+
+            if (a.liveValue != nullptr)
+                a.liveValue->store (value, std::memory_order_relaxed);
+
+            continue;
+        }
+
         const bool sourceGenuinelyVaried = a.numSamples > 0 && a.srcRangeSet
                                               && (a.srcMax - a.srcMin) > flatnessEpsilon;
 
         // Quality = High forces per-sample delivery.
-        const bool doPerSample = a.numSamples > 0 && (sourceGenuinelyVaried || a.forcePerSample || automationVaried);
+        const bool doPerSample = ! a.stepped && a.numSamples > 0
+                                 && (sourceGenuinelyVaried || a.forcePerSample || automationVaried);
 
         if (! doPerSample)
         {
             // Cheap path: one value per block.
-            const float value = applyModulationSum (a.base, a.lastSum, a.range, a.logarithmic);
+            float value = applyModulationSum (a.base, a.lastSum, a.range, a.logarithmic);
+            if (a.stepped)
+                value = a.range.clipValue (std::round (value));
 
             // Lane-only params write only on change.
             const bool unchanged = ! a.hasRoutes && a.liveValue != nullptr
@@ -450,19 +525,41 @@ void ModulationRouter::deliverBlock (const AutomationClock& clock) noexcept
             }
         }
 
-        for (int s = 0; s < numSamples; ++s)
+        const float rangeMin = a.range.getStart();
+        const float rangeMax = a.range.getEnd();
+        const float* const baseRow = perSampleBase ? autoBase.data() : nullptr;
+        const float constantBase = a.logarithmic ? baseFraction : a.base;
+        int s = 0;
+
+        if (a.logarithmic)
         {
+            // MSVC won't vectorize the log curve, so SSE2 by hand.
+            // Within about 1e-6 of fractionToValue's std::pow.
+            // Last sample stays scalar, matching the no-ramp path exactly.
+            const float floor = logFloor (rangeMin, rangeMax);
+            const __m128 log2Ratio = _mm_set1_ps (std::log2 (rangeMax / floor));
+            const __m128 floor4 = _mm_set1_ps (floor), min4 = _mm_set1_ps (rangeMin), max4 = _mm_set1_ps (rangeMax);
+            const __m128 zero = _mm_setzero_ps(), one = _mm_set1_ps (1.0f), constant4 = _mm_set1_ps (constantBase);
+
+            for (; s + 4 < numSamples; s += 4)
+            {
+                const __m128 base = baseRow != nullptr ? _mm_loadu_ps (baseRow + s) : constant4;
+                const __m128 fraction = _mm_min_ps (one, _mm_max_ps (zero, _mm_add_ps (base, _mm_loadu_ps (perSample.data() + s))));
+                const __m128 curve = _mm_mul_ps (floor4, fastdsp::fastExp2x4 (_mm_mul_ps (fraction, log2Ratio)));
+                const __m128 atZero = _mm_cmple_ps (fraction, zero);
+                const __m128 value = _mm_or_ps (_mm_and_ps (atZero, min4), _mm_andnot_ps (atZero, curve));
+                _mm_storeu_ps (perSample.data() + s, _mm_min_ps (max4, _mm_max_ps (min4, value)));
+            }
+        }
+
+        for (; s < numSamples; ++s)
+        {
+            const float base = baseRow != nullptr ? baseRow[s] : constantBase;
             float value;
             if (a.logarithmic)
-            {
-                const float base = perSampleBase ? autoBase[(size_t) s] : baseFraction;
-                const float newFraction = juce::jlimit (0.0f, 1.0f, base + perSample[(size_t) s]);
-                value = fractionToValue (newFraction, a.range.getStart(), a.range.getEnd());
-            }
+                value = fractionToValue (juce::jlimit (0.0f, 1.0f, base + perSample[(size_t) s]), rangeMin, rangeMax);
             else
-            {
-                value = (perSampleBase ? autoBase[(size_t) s] : a.base) + perSample[(size_t) s];
-            }
+                value = base + perSample[(size_t) s];
 
             perSample[(size_t) s] = a.range.clipValue (value);
         }
